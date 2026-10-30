@@ -1,23 +1,78 @@
 .postroom-drawer-content {
-  --postroom-drawer-x: 0%; --postroom-drawer-y: 100%;
+  --postroom-drawer-x: 0%;
+  --postroom-drawer-y: 100%;
   touch-action: none;
-  transform: translate(var(--drawer-swipe-movement-x,0px),calc(var(--drawer-snap-point-offset,0px) + var(--drawer-swipe-movement-y,0px)));
-  transition: transform 250ms cubic-bezier(.32,.72,0,1);
+  transform: translate(
+    var(--drawer-swipe-movement-x, 0px),
+    calc(var(--drawer-snap-point-offset, 0px) + var(--drawer-swipe-movement-y, 0px))
+  );
+  transition: transform 250ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.postroom-drawer-content[data-swipe-direction="up"] { --postroom-drawer-y: -100%; }
-.postroom-drawer-content[data-swipe-direction="right"],.postroom-drawer-content[data-swipe-direction="left"] { transform: translate(calc(var(--drawer-snap-point-offset,0px) + var(--drawer-swipe-movement-x,0px)),var(--drawer-swipe-movement-y,0px)); --postroom-drawer-y: 0%; }
-.postroom-drawer-content[data-swipe-direction="right"] { --postroom-drawer-x: 100%; }
-.postroom-drawer-content[data-swipe-direction="left"] { --postroom-drawer-x: -100%; }
-.postroom-drawer-content[data-state="open"] { animation: postroom-drawer-enter 250ms cubic-bezier(.32,.72,0,1); }
-.postroom-drawer-content[data-state="closed"] { animation: postroom-drawer-leave 250ms cubic-bezier(.32,.72,0,1); }
-.postroom-drawer-content[data-swiping] { transition-duration: 0ms; }
-.postroom-drawer-overlay[data-state="open"] { animation: postroom-drawer-fade-in 250ms ease-out; }
-.postroom-drawer-overlay[data-state="closed"] { animation: postroom-drawer-fade-out 250ms ease-out; }
-.postroom-drawer-handle { display: block; position: relative; width: 32px; height: 5px; margin-inline: auto; border-radius: 4px; background: var(--ui-bg-accented,#9ca3af); }
-@keyframes postroom-drawer-enter { from { translate: var(--postroom-drawer-x) var(--postroom-drawer-y); } }
-@keyframes postroom-drawer-leave { to { translate: var(--postroom-drawer-x) var(--postroom-drawer-y); } }
-@keyframes postroom-drawer-fade-in { from { opacity: 0; } }
-@keyframes postroom-drawer-fade-out { to { opacity: 0; } }
+.postroom-drawer-content[data-swipe-direction='up'] {
+  --postroom-drawer-y: -100%;
+}
+.postroom-drawer-content[data-swipe-direction='right'],
+.postroom-drawer-content[data-swipe-direction='left'] {
+  transform: translate(
+    calc(var(--drawer-snap-point-offset, 0px) + var(--drawer-swipe-movement-x, 0px)),
+    var(--drawer-swipe-movement-y, 0px)
+  );
+  --postroom-drawer-y: 0%;
+}
+.postroom-drawer-content[data-swipe-direction='right'] {
+  --postroom-drawer-x: 100%;
+}
+.postroom-drawer-content[data-swipe-direction='left'] {
+  --postroom-drawer-x: -100%;
+}
+.postroom-drawer-content[data-state='open'] {
+  animation: postroom-drawer-enter 250ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.postroom-drawer-content[data-state='closed'] {
+  animation: postroom-drawer-leave 250ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.postroom-drawer-content[data-swiping] {
+  transition-duration: 0ms;
+}
+.postroom-drawer-overlay[data-state='open'] {
+  animation: postroom-drawer-fade-in 250ms ease-out;
+}
+.postroom-drawer-overlay[data-state='closed'] {
+  animation: postroom-drawer-fade-out 250ms ease-out;
+}
+.postroom-drawer-handle {
+  display: block;
+  position: relative;
+  width: 32px;
+  height: 5px;
+  margin-inline: auto;
+  border-radius: 4px;
+  background: var(--ui-bg-accented, #9ca3af);
+}
+@keyframes postroom-drawer-enter {
+  from {
+    translate: var(--postroom-drawer-x) var(--postroom-drawer-y);
+  }
+}
+@keyframes postroom-drawer-leave {
+  to {
+    translate: var(--postroom-drawer-x) var(--postroom-drawer-y);
+  }
+}
+@keyframes postroom-drawer-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes postroom-drawer-fade-out {
+  to {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .postroom-drawer-content,.postroom-drawer-overlay { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  .postroom-drawer-content,
+  .postroom-drawer-overlay {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }

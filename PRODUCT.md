@@ -1,15 +1,19 @@
 # Postroom
 
 ## Platform
+
 Web application and remote MCP server.
 
 ## Stack
+
 User-selected Nuxt/Nitro and Nuxt UI, running on Bun. Local SQLite FTS5 and sqlite-vec. Nitro scheduled tasks for sync and persistent custom queues. Embeddings and mail classification use configurable locally hosted Ollama models through chat or System One decision APIs. AI settings and local tags live in SQLite.
 
 ## Users and purpose
+
 Separate user access to accounts on the configured mail server and Nextcloud calendars/contacts, primarily through ChatGPT MCP. The web interface supports searching, reading, tagging, grouping, and observing sync progress.
 
 ## Confirmed constraints
+
 - Web login verifies each user's credentials against the configured IMAP server; all cached data, queues, settings and MCP access are isolated by account.
 - Mail and Nextcloud credentials are encrypted in SQLite for background jobs. Nextcloud app passwords are configured in Settings, not .env.
 - Index every mail folder; indexing continues in the background and resumes after interruption.
@@ -29,4 +33,5 @@ Separate user access to accounts on the configured mail server and Nextcloud cal
 - Deployment target is a container in Kubernetes on the NAS, using its Intel Arc A380 when a compatible Ollama Vulkan backend is verified. Keep models replaceable; Mac-specific weight formats cannot be assumed on the server.
 
 ## Open decisions
+
 Public HTTPS hostname/deployment is not selected. Third-party attachment content extraction, and remote mutations are outside this delivery.

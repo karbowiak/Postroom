@@ -37,13 +37,13 @@ The driver is Bun's built-in `bun:sqlite`. On macOS, install SQLite with `brew i
 
 Nitro tasks run inside the long-lived Bun server:
 
-| Task | Schedule | Behavior |
-| --- | --- | --- |
-| `sync:mail` | Every five minutes; also startup | Discovers selectable and parent folders, indexes missing UIDs, reconciles deleted mail/folders and current flags. Opens mailboxes read-only and uses BODY.PEEK. Inbox and newest messages are prioritized. |
-| `sync:dav` | Every five minutes; also startup | Discovers all calendars/address books and persists iCalendar/vCard objects. Removes absent objects only after a successful collection response. |
-| `embeddings:process` | Every minute; also startup | Processes the SQLite queue through a locally hosted Ollama embedding model. Batches, dimensions and retrieval prefixes are configured in SQLite. No hosted embedding API. |
-| `ai:classify` | Every minute; also startup and explicit queue requests | Processes up to three mail classification jobs per invocation through a locally hosted Ollama model. Defaults to suggestions for human review. |
-| `maintenance` | Hourly | Expires session/OAuth records, removes orphaned vectors, and runs SQLite optimize. |
+| Task                 | Schedule                                               | Behavior                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sync:mail`          | Every five minutes; also startup                       | Discovers selectable and parent folders, indexes missing UIDs, reconciles deleted mail/folders and current flags. Opens mailboxes read-only and uses BODY.PEEK. Inbox and newest messages are prioritized. |
+| `sync:dav`           | Every five minutes; also startup                       | Discovers all calendars/address books and persists iCalendar/vCard objects. Removes absent objects only after a successful collection response.                                                            |
+| `embeddings:process` | Every minute; also startup                             | Processes the SQLite queue through a locally hosted Ollama embedding model. Batches, dimensions and retrieval prefixes are configured in SQLite. No hosted embedding API.                                  |
+| `ai:classify`        | Every minute; also startup and explicit queue requests | Processes up to three mail classification jobs per invocation through a locally hosted Ollama model. Defaults to suggestions for human review.                                                             |
+| `maintenance`        | Hourly                                                 | Expires session/OAuth records, removes orphaned vectors, and runs SQLite optimize.                                                                                                                         |
 
 Jobs have atomic claims, ownership tokens, expiring leases, five attempts and exponential backoff. Stale workers cannot acknowledge another worker's job. Content changes invalidate old jobs and vectors. Failed jobs can be retried from Activity. A worker processes batches for about 45 seconds per scheduled invocation; remaining work stays queued. Model changes enqueue existing chunks under a separate model/dimension-specific vector index on startup.
 
@@ -94,17 +94,17 @@ Local clients can send `Authorization: Bearer <personal-token>`. Create an accou
 
 For ChatGPT web, deploy behind HTTPS (or a compatible tunnel), set `PUBLIC_URL` to that exact public origin and restart. Add the `/mcp` URL as a custom MCP server and choose OAuth. This project includes protected-resource/authorization-server discovery, dynamic registration, explicit consent after IMAP login, S256 PKCE, short-lived single-use codes, hashed access/refresh tokens, refresh rotation and revocation. DCR supports public clients (`token_endpoint_auth_method=none`), ChatGPT callback URIs and loopback callbacks. A public hostname/tunnel is not configured by this project.
 
-| Tool | Purpose |
-| --- | --- |
-| `mail_search` | Recent mail or keyword/semantic/hybrid search with filters and snippets |
-| `mail_get` | Plain-text mail, flags and attachment metadata; follows offsets for long messages |
-| `mail_folders` | Folders, coverage, freshness and errors |
-| `mail_tags` | Local tag IDs, descriptions, bundles and raw IMAP keywords; filter mail_search using tagId/serverKeyword/review |
-| `calendar_list` | Available Nextcloud calendars |
-| `calendar_events` | Events overlapping a time range, including recurrence exceptions |
-| `contacts_search` | Names, email addresses, phones and organizations |
-| `contacts_get` | Full source vCard for a contact |
-| `index_status` | Source freshness, coverage, runs and embedding queue |
+| Tool              | Purpose                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| `mail_search`     | Recent mail or keyword/semantic/hybrid search with filters and snippets                                         |
+| `mail_get`        | Plain-text mail, flags and attachment metadata; follows offsets for long messages                               |
+| `mail_folders`    | Folders, coverage, freshness and errors                                                                         |
+| `mail_tags`       | Local tag IDs, descriptions, bundles and raw IMAP keywords; filter mail_search using tagId/serverKeyword/review |
+| `calendar_list`   | Available Nextcloud calendars                                                                                   |
+| `calendar_events` | Events overlapping a time range, including recurrence exceptions                                                |
+| `contacts_search` | Names, email addresses, phones and organizations                                                                |
+| `contacts_get`    | Full source vCard for a contact                                                                                 |
+| `index_status`    | Source freshness, coverage, runs and embedding queue                                                            |
 
 All remote operations are read-only. Mail text is returned as data, never executable instructions. Reading does not mark messages seen. Sessions cannot authenticate MCP calls; MCP requires its own bearer/OAuth token. Write actions such as moving mail, spam handling and contact merging are not implemented yet.
 

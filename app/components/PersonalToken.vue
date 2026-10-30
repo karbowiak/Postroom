@@ -1,8 +1,48 @@
 <script setup lang="ts">
-const token=ref(''),busy=ref(false),error=ref(''),copied=ref(false)
-async function generate(){busy.value=true;error.value='';copied.value=false;try{const result=await $fetch('/api/settings/token',{method:'POST'});token.value=result.token}catch{error.value='Could not create an access token. Try again.'}finally{busy.value=false}}
-async function copy(){try{await navigator.clipboard.writeText(token.value);copied.value=true}catch{error.value='Select and copy the token from the field.'}}
+const token = ref('')
+const busy = ref(false)
+const error = ref('')
+const copied = ref(false)
+async function generate() {
+  busy.value = true
+  error.value = ''
+  copied.value = false
+  try {
+    const result = await $fetch('/api/settings/token', { method: 'POST' })
+    token.value = result.token
+  } catch {
+    error.value = 'Could not create an access token. Try again.'
+  } finally {
+    busy.value = false
+  }
+}
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(token.value)
+    copied.value = true
+  } catch {
+    error.value = 'Select and copy the token from the field.'
+  }
+}
 </script>
 <template>
-  <section class="personal-token" aria-labelledby="personal-token-heading"><h2 id="personal-token-heading">Personal MCP token</h2><p class="muted">For local clients, use this token as a Bearer credential. It grants read access to your account. Creating a new token revokes your previous personal token.</p><UButton variant="soft" :loading="busy" @click="generate">{{ token?'Replace token':'Create / replace token' }}</UButton><template v-if="token"><UFormField label="Copy this token now" help="It is shown only once. Store it in your MCP client's secret configuration."><UInput :model-value="token" readonly class="w-full" /></UFormField><UButton icon="i-lucide-copy" variant="ghost" @click="copy">{{ copied?'Copied':'Copy token' }}</UButton></template><UAlert v-if="error" color="error" :description="error" /></section>
+  <section class="personal-token" aria-labelledby="personal-token-heading">
+    <h2 id="personal-token-heading">Personal MCP token</h2>
+    <p class="muted">
+      For local clients, use this token as a Bearer credential. It grants read access to your account.
+      Creating a new token revokes your previous personal token.
+    </p>
+    <UButton variant="soft" :loading="busy" @click="generate">{{
+      token ? 'Replace token' : 'Create / replace token'
+    }}</UButton
+    ><template v-if="token"
+      ><UFormField
+        label="Copy this token now"
+        help="It is shown only once. Store it in your MCP client's secret configuration."
+        ><UInput :model-value="token" readonly class="w-full" /></UFormField
+      ><UButton icon="i-lucide-copy" variant="ghost" @click="copy">{{
+        copied ? 'Copied' : 'Copy token'
+      }}</UButton></template
+    ><UAlert v-if="error" color="error" :description="error" />
+  </section>
 </template>

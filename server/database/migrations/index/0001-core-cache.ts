@@ -1,9 +1,11 @@
-import type {Migration} from '../../migrator'
+import type { Migration } from '../../migrator'
 export default {
-  id:'0001_core_cache',
-  foreignKeysOff:true,
-  legacyVersion:{table:'schema_version',maximum:2},
-  steps:[{sql:`
+  id: '0001_core_cache',
+  foreignKeysOff: true,
+  legacyVersion: { table: 'schema_version', maximum: 2 },
+  steps: [
+    {
+      sql: `
     CREATE TABLE IF NOT EXISTS mailboxes (
       id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
       uid_validity TEXT NOT NULL DEFAULT '', last_uid INTEGER NOT NULL DEFAULT 0,
@@ -61,6 +63,9 @@ export default {
       detail TEXT, error TEXT
     );
     CREATE TABLE IF NOT EXISTS leases (name TEXT PRIMARY KEY, owner TEXT NOT NULL, expires_at INTEGER NOT NULL);
-  `},{monotonicIds:['mailboxes','messages','chunks','jobs','dav_collections','dav_objects']},
-  {sql:'DROP TABLE IF EXISTS schema_version'}],
+  `,
+    },
+    { monotonicIds: ['mailboxes', 'messages', 'chunks', 'jobs', 'dav_collections', 'dav_objects'] },
+    { sql: 'DROP TABLE IF EXISTS schema_version' },
+  ],
 } satisfies Migration

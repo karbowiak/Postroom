@@ -2,12 +2,18 @@ import { defineEventHandler, setHeaders, createError } from 'h3'
 import { requireSession, requireOrigin } from '../lib/auth'
 
 export default defineEventHandler(event => {
-  setHeaders(event, { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' })
-  if (/^\/(api|oauth|mcp|\.well-known)(\/|$)/.test(event.path)) setHeaders(event, { 'Cache-Control': 'no-store' })
-  if (event.path.startsWith('/_nitro')) throw createError({statusCode: 404})
+  setHeaders(event, {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'X-Frame-Options': 'DENY',
+  })
+  if (/^\/(api|oauth|mcp|\.well-known)(\/|$)/.test(event.path)) {
+    setHeaders(event, { 'Cache-Control': 'no-store' })
+  }
+  if (event.path.startsWith('/_nitro')) throw createError({ statusCode: 404 })
   if (!event.path.startsWith('/api/')) return
   // Nuxt Icon's public static collection route contains no account data.
   if (event.method === 'GET' && event.path.startsWith('/api/_nuxt_icon/')) return
-  if (!['GET','HEAD','OPTIONS'].includes(event.method)) requireOrigin(event)
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method)) requireOrigin(event)
   if (!['/api/auth/login', '/api/auth/session'].includes(event.path.split('?')[0]!)) requireSession(event)
 })

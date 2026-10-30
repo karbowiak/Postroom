@@ -1,2 +1,2 @@
 import { session } from '../../lib/auth'
-export default defineEventHandler(event => ({user: session(event)}))
+export default defineEventHandler(event => ({ user: session(event) }))

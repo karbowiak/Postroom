@@ -1,21 +1,26 @@
-import {z} from 'zod'
-import {renderMail,senderAllowed} from '../../../lib/mail-render/cache'
-import {renderDocument} from '../../../lib/mail-render/document'
-import {rateLimit} from '../../../lib/auth'
-import {currentAccount} from '../../../lib/accounts'
-import {safeError} from '../../../lib/db'
+import { z } from 'zod'
+import { renderMail, senderAllowed } from '../../../lib/mail-render/cache'
+import { renderDocument } from '../../../lib/mail-render/document'
+import { rateLimit } from '../../../lib/auth'
+import { currentAccount } from '../../../lib/accounts'
+import { safeError } from '../../../lib/db'
 
-export default defineEventHandler(async event=>{
-  const id=validateInput(z.coerce.number().int().positive(),getRouterParam(event,'id'))
-  const input=validateInput(z.object({external:z.enum(['default','once']).default('default')}).strict(),await readBody(event)||{})
-  const account=currentAccount()!
-  rateLimit(event,`mail-render:${account.id}`,240)
-  try{
-    const mail=await renderMail(id),alwaysAllowed=senderAllowed(mail.senderAddress),allowed=alwaysAllowed||input.external==='once'
-    const output=await renderDocument(mail,allowed)
-    return {...output,senderAddress:mail.senderAddress,alwaysAllowed,externalAllowed:allowed}
-  }catch(error){
-    if((error as any)?.statusCode)throw error
-    throw createError({statusCode:400,message:safeError(error)})
+export default defineEventHandler(async event => {
+  const id = validateInput(z.coerce.number().int().positive(), getRouterParam(event, 'id'))
+  const input = validateInput(
+    z.object({ external: z.enum(['default', 'once']).default('default') }).strict(),
+    (await readBody(event)) || {},
+  )
+  const account = currentAccount()!
+  rateLimit(event, `mail-render:${account.id}`, 240)
+  try {
+    const mail = await renderMail(id)
+    const alwaysAllowed = senderAllowed(mail.senderAddress)
+    const allowed = alwaysAllowed || input.external === 'once'
+    const output = await renderDocument(mail, allowed)
+    return { ...output, senderAddress: mail.senderAddress, alwaysAllowed, externalAllowed: allowed }
+  } catch (error) {
+    if ((error as any)?.statusCode) throw error
+    throw createError({ statusCode: 400, message: safeError(error) })
   }
 })

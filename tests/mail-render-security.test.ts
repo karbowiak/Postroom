@@ -1,111 +1,232 @@
-import {afterAll,describe,expect,it} from 'vitest'
-import {Parser} from 'htmlparser2'
-import {simpleParser} from 'mailparser'
-import {renderDocument,frameCsp} from '../server/lib/mail-render/document'
-import {externalURL,publicAddress} from '../server/lib/mail-render/external'
-import {safeImage} from '../server/lib/mail-render/media'
-import {cacheParsedMail,renderMail,senderAddress,senderAllowed,setSenderAllowed,type RenderMail} from '../server/lib/mail-render/cache'
-import {registerAccount} from '../server/lib/accounts'
-import {withAccount} from '../server/lib/account-context'
-import {db,hash} from '../server/lib/db'
-import {getMail} from '../server/lib/search'
-import {dirname} from 'node:path'
-import {rmSync} from 'node:fs'
-import {databasePath} from '../server/lib/config'
+import { afterAll, describe, expect, it } from 'vitest'
+import { Parser } from 'htmlparser2'
+import { simpleParser } from 'mailparser'
+import { renderDocument, frameCsp } from '../server/lib/mail-render/document'
+import { externalURL, publicAddress } from '../server/lib/mail-render/external'
+import { safeImage } from '../server/lib/mail-render/media'
+import {
+  cacheParsedMail,
+  renderMail,
+  senderAddress,
+  senderAllowed,
+  setSenderAllowed,
+  type RenderMail,
+} from '../server/lib/mail-render/cache'
+import { registerAccount } from '../server/lib/accounts'
+import { withAccount } from '../server/lib/account-context'
+import { db, hash } from '../server/lib/db'
+import { getMail } from '../server/lib/search'
+import { dirname } from 'node:path'
+import { rmSync } from 'node:fs'
+import { databasePath } from '../server/lib/config'
 
-const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==','base64')
-const mail=(html:string):RenderMail=>({html,senderAddress:'news@example.test',inlineImages:{},baseUrl:null})
-function elements(html:string){const tags:{tag:string;attributes:Record<string,string>}[]=[];const parser=new Parser({onopentag:(tag,attributes)=>{tags.push({tag,attributes})}});parser.write(html);parser.end();return tags}
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
+  'base64',
+)
+const mail = (html: string): RenderMail => ({
+  html,
+  senderAddress: 'news@example.test',
+  inlineImages: {},
+  baseUrl: null,
+})
+function elements(html: string) {
+  const tags: { tag: string; attributes: Record<string, string> }[] = []
+  const parser = new Parser({
+    onopentag: (tag, attributes) => {
+      tags.push({ tag, attributes })
+    },
+  })
+  parser.write(html)
+  parser.end()
+  return tags
+}
 
-describe('Isolated HTML document',()=>{
-  it('makes zero remote calls before consent and removes active/browser-loading content',async()=>{
-    const raw=`<html><head><base href="https://cdn.example.test/"><meta http-equiv="refresh" content="0;url=https://evil.example/"><link rel="preload" href="https://evil.example/preload"><style>@import url(https://evil.example/style.css); .hero{background:url(https://evil.example/background.png)} @font-face{font-family:remote;src:url(https://evil.example/font.woff2)}</style></head>
+describe('Isolated HTML document', () => {
+  it('makes zero remote calls before consent and removes active/browser-loading content', async () => {
+    const raw = `<html><head><base href="https://cdn.example.test/"><meta http-equiv="refresh" content="0;url=https://evil.example/"><link rel="preload" href="https://evil.example/preload"><style>@import url(https://evil.example/style.css); .hero{background:url(https://evil.example/background.png)} @font-face{font-family:remote;src:url(https://evil.example/font.woff2)}</style></head>
       <body onload="parent.document.cookie"><script>fetch('https://evil.example/script')</script><svg><foreignObject><img src="https://evil.example/svg"></foreignObject></svg><math><mtext><iframe src="https://evil.example/frame"></iframe></mtext></math>
       <form action="https://evil.example/form"><input type=image src="https://evil.example/input"></form><video poster="https://evil.example/video" autoplay></video><img src="https://evil.example/photo.png" srcset="https://evil.example/srcset 2x" onerror="alert(1)"><div background="https://evil.example/legacy.png">Visible</div><a href="javascript:alert(1)" ping="https://evil.example/ping">Unsafe</a><a href="https://example.test/order">Order</a></body></html>`
-    const result=await renderDocument(mail(raw),false)
+    const result = await renderDocument(mail(raw), false)
     expect(result.externalCount).toBeGreaterThan(0)
-    const parsed=elements(result.document!)
-    expect(parsed.some(item=>['script','form','input','svg','math','iframe','video','object','embed','base'].includes(item.tag))).toBe(false)
-    for(const item of parsed){
-      expect(Object.keys(item.attributes).some(name=>name.startsWith('on')||['srcset','ping','srcdoc'].includes(name))).toBe(false)
-      if(item.tag==='img')expect(item.attributes.src).toMatch(/^data:image\//)
+    const parsed = elements(result.document!)
+    expect(
+      parsed.some(item =>
+        ['script', 'form', 'input', 'svg', 'math', 'iframe', 'video', 'object', 'embed', 'base'].includes(
+          item.tag,
+        ),
+      ),
+    ).toBe(false)
+    for (const item of parsed) {
+      expect(
+        Object.keys(item.attributes).some(
+          name => name.startsWith('on') || ['srcset', 'ping', 'srcdoc'].includes(name),
+        ),
+      ).toBe(false)
+      if (item.tag === 'img') expect(item.attributes.src).toMatch(/^data:image\//)
     }
-    expect(result.document).toContain("script-src &#39;none&#39;")
+    expect(result.document).toContain('script-src &#39;none&#39;')
     expect(frameCsp()).toContain("connect-src 'none'")
     expect(frameCsp()).toContain('img-src data:')
     expect(frameCsp()).not.toMatch(/https?:|\*/)
-    expect(parsed.find(item=>item.tag==='a'&&item.attributes.href==='https://example.test/order')?.attributes).toMatchObject({target:'_blank',rel:'noopener noreferrer'})
+    expect(
+      parsed.find(item => item.tag === 'a' && item.attributes.href === 'https://example.test/order')
+        ?.attributes,
+    ).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
   })
-  it('preserves tables and directs approved external assets to the browser',async()=>{
-    const result=await renderDocument(mail('<table width="600"><tr><td style="padding:20px;color:#222;background-image:url(https://cdn.example.test/bg.png)"><img src="https://cdn.example.test/logo.png"><b>Receipt</b></td></tr></table>'),true)
+  it('preserves tables and directs approved external assets to the browser', async () => {
+    const result = await renderDocument(
+      mail(
+        '<table width="600"><tr><td style="padding:20px;color:#222;background-image:url(https://cdn.example.test/bg.png)"><img src="https://cdn.example.test/logo.png"><b>Receipt</b></td></tr></table>',
+      ),
+      true,
+    )
     expect(result.externalCount).toBe(2)
     expect(result.document).toContain('<table width="600">')
     expect(result.document).toContain('padding:20px;color:#222')
-    const image=elements(result.document!).find(item=>item.tag==='img')!
-    expect(image.attributes).toMatchObject({src:'https://cdn.example.test/logo.png',referrerpolicy:'no-referrer'})
+    const image = elements(result.document!).find(item => item.tag === 'img')!
+    expect(image.attributes).toMatchObject({
+      src: 'https://cdn.example.test/logo.png',
+      referrerpolicy: 'no-referrer',
+    })
     expect(result.document).toContain('https://cdn.example.test/bg.png')
-    for(const directive of ["script-src 'none'","connect-src 'none'","frame-src 'none'","form-action 'none'"])expect(frameCsp(true)).toContain(directive)
+    for (const directive of [
+      "script-src 'none'",
+      "connect-src 'none'",
+      "frame-src 'none'",
+      "form-action 'none'",
+    ]) {
+      expect(frameCsp(true)).toContain(directive)
+    }
     expect(frameCsp(true)).toContain('img-src data: https: http:')
   })
-  it('handles stylesheets, escaped CSS URLs, and relative paths through consent',async()=>{
-    const source=mail('<base href="https://cdn.example.test/mail/"><link rel="stylesheet" href="./mail.css"><style>@import "./extra.css"; .hero{background:u\\72l("./escaped.png")}</style><div class="hero logo">Hello</div>')
-    const blocked=await renderDocument(source,false)
+  it('handles stylesheets, escaped CSS URLs, and relative paths through consent', async () => {
+    const source = mail(
+      '<base href="https://cdn.example.test/mail/"><link rel="stylesheet" href="./mail.css"><style>@import "./extra.css"; .hero{background:u\\72l("./escaped.png")}</style><div class="hero logo">Hello</div>',
+    )
+    const blocked = await renderDocument(source, false)
     expect(blocked.externalCount).toBe(3)
-    expect(elements(blocked.document!).filter(item=>item.tag==='link').every(item=>!item.attributes.href)).toBe(true)
+    expect(
+      elements(blocked.document!)
+        .filter(item => item.tag === 'link')
+        .every(item => !item.attributes.href),
+    ).toBe(true)
     expect(blocked.document).not.toContain('@import')
     expect(blocked.document).not.toContain('https://cdn.example.test')
-    const allowed=await renderDocument(source,true)
-    expect(elements(allowed.document!).find(item=>item.tag==='link')?.attributes.href).toBe('https://cdn.example.test/mail/mail.css')
+    const allowed = await renderDocument(source, true)
+    expect(elements(allowed.document!).find(item => item.tag === 'link')?.attributes.href).toBe(
+      'https://cdn.example.test/mail/mail.css',
+    )
     expect(allowed.document).toContain('https://cdn.example.test/mail/escaped.png')
     expect(allowed.document).toContain('https://cdn.example.test/mail/extra.css')
   })
-  it('does not confuse markers for the first and tenth inline resources',async()=>{
-    const result=await renderDocument(mail(Array.from({length:12},(_,index)=>`<img src="data:image/png;base64,${png.toString('base64')+' '.repeat(index)}">`).join('')),false)
-    const images=elements(result.document!).filter(item=>item.tag==='img')
+  it('does not confuse markers for the first and tenth inline resources', async () => {
+    const result = await renderDocument(
+      mail(
+        Array.from(
+          { length: 12 },
+          (_, index) => `<img src="data:image/png;base64,${png.toString('base64') + ' '.repeat(index)}">`,
+        ).join(''),
+      ),
+      false,
+    )
+    const images = elements(result.document!).filter(item => item.tag === 'img')
     expect(images).toHaveLength(12)
-    for(const image of images)expect(image.attributes.src).toBe(`data:image/png;base64,${png.toString('base64')}`)
+    for (const image of images) {
+      expect(image.attributes.src).toBe(`data:image/png;base64,${png.toString('base64')}`)
+    }
   })
-  it('rejects SVG/HTML pretending to be images and safely handles inherited CID keys',async()=>{
+  it('rejects SVG/HTML pretending to be images and safely handles inherited CID keys', async () => {
     await expect(safeImage(Buffer.from('<svg><script>alert(1)</script></svg>'))).rejects.toThrow('raster')
-    const result=await renderDocument(mail('<img src="cid:toString"><img src="data:image/svg+xml;base64,PHN2Zy8+"><img src="data:image/png;base64,PGh0bWw+Tm90IGFuIGltYWdlPC9odG1sPg==">'),true)
+    const result = await renderDocument(
+      mail(
+        '<img src="cid:toString"><img src="data:image/svg+xml;base64,PHN2Zy8+"><img src="data:image/png;base64,PGh0bWw+Tm90IGFuIGltYWdlPC9odG1sPg==">',
+      ),
+      true,
+    )
     expect(result.failed).toBe(2)
     expect(result.document).not.toContain('function')
     expect(result.document).not.toContain('image/svg+xml')
   })
 })
 
-describe('External content network boundary',()=>{
-  it('rejects loopback, LAN, metadata, mapped, multicast and non-web destinations',()=>{
-    for(const value of ['http://127.0.0.1/x','http://2130706433/x','http://169.254.169.254/latest/meta-data','http://10.0.0.1/x','http://192.168.1.2/x','http://100.64.0.1/x','http://[::1]/x','http://[::ffff:127.0.0.1]/x','file:///etc/passwd','https://user:pass@example.test/x','https://example.test:8443/x'])expect(()=>externalURL(value),value).toThrow()
+describe('External content network boundary', () => {
+  it('rejects loopback, LAN, metadata, mapped, multicast and non-web destinations', () => {
+    for (const value of [
+      'http://127.0.0.1/x',
+      'http://2130706433/x',
+      'http://169.254.169.254/latest/meta-data',
+      'http://10.0.0.1/x',
+      'http://192.168.1.2/x',
+      'http://100.64.0.1/x',
+      'http://[::1]/x',
+      'http://[::ffff:127.0.0.1]/x',
+      'file:///etc/passwd',
+      'https://user:pass@example.test/x',
+      'https://example.test:8443/x',
+    ]) {
+      expect(() => externalURL(value), value).toThrow()
+    }
     expect(publicAddress('224.0.0.1')).toBe(false)
     expect(publicAddress('93.184.215.14')).toBe(true)
   })
 })
 
-describe('MIME cache and per-user sender permission',()=>{
-  const alice=registerAccount({host:'127.0.0.1',port:1,user:'render-alice@example.test',password:''})
-  const bob=registerAccount({host:'127.0.0.1',port:1,user:'render-bob@example.test',password:''})
-  afterAll(()=>{for(const account of [alice,bob])withAccount(account.id,()=>db().close());rmSync(dirname(databasePath),{recursive:true,force:true})})
-  it('caches HTML and safe CID images without replacing plain text or trusting display names',async()=>{
-    await withAccount(alice.id,async()=>{
-      const mailbox=Number(db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run().lastInsertRowid)
-      const id=Number(db().prepare("INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,'Subject','now','Original text',?,'now')").run(mailbox,hash('Original text')).lastInsertRowid)
-      const parsed=await simpleParser(`From: "news@trusted.test" <ActualSender@EXAMPLE.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=x\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>HTML</b><img src="cid:logo">\r\n--x\r\nContent-Type: image/png\r\nContent-ID: <logo>\r\nContent-Transfer-Encoding: base64\r\n\r\n${png.toString('base64')}\r\n--x--`,{skipImageLinks:true,skipTextToHtml:true})
-      await cacheParsedMail(id,parsed)
-      const cached=await renderMail(id)
+describe('MIME cache and per-user sender permission', () => {
+  const alice = registerAccount({
+    host: '127.0.0.1',
+    port: 1,
+    user: 'render-alice@example.test',
+    password: '',
+  })
+  const bob = registerAccount({ host: '127.0.0.1', port: 1, user: 'render-bob@example.test', password: '' })
+  afterAll(() => {
+    for (const account of [alice, bob]) withAccount(account.id, () => db().close())
+    rmSync(dirname(databasePath), { recursive: true, force: true })
+  })
+  it('caches HTML and safe CID images without replacing plain text or trusting display names', async () => {
+    await withAccount(alice.id, async () => {
+      const mailbox = Number(
+        db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run().lastInsertRowid,
+      )
+      const id = Number(
+        db()
+          .prepare(
+            "INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,'Subject','now','Original text',?,'now')",
+          )
+          .run(mailbox, hash('Original text')).lastInsertRowid,
+      )
+      const parsed = await simpleParser(
+        `From: "news@trusted.test" <ActualSender@EXAMPLE.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=x\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>HTML</b><img src="cid:logo">\r\n--x\r\nContent-Type: image/png\r\nContent-ID: <logo>\r\nContent-Transfer-Encoding: base64\r\n\r\n${png.toString('base64')}\r\n--x--`,
+        { skipImageLinks: true, skipTextToHtml: true },
+      )
+      await cacheParsedMail(id, parsed)
+      const cached = await renderMail(id)
       expect(cached.senderAddress).toBe('ActualSender@example.test')
       expect(cached.inlineImages.logo).toMatch(/^data:image\/png/)
       expect(cached.html).toContain('<b>HTML</b>')
       expect(getMail(id).text).toBe('Original text')
       expect((getMail(id) as any).html).toBeUndefined()
-      const rendered=await renderDocument(cached,false)
+      const rendered = await renderDocument(cached, false)
       expect(rendered.document).toContain(cached.inlineImages.logo)
     })
   })
-  it('stores permission for one exact sender in one user index only, with revocation',()=>{
-    withAccount(alice.id,()=>{setSenderAllowed('ActualSender@example.test',true);expect(senderAllowed('ActualSender@example.test')).toBe(true);expect(senderAllowed('Other@example.test')).toBe(false);expect(senderAllowed('actualsender@example.test')).toBe(false)})
-    withAccount(bob.id,()=>expect(senderAllowed('ActualSender@example.test')).toBe(false))
-    withAccount(alice.id,()=>{setSenderAllowed('ActualSender@example.test',false);expect(senderAllowed('ActualSender@example.test')).toBe(false)})
-    expect(senderAddress({from:{value:[{address:'a@example.test'},{address:'b@example.test'}]}} as any)).toBeNull()
+  it('stores permission for one exact sender in one user index only, with revocation', () => {
+    withAccount(alice.id, () => {
+      setSenderAllowed('ActualSender@example.test', true)
+      expect(senderAllowed('ActualSender@example.test')).toBe(true)
+      expect(senderAllowed('Other@example.test')).toBe(false)
+      expect(senderAllowed('actualsender@example.test')).toBe(false)
+    })
+    withAccount(bob.id, () => expect(senderAllowed('ActualSender@example.test')).toBe(false))
+    withAccount(alice.id, () => {
+      setSenderAllowed('ActualSender@example.test', false)
+      expect(senderAllowed('ActualSender@example.test')).toBe(false)
+    })
+    expect(
+      senderAddress({
+        from: { value: [{ address: 'a@example.test' }, { address: 'b@example.test' }] },
+      } as any),
+    ).toBeNull()
   })
 })

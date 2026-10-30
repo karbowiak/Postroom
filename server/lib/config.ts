@@ -18,7 +18,16 @@ const schema = z.object({
 })
 export const config = schema.parse(process.env)
 export const publicUrl = config.PUBLIC_URL.replace(/\/$/, '')
-const origin=new URL(publicUrl)
-if(origin.origin!==publicUrl||origin.username||origin.password||!(origin.protocol==='https:'||(origin.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(origin.hostname))))
+const origin = new URL(publicUrl)
+if (
+  origin.origin !== publicUrl ||
+  origin.username ||
+  origin.password ||
+  !(
+    origin.protocol === 'https:' ||
+    (origin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))
+  )
+) {
   throw new Error('PUBLIC_URL must be an HTTPS origin, or an HTTP loopback origin for local development.')
+}
 export const databasePath = resolve(config.DATABASE_PATH)

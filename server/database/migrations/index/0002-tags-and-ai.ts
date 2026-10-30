@@ -1,5 +1,9 @@
-import type {Migration} from '../../migrator'
-export default {id:'0002_tags_and_ai',steps:[{sql:`
+import type { Migration } from '../../migrator'
+export default {
+  id: '0002_tags_and_ai',
+  steps: [
+    {
+      sql: `
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS mail_tags (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
@@ -37,4 +41,7 @@ export default {id:'0002_tags_and_ai',steps:[{sql:`
     INSERT OR IGNORE INTO app_settings VALUES('tagging.seeded','true',unixepoch()*1000);
     INSERT OR IGNORE INTO app_settings VALUES('ai.classification','{"enabled":true,"engine":"decision","baseUrl":"http://127.0.0.1:11434","model":"postroom-d3:4k","autoApply":false,"threshold":0.9,"maxCharacters":6000}',unixepoch()*1000);
     INSERT OR IGNORE INTO app_settings VALUES('ai.embeddings','{"enabled":true,"baseUrl":"http://127.0.0.1:11434","model":"postroom-embedding:4k","dimensions":1024,"batchSize":16,"queryPrefix":"Instruct: Given a search query, retrieve relevant emails.\\nQuery: ","passagePrefix":""}',unixepoch()*1000);
-  `}]} satisfies Migration
+  `,
+    },
+  ],
+} satisfies Migration

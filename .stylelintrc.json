@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json.schemastore.org/stylelintrc",
+  "extends": ["stylelint-config-standard", "stylelint-config-standard-vue", "stylelint-config-recess-order"],
+  "ignoreFiles": [".nuxt/**", ".output/**", "node_modules/**", "coverage/**"],
+  "rules": {
+    "import-notation": "string",
+    "at-rule-no-unknown": [
+      true,
+      {
+        "ignoreAtRules": [
+          "theme",
+          "apply",
+          "source",
+          "utility",
+          "variant",
+          "custom-variant",
+          "plugin",
+          "reference"
+        ]
+      }
+    ],
+    "at-rule-no-deprecated": [true, { "ignoreAtRules": ["apply"] }],
+    "no-descending-specificity": null,
+    "selector-class-pattern": ["^[a-z][a-z0-9]*(-[a-z0-9]+)*$", { "message": "Use kebab-case class names" }],
+    "keyframes-name-pattern": [
+      "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      { "message": "Use kebab-case keyframe names" }
+    ],
+    "value-keyword-case": ["lower", { "camelCaseSvgKeywords": true }]
+  }
+}

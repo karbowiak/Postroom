@@ -1,7 +1,14 @@
-import { defineNitroPlugin,useEvent } from 'nitropack/runtime'
+import { defineNitroPlugin, useEvent } from 'nitropack/runtime'
 import { setRequestAccountResolver } from '../lib/account-context'
 import { authDb } from '../lib/accounts'
-export default defineNitroPlugin(()=>{
+export default defineNitroPlugin(() => {
   authDb()
-  setRequestAccountResolver(()=>{try{const event=useEvent();return {accountId:event.context.accountId as string|undefined}}catch{return undefined}})
+  setRequestAccountResolver(() => {
+    try {
+      const event = useEvent()
+      return { accountId: event.context.accountId as string | undefined }
+    } catch {
+      return undefined
+    }
+  })
 })
