@@ -1,0 +1,68 @@
+// @vitest-environment happy-dom
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
+import {mount,flushPromises,type VueWrapper} from '@vue/test-utils'
+import {defineComponent,h,ref,nextTick} from 'vue'
+import ArchiveSearch from '../app/components/ArchiveSearch.vue'
+
+// Keep the library-owned dialog/select primitives simple while exercising the real search component.
+const Modal=defineComponent({props:{open:Boolean},emits:['update:open'],setup(p,{slots,emit}) {return()=>h('div',[
+  h('div',{onClick:()=>emit('update:open',!p.open)},slots.default?.()),
+  p.open?h('section',{role:'dialog'},slots.content?.()):null,
+])}})
+const Input=defineComponent({inheritAttrs:false,props:['modelValue'],emits:['update:modelValue'],setup(p,{attrs,emit,expose}) {
+  const inputRef=ref<HTMLInputElement>();expose({inputRef})
+  return()=>h('input',{...attrs,ref:inputRef,value:p.modelValue,onInput:(e:Event)=>emit('update:modelValue',(e.target as HTMLInputElement).value)})
+}})
+const Tabs=defineComponent({props:['modelValue','items'],emits:['update:modelValue'],setup(p,{emit}) {return()=>h('div',{role:'tablist'},p.items.map((item:any)=>h('button',{role:'tab','aria-selected':p.modelValue===item.value,onClick:()=>emit('update:modelValue',item.value)},item.label)))}})
+const Select=defineComponent({props:['modelValue','items'],emits:['update:modelValue'],setup(p,{emit}) {return()=>h('select',{value:p.modelValue,onChange:(e:Event)=>emit('update:modelValue',(e.target as HTMLSelectElement).value)},p.items.map((item:any)=>h('option',{value:item.value},item.label)))}})
+const Slot=defineComponent({setup(_,{slots}) {return()=>h('span',slots.default?.())}})
+let wrapper:VueWrapper<any>
+const fetchMock=vi.fn()
+beforeEach(()=>{vi.useFakeTimers();vi.stubGlobal('$fetch',fetchMock);fetchMock.mockReset();document.body.innerHTML=''})
+afterEach(()=>{wrapper?.unmount();vi.unstubAllGlobals();vi.useRealTimers()})
+function create() {wrapper=mount(ArchiveSearch,{props:{view:'mail'},attachTo:document.body,global:{stubs:{UModal:Modal,UInput:Input,UTabs:Tabs,USelect:Select,UKbd:Slot,UIcon:true,USkeleton:true,UButton:{template:'<button><slot /></button>'}}}});return wrapper}
+async function hotkey(mac=true) {
+  const event=new KeyboardEvent('keydown',{key:'k',metaKey:mac,ctrlKey:!mac,cancelable:true,bubbles:true})
+  window.dispatchEvent(event);await nextTick();await nextTick();return event
+}
+const mailRows=[{id:11,subject:'First invoice',sender:'Alex <alex@example.test>',folder:'INBOX'},{id:22,subject:'Second invoice',sender:'Taylor <taylor@example.test>',folder:'Archive'}]
+function response(url:string) {return url==='/api/mail'?{total:2,messages:mailRows,warnings:[]}:url==='/api/contacts'?{total:0,contacts:[]}:{total:0,events:[],warnings:[]}}
+
+describe('Spotlight search behavior',()=>{
+  it('opens from both platform shortcuts, focuses the input, and closes from the shortcut',async()=>{
+    create()
+    expect((await hotkey()).defaultPrevented).toBe(true)
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('input').element)
+    await hotkey(false)
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('debounces local searches and opens the keyboard-selected mail',async()=>{
+    fetchMock.mockImplementation((url:string)=>Promise.resolve(response(url)))
+    create();await hotkey()
+    await wrapper.get('input').setValue('invoice')
+    await vi.advanceTimersByTimeAsync(219)
+    expect(fetchMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1);await flushPromises()
+    expect(fetchMock.mock.calls.map(call=>call[0])).toEqual(['/api/mail','/api/contacts','/api/calendar'])
+    expect(wrapper.findAll('[role=option]')).toHaveLength(2)
+    await wrapper.get('input').trigger('keydown',{key:'ArrowDown'})
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('navigate')?.[0]).toEqual([{view:'mail',id:22,folder:'Archive'}])
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  })
+  it('discards late responses after the query changes',async()=>{
+    let resolveOld!:(value:any)=>void
+    fetchMock.mockImplementation((_url:string,options:any)=> options.query.query==='old'?new Promise(resolve=>{resolveOld=resolve}):Promise.resolve({total:1,messages:[{...mailRows[0],subject:'New result'}],warnings:[]}))
+    create();await hotkey()
+    await wrapper.findAll('[role=tab]')[1]!.trigger('click')
+    await wrapper.get('input').setValue('old');await vi.advanceTimersByTimeAsync(220)
+    const oldSignal=fetchMock.mock.calls[0]![1].signal as AbortSignal
+    await wrapper.get('input').setValue('new');await vi.advanceTimersByTimeAsync(220);await flushPromises()
+    expect(oldSignal.aborted).toBe(true)
+    resolveOld({total:1,messages:[{...mailRows[0],subject:'Old result'}],warnings:[]});await flushPromises()
+    expect(wrapper.text()).toContain('New result')
+    expect(wrapper.text()).not.toContain('Old result')
+  })
+})

@@ -1,0 +1,46 @@
+<script setup lang="ts">
+import {ref,onMounted,onBeforeUnmount} from 'vue'
+const props=defineProps<{messageId:number;text:string}>()
+type RenderResult={document:string|null;externalCount:number;failed:number;senderAddress:string|null;alwaysAllowed:boolean;externalAllowed:boolean}
+const rendered=ref<RenderResult|null>(null),pending=ref(true),busy=ref(false),error=ref(''),textView=ref(false)
+let stopped=false,generation=0,controller:AbortController|undefined
+async function load(external:'default'|'once'='default'){
+  const current=++generation
+  error.value='';controller?.abort();controller=new AbortController()
+  try{const result=await $fetch<RenderResult>(`/api/mail/${props.messageId}/render`,{method:'POST',body:{external},signal:controller.signal,timeout:25_000,retry:0});if(!stopped&&current===generation)rendered.value=result}
+  catch(e:any){if(!stopped&&current===generation&&e.name!=='AbortError')error.value=e.data?.message||(rendered.value?.document?'Could not update the email content. Try again.':'HTML could not be loaded. You can read the text version below.')}
+  finally{if(!stopped&&current===generation)pending.value=false}
+}
+async function allowOnce(){busy.value=true;try{await load('once')}finally{busy.value=false}}
+async function senderPolicy(allow:boolean){
+  busy.value=true;error.value=''
+  try{
+    const result=await $fetch<{senderAddress:string;alwaysAllowed:boolean}>(`/api/mail/${props.messageId}/sender-policy`,{method:'PUT',body:{allow},timeout:10_000,retry:0})
+    if(stopped)return
+    if(rendered.value)rendered.value={...rendered.value,...result}
+    if(!allow||!rendered.value?.externalAllowed)await load()
+  }catch(e:any){error.value=e.data?.message||'Could not save the sender preference.'}
+  finally{busy.value=false}
+}
+onMounted(()=>void load())
+onBeforeUnmount(()=>{stopped=true;controller?.abort()})
+</script>
+<template>
+  <section class="safe-mail-view" aria-label="Email content" :aria-busy="pending||busy">
+    <Teleport v-if="rendered?.document" :to="`#mail-privacy-${messageId}`" defer><div class="mail-render-controls">
+      <div v-if="rendered.externalCount&&!rendered.externalAllowed" class="mail-privacy-notice" role="status">
+        <UIcon name="i-lucide-shield" /><span>External content blocked</span>
+        <div class="mail-privacy-actions"><UButton variant="soft" color="neutral" size="xs" :loading="busy" :disabled="busy" @click="allowOnce">Allow once</UButton><UButton variant="soft" size="xs" :disabled="!rendered.senderAddress||busy" :title="rendered.senderAddress?`Always allow for ${rendered.senderAddress}`:'One sender address is required'" @click="senderPolicy(!rendered.alwaysAllowed)">{{ rendered.alwaysAllowed?'Block sender':'Always allow' }}</UButton></div>
+      </div>
+      <div v-else-if="rendered.externalCount" class="mail-privacy-summary"><UIcon name="i-lucide-shield-check" /><span>{{ rendered.alwaysAllowed?`External content allowed for ${rendered.senderAddress}`:'External content allowed for this message' }}</span><UButton v-if="rendered.alwaysAllowed" variant="ghost" color="neutral" size="xs" :loading="busy" @click="senderPolicy(false)">Block sender</UButton><UButton v-else variant="ghost" color="neutral" size="xs" :disabled="!rendered.senderAddress||busy" @click="senderPolicy(true)">Always allow this sender</UButton></div>
+      <p v-if="rendered.failed" class="mail-render-note" role="status">{{ rendered.failed }} {{ rendered.failed===1?'resource was':'resources were' }} omitted from the safe view.</p>
+      <button class="mail-text-view-toggle" :aria-pressed="textView" @click="textView=!textView">{{ textView?'Show formatted email':'Show text version' }}</button>
+    </div></Teleport>
+    <div v-if="pending" class="mail-html-loading" role="status"><UIcon name="i-lucide-loader-circle" class="animate-spin" />Preparing email…</div>
+    <UAlert v-if="error" color="warning" :description="error" class="mail-render-error"><template #actions><UButton variant="soft" color="neutral" @click="load()">Retry</UButton></template></UAlert>
+    <!-- Neither scripts nor same-origin privileges are granted. Only CSP resource
+         permissions change after consent; HTML/styles never enter Postroom's DOM. -->
+    <iframe v-if="rendered?.document&&!textView" :srcdoc="rendered.document" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless title="Formatted email" class="mail-html-frame" />
+    <MailMessageBody v-else-if="!pending" :text="text" />
+  </section>
+</template>

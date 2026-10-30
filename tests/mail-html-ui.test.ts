@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+import {afterEach,describe,expect,it,vi} from 'vitest'
+import {mount,flushPromises,type VueWrapper} from '@vue/test-utils'
+import {defineComponent,h} from 'vue'
+import MailHtmlView from '../app/components/MailHtmlView.vue'
+import MailMessageHeader from '../app/components/MailMessageHeader.vue'
+
+const Button=defineComponent({props:['loading','disabled'],setup(props,{attrs,slots}){return()=>h('button',{...attrs,disabled:props.disabled||props.loading,'aria-busy':!!props.loading},slots.default?.())}})
+const Alert=defineComponent({props:['description'],setup(props,{slots}){return()=>h('div',{role:'alert'},[props.description,slots.actions?.()])}})
+const TextBody=defineComponent({props:['text'],setup(props){return()=>h('pre',props.text)}})
+const message={id:17,sender:'News <news@example.test>',recipients:'Reader <reader@example.test>',subject:'Newsletter',date:'2026-10-30T12:00:00Z',folder:'INBOX'}
+const result=(allowed=false,always=false)=>({document:`<html><body>${allowed?'approved':'blocked'}</body></html>`,externalCount:2,failed:0,senderAddress:'news@example.test',externalAllowed:allowed,alwaysAllowed:always})
+let wrapper:VueWrapper<any>|undefined
+function reader(){
+  const Host=defineComponent({setup(){return()=>h('article',[h(MailMessageHeader,{message}),h(MailHtmlView,{messageId:17,text:'Text fallback'})])}})
+  wrapper=mount(Host,{attachTo:document.body,global:{stubs:{UIcon:true,UButton:Button,UAlert:Alert,MailMessageBody:TextBody}}})
+  return wrapper
+}
+function button(label:string){const found=[...document.querySelectorAll('button')].find(item=>item.textContent===label);expect(found,`Button ${label}`).toBeTruthy();return found!}
+async function click(label:string){button(label).click();await flushPromises()}
+afterEach(()=>{wrapper?.unmount();wrapper=undefined;document.body.innerHTML='';vi.unstubAllGlobals()})
+
+describe('HTML mail consent and browser isolation',()=>{
+  it('places consent under the timestamp and grants no script or same-origin privilege',async()=>{
+    const fetcher=vi.fn().mockResolvedValue(result());vi.stubGlobal('$fetch',fetcher)
+    reader();await flushPromises()
+    const aside=document.querySelector('.reader-header-aside')!
+    expect(aside.firstElementChild?.querySelector('time')).toBeTruthy()
+    expect(aside.querySelector('.reader-privacy-slot .mail-privacy-notice')?.textContent).toContain('External content blocked')
+    expect(document.querySelector('.safe-mail-view .mail-privacy-notice')).toBeNull()
+    const frame=wrapper!.get('iframe')
+    expect(frame.attributes('sandbox').split(' ')).toEqual(['allow-popups','allow-popups-to-escape-sandbox'])
+    expect(frame.attributes('referrerpolicy')).toBe('no-referrer')
+    expect(frame.attributes()).toHaveProperty('credentialless')
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/mail/17/render',expect.objectContaining({method:'POST',body:{external:'default'},timeout:25_000,retry:0}))
+  })
+  it('allows once without saving a sender grant, and blocks again on reopening',async()=>{
+    const fetcher=vi.fn(async(_path,options)=>result(options.body.external==='once'));vi.stubGlobal('$fetch',fetcher)
+    reader();await flushPromises();await click('Allow once')
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    expect(fetcher.mock.calls.every(call=>call[1].method==='POST')).toBe(true)
+    expect(document.querySelector('.safe-mail-view')?.getAttribute('aria-busy')).toBe('false')
+    wrapper!.unmount();wrapper=undefined
+    reader();await flushPromises()
+    expect(fetcher.mock.calls.at(-1)?.[1].body).toEqual({external:'default'})
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
+    await click('Show text version')
+    expect(wrapper!.find('iframe').exists()).toBe(false)
+    expect(wrapper!.get('pre').text()).toBe('Text fallback')
+  })
+  it('saves and revokes the exact sender preference, including after allowing once',async()=>{
+    let always=false
+    const fetcher=vi.fn(async(path,options)=>{
+      if(path.endsWith('/sender-policy')){always=options.body.allow;return {senderAddress:'news@example.test',alwaysAllowed:always}}
+      return result(always||options.body.external==='once',always)
+    });vi.stubGlobal('$fetch',fetcher)
+    reader();await flushPromises();await click('Allow once');await click('Always allow this sender')
+    expect(fetcher).toHaveBeenLastCalledWith('/api/mail/17/sender-policy',expect.objectContaining({method:'PUT',body:{allow:true},timeout:10_000,retry:0}))
+    wrapper!.unmount();wrapper=undefined;reader();await flushPromises()
+    expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain('news@example.test')
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    await click('Block sender')
+    expect(always).toBe(false)
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
+    expect(button('Allow once').disabled).toBe(false)
+  })
+  it('clears a failed Allow once spinner, preserves the blocked document and permits retry',async()=>{
+    const fetcher=vi.fn().mockResolvedValueOnce(result()).mockRejectedValueOnce(new Error('Timeout')).mockResolvedValueOnce(result(true));vi.stubGlobal('$fetch',fetcher)
+    reader();await flushPromises();await click('Allow once')
+    expect(wrapper!.get('[role=alert]').text()).toContain('Try again')
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
+    expect(button('Allow once').disabled).toBe(false)
+    await click('Allow once')
+    expect(wrapper!.find('[role=alert]').exists()).toBe(false)
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+  })
+})

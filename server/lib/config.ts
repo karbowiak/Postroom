@@ -1,0 +1,24 @@
+import 'dotenv/config'
+import { resolve } from 'node:path'
+import { z } from 'zod'
+
+const schema = z.object({
+  PUBLIC_URL: z.url().default('http://localhost:3010'),
+  DATABASE_PATH: z.string().default('.data/imapmcp.sqlite'),
+  IMAP_HOST: z.string().default(''),
+  IMAP_PORT: z.coerce.number().int().default(993),
+  IMAP_USER: z.string().default(''),
+  IMAP_PASSWORD: z.string().default(''),
+  NEXTCLOUD_URL: z.string().default(''),
+  NEXTCLOUD_USER: z.string().default(''),
+  NEXTCLOUD_PASSWORD: z.string().default(''),
+  SYNC_ON_START: z.string().default('true'),
+  MCP_API_TOKEN: z.string().default(''),
+  TRUST_PROXY: z.string().default('false'),
+})
+export const config = schema.parse(process.env)
+export const publicUrl = config.PUBLIC_URL.replace(/\/$/, '')
+const origin=new URL(publicUrl)
+if(origin.origin!==publicUrl||origin.username||origin.password||!(origin.protocol==='https:'||(origin.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(origin.hostname))))
+  throw new Error('PUBLIC_URL must be an HTTPS origin, or an HTTP loopback origin for local development.')
+export const databasePath = resolve(config.DATABASE_PATH)
