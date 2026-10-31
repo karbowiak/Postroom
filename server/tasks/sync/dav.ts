@@ -2,8 +2,8 @@ import { forTaskAccounts } from '../../lib/accounts'
 import { defineTask } from 'nitropack/runtime'
 import { syncDav } from '../../lib/dav'
 export default defineTask({
-  meta: { name: 'sync:dav', description: 'Index Nextcloud calendars and address books' },
+  meta: { name: 'sync:dav', description: 'Index groupware when each account’s sync interval is due' },
   async run() {
-    return { result: await forTaskAccounts(syncDav) }
+    return { result: await forTaskAccounts(() => syncDav({ scheduled: true })) }
   },
 })

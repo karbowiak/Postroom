@@ -1,5 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
+const { data: defaults } = await useFetch('/api/auth/options')
+const server = ref(defaults.value?.server || '')
 const email = ref('')
 const password = ref('')
 const remember = ref(false)
@@ -11,7 +13,7 @@ async function login() {
   try {
     await $fetch('/api/auth/login', {
       method: 'POST',
-      body: { email: email.value, password: password.value, remember: remember.value },
+      body: { server: server.value, email: email.value, password: password.value, remember: remember.value },
     })
     password.value = ''
     await refreshNuxtData('auth-session')
@@ -33,6 +35,20 @@ async function login() {
       <div class="brand"><UIcon name="i-lucide-mail" /> Postroom</div>
       <h1>Welcome back.</h1>
       <p class="muted">Sign in with your mail account.</p>
+      <UFormField
+        label="Mail server"
+        name="server"
+        help="IMAP hostname, optionally with a port. Use imap:// for STARTTLS."
+        ><UInput
+          v-model="server"
+          placeholder="mail.example.com"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          size="xl"
+          class="w-full"
+          required
+      /></UFormField>
       <UFormField label="Email" name="email"
         ><UInput
           v-model="email"

@@ -3,10 +3,13 @@ import { computed, ref, watch } from 'vue'
 import { mailSender, mailHeaderDate } from '~/utils/mail-presentation'
 import { personHue, personInitials } from '~/utils/people'
 const props = defineProps<{ message: any }>()
-const emit = defineEmits<{ removeTag: [id: number] }>()
+const emit = defineEmits<{ review: [id: number, action: 'accept' | 'reject' | 'remove'] }>()
 const expanded = ref(false)
 const sender = computed(() => mailSender(props.message.sender))
-const acceptedTags = computed(() => (props.message.tags || []).filter((tag: any) => tag.state === 'accepted'))
+type MessageTag = { id: number; name: string; color: string; state: string; score: number; reason: string }
+const tags = computed<MessageTag[]>(() => props.message.tags || [])
+const acceptedTags = computed(() => tags.value.filter(tag => tag.state === 'accepted'))
+const suggestedTags = computed(() => tags.value.filter(tag => tag.state === 'suggested'))
 watch(
   () => props.message.id,
   () => {
@@ -22,7 +25,10 @@ watch(
       }}</span>
       <div class="reader-message-info">
         <div class="reader-sender-line">
-          <strong :title="sender.email">{{ sender.name }}</strong>
+          <strong :title="sender.email">{{ sender.name }}</strong
+          ><span v-if="sender.email && sender.email !== sender.name" class="reader-sender-email">{{
+            sender.email
+          }}</span>
         </div>
         <h1>{{ message.subject || '(No subject)' }}</h1>
         <button
@@ -38,7 +44,7 @@ watch(
       <div class="reader-header-aside">
         <div class="reader-header-topline">
           <div
-            v-if="acceptedTags.length || message.serverKeywords?.length"
+            v-if="acceptedTags.length || suggestedTags.length || message.serverKeywords?.length"
             class="reader-header-tags"
             aria-label="Message labels"
           >
@@ -52,7 +58,29 @@ watch(
                 type="button"
                 class="reader-tag-remove"
                 :aria-label="`Remove ${tag.name}`"
-                @click="emit('removeTag', tag.id)"
+                @click="emit('review', tag.id, 'remove')"
+              >
+                <UIcon name="i-lucide-x" /></button
+            ></span>
+            <span
+              v-for="tag in suggestedTags"
+              :key="tag.id"
+              :class="['mail-tag', 'reader-tag', 'reader-suggestion', `tag-${tag.color}`]"
+              :title="`Suggested · model score ${Math.round(tag.score * 100)}%${tag.reason ? `\n${tag.reason}` : ''}`"
+              ><UIcon name="i-lucide-sparkles" class="reader-suggestion-icon" /><span>{{ tag.name }}</span
+              ><span class="reader-suggestion-score">{{ Math.round(tag.score * 100) }}%</span
+              ><button
+                type="button"
+                class="reader-tag-remove"
+                :aria-label="`Accept suggested tag ${tag.name}`"
+                @click="emit('review', tag.id, 'accept')"
+              >
+                <UIcon name="i-lucide-check" /></button
+              ><button
+                type="button"
+                class="reader-tag-remove"
+                :aria-label="`Dismiss suggested tag ${tag.name}`"
+                @click="emit('review', tag.id, 'reject')"
               >
                 <UIcon name="i-lucide-x" /></button
             ></span>

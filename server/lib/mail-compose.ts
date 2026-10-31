@@ -8,6 +8,8 @@ import { db, withLease, safeError } from './db'
 import { credentials, currentAccount, getAccount } from './accounts'
 import { withAccount } from './account-context'
 import { mailPreferences, mailFolder } from './mail-preferences'
+import { smtpCredentials } from './connections'
+import { resolvedServerAddresses } from './outbound-servers'
 import { imapClient, syncMailbox } from './mail'
 import { folderLease, mailLocation, verifyMailbox } from './mail-actions'
 import { mailSource } from './mail-source'
@@ -362,16 +364,16 @@ export async function syncDraft(id: string) {
     }
   })
 }
-export function smtpTransport() {
-  const mail = credentials().mail
-  const port = mailPreferences().smtpPort
+export async function smtpTransport() {
+  const smtp = smtpCredentials()
+  const [address] = await resolvedServerAddresses(smtp.host)
   return nodemailer.createTransport({
-    host: mail.host,
-    port,
-    secure: port === 465,
-    requireTLS: port === 587,
-    auth: { user: mail.user, pass: mail.password },
-    tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' },
+    host: address!.address,
+    port: smtp.port,
+    secure: smtp.security !== 'starttls',
+    requireTLS: smtp.security === 'starttls',
+    auth: { user: smtp.user, pass: smtp.password },
+    tls: { servername: smtp.host, rejectUnauthorized: true, minVersion: 'TLSv1.2' },
     connectionTimeout: 20_000,
     greetingTimeout: 20_000,
     socketTimeout: 60_000,
@@ -380,7 +382,7 @@ export function smtpTransport() {
   })
 }
 export async function testSmtp() {
-  const transport = smtpTransport()
+  const transport = await smtpTransport()
   try {
     await transport.verify()
     return { connected: true }
@@ -569,7 +571,7 @@ export async function processOutbox(
         definiteNoSend: true,
       })
     }
-    const transport = smtpTransport()
+    const transport = await smtpTransport()
     activeTransports.add(transport)
     try {
       const result = await transport.sendMail({

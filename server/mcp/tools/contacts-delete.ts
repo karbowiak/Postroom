@@ -7,7 +7,7 @@ export default defineMcpTool({
   name: 'contacts_delete',
   title: 'Delete a contact',
   description:
-    'Delete one contact from Nextcloud with its current ETag. This can be permanent; obtain explicit approval for the exact contact. A stale ETag is rejected.',
+    'Delete one contact from its CardDAV address book with its current ETag. This can be permanent; obtain explicit approval for the exact contact. A stale ETag is rejected.',
   ...toolHints('contacts.write', true, true, false),
   inputSchema: { id: objectId, etag },
   handler: p => scopedResult('contacts.write', () => deleteDavObject('contacts', p.id, p.etag)),

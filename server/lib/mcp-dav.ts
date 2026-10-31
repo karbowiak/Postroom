@@ -5,9 +5,11 @@ import { db } from './db'
 import { contactCard } from './dav'
 import { davCreate, davDelete, davObject, davUpdate, type DavKind } from './dav-write'
 import { parseVcard, readFields } from './vcard'
+import { creationCollectionId, preferredCollectionId } from './groupware-preferences'
 
 export function davCollections(kind: DavKind) {
   return {
+    defaultCollectionId: preferredCollectionId(kind),
     collections: db()
       .prepare(
         `SELECT c.id,c.name,c.synced_at,COUNT(o.id) AS objectCount FROM dav_collections c
@@ -92,13 +94,13 @@ export async function putDavObject(
     await davUpdate(kind, row, input.data)
     return readDavObject(kind, row.id)
   }
-  if (!input.collectionId || input.etag) {
-    throw createError({ statusCode: 400, message: 'Creation requires collectionId; omit id and etag.' })
+  if (input.etag) {
+    throw createError({ statusCode: 400, message: 'Creation must omit id and etag.' })
   }
   validateDavData(kind, input.data)
   const id = await davCreate(
     kind,
-    input.collectionId,
+    creationCollectionId(kind, input.collectionId),
     `${randomUUID()}.${kind === 'calendar' ? 'ics' : 'vcf'}`,
     input.data,
   )

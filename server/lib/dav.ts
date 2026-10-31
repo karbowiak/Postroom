@@ -2,38 +2,60 @@ import { createDAVClient } from 'tsdav'
 import ICAL from 'ical.js'
 import { randomUUID } from 'node:crypto'
 import { db, safeError, transaction, withLease } from './db'
-import { credentials } from './accounts'
 import { accountContext } from './account-context'
 import { publishEvent } from './events'
 import { decodeValue, parseVcard, readFields, unescapeText, type VcardLine } from './vcard'
+import {
+  assertGroupwareCurrent,
+  davCredentials,
+  groupwareConnection,
+  groupwareFingerprint,
+} from './groupware-config'
+import { providerFetch } from './outbound-servers'
+import { groupwareSyncDue } from './groupware-preferences'
 
-export async function davClient(kind: 'caldav' | 'carddav', cloud = credentials().nextcloud) {
-  if (!cloud) throw new Error('Connect Nextcloud in Settings first.')
+export async function davClient(kind: 'caldav' | 'carddav', cloud = davCredentials(kind)) {
+  if (!cloud) {
+    throw new Error(`Connect ${kind === 'caldav' ? 'CalDAV' : 'CardDAV'} in Settings → Groupware first.`)
+  }
   return createDAVClient({
     serverUrl: cloud.url,
     credentials: { username: cloud.user, password: cloud.password },
     authMethod: 'Basic',
     defaultAccountType: kind,
+    fetch: providerFetch(cloud.url),
   })
 }
 
-export async function syncDav() {
-  if (!credentials().nextcloud) return { configured: false }
+export async function syncDav(options: { scheduled?: boolean } = {}) {
+  if (!groupwareConnection()) return { configured: false }
   return withLease('sync:dav', async () => {
+    if (options.scheduled && !groupwareSyncDue()) {
+      return { skipped: true, reason: 'Not due for scheduled synchronization.' }
+    }
+    const fingerprint = groupwareFingerprint()
     const id = randomUUID()
     db()
-      .prepare(`INSERT INTO sync_runs(id,source,status,started_at) VALUES(?,'nextcloud','running',?)`)
+      .prepare(`INSERT INTO sync_runs(id,source,status,started_at) VALUES(?,'groupware','running',?)`)
       .run(id, new Date().toISOString())
-    publishEvent('sync', { source: 'nextcloud', state: 'running' })
+    publishEvent('sync', { source: 'groupware', state: 'running' })
     let processed = 0
     const failures: string[] = []
-    for (const kind of ['calendar', 'contacts'] as const) {
+    const services = (
+      [
+        ['calendar', 'caldav'],
+        ['contacts', 'carddav'],
+      ] as const
+    ).filter(([, service]) => !!davCredentials(service))
+    for (const [kind, service] of services) {
       try {
-        const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
+        const client = await davClient(service)
         const collections =
           kind === 'calendar' ? await client.fetchCalendars() : await client.fetchAddressBooks()
+        assertGroupwareCurrent(fingerprint)
         const urls = new Set(collections.map(collection => collection.url))
         for (const collection of collections) {
+          assertGroupwareCurrent(fingerprint)
           const name = typeof collection.displayName === 'string' ? collection.displayName : kind
           db()
             .prepare(
@@ -48,6 +70,7 @@ export async function syncDav() {
               kind === 'calendar'
                 ? await client.fetchCalendarObjects({ calendar: collection })
                 : await client.fetchVCards({ addressBook: collection })
+            assertGroupwareCurrent(fingerprint)
             // Only remove absent objects after a complete successful REPORT for this collection.
             transaction(() => {
               const seen = new Set<string>()
@@ -89,6 +112,7 @@ export async function syncDav() {
           id: number
           url: string
         }[]
+        assertGroupwareCurrent(fingerprint)
         transaction(() => {
           for (const row of cached) {
             if (!urls.has(row.url)) db().prepare('DELETE FROM dav_collections WHERE id=?').run(row.id)
@@ -107,7 +131,7 @@ export async function syncDav() {
         failures.join('; ') || null,
         id,
       )
-    publishEvent('sync', { source: 'nextcloud', state: failures.length ? 'error' : 'success' })
+    publishEvent('sync', { source: 'groupware', state: failures.length ? 'error' : 'success' })
     return { processed, errors: failures }
   })
 }

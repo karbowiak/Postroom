@@ -10,13 +10,21 @@ import { aiSettings, enqueueClassification } from './ai'
 import { credentials, instanceConnections } from './accounts'
 import { cacheParsedMail } from './mail-render/cache'
 import { reconcileRemoteLabels } from './mail-keywords'
+import { serverLookup, assertServerHost } from './outbound-servers'
+import type { MailCredentials } from './accounts'
 
 export function imapClient(user?: string, password?: string, live = false) {
   const saved = user ? { ...instanceConnections().mail, user, password: password || '' } : credentials().mail
+  return mailClient(saved, live)
+}
+export function mailClient(saved: MailCredentials, live = false) {
+  assertServerHost(saved.host)
   const client = new ImapFlow({
     host: saved.host,
     port: saved.port,
-    secure: true,
+    secure: saved.security !== 'starttls',
+    doSTARTTLS: saved.security === 'starttls' ? true : undefined,
+    tls: { lookup: serverLookup, rejectUnauthorized: true, minVersion: 'TLSv1.2' },
     auth: { user: saved.user, pass: saved.password },
     logger: false,
     connectionTimeout: 20_000,
@@ -31,9 +39,13 @@ export function imapClient(user?: string, password?: string, live = false) {
   return client
 }
 
-export async function verifyMailLogin(email: string, password: string) {
+export async function verifyMailLogin(
+  email: string,
+  password: string,
+  server?: Omit<MailCredentials, 'user' | 'password'>,
+) {
   if (!email || !password) return false
-  const client = imapClient(email, password)
+  const client = server ? mailClient({ ...server, user: email, password }) : imapClient(email, password)
   try {
     await client.connect()
     return true

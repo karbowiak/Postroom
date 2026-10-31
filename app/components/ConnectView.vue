@@ -50,7 +50,7 @@ const toolGroups = [
     icon: 'i-lucide-calendar-days',
     tone: 'sky',
     tools: [
-      { name: 'calendar_list', description: 'List the calendars synced from Nextcloud' },
+      { name: 'calendar_list', description: 'List the calendars synced from your provider' },
       { name: 'calendar_events', description: 'Events in a date range, with recurrences expanded' },
       {
         name: 'calendar_search / calendar_get',

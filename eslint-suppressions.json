@@ -12,11 +12,6 @@
       "count": 1
     }
   },
-  "app/components/ConnectionSettings.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "app/components/EmbeddingSettings.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -42,7 +37,7 @@
   },
   "app/components/MailMessageHeader.vue": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "app/components/MailQueueView.vue": {
@@ -52,7 +47,7 @@
   },
   "app/components/MailSettings.vue": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 4
     }
   },
   "app/components/MailTagMenu.vue": {

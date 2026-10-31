@@ -28,8 +28,8 @@ export default defineNuxtConfig({
     preset: 'node-server',
     experimental: { tasks: true, asyncContext: true, websocket: true },
     scheduledTasks: {
-      '*/5 * * * *': ['sync:mail', 'sync:dav'],
-      '* * * * *': ['embeddings:process', 'ai:classify', 'mail:keywords', 'mail:outbox'],
+      '*/5 * * * *': ['sync:mail'],
+      '* * * * *': ['sync:dav', 'embeddings:process', 'ai:classify', 'mail:keywords', 'mail:outbox'],
       '17 * * * *': ['maintenance'],
     },
     externals: { external: ['bun:sqlite', 'sqlite-vec'] },

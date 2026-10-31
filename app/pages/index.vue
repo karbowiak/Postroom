@@ -512,24 +512,6 @@ function onMailShortcut(key: MailShortcutKey) {
     <ShortcutHelp v-model:open="helpOpen" />
 
     <div v-if="view === 'mail'" class="page-toolbar">
-      <UCheckbox
-        :model-value="allSelected"
-        :disabled="loading || !result?.messages?.length"
-        aria-label="Select all visible messages"
-        @update:model-value="toggleAll"
-      />
-      <UDropdownMenu :items="selectionItems" :content="{ align: 'start' }">
-        <UButton
-          icon="i-lucide-chevron-down"
-          variant="ghost"
-          color="neutral"
-          size="xs"
-          class="selection-menu"
-          aria-label="Select messages"
-          title="Select all, none, invert, unread…"
-          :disabled="loading || !result?.messages?.length"
-        />
-      </UDropdownMenu>
       <span v-if="selected.length" class="toolbar-label">{{ selected.length }} selected</span>
       <UButton v-if="selected.length === 1" variant="ghost" color="neutral" @click="read(selected[0]!)"
         >Read message</UButton
@@ -681,16 +663,38 @@ function onMailShortcut(key: MailShortcutKey) {
                 aria-label="Mail folder"
                 class="mobile-only"
               />
-              <div class="segmented" role="group" aria-label="Filter messages">
-                <button
-                  v-for="tab in mailTabs.filter(tab => tab.value !== 'review')"
-                  :key="tab.value"
-                  :class="{ active: mailTab === tab.value }"
-                  :aria-pressed="mailTab === tab.value"
-                  @click="mailTab = tab.value"
-                >
-                  {{ tab.label }}
-                </button>
+              <div class="list-filter-row">
+                <div class="list-select">
+                  <UCheckbox
+                    :model-value="selected.length && !allSelected ? 'indeterminate' : allSelected"
+                    :disabled="loading || !result?.messages?.length"
+                    aria-label="Select all visible messages"
+                    @update:model-value="toggleAll"
+                  />
+                  <UDropdownMenu :items="selectionItems" :content="{ align: 'start' }">
+                    <UButton
+                      icon="i-lucide-chevron-down"
+                      variant="ghost"
+                      color="neutral"
+                      size="xs"
+                      class="selection-menu"
+                      aria-label="Select messages"
+                      title="Select all, none, invert, unread…"
+                      :disabled="loading || !result?.messages?.length"
+                    />
+                  </UDropdownMenu>
+                </div>
+                <div class="segmented" role="group" aria-label="Filter messages">
+                  <button
+                    v-for="tab in mailTabs.filter(tab => tab.value !== 'review')"
+                    :key="tab.value"
+                    :class="{ active: mailTab === tab.value }"
+                    :aria-pressed="mailTab === tab.value"
+                    @click="mailTab = tab.value"
+                  >
+                    {{ tab.label }}
+                  </button>
+                </div>
               </div>
               <button
                 v-if="search"
@@ -797,32 +801,8 @@ function onMailShortcut(key: MailShortcutKey) {
               </nav>
             </div>
             <article v-if="message" class="pane-scroll">
-              <MailMessageHeader :message="message" @remove-tag="reviewTag($event, 'remove')" />
+              <MailMessageHeader :message="message" @review="reviewTag" />
               <div class="reader-body-content">
-                <section
-                  v-if="message.tags.some((tag: any) => tag.state === 'suggested')"
-                  class="suggestion-list"
-                  aria-label="AI tag suggestions"
-                >
-                  <h2>Suggested tags</h2>
-                  <div
-                    v-for="tag in message.tags.filter((tag: any) => tag.state === 'suggested')"
-                    :key="tag.id"
-                    class="suggestion-row"
-                  >
-                    <div>
-                      <span :class="['mail-tag', `tag-${tag.color}`]">{{ tag.name }}</span
-                      ><span class="muted suggestion-score"
-                        >Model score {{ Math.round(tag.score * 100) }}%</span
-                      >
-                      <p>{{ tag.reason }}</p>
-                    </div>
-                    <UButton variant="soft" size="sm" @click="reviewTag(tag.id, 'accept')">Accept</UButton
-                    ><UButton variant="ghost" color="neutral" size="sm" @click="reviewTag(tag.id, 'reject')"
-                      >Dismiss</UButton
-                    >
-                  </div>
-                </section>
                 <div v-if="message.attachments.length" class="attachments">
                   <UButton
                     v-for="file in message.attachments"
@@ -889,18 +869,21 @@ function onMailShortcut(key: MailShortcutKey) {
       <span
         :class="[
           'status-item',
-          { 'status-error': latestDav?.status === 'error', 'status-busy': latestDav?.status === 'running' },
+          {
+            'status-error': status?.groupware?.configured && latestDav?.status === 'error',
+            'status-busy': status?.groupware?.configured && latestDav?.status === 'running',
+          },
         ]"
-        ><span class="status-dot" />Nextcloud
+        ><span class="status-dot" />{{ status?.groupware?.label || 'Groupware' }}
         {{
-          latestDav?.status === 'error'
-            ? 'error'
-            : latestDav?.status === 'running'
-              ? 'syncing'
-              : latestDav?.status === 'success'
-                ? 'synced'
-                : !status?.nextcloud.configured
-                  ? 'not connected'
+          !status?.groupware?.configured
+            ? 'not connected'
+            : latestDav?.status === 'error'
+              ? 'error'
+              : latestDav?.status === 'running'
+                ? 'syncing'
+                : latestDav?.status === 'success'
+                  ? 'synced'
                   : 'waiting'
         }}</span
       >

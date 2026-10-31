@@ -76,7 +76,9 @@ export function getMailAction(id: string) {
 export function mailActionHistory() {
   return db()
     .prepare(
-      'SELECT id,kind,state,error,created_at,finished_at,undone_by FROM mail_actions ORDER BY created_at DESC LIMIT 50',
+      `SELECT id,kind,state,error,created_at,finished_at,undone_by,
+      json_array_length(payload,'$.messageIds') AS count, json_extract(payload,'$.folder') AS folder
+      FROM mail_actions ORDER BY created_at DESC LIMIT 50`,
     )
     .all()
 }

@@ -130,13 +130,28 @@ describe('Three-pane mail interaction', () => {
       ...rows[0],
       recipients: 'Michael <michael@example.test>',
       folder: 'Archive/2025',
-      tags: [{ id: 7, name: 'Newsletters', state: 'accepted', color: 'violet' }],
+      tags: [
+        { id: 7, name: 'Newsletters', state: 'accepted', color: 'violet' },
+        { id: 9, name: 'Finance', state: 'suggested', color: 'amber', score: 0.86, reason: 'A receipt.' },
+      ],
     }
     wrapper = mount(MailMessageHeader, { props: { message }, global: { stubs } })
     expect(wrapper.get('h1').text()).toBe('Your receipt')
+    expect(wrapper.get('.reader-sender-email').text()).toBe('alex@example.test')
     expect(wrapper.get('.reader-header-topline .mail-tag').text()).toBe('Newsletters')
     await wrapper.get('[aria-label="Remove Newsletters"]').trigger('click')
-    expect(wrapper.emitted('removeTag')).toEqual([[7]])
+    // Suggestions sit beside applied tags in the header, with their score and reason.
+    const suggestion = wrapper.get('.reader-suggestion')
+    expect(suggestion.text()).toContain('Finance')
+    expect(suggestion.text()).toContain('86%')
+    expect(suggestion.attributes('title')).toContain('A receipt.')
+    await wrapper.get('[aria-label="Accept suggested tag Finance"]').trigger('click')
+    await wrapper.get('[aria-label="Dismiss suggested tag Finance"]').trigger('click')
+    expect(wrapper.emitted('review')).toEqual([
+      [7, 'remove'],
+      [9, 'accept'],
+      [9, 'reject'],
+    ])
     expect(wrapper.find('dl').exists()).toBe(false)
     await wrapper.get('button').trigger('click')
     expect(wrapper.get('button').attributes('aria-expanded')).toBe('true')

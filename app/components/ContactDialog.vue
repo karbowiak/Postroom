@@ -269,7 +269,7 @@ async function submit() {
   <PostroomModal
     v-model:open="open"
     :title="isNew ? 'New contact' : 'Edit contact'"
-    description="Create or edit a contact. Changes save to Nextcloud."
+    description="Create or edit a contact. Changes save to your connected address book."
     :close-on-outside="false"
     :ui="{
       content: 'contact-editor-panel',

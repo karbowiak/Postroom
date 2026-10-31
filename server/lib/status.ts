@@ -5,9 +5,12 @@ import { queueStatus } from './queue'
 import { embeddingState } from './embeddings'
 import { aiSettings, classificationStatus } from './ai'
 import { liveMailStatus } from './live-mail'
-import { currentAccount, credentials } from './accounts'
+import { currentAccount } from './accounts'
+import { davCredentials, groupwareConnection } from './groupware-config'
 import { mailRoleGroups } from './mail-collections'
 import { queueCount } from './mail-queue'
+import { groupwarePreferences } from './groupware-preferences'
+import { groupwareScheduleLabel } from '../../shared/groupware'
 
 export interface MailboxStatus {
   id: number
@@ -65,8 +68,18 @@ export function status() {
       })),
       mailboxes,
     },
-    nextcloud: {
-      configured: !!credentials().nextcloud,
+    groupware: {
+      preferences: groupwarePreferences(),
+      configured: !!groupwareConnection(),
+      provider: groupwareConnection()?.provider || null,
+      label: groupwareConnection()?.provider === 'nextcloud' ? 'Nextcloud' : 'Groupware',
+      calendar: !!davCredentials('caldav'),
+      contacts: !!davCredentials('carddav'),
+      features: {
+        trash: groupwareConnection()?.provider === 'nextcloud',
+        sharing: groupwareConnection()?.provider === 'nextcloud',
+        publishing: groupwareConnection()?.provider === 'nextcloud',
+      },
       live: false,
       collections: db()
         .prepare('SELECT id,kind,name,synced_at FROM dav_collections ORDER BY kind,name')
@@ -86,7 +99,7 @@ export function status() {
     mcp: { url: `${publicUrl}/mcp`, authentication: 'OAuth 2.0 + PKCE or Bearer token', readOnly: false },
     schedules: {
       mail: 'IMAP IDLE + reconciliation every 5 minutes',
-      nextcloud: 'Every 5 minutes',
+      groupware: groupwareScheduleLabel(groupwarePreferences().syncIntervalMinutes),
       embeddings: 'Every minute',
     },
     serverTime: new Date().toISOString(),

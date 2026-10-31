@@ -158,7 +158,7 @@ async function destroy(occurrence: boolean) {
   <PostroomModal
     v-model:open="open"
     :title="isNew ? 'New event' : form.summary || 'Event'"
-    description="Create or edit a calendar event. Changes save to Nextcloud."
+    description="Create or edit a calendar event. Changes save to your calendar provider."
     :ui="{
       content: 'cal-dialog-panel',
       header: 'cal-dialog-header',

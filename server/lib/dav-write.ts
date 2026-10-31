@@ -2,6 +2,7 @@ import { createError } from 'h3'
 import { db, safeError, transaction } from './db'
 import { davClient, invalidateDavObject } from './dav'
 import { publishEvent } from './events'
+import { groupwareFingerprint, assertGroupwareCurrent } from './groupware-config'
 
 export type DavKind = 'calendar' | 'contacts'
 export type DavObjectRow = {
@@ -28,7 +29,7 @@ export async function guardDav<T>(run: () => Promise<T>): Promise<T> {
     return await run()
   } catch (error) {
     if (error && typeof error === 'object' && 'statusCode' in error) throw error
-    throw createError({ statusCode: 502, message: `Nextcloud request failed: ${safeError(error)}` })
+    throw createError({ statusCode: 502, message: `Groupware request failed: ${safeError(error)}` })
   }
 }
 
@@ -63,9 +64,12 @@ function assertOk(kind: DavKind, response: Response) {
     throw createError({ statusCode: 409, message: 'This item no longer exists on the server. Reload.' })
   }
   if (response.status === 403) {
-    throw createError({ statusCode: 403, message: 'Nextcloud does not allow changes to this collection.' })
+    throw createError({ statusCode: 403, message: 'The provider does not allow changes to this collection.' })
   }
-  throw createError({ statusCode: 502, message: `Nextcloud rejected the change (HTTP ${response.status}).` })
+  throw createError({
+    statusCode: 502,
+    message: `The provider rejected the change (HTTP ${response.status}).`,
+  })
 }
 
 async function currentEtag(kind: DavKind, collectionUrl: string, url: string): Promise<string | null> {
@@ -93,12 +97,13 @@ function afterWrite(collectionId: number, url: string, data: string, etag: strin
     return db().prepare('SELECT id FROM dav_objects WHERE url=?').get(url) as { id: number }
   })
   invalidateDavObject(result.id)
-  publishEvent('sync', { source: 'nextcloud', state: 'success' })
+  publishEvent('sync', { source: 'groupware', state: 'success' })
   return result.id
 }
 
 /** PUT a new object with If-None-Match: * and cache it locally. Returns the local object id. */
 export async function davCreate(kind: DavKind, collectionId: number, filename: string, data: string) {
+  const fingerprint = groupwareFingerprint()
   const collection = davCollection(collectionId, kind)
   const url = `${collection.url.replace(/\/+$/, '')}/${encodeURIComponent(filename).replaceAll('%40', '@')}`
   return guardDav(async () => {
@@ -110,12 +115,14 @@ export async function davCreate(kind: DavKind, collectionId: number, filename: s
     })
     assertOk(kind, response)
     const etag = response.headers.get('etag') || (await currentEtag(kind, collection.url, url))
+    assertGroupwareCurrent(fingerprint)
     return afterWrite(collection.id, url, data, etag)
   })
 }
 
 /** PUT replacement data with If-Match: <cached etag> and refresh the local row. */
 export async function davUpdate(kind: DavKind, row: DavObjectRow, data: string) {
+  const fingerprint = groupwareFingerprint()
   return guardDav(async () => {
     const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
     const response = await client.updateObject({
@@ -126,19 +133,22 @@ export async function davUpdate(kind: DavKind, row: DavObjectRow, data: string) 
     })
     assertOk(kind, response)
     const etag = response.headers.get('etag') || (await currentEtag(kind, row.collection_url, row.url))
+    assertGroupwareCurrent(fingerprint)
     return afterWrite(row.collection_id, row.url, data, etag)
   })
 }
 
 /** DELETE with If-Match and drop the local row. */
 export async function davDelete(kind: DavKind, row: DavObjectRow) {
+  const fingerprint = groupwareFingerprint()
   return guardDav(async () => {
     const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
     const response = await client.deleteObject({ url: row.url, etag: row.etag || undefined })
     // A 404 means it is already gone remotely; the local copy should go too.
     if (response.status !== 404) assertOk(kind, response)
+    assertGroupwareCurrent(fingerprint)
     db().prepare('DELETE FROM dav_objects WHERE id=?').run(row.id)
     invalidateDavObject(row.id)
-    publishEvent('sync', { source: 'nextcloud', state: 'success' })
+    publishEvent('sync', { source: 'groupware', state: 'success' })
   })
 }

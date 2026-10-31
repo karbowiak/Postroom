@@ -4,11 +4,23 @@ import { db, safeError } from '../lib/db'
 import { backfillEmbeddings } from '../lib/embedding-config'
 import { stopAIWorkers } from '../lib/ai'
 import { stopMailWorkers } from '../lib/mail-compose'
-import { listAccounts } from '../lib/accounts'
+import { getAccount, listAccounts } from '../lib/accounts'
 import { withAccount } from '../lib/account-context'
 import { startLiveMail, stopLiveMail } from '../lib/live-mail'
 import { startSocketHub, stopSocketHub } from '../lib/live-socket'
 import { startNotificationWorker, stopNotificationWorker } from '../lib/notifications'
+
+function prepareAccounts(prepare: () => void) {
+  for (const account of listAccounts()) {
+    try {
+      withAccount(account.id, prepare)
+    } catch (error) {
+      // Account retirement can race startup in another process (including HMR).
+      // Keep migration/preparation failures fatal for accounts that still exist.
+      if (getAccount(account.id)) throw error
+    }
+  }
+}
 
 export default defineNitroPlugin(nitro => {
   nitro.hooks.hook('close', () => {
@@ -19,19 +31,19 @@ export default defineNitroPlugin(nitro => {
     stopNotificationWorker()
   })
   // Complete every account's migrations before starting listeners or workers.
-  for (const account of listAccounts()) withAccount(account.id, () => db())
-  for (const account of listAccounts()) {
-    withAccount(account.id, () => {
-      // Model changes or enabling embeddings must backfill the existing archive as well as new mail.
-      backfillEmbeddings()
-      db()
-        .prepare(
-          `UPDATE sync_runs SET status='interrupted',finished_at=? WHERE status='running'
+  prepareAccounts(() => {
+    db()
+  })
+  prepareAccounts(() => {
+    // Model changes or enabling embeddings must backfill the existing archive as well as new mail.
+    backfillEmbeddings()
+    db()
+      .prepare(
+        `UPDATE sync_runs SET status='interrupted',finished_at=? WHERE status='running'
       AND NOT EXISTS(SELECT 1 FROM leases WHERE name=CASE source WHEN 'mail' THEN 'sync:mail' ELSE 'sync:dav' END AND expires_at>?)`,
-        )
-        .run(new Date().toISOString(), Date.now())
-    })
-  }
+      )
+      .run(new Date().toISOString(), Date.now())
+  })
   startSocketHub()
   startLiveMail()
   startNotificationWorker()

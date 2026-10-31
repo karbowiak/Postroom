@@ -14,14 +14,18 @@ import { config, databasePath } from './config'
 import { accountContext, withAccount } from './account-context'
 import { migrateDatabase } from '../database/migrator'
 import { accountMigrations } from '../database/migrations'
+import type { MailServer, GroupwareConnection, SmtpConnection } from '../../shared/connections'
+import { mailServerKey, serverHost } from './server-identity'
 
-export type MailCredentials = { host: string; port: number; user: string; password: string }
+export type MailCredentials = MailServer & { user: string; password: string }
 export type CloudCredentials = { url: string; user: string; password: string }
 /** An OpenAI-compatible endpoint (Requesty, OpenRouter, OpenAI) used instead of local Ollama. */
 export type AICredentials = { baseUrl: string; apiKey: string }
 export type Credentials = {
   mail: MailCredentials
   nextcloud: CloudCredentials | null
+  groupware?: GroupwareConnection | null
+  smtp?: SmtpConnection | null
   ai?: AICredentials | null
 }
 export interface Account {
@@ -100,6 +104,19 @@ export function authDb() {
     registry = sql
     sql
       .transaction(() => {
+        const rows = sql.prepare("SELECT id,credentials FROM accounts WHERE server_key=''").all() as {
+          id: string
+          credentials: string
+        }[]
+        for (const row of rows) {
+          sql
+            .prepare('UPDATE accounts SET server_key=? WHERE id=?')
+            .run(mailServerKey(decryptCredentials(row.id, row.credentials).mail), row.id)
+        }
+      })
+      .immediate()
+    sql
+      .transaction(() => {
         sql
           .prepare('INSERT OR IGNORE INTO instance_settings VALUES(?,?)')
           .run('mail', JSON.stringify({ host: config.IMAP_HOST, port: config.IMAP_PORT }))
@@ -121,7 +138,12 @@ export function authDb() {
           const email = config.IMAP_USER || (process.env.NODE_ENV === 'test' ? 'test@example.test' : '')
           if (email) {
             const account = registerAccount(
-              { host: config.IMAP_HOST, port: config.IMAP_PORT, user: email, password: config.IMAP_PASSWORD },
+              {
+                host: config.IMAP_HOST || 'mail.example.test',
+                port: config.IMAP_PORT,
+                user: email,
+                password: config.IMAP_PASSWORD,
+              },
               databasePath,
             )
             if (config.NEXTCLOUD_URL && config.NEXTCLOUD_PASSWORD) {
@@ -249,9 +271,13 @@ export function saveCredentials(id: string, value: Credentials) {
   authDb().prepare('UPDATE accounts SET credentials=? WHERE id=?').run(encryptCredentials(id, value), id)
 }
 export function registerAccount(mail: MailCredentials, indexPath?: string) {
+  mail = { ...mail, host: serverHost(mail.host), security: mail.security || 'tls' }
+  const serverKey = mailServerKey(mail)
   const existing = authDb()
-    .prepare('SELECT id,email,database_path,created_at FROM accounts WHERE email=? COLLATE NOCASE')
-    .get(mail.user) as Account | undefined
+    .prepare(
+      'SELECT id,email,database_path,created_at FROM accounts WHERE server_key=? AND email=? COLLATE BINARY',
+    )
+    .get(serverKey, mail.user) as Account | undefined
   if (existing) {
     saveCredentials(existing.id, { ...credentials(existing.id), mail })
     return existing
@@ -259,10 +285,12 @@ export function registerAccount(mail: MailCredentials, indexPath?: string) {
   const id = randomUUID()
   const createdAt = Date.now()
   const path = indexPath || join(directory, 'accounts', `${id}.sqlite`)
-  const email = mail.user.toLowerCase()
+  const email = mail.user
   authDb()
-    .prepare('INSERT INTO accounts VALUES(?,?,?,?,?)')
-    .run(id, email, path, encryptCredentials(id, { mail, nextcloud: null }), createdAt)
+    .prepare(
+      'INSERT INTO accounts(id,email,database_path,credentials,created_at,server_key) VALUES(?,?,?,?,?,?)',
+    )
+    .run(id, email, path, encryptCredentials(id, { mail, nextcloud: null }), createdAt, serverKey)
   return { id, email, database_path: path, created_at: createdAt }
 }
 export async function forTaskAccounts<T>(fn: () => Promise<T>) {

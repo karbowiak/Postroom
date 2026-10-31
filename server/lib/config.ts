@@ -12,6 +12,7 @@ const schema = z.object({
   NEXTCLOUD_URL: z.string().default(''),
   NEXTCLOUD_USER: z.string().default(''),
   NEXTCLOUD_PASSWORD: z.string().default(''),
+  POSTROOM_PRIVATE_SERVERS: z.string().default(''),
   SYNC_ON_START: z.string().default('true'),
   MCP_API_TOKEN: z.string().default(''),
   TRUST_PROXY: z.string().default('false'),

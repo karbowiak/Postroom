@@ -8,7 +8,6 @@ const form = ref<MailPreferences>({
   folders: { ...(data.value?.folders || defaultMailPreferences.folders) },
 })
 const busy = ref(false)
-const testing = ref(false)
 const error = ref('')
 const notice = ref('')
 const roles = ['archive', 'trash', 'junk', 'sent', 'drafts'] as const
@@ -31,21 +30,6 @@ async function save() {
     error.value = e.data?.message || 'Could not save mail settings.'
   } finally {
     busy.value = false
-  }
-}
-async function test() {
-  testing.value = true
-  error.value = ''
-  notice.value = ''
-  try {
-    await save()
-    if (error.value) return
-    await $fetch('/api/settings/smtp/test', { method: 'POST' })
-    notice.value = 'SMTP login and TLS connection verified. No email was sent.'
-  } catch (e: any) {
-    error.value = e.data?.message || 'SMTP connection failed.'
-  } finally {
-    testing.value = false
   }
 }
 </script>
@@ -98,15 +82,6 @@ async function test() {
     </section>
     <section class="setting-group settings-form">
       <h3 class="setting-group-title">Sending</h3>
-      <p class="muted">SMTP uses your saved mail server and login. Connections require verified TLS.</p>
-      <UFormField label="SMTP connection"
-        ><USelect
-          v-model="form.smtpPort"
-          :items="[
-            { label: '465 · TLS', value: 465 },
-            { label: '587 · STARTTLS', value: 587 },
-          ]"
-      /></UFormField>
       <UFormField label="Undo send window" help="Mail stays in the Outbox until this delay expires."
         ><USelect
           v-model="form.sendDelay"
@@ -125,9 +100,6 @@ async function test() {
           class="w-full"
           placeholder="Your signature"
       /></UFormField>
-      <UButton variant="soft" color="neutral" :loading="testing" :disabled="busy" @click="test"
-        >Save and test SMTP</UButton
-      >
     </section>
     <UAlert v-if="error" color="error" :description="error" />
     <p v-if="notice" role="status" class="muted">{{ notice }}</p>

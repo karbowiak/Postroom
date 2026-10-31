@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { type ContactField, fieldSpec } from '../../shared/contact-fields'
 import { contactCard } from './dav'
 import { davCreate, davDelete, davObject, davUpdate } from './dav-write'
+import { creationCollectionId } from './groupware-preferences'
 import {
   decodeValue,
   parseVcard,
@@ -50,7 +51,12 @@ const cardFields = {
   photo,
 }
 export const contactCreateSchema = z.object({
-  addressBookId: z.number().int().positive(),
+  addressBookId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Destination address book; omit to use your saved default.'),
   displayName: cardFields.displayName.default(''),
   fields: cardFields.fields.default([]),
   photo: photo.default(null),
@@ -141,7 +147,12 @@ function readBack(objectId: number) {
 export async function createContact(input: z.infer<typeof contactCreateSchema>) {
   const { addressBookId, ...card } = input
   const uid = randomUUID()
-  const objectId = await davCreate('contacts', addressBookId, `${uid}.vcf`, buildVcard(card, uid))
+  const objectId = await davCreate(
+    'contacts',
+    creationCollectionId('contacts', addressBookId),
+    `${uid}.vcf`,
+    buildVcard(card, uid),
+  )
   return readBack(objectId)
 }
 

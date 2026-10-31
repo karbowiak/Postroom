@@ -296,7 +296,7 @@ watch(
                   {{
                     filter
                       ? 'Try a shorter name or another detail.'
-                      : 'Contacts appear here once Nextcloud has synchronized.'
+                      : 'Contacts appear here once your connected address book has synchronized.'
                   }}
                 </p>
               </div>
@@ -411,7 +411,7 @@ watch(
             {{
               all.length
                 ? `${all.length.toLocaleString('en-GB')} people across ${books.length} address book${books.length === 1 ? '' : 's'}.`
-                : 'Synchronized with Nextcloud. Add someone with New.'
+                : 'Synchronized with your address book. Add someone with New.'
             }}
           </p>
         </div>

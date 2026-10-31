@@ -1,8 +1,10 @@
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { listCalendarTrash } from '../../lib/nextcloud-dav'
+import { groupwareConnection } from '../../lib/groupware-config'
 export default defineMcpTool({
   name: 'calendar_trash',
+  enabled: () => groupwareConnection()?.provider === 'nextcloud',
   title: 'List deleted calendar items',
   description:
     'Read Nextcloud calendar trash metadata, filenames and ETags. Availability depends on server trash support/retention. Use calendar_dav_read with endpoint=trash and relativePath=objects/<filename> for the original ICS. This is distinct from mail Trash.',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ACTIVITY_PREVIEW, actionLabel, collapse, shortTime } from '~/utils/activity'
 import { useVisibleInterval } from '../composables/useVisibleInterval'
 const emit = defineEmits<{ openDraft: [id: string] }>()
 const actions = ref<any[]>([])
@@ -37,81 +38,126 @@ async function undo(id: string) {
   }
 }
 useVisibleInterval(load, 10_000)
+
+type Action = {
+  id: string
+  kind: string
+  state: string
+  error: string | null
+  created_at: number
+  undone_by: string | null
+  count: number | null
+  folder: string | null
+}
+const pending = computed(() => drafts.value.filter(row => !['draft', 'sent'].includes(row.state)))
+// Repeated identical actions (say, marking messages read one by one) fold into one line.
+const groups = computed(() =>
+  collapse(actions.value as Action[], action =>
+    [action.kind, action.folder, action.undone_by ? 'undone' : action.state, action.error].join('|'),
+  ),
+)
+const showAll = ref(false)
+const visible = computed(() => (showAll.value ? groups.value : groups.value.slice(0, ACTIVITY_PREVIEW)))
+const undoable = (action: Action) => !action.undone_by && ['done', 'partial'].includes(action.state)
+const tone = (action: Action) =>
+  action.undone_by
+    ? 'neutral'
+    : action.state === 'done'
+      ? 'emerald'
+      : action.state === 'failed'
+        ? 'rose'
+        : 'amber'
 </script>
 <template>
-  <section class="card dashboard-wide">
+  <section v-if="pending.length" class="card">
     <h2 class="card-title"><UIcon name="i-lucide-send" />Outbox</h2>
-    <p v-if="!drafts.some(row => !['draft', 'sent'].includes(row.state))" class="muted">
-      No outgoing messages waiting.
-    </p>
-    <button
-      v-for="row in drafts.filter(row => !['draft', 'sent'].includes(row.state))"
-      :key="row.id"
-      class="mail-activity-row"
-      @click="emit('openDraft', row.id)"
-    >
-      <strong>{{ row.subject || '(No subject)' }}</strong
-      ><span>{{ row.state === 'uncertain' ? 'Check delivery · will not retry' : row.state }}</span
-      ><small v-if="row.error">{{ row.error }}</small>
-    </button>
+    <ol class="run-list">
+      <li v-for="row in pending" :key="row.id" class="run-item tone-amber">
+        <UIcon name="i-lucide-send" class="run-icon" />
+        <button type="button" class="mail-activity-open" @click="emit('openDraft', row.id)">
+          {{ row.subject || '(No subject)' }}
+        </button>
+        <span class="run-status">{{ row.state === 'uncertain' ? 'Check delivery' : row.state }}</span>
+        <span class="run-detail" :title="row.error || undefined">{{
+          row.state === 'uncertain' ? 'Will not retry' : row.error || ''
+        }}</span>
+        <span />
+      </li>
+    </ol>
   </section>
-  <section class="card dashboard-wide">
-    <h2 class="card-title"><UIcon name="i-lucide-history" />Mail actions</h2>
-    <p v-if="!actions.length" class="muted">Read state, moves and flags will appear here.</p>
+  <section class="card" aria-labelledby="mail-actions-heading">
+    <h2 id="mail-actions-heading" class="card-title">
+      <UIcon name="i-lucide-mouse-pointer-click" />Mail actions
+    </h2>
     <UAlert v-if="error" color="error" :description="error" />
-    <div v-for="action in actions" :key="action.id" class="mail-activity-row">
-      <div class="mail-activity-summary">
-        <strong>{{ action.kind }}</strong
-        ><span>{{ action.undone_by ? 'Undone' : action.state }}</span
-        ><time>{{ new Date(action.created_at).toLocaleString() }}</time
-        ><UButton
-          v-if="!action.undone_by && ['done', 'partial'].includes(action.state)"
-          variant="ghost"
-          color="neutral"
-          size="sm"
-          :disabled="busy"
-          @click="undo(action.id)"
-          >Undo</UButton
-        >
-      </div>
-      <small v-if="action.error" class="error-text">{{ action.error }}</small>
-    </div>
+    <p v-if="!actions.length" class="muted">Read state, moves and flags will appear here.</p>
+    <ol v-else class="run-list">
+      <li
+        v-for="group in visible"
+        :key="group.item.id"
+        :class="['run-item', 'mail-action-item', `tone-${tone(group.item)}`]"
+        :title="group.item.error || undefined"
+      >
+        <UIcon name="i-lucide-mail" class="run-icon" />
+        <strong>{{ actionLabel(group.item.kind, group.item.folder) }}</strong>
+        <span class="run-status">{{ group.item.undone_by ? 'undone' : group.item.state }}</span>
+        <span class="run-detail">
+          <template v-if="group.items.length > 1">×{{ group.items.length }} · </template
+          >{{ group.items.reduce((sum, action) => sum + (action.count || 0), 0).toLocaleString('en-GB') }}
+          {{ group.items.reduce((sum, action) => sum + (action.count || 0), 0) === 1 ? 'message' : 'messages'
+          }}<template v-if="group.item.error">
+            · <span class="error-text">{{ group.item.error }}</span></template
+          >
+        </span>
+        <span class="mail-action-end">
+          <UButton
+            v-if="undoable(group.item)"
+            variant="ghost"
+            color="neutral"
+            size="xs"
+            :disabled="busy"
+            :title="group.items.length > 1 ? 'Undo the latest of these' : undefined"
+            @click="undo(group.item.id)"
+            >Undo</UButton
+          ><time :datetime="new Date(group.item.created_at).toISOString()">{{
+            shortTime(group.item.created_at)
+          }}</time>
+        </span>
+      </li>
+    </ol>
+    <UButton
+      v-if="groups.length > ACTIVITY_PREVIEW"
+      variant="link"
+      color="neutral"
+      size="sm"
+      :icon="showAll ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+      class="activity-more"
+      @click="showAll = !showAll"
+      >{{ showAll ? 'Show fewer' : `Show ${groups.length - ACTIVITY_PREVIEW} more` }}</UButton
+    >
   </section>
 </template>
 <style>
-.mail-activity-row {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  padding: 12px 0;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
-}
-
-.mail-activity-row:last-child {
-  border-bottom: 0;
-}
-
-.mail-activity-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-}
-
-.mail-activity-row strong {
-  font-size: 14px;
+.mail-activity-open {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
+  color: var(--ui-text-highlighted);
+  text-align: left;
+  white-space: nowrap;
 }
 
-.mail-activity-row span,
-.mail-activity-row time,
-.mail-activity-row small {
+.mail-activity-open:hover {
+  text-decoration: underline;
+}
+
+.mail-action-end {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
-}
-
-.mail-activity-summary time {
-  margin-left: auto;
+  white-space: nowrap;
 }
 </style>

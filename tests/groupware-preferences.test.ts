@@ -1,0 +1,160 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerAccount } from '../server/lib/accounts'
+import { withAccount } from '../server/lib/account-context'
+import { db } from '../server/lib/db'
+import { saveGroupware } from '../server/lib/connections'
+import {
+  creationCollectionId,
+  groupwarePreferenceSettings,
+  groupwarePreferences,
+  groupwarePreferencesSchema,
+  groupwareSyncDue,
+  preferredCollectionId,
+  saveGroupwarePreferences,
+} from '../server/lib/groupware-preferences'
+import { createEvent } from '../server/lib/calendar-write'
+import { createContact } from '../server/lib/contacts-write'
+import { createMcpEvent } from '../server/lib/mcp-calendar'
+import { putDavObject } from '../server/lib/mcp-dav'
+import { syncDav } from '../server/lib/dav'
+
+const remote = vi.hoisted(() => ({ create: vi.fn(), put: vi.fn(), calendars: vi.fn(), books: vi.fn() }))
+vi.mock('tsdav', () => ({ createDAVClient: remote.create }))
+const mail = { host: 'mail.example.test', port: 993, user: 'defaults@example.test', password: 'fixture' }
+const alice = registerAccount(mail)
+const bob = registerAccount({ ...mail, user: 'other-defaults@example.test' })
+const dav = { url: 'https://dav.example.test', user: 'fixture', password: 'fixture' }
+let work = 0
+let personal = 0
+let people = 0
+beforeEach(() =>
+  withAccount(alice.id, () => {
+    db().exec(
+      "DELETE FROM dav_collections; DELETE FROM sync_runs; DELETE FROM app_settings WHERE key='groupware.preferences'",
+    )
+    saveGroupware({ provider: 'generic', caldav: dav, carddav: dav })
+    const add = (kind: string, name: string) =>
+      Number(
+        db()
+          .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+          .run(kind, `${dav.url}/${name}/`, name).lastInsertRowid,
+      )
+    work = add('calendar', 'Work')
+    personal = add('calendar', 'Personal')
+    people = add('contacts', 'People')
+    remote.create.mockReset().mockImplementation(async () => ({
+      createObject: remote.put,
+      fetchCalendars: remote.calendars,
+      fetchAddressBooks: remote.books,
+    }))
+    remote.put
+      .mockReset()
+      .mockImplementation(async () => new Response(null, { status: 201, headers: { ETag: '"one"' } }))
+    remote.calendars.mockReset().mockResolvedValue([])
+    remote.books.mockReset().mockResolvedValue([])
+  }),
+)
+function defaults(minutes = 15) {
+  return { defaultCalendarId: work, defaultAddressBookId: people, syncIntervalMinutes: minutes }
+}
+function run(startedAt: string, source = 'groupware') {
+  db()
+    .prepare('INSERT INTO sync_runs(id,source,status,started_at) VALUES(?,?,?,?)')
+    .run(crypto.randomUUID(), source, 'success', startedAt)
+}
+describe('Groupware defaults', () => {
+  it('saves account-specific destinations and validates kind and sync intervals', () =>
+    withAccount(alice.id, () => {
+      expect(groupwarePreferences()).toEqual({
+        defaultCalendarId: null,
+        defaultAddressBookId: null,
+        syncIntervalMinutes: 5,
+      })
+      saveGroupwarePreferences(defaults())
+      expect(groupwarePreferences()).toEqual(defaults())
+      expect(withAccount(bob.id, groupwarePreferences).defaultCalendarId).toBeNull()
+      expect(() => saveGroupwarePreferences({ ...defaults(), defaultCalendarId: people })).toThrow(
+        /correct type/,
+      )
+      expect(() => saveGroupwarePreferences({ ...defaults(), defaultAddressBookId: 99999 })).toThrow(
+        /destination/,
+      )
+      expect(groupwarePreferencesSchema.safeParse({ ...defaults(), syncIntervalMinutes: 2 }).success).toBe(
+        false,
+      )
+      expect(groupwarePreferenceSettings().calendars).toHaveLength(2)
+    }))
+  it('persists destination URLs across cache reindexing and clears defaults on provider changes', () =>
+    withAccount(alice.id, () => {
+      saveGroupwarePreferences(defaults())
+      db().prepare('DELETE FROM dav_collections WHERE id=?').run(work)
+      expect(preferredCollectionId('calendar')).toBeNull()
+      const restored = Number(
+        db()
+          .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+          .run('calendar', `${dav.url}/Work/`, 'Work').lastInsertRowid,
+      )
+      expect(preferredCollectionId('calendar')).toBe(restored)
+      saveGroupware({ provider: 'generic', caldav: { ...dav, user: 'other' }, carddav: dav })
+      expect(groupwarePreferences()).toEqual({ ...defaults(), defaultCalendarId: null })
+      saveGroupware(null)
+      expect(groupwarePreferences()).toEqual({
+        defaultCalendarId: null,
+        defaultAddressBookId: null,
+        syncIntervalMinutes: 15,
+      })
+    }))
+  it('requires a destination when no default is configured and lets explicit choices override defaults', () =>
+    withAccount(alice.id, () => {
+      expect(() => creationCollectionId('calendar')).toThrow(/set a default/)
+      saveGroupwarePreferences(defaults())
+      expect(creationCollectionId('calendar')).toBe(work)
+      expect(creationCollectionId('calendar', personal)).toBe(personal)
+    }))
+  it('uses defaults for UI and MCP event/contact creation and respects explicit destinations', async () =>
+    withAccount(alice.id, async () => {
+      saveGroupwarePreferences(defaults())
+      const event = { summary: 'Planning', allDay: true, start: '2026-11-01', end: '2026-11-02' }
+      expect((await createEvent(event)).calendarId).toBe(work)
+      expect((await createEvent({ ...event, calendarId: personal })).calendarId).toBe(personal)
+      expect((await createMcpEvent(event)).collectionId).toBe(work)
+      expect(
+        (await createContact({ displayName: 'Fixture Person', fields: [], photo: null })).addressBookId,
+      ).toBe(people)
+      expect(
+        (
+          await putDavObject('contacts', {
+            data: 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:raw-default\r\nFN:Raw default\r\nEND:VCARD',
+          })
+        ).collectionId,
+      ).toBe(people)
+      expect(remote.put).toHaveBeenCalledTimes(5)
+    }))
+})
+describe('Per-account groupware schedule', () => {
+  it('honors the interval, including legacy sync history, without changing other accounts', () =>
+    withAccount(alice.id, () => {
+      const now = Date.parse('2026-11-01T12:00:00Z')
+      saveGroupwarePreferences(defaults(15))
+      expect(groupwareSyncDue(now)).toBe(true)
+      run('2026-11-01T11:50:00Z', 'nextcloud')
+      expect(groupwareSyncDue(now)).toBe(false)
+      expect(groupwareSyncDue(now + 5 * 60_000)).toBe(true)
+      saveGroupwarePreferences(defaults(1))
+      expect(groupwareSyncDue(now)).toBe(true)
+      saveGroupwarePreferences(defaults(0))
+      expect(groupwareSyncDue(now + 86400_000)).toBe(false)
+      expect(withAccount(bob.id, groupwarePreferences).syncIntervalMinutes).toBe(5)
+    }))
+  it('skips network and sync history when not due, while manual refresh bypasses the timer', async () =>
+    withAccount(alice.id, async () => {
+      saveGroupwarePreferences(defaults(60))
+      run(new Date().toISOString())
+      expect(await syncDav({ scheduled: true })).toMatchObject({ skipped: true })
+      expect(remote.create).not.toHaveBeenCalled()
+      expect(db().prepare('SELECT COUNT(*) n FROM sync_runs').get()).toEqual({ n: 1 })
+      expect(await syncDav()).toMatchObject({ processed: 0, errors: [] })
+      expect(remote.create).toHaveBeenCalledTimes(2)
+      expect(db().prepare('SELECT COUNT(*) n FROM sync_runs').get()).toEqual({ n: 2 })
+    }))
+})

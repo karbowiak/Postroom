@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { computed, defineComponent, h, reactive, ref, Suspense } from 'vue'
+import { computed, defineComponent, h, reactive, ref, watch, Suspense } from 'vue'
+import { createPinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
 import { createMemoryHistory, createRouter, useRoute, useRouter } from 'vue-router'
 import {
   SelectContent,
@@ -15,6 +17,9 @@ import {
 import SettingsView from '../app/components/SettingsView.vue'
 import MailSettings from '../app/components/MailSettings.vue'
 import ConnectionSettings from '../app/components/ConnectionSettings.vue'
+import GroupwareSettings from '../app/components/GroupwareSettings.vue'
+import GroupwarePreferences from '../app/components/GroupwarePreferences.vue'
+import { defaultGroupwarePreferences } from '../shared/groupware'
 import { defaultMailPreferences, type MailPreferences } from '../shared/mail'
 
 // Keep the real select primitives: a native-select stub hides invalid item values.
@@ -72,9 +77,16 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
     ...defaultMailPreferences,
     folders: { ...defaultMailPreferences.folders, ...folders },
   }
-  const request = vi.fn(async (_url: string, options: { body: MailPreferences }) =>
-    JSON.parse(JSON.stringify(options.body)),
-  )
+  const destinations = { calendars: [{ id: 2, name: 'Work' }], addressBooks: [{ id: 3, name: 'People' }] }
+  const request = vi.fn(async (url: string, options: { body: unknown }) => {
+    const body = JSON.parse(JSON.stringify(options.body))
+    return url === '/api/settings/groupware/preferences' ? { preferences: body, ...destinations } : body
+  })
+  vi.stubGlobal('useRequestFetch', () => async () => ({
+    preferences: { ...defaultGroupwarePreferences },
+    ...destinations,
+  }))
+  vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture-settings' } }) }))
   vi.stubGlobal('$fetch', request)
   vi.stubGlobal('useFetch', async (url: string) => ({
     data: ref(
@@ -82,11 +94,30 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
         ? preferences
         : url === '/api/status'
           ? { mail: { mailboxes: [{ path: 'Archive', selectable: true }] } }
-          : { mail: { user: 'reader@example.test' }, nextcloud: { url: '', user: '' } },
+          : url === '/api/settings/groupware'
+            ? {
+                provider: 'generic',
+                user: 'reader@example.test',
+                configured: false,
+                caldav: null,
+                carddav: null,
+                nextcloud: null,
+              }
+            : {
+                mail: { user: 'reader@example.test' },
+                smtp: {
+                  host: 'smtp.example.test',
+                  port: 465,
+                  security: 'tls',
+                  useMailCredentials: true,
+                  user: 'reader@example.test',
+                  hasPassword: true,
+                },
+              },
     ),
     error: ref(null),
   }))
-  for (const [key, value] of Object.entries({ ref, reactive, computed, useRoute, useRouter })) {
+  for (const [key, value] of Object.entries({ ref, reactive, computed, watch, useRoute, useRouter })) {
     vi.stubGlobal(key, value)
   }
   const router = createRouter({
@@ -100,13 +131,14 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
     {
       attachTo: document.body,
       global: {
-        plugins: [router],
-        components: { MailSettings, ConnectionSettings },
+        plugins: [router, createPinia(), PiniaColada],
+        components: { MailSettings, ConnectionSettings, GroupwareSettings, GroupwarePreferences },
         stubs: {
           AppearanceSettings: true,
           NotificationSettings: true,
           MailPrivacySettings: true,
           AISettings: true,
+          AIProviderSettings: true,
           EmbeddingSettings: true,
           TagSettings: true,
           USelect: Select,
@@ -119,7 +151,7 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
           UAlert: true,
           UBadge: true,
         },
-        config: { errorHandler: error => errors.push(error) },
+        config: { errorHandler: error => errors.push(error), warnHandler: () => {} },
       },
     },
   )
@@ -133,13 +165,44 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
 }
 
 describe('Mail settings', () => {
-  it('opens Mail and then Connections repeatedly without render errors', async () => {
+  it('saves groupware defaults and intervals, and clears defaults with valid select sentinels', async () => {
+    const app = await settings()
+    await app.section('Groupware')
+    const preferences = wrapper!.getComponent(GroupwarePreferences)
+    const selects = preferences.findAllComponents(SelectRoot)
+    expect(selects).toHaveLength(3)
+    selects[0]!.vm.$emit('update:modelValue', 2)
+    selects[1]!.vm.$emit('update:modelValue', 3)
+    selects[2]!.vm.$emit('update:modelValue', 15)
+    await preferences.get('form').trigger('submit')
+    await flushPromises()
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
+      method: 'PUT',
+      body: { defaultCalendarId: 2, defaultAddressBookId: 3, syncIntervalMinutes: 15 },
+    })
+    selects[0]!.vm.$emit('update:modelValue', 0)
+    selects[1]!.vm.$emit('update:modelValue', 0)
+    selects[2]!.vm.$emit('update:modelValue', 0)
+    await preferences.get('form').trigger('submit')
+    await flushPromises()
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
+      method: 'PUT',
+      body: { defaultCalendarId: null, defaultAddressBookId: null, syncIntervalMinutes: 0 },
+    })
+    expect(app.errors).toEqual([])
+  })
+  it('opens Mail and then Groupware repeatedly with real provider and folder selects', async () => {
     const app = await settings()
     for (let i = 0; i < 3; i++) {
       await app.section('Mail')
       expect(wrapper!.text()).toContain('Reading')
-      await app.section('Connections')
-      expect(wrapper!.text()).toContain('Connected accounts')
+      expect(wrapper!.text()).toContain('Outgoing mail')
+      await app.section('Groupware')
+      expect(wrapper!.text()).toContain('Standard calendar and contact features')
+      const provider = wrapper!.getComponent(GroupwareSettings).getComponent(SelectRoot)
+      provider.vm.$emit('update:modelValue', 'nextcloud')
+      await flushPromises()
+      expect(wrapper!.text()).toContain('Nextcloud account')
     }
     expect(app.errors).toEqual([])
   })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatDateTime } from '~/utils/dates'
+import { ACTIVITY_PREVIEW, collapse, money, shortTime } from '~/utils/activity'
 
 type QueueCounts = Partial<Record<'queued' | 'running' | 'retry' | 'failed' | 'done' | 'cancelled', number>>
 type SyncRun = {
@@ -13,7 +14,7 @@ type SyncRun = {
 }
 type ActivityStatus = {
   mail?: { messages: number; remoteMessages: number }
-  nextcloud?: { configured: boolean; objects: number }
+  groupware?: { configured: boolean; objects: number; label: string }
   embeddings?: { enabled: boolean; model: string; queue: QueueCounts }
   classification?: { enabled: boolean; model: string; review: number; queue: QueueCounts }
   runs?: SyncRun[]
@@ -45,11 +46,28 @@ const embeddingQueue = computed(() => props.status?.embeddings?.queue)
 const embeddingProgress = computed(() =>
   percent(embeddingQueue.value?.done || 0, total(embeddingQueue.value)),
 )
-const latestDav = computed(() => props.status?.runs?.find(run => run.source === 'nextcloud'))
+const latestDav = computed(() =>
+  props.status?.runs?.find(run => ['groupware', 'nextcloud'].includes(run.source)),
+)
 const queues = computed(() => [
   { title: 'Semantic index', icon: 'i-lucide-brain-circuit', queue: embeddingQueue.value },
   { title: 'AI tagging', icon: 'i-lucide-sparkles', queue: props.status?.classification?.queue },
 ])
+// Identical consecutive runs (same source, status and error) read as one line with a count.
+const runGroups = computed(() =>
+  collapse(props.status?.runs || [], run => `${run.source}|${run.status}|${run.error || ''}`),
+)
+const showAllRuns = ref(false)
+const visibleRuns = computed(() =>
+  showAllRuns.value ? runGroups.value : runGroups.value.slice(0, ACTIVITY_PREVIEW),
+)
+
+type Totals = { requests: number; failed: number; inputTokens: number; outputTokens: number; cost: number }
+const { data: aiUsage } = useFetch<{ day: Totals; month: Totals; models: { provider: string }[] }>(
+  '/api/settings/ai/usage',
+  { server: false },
+)
+const remoteAI = computed(() => aiUsage.value?.models.some(model => model.provider !== 'ollama') ?? false)
 function runIcon(run: SyncRun) {
   if (run.status === 'running') return 'i-lucide-loader-circle'
   if (run.status === 'success') return 'i-lucide-circle-check'
@@ -73,13 +91,12 @@ function runTone(run: SyncRun) {
         variant="soft"
         color="neutral"
         :loading="syncing"
-        title="Mail and Nextcloud already sync live; this forces a full pass now"
+        title="Mail syncs live; groupware follows your settings. This starts a full pass now."
         @click="emit('sync')"
         >Sync now</UButton
       >
     </header>
 
-    <MailWriteActivity @open-draft="emit('openDraft', $event)" />
     <div class="stat-grid">
       <section class="card stat-card tone-emerald">
         <span class="stat-label"><UIcon name="i-lucide-mail" />Mail index</span>
@@ -118,11 +135,13 @@ function runTone(run: SyncRun) {
         </div>
       </section>
       <section class="card stat-card tone-sky">
-        <span class="stat-label"><UIcon name="i-lucide-cloud" />Nextcloud</span>
-        <strong class="stat-value">{{ number(status?.nextcloud?.objects) }}</strong>
+        <span class="stat-label"
+          ><UIcon name="i-lucide-cloud" />{{ status?.groupware?.label || 'Groupware' }}</span
+        >
+        <strong class="stat-value">{{ number(status?.groupware?.objects) }}</strong>
         <span class="stat-detail">
           {{
-            !status?.nextcloud?.configured
+            !status?.groupware?.configured
               ? 'Not connected'
               : latestDav
                 ? `Last sync ${formatDateTime(latestDav.started_at)} · ${latestDav.status}`
@@ -138,37 +157,73 @@ function runTone(run: SyncRun) {
           <UIcon name="i-lucide-arrow-right" />
         </span>
       </NuxtLink>
+      <NuxtLink
+        v-if="aiUsage?.month.requests"
+        to="/settings?section=ai-provider"
+        class="card stat-card stat-link tone-violet"
+      >
+        <span class="stat-label"><UIcon name="i-lucide-receipt" />AI spend · 30 days</span>
+        <strong class="stat-value">{{ remoteAI ? money(aiUsage.month.cost) : 'Local' }}</strong>
+        <span class="stat-detail">
+          <template v-if="remoteAI">{{ money(aiUsage.day.cost) }} today · </template
+          >{{ number(aiUsage.month.requests) }} requests<template v-if="aiUsage.month.failed">
+            · {{ number(aiUsage.month.failed) }} failed</template
+          >
+          <UIcon name="i-lucide-arrow-right" />
+        </span>
+      </NuxtLink>
     </div>
 
     <div class="dashboard-grid activity-grid">
-      <section class="card" aria-labelledby="activity-runs">
-        <h2 id="activity-runs" class="card-title"><UIcon name="i-lucide-history" />Recent runs</h2>
-        <ol v-if="status?.runs?.length" class="run-list">
-          <li v-for="run in status.runs" :key="run.id" :class="['run-item', `tone-${runTone(run)}`]">
-            <span class="run-icon">
-              <UIcon :name="runIcon(run)" :class="{ 'animate-spin': run.status === 'running' }" />
-            </span>
-            <div class="run-copy">
-              <strong>
-                {{ run.source === 'mail' ? 'Mail' : 'Nextcloud' }}
-                <span class="run-status">{{ run.status }}</span>
-              </strong>
-              <span>
-                {{ number(run.processed) }} objects processed<template v-if="run.detail">
-                  · {{ run.detail }}</template
+      <div class="activity-column">
+        <section class="card" aria-labelledby="activity-runs">
+          <h2 id="activity-runs" class="card-title"><UIcon name="i-lucide-history" />Recent runs</h2>
+          <ol v-if="runGroups.length" class="run-list">
+            <li
+              v-for="group in visibleRuns"
+              :key="group.item.id"
+              :class="['run-item', `tone-${runTone(group.item)}`]"
+              :title="group.item.error || group.item.detail || undefined"
+            >
+              <UIcon
+                :name="runIcon(group.item)"
+                :class="['run-icon', { 'animate-spin': group.item.status === 'running' }]"
+              />
+              <strong>{{
+                group.item.source === 'mail' ? 'Mail' : status?.groupware?.label || 'Groupware'
+              }}</strong>
+              <span class="run-status">{{ group.item.status }}</span>
+              <span class="run-detail">
+                <template v-if="group.items.length > 1">×{{ group.items.length }} · </template
+                >{{ number(group.items.reduce((sum, run) => sum + run.processed, 0)) }} processed<template
+                  v-if="group.item.error"
                 >
+                  · <span class="error-text">{{ group.item.error }}</span></template
+                ><template v-else-if="group.item.detail"> · {{ group.item.detail }}</template>
               </span>
-              <span v-if="run.error" class="error-text">{{ run.error }}</span>
-            </div>
-            <time :datetime="run.started_at">{{ formatDateTime(run.started_at) }}</time>
-          </li>
-        </ol>
-        <div v-else class="pane-empty">
-          <UIcon name="i-lucide-history" />
-          <h2>No runs yet</h2>
-          <p>Use Sync now above to start the first run.</p>
-        </div>
-      </section>
+              <time :datetime="group.item.started_at" :title="formatDateTime(group.item.started_at)">{{
+                shortTime(group.item.started_at)
+              }}</time>
+            </li>
+          </ol>
+          <UButton
+            v-if="runGroups.length > ACTIVITY_PREVIEW"
+            variant="link"
+            color="neutral"
+            size="sm"
+            :icon="showAllRuns ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+            class="activity-more"
+            @click="showAllRuns = !showAllRuns"
+            >{{ showAllRuns ? 'Show fewer' : `Show ${runGroups.length - ACTIVITY_PREVIEW} more` }}</UButton
+          >
+          <div v-else class="pane-empty">
+            <UIcon name="i-lucide-history" />
+            <h2>No runs yet</h2>
+            <p>Use Sync now above to start the first run.</p>
+          </div>
+        </section>
+        <MailWriteActivity @open-draft="emit('openDraft', $event)" />
+      </div>
 
       <div class="queue-stack">
         <section v-for="item in queues" :key="item.title" class="card" :aria-label="`${item.title} queue`">
@@ -205,7 +260,7 @@ function runTone(run: SyncRun) {
 <style>
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: var(--pane-gap);
 }
 
@@ -278,6 +333,13 @@ function runTone(run: SyncRun) {
   align-items: start;
 }
 
+.activity-column {
+  display: grid;
+  gap: var(--pane-gap);
+  min-width: 0;
+}
+
+/* One line per entry: icon, name, status, detail, time. */
 .run-list {
   display: grid;
   padding: 0;
@@ -286,10 +348,12 @@ function runTone(run: SyncRun) {
 }
 
 .run-item {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 12px 0;
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  font-size: 13px;
   border-top: 1px solid var(--line);
 }
 
@@ -298,30 +362,11 @@ function runTone(run: SyncRun) {
 }
 
 .run-icon {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 32px;
-  height: 32px;
   color: var(--tone);
-  background: color-mix(in oklab, var(--tone) 15%, transparent);
-  border-radius: 9px;
 }
 
-.run-copy {
-  display: grid;
-  flex: 1;
-  gap: 3px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.run-copy strong {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
+.run-item strong {
+  font-weight: 600;
   color: var(--ui-text-highlighted);
 }
 
@@ -335,11 +380,27 @@ function runTone(run: SyncRun) {
   border-radius: 999px;
 }
 
+.run-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.run-detail .error-text {
+  margin: 0;
+}
+
 .run-item time {
-  flex-shrink: 0;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  white-space: nowrap;
+}
+
+.activity-more {
+  margin-top: 4px;
 }
 
 .queue-stack {
@@ -363,14 +424,16 @@ function runTone(run: SyncRun) {
 }
 
 .queue-legend {
-  display: grid;
-  gap: 6px;
-  margin: 14px 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 4px;
 }
 
 .queue-legend div {
   display: flex;
-  justify-content: space-between;
+  gap: 6px;
+  align-items: center;
   font-size: 12px;
 }
 

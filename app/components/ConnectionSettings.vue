@@ -1,95 +1,116 @@
 <script setup lang="ts">
+import type { ConnectionSecurity } from '../../shared/connections'
 const { data, error: loadError, refresh } = await useFetch('/api/settings/connections')
 const draft = reactive({
-  url: data.value?.nextcloud.url || '',
-  user: data.value?.nextcloud.user || '',
+  host: data.value?.smtp.host || '',
+  port: data.value?.smtp.port || 465,
+  security: (data.value?.smtp.security || 'tls') as ConnectionSecurity,
+  useMailCredentials: data.value?.smtp.useMailCredentials ?? true,
+  user: data.value?.smtp.user || '',
   password: '',
 })
 const busy = ref(false)
 const testing = ref(false)
 const error = ref('')
 const notice = ref('')
-const dirty = computed(() => !!draft.password || draft.user !== data.value?.nextcloud.user)
-async function submit(save: boolean) {
-  if (save) busy.value = true
-  else testing.value = true
-  error.value = ''
-  notice.value = ''
+async function save(test = false) {
+  busy.value = true
+  testing.value = test
+  error.value = notice.value = ''
   try {
-    if (save) {
-      await $fetch('/api/settings/connections', { method: 'PUT', body: draft })
-      draft.password = ''
-      await refresh()
-      notice.value = 'Nextcloud connected. Calendar and contact synchronization has started.'
-    } else {
-      const result = await $fetch('/api/settings/connections/test', { method: 'POST', body: draft })
-      notice.value = `Connected: ${result.calendars} calendars and ${result.addressBooks} address books.`
+    await $fetch('/api/settings/connections', { method: 'PUT', body: draft })
+    draft.password = ''
+    await refresh()
+    notice.value = 'SMTP connection saved.'
+    if (test) {
+      await $fetch('/api/settings/smtp/test', { method: 'POST' })
+      notice.value = 'SMTP login and TLS verified. No email was sent.'
     }
-  } catch (e: any) {
-    error.value = e.data?.message || 'Connection failed. Check your username and app password.'
+  } catch (caught: unknown) {
+    error.value =
+      (caught as { data?: { message?: string } }).data?.message ||
+      'Could not save or verify the SMTP connection.'
   } finally {
     busy.value = false
-    testing.value = false
   }
 }
 </script>
 <template>
-  <section aria-labelledby="connections-heading">
-    <h2 id="connections-heading" class="sr-only">Connected accounts</h2>
-    <p class="muted">
-      Connections belong to your Postroom account. Background sync continues when you close the browser.
-    </p>
+  <section class="setting-group settings-form" aria-labelledby="mail-connection-heading">
+    <h3 id="mail-connection-heading" class="setting-group-title">Connections</h3>
     <UAlert
       v-if="loadError"
       color="error"
-      title="Connections could not be loaded"
-      description="Refresh before editing these settings."
+      description="Connections could not be loaded. Refresh before editing."
     />
     <template v-else>
-      <div class="connection-summary">
-        <UIcon name="i-lucide-mail" />
-        <div>
-          <h3>Mail</h3>
-          <p>{{ data?.mail.user }}</p>
-          <p class="muted">{{ data?.mail.host }}:{{ data?.mail.port }} · TLS</p>
-        </div>
-        <UBadge color="neutral" variant="subtle">IMAP login</UBadge>
-      </div>
-      <p class="settings-note muted">
-        Signing in verifies your mail password and updates the stored connection credentials.
+      <dl class="setting-facts">
+        <dt>Incoming mail</dt>
+        <dd>
+          {{ data?.mail.host }}:{{ data?.mail.port }} ·
+          {{ data?.mail.security === 'starttls' ? 'STARTTLS' : 'TLS' }}
+        </dd>
+        <dt>Login</dt>
+        <dd>{{ data?.mail.user }}</dd>
+      </dl>
+      <p class="muted">
+        Signing in verifies your mail password and updates the encrypted credentials used for background sync.
+        Sign out to connect a different incoming account.
       </p>
-      <form class="settings-form connection-form" @submit.prevent="submit(true)">
-        <h3>Nextcloud</h3>
-        <UFormField label="Server" help="The server address is managed by the Postroom instance operator."
-          ><UInput v-model="draft.url" readonly type="url" class="w-full"
-        /></UFormField>
-        <UFormField label="Username"
-          ><UInput v-model="draft.user" required autocomplete="username" class="w-full"
-        /></UFormField>
-        <UFormField
-          label="App password"
-          :help="
-            data?.nextcloud.hasPassword
-              ? 'Leave blank to keep your saved password.'
-              : 'Create an app password in Nextcloud → Personal settings → Security.'
-          "
-          ><UInput
-            v-model="draft.password"
-            type="password"
-            autocomplete="new-password"
-            :required="!data?.nextcloud.hasPassword || draft.user !== data?.nextcloud.user"
+      <form class="settings-form" @submit.prevent="save()">
+        <h4>Outgoing mail · SMTP</h4>
+        <div class="settings-form-grid">
+          <UFormField label="SMTP server"
+            ><UInput
+              v-model="draft.host"
+              required
+              autocomplete="off"
+              placeholder="smtp.example.com"
+              class="w-full"
+          /></UFormField>
+          <UFormField label="Port"
+            ><UInput v-model.number="draft.port" type="number" :min="1" :max="65535" required class="w-full"
+          /></UFormField>
+        </div>
+        <UFormField label="Security"
+          ><USelect
+            v-model="draft.security"
+            :items="[
+              { label: 'TLS (usually port 465)', value: 'tls' },
+              { label: 'STARTTLS (usually port 587)', value: 'starttls' },
+            ]"
             class="w-full"
         /></UFormField>
+        <USwitch v-model="draft.useMailCredentials" label="Use incoming mail login" />
+        <template v-if="!draft.useMailCredentials">
+          <UFormField label="SMTP username"
+            ><UInput v-model="draft.user" required autocomplete="username" class="w-full"
+          /></UFormField>
+          <UFormField
+            label="SMTP password"
+            :help="
+              data?.smtp.hasPassword
+                ? 'Leave blank to keep the saved password for this server and username.'
+                : undefined
+            "
+            ><UInput v-model="draft.password" type="password" autocomplete="new-password" class="w-full"
+          /></UFormField>
+        </template>
         <p class="settings-note muted">
-          Credentials are encrypted in SQLite. Calendars and contacts refresh every five minutes.
+          All connections require verified TLS. Credentials are encrypted in SQLite for your account.
         </p>
         <UAlert v-if="error" color="error" :description="error" />
-        <p v-if="notice" class="success-text" role="status">{{ notice }}</p>
+        <p v-if="notice" role="status" class="muted">{{ notice }}</p>
         <div class="settings-actions">
-          <UButton type="submit" :loading="busy" :disabled="!dirty">Save connection</UButton
-          ><UButton variant="outline" color="neutral" :loading="testing" @click="submit(false)"
-            >Test connection</UButton
-          ><span v-if="dirty" class="muted">Unsaved changes</span>
+          <UButton type="submit" :loading="busy && !testing" :disabled="busy">Save SMTP</UButton
+          ><UButton
+            color="neutral"
+            variant="outline"
+            :disabled="busy"
+            :loading="busy && testing"
+            @click="save(true)"
+            >Save and test</UButton
+          >
         </div>
       </form>
     </template>

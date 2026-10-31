@@ -1,4 +1,5 @@
 import { db } from '../../lib/db'
+import { preferredCollectionId } from '../../lib/groupware-preferences'
 export default defineEventHandler(() => {
   const rows = db()
     .prepare(
@@ -6,5 +7,10 @@ export default defineEventHandler(() => {
     )
     .all() as { id: number; name: string; color: string | null }[]
   // Nextcloud sharing privileges are not cached, so every calendar is offered; the server enforces them.
-  return { calendars: rows.map(row => ({ ...row, writable: true })) }
+  const preferred = preferredCollectionId('calendar')
+  return {
+    calendars: rows
+      .sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
+      .map(row => ({ ...row, writable: true, isDefault: row.id === preferred })),
+  }
 })

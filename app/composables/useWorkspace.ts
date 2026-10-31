@@ -154,7 +154,9 @@ export async function useWorkspace() {
     { immediate: true },
   )
   const activeRun = computed(() => status.value?.runs.find((run: any) => run.status === 'running'))
-  const latestDav = computed(() => status.value?.runs.find((run: any) => run.source === 'nextcloud'))
+  const latestDav = computed(() =>
+    status.value?.runs.find((run: any) => ['groupware', 'nextcloud'].includes(run.source)),
+  )
   const allSelected = computed(
     () =>
       !!result.value?.messages?.length &&

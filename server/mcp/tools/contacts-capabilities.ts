@@ -5,7 +5,7 @@ import { davCapabilities } from '../../lib/nextcloud-dav'
 
 export default defineMcpTool({
   name: 'contacts_capabilities',
-  title: 'Discover Nextcloud DAV capabilities',
+  title: 'Discover contact provider capabilities',
   description:
     'Read live server DAV extensions, allowed methods, per-collection privileges, supported reports/components and sharing properties. Server ACLs govern shared/system collections. Missing DAV properties are disclosed in XML multistatus.',
   ...toolHints('contacts.read', false, true, false),

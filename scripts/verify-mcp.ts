@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { rmSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { authDb, digest, registerAccount } from '../server/lib/accounts'
+import { authDb, digest, registerAccount, credentials, saveCredentials } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { defaultMailPreferences } from '../shared/mail'
+import { saveGroupwarePreferences } from '../server/lib/groupware-preferences'
 
 // Real MCP transport and local disposable tenant data only. Never sends mail,
 // modifies a real DAV resource, or queues changes on the user's mail account.
@@ -18,6 +19,13 @@ const account = registerAccount({
   password: '',
 })
 const clients: Client[] = []
+saveCredentials(account.id, {
+  ...credentials(account.id),
+  groupware: {
+    provider: 'nextcloud',
+    nextcloud: { url: 'https://fixture.invalid', user: 'fixture', password: 'fixture' },
+  },
+})
 async function connect(scopes: string[]) {
   const token = randomUUID()
   authDb()
@@ -97,7 +105,12 @@ try {
     db()
       .prepare('INSERT OR REPLACE INTO app_settings VALUES(?,?,?)')
       .run('mail.preferences', JSON.stringify({ ...defaultMailPreferences, mirrorLabels: false }), Date.now())
-    return { message, event, contact, source }
+    saveGroupwarePreferences({
+      defaultCalendarId: calendar,
+      defaultAddressBookId: book,
+      syncIntervalMinutes: 15,
+    })
+    return { message, event, contact, source, calendar, book }
   })
   const reader = await connect(readScopes)
   const catalog = await reader.listTools()
@@ -110,6 +123,8 @@ try {
     assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', `${tool.name} has a read/write hint`)
   }
   assert.equal((await call(reader, 'calendar_search', { query: 'planning' })).total, 1)
+  assert.equal((await call(reader, 'calendar_list')).defaultCalendarId, ids.calendar)
+  assert.equal((await call(reader, 'contacts_address_books')).defaultCollectionId, ids.book)
   assert.equal((await call(reader, 'calendar_get', { id: ids.event })).etag, '"one"')
   assert.equal((await call(reader, 'contacts_search', { query: 'Clockwork', group: 'Testers' })).total, 1)
   const duplicate = await call(reader, 'contacts_duplicates')
@@ -184,9 +199,30 @@ try {
     metadata.scopes_supported.includes('calendar.write') &&
       metadata.scopes_supported.includes('contacts.write'),
   )
+  saveCredentials(account.id, {
+    ...credentials(account.id),
+    groupware: {
+      provider: 'generic',
+      caldav: { url: 'https://fixture.invalid', user: 'fixture', password: 'fixture' },
+      carddav: null,
+    },
+  })
+  const generic = await connect(readScopes)
+  const genericCatalog = await generic.listTools()
+  assert.ok(
+    !genericCatalog.tools.some(
+      tool => tool.name === 'calendar_trash' || tool.name === 'calendar_trash_restore',
+    ),
+  )
+  const unavailable = await reader.callTool({ name: 'calendar_trash', arguments: {} })
+  assert.ok(
+    unavailable.isError,
+    'An existing Nextcloud MCP session cannot access vendor features after switching to generic',
+  )
   console.log(
     JSON.stringify({
       tools: catalog.tools.length,
+      genericTools: genericCatalog.tools.length,
       reads: 'mail/calendar/contacts verified',
       permissions: 'write domains isolated; read-only writes denied',
       concurrency: 'stale ETags rejected',

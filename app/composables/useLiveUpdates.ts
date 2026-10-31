@@ -7,6 +7,7 @@ const affected: Record<string, string[]> = {
   tags: ['tags', 'mail-bundles'],
   classification: ['tags', 'mail-bundles'],
   dav: [
+    'groupware-preferences',
     'calendar-month',
     'contacts-directory',
     'contacts-books',
@@ -15,6 +16,8 @@ const affected: Record<string, string[]> = {
     'calendar-upcoming',
   ],
   settings: [
+    'groupware-preferences',
+    'contacts-books',
     'tags',
     'mail-bundles',
     'calendar-month',
@@ -25,6 +28,8 @@ const affected: Record<string, string[]> = {
     'calendar-upcoming',
   ],
   resync: [
+    'groupware-preferences',
+    'contacts-books',
     'tags',
     'mail-bundles',
     'calendar-month',
@@ -141,7 +146,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
           topics.add(event.topic)
           if (
             event.topic === 'sync' &&
-            event.payload?.source === 'nextcloud' &&
+            ['groupware', 'nextcloud'].includes(String(event.payload?.source)) &&
             event.payload?.state !== 'running'
           ) {
             topics.add('dav')

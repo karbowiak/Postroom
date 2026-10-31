@@ -8,7 +8,7 @@ export default defineMcpTool({
   name: 'calendar_free_busy',
   title: 'Query server free/busy',
   description:
-    'Ask Nextcloud for VFREEBUSY availability on a selected calendar and UTC time range up to 366 days. Requires server free/busy privileges; preserves availability and timezone decisions made by the server.',
+    'Ask the CalDAV provider for VFREEBUSY availability on a selected calendar and UTC time range up to 366 days. Requires server free/busy privileges; preserves availability and timezone decisions made by the server.',
   ...toolHints('calendar.read', false, true, false),
   inputSchema: { calendarId: objectId, start: z.iso.datetime(), end: z.iso.datetime() },
   handler: p => scopedResult('calendar.read', () => calendarFreeBusy(p.calendarId, p.start, p.end)),

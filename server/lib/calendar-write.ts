@@ -4,6 +4,7 @@ import { createError } from 'h3'
 import { z } from 'zod'
 import { calendarEvents } from './dav'
 import { davCreate, davDelete, davObject, davUpdate, type DavObjectRow } from './dav-write'
+import { creationCollectionId } from './groupware-preferences'
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
@@ -43,7 +44,12 @@ function assertRange(start: ICAL.Time, end: ICAL.Time) {
 
 const text = (max: number) => z.string().max(max)
 export const eventCreateSchema = z.object({
-  calendarId: z.number().int().positive(),
+  calendarId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Destination calendar; omit to use your saved default.'),
   summary: z.string().trim().min(1).max(500),
   location: text(1000).optional(),
   description: text(20_000).optional(),
@@ -214,7 +220,12 @@ export function eventForObject(objectId: number) {
 export async function createEvent(input: z.infer<typeof eventCreateSchema>) {
   const uid = `${randomUUID()}@postroom`
   const ics = buildEventIcs(input, uid)
-  const objectId = await davCreate('calendar', input.calendarId, `${uid}.ics`, ics)
+  const objectId = await davCreate(
+    'calendar',
+    creationCollectionId('calendar', input.calendarId),
+    `${uid}.ics`,
+    ics,
+  )
   return eventForObject(objectId)
 }
 

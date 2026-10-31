@@ -15,7 +15,11 @@ export default defineEventHandler(event => {
   // Nuxt Icon's public static collection route contains no account data.
   if (event.method === 'GET' && event.path.startsWith('/api/_nuxt_icon/')) return
   if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method)) requireOrigin(event)
-  if (!['/api/auth/login', '/api/auth/logout', '/api/auth/session'].includes(event.path.split('?')[0]!)) {
+  if (
+    !['/api/auth/login', '/api/auth/logout', '/api/auth/session', '/api/auth/options'].includes(
+      event.path.split('?')[0]!,
+    )
+  ) {
     requireSession(event)
   }
 })

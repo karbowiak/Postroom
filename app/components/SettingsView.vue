@@ -2,7 +2,7 @@
 type SettingsStatus = {
   account?: { email?: string }
   embeddings?: { model?: string; dimensions?: number; provider?: string; error?: string | null }
-  schedules?: { mail?: string; nextcloud?: string; embeddings?: string }
+  schedules?: { mail?: string; groupware?: string; embeddings?: string }
 }
 
 defineProps<{ status?: SettingsStatus | null }>()
@@ -19,18 +19,18 @@ const sections = [
     description: 'Colours, text size and layout. Saved to your account and applied on every device.',
   },
   {
-    value: 'connections',
-    label: 'Connections',
-    icon: 'i-lucide-plug',
-    tone: 'emerald',
-    description: 'Mail and Nextcloud accounts. Background sync continues when you close the browser.',
-  },
-  {
     value: 'mail',
     label: 'Mail',
     icon: 'i-lucide-mail',
     tone: 'blue',
-    description: 'Reading, server labels, special folders and outgoing mail.',
+    description: 'Connections, reading, server labels, special folders and outgoing mail.',
+  },
+  {
+    value: 'groupware',
+    label: 'Groupware',
+    icon: 'i-lucide-calendar-days',
+    tone: 'emerald',
+    description: 'Calendars and contacts from Nextcloud or any CalDAV and CardDAV provider.',
   },
   {
     value: 'notifications',
@@ -85,7 +85,10 @@ const sections = [
 ] as const
 
 const active = computed({
-  get: () => sections.find(section => section.value === route.query.section) || sections[0],
+  get: () =>
+    sections.find(
+      section => section.value === (route.query.section === 'connections' ? 'mail' : route.query.section),
+    ) || sections[0],
   set: section => {
     void router.replace({ query: { ...route.query, section: section.value } })
   },
@@ -131,8 +134,10 @@ const active = computed({
         <div class="pane-scroll">
           <div class="settings-body">
             <AppearanceSettings v-if="active.value === 'appearance'" />
-            <div v-else-if="active.value === 'connections'" class="setting-group"><ConnectionSettings /></div>
-            <MailSettings v-else-if="active.value === 'mail'" />
+            <GroupwareSettings v-else-if="active.value === 'groupware'" />
+            <div v-else-if="active.value === 'mail'" class="settings-stack">
+              <ConnectionSettings /><MailSettings />
+            </div>
             <NotificationSettings v-else-if="active.value === 'notifications'" />
             <div v-else-if="active.value === 'privacy'" class="setting-group"><MailPrivacySettings /></div>
             <AIProviderSettings v-else-if="active.value === 'ai-provider'" />
@@ -171,8 +176,8 @@ const active = computed({
                 <dl class="setting-facts">
                   <dt>Mail sync</dt>
                   <dd>{{ status?.schedules?.mail }}</dd>
-                  <dt>Nextcloud sync</dt>
-                  <dd>{{ status?.schedules?.nextcloud }}</dd>
+                  <dt>Groupware sync</dt>
+                  <dd>{{ status?.schedules?.groupware }}</dd>
                   <dt>Embedding worker</dt>
                   <dd>{{ status?.schedules?.embeddings }}</dd>
                 </dl>

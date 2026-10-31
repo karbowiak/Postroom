@@ -14,6 +14,7 @@ import { chromium, type Page } from 'playwright-core'
 import { authDb, credentials, registerAccount, digest, saveCredentials } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
+import { listTags, mailIdentity, recordAnnotation, saveTag } from '../server/lib/tags'
 
 type Scheme = 'dark' | 'light'
 type Context = { mailId: number }
@@ -261,7 +262,81 @@ function seed() {
   contact('Linus Torvalds', 'linus@example.test', '+1 503 555 0123')
   contact('Barbara Liskov', 'barbara@example.test', '+1 617 555 0144', 'MIT')
   seedAIRequests()
+  seedTags(ids.mailId)
+  seedActivity(ids.mailId)
   return ids
+}
+
+/** A busy morning: repeated syncs and actions that the Activity page folds into single lines. */
+function seedActivity(messageId: number) {
+  const run = db().prepare(
+    'INSERT INTO sync_runs(id,source,status,started_at,finished_at,processed,detail,error) VALUES(?,?,?,?,?,?,?,?)',
+  )
+  const runs: [number, string, string, number, string | null, string | null][] = [
+    [0.05, 'mail', 'success', 3, 'IDLE push', null],
+    [0.2, 'mail', 'success', 0, 'IDLE push', null],
+    [0.4, 'mail', 'success', 1, 'IDLE push', null],
+    [0.6, 'nextcloud', 'success', 12, '3 calendars · 2 address books', null],
+    [1, 'nextcloud', 'partial', 4, null, 'One address book could not be read: HTTP 403'],
+    [1.5, 'mail', 'success', 2, 'IDLE push', null],
+    [3, 'mail', 'failed', 0, null, 'Connection closed by the server'],
+    [5, 'mail', 'success', 40, 'Full pass', null],
+  ]
+  for (const [hours, ...row] of runs) {
+    run.run(randomUUID(), row[0], row[1], ago(hours), ago(hours), row[2], row[3], row[4])
+  }
+  const action = db().prepare(
+    'INSERT INTO mail_actions(id,request_key,kind,state,payload,created_at,finished_at) VALUES(?,?,?,?,?,?,?)',
+  )
+  const actions: [number, string, number, string?][] = [
+    [0.1, 'read', 1],
+    [0.15, 'read', 1],
+    [0.2, 'read', 3],
+    [0.5, 'archive', 2],
+    [0.8, 'move', 1, 'Receipts'],
+    [1.2, 'flag', 1],
+    [2, 'trash', 4],
+    [4, 'junk', 1],
+  ]
+  for (const [hours, kind, count, folder] of actions) {
+    const at = Date.now() - hours * 3600_000
+    const payload = JSON.stringify({ action: kind, messageIds: Array(count).fill(messageId), folder })
+    action.run(randomUUID(), randomUUID(), kind, 'done', payload, at, at)
+  }
+}
+
+/** One applied tag and two AI suggestions on the opened message, as the reader header shows them. */
+function seedTags(messageId: number) {
+  const identity = mailIdentity(messageId)
+  const tag = (name: string, color: 'sky' | 'amber' | 'violet') => ({
+    name,
+    id:
+      listTags().find(item => item.name === name)?.id ??
+      saveTag({ name, color, description: '', bundle: true }).id,
+  })
+  const reason = (name: string) => `Decision model matched the definition of ${name}.`
+  // mirror=false: the disposable tenant has no real IMAP server to copy keywords to.
+  recordAnnotation(identity, tag('Work', 'sky'), 'manual', 'accepted', null, null, null, false)
+  recordAnnotation(
+    identity,
+    tag('Finance', 'amber'),
+    'ai',
+    'suggested',
+    'cloudflare/clef-flash',
+    0.86,
+    reason('Finance'),
+    false,
+  )
+  recordAnnotation(
+    identity,
+    tag('Travel', 'violet'),
+    'ai',
+    'suggested',
+    'cloudflare/clef-flash',
+    0.71,
+    reason('Travel'),
+    false,
+  )
 }
 
 /** A day of model requests for the AI provider page, plus a real connection when a key file is given. */
@@ -381,7 +456,14 @@ const shots: Shot[] = [
     },
   },
   { page: 'connect', run: page => open(page, '/connect') },
-  { page: 'activity', run: page => open(page, '/activity') },
+  {
+    page: 'activity',
+    run: async page => {
+      await open(page, '/activity')
+      // Mail actions and AI spend load after the page renders.
+      await page.waitForTimeout(2000)
+    },
+  },
   {
     page: 'spotlight-empty',
     run: async page => {

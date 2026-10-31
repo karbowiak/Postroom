@@ -34,7 +34,9 @@ export const davWriteSchema = {
   confirmCollectionDelete: z.boolean().default(false),
 }
 export const davPutSchema = {
-  collectionId: objectId.optional(),
+  collectionId: objectId
+    .optional()
+    .describe('Creation destination; omit to use the saved default for this service. Omit for updates.'),
   id: objectId.optional(),
   etag: etag.optional(),
   data: z.string().min(1).max(2_000_000),

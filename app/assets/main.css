@@ -1054,39 +1054,6 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
-.suggestion-list {
-  padding: 20px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.suggestion-list h2 {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.suggestion-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-top: 14px;
-}
-
-.suggestion-row > div {
-  flex: 1;
-}
-
-.suggestion-score {
-  margin-left: 10px;
-  font-size: 11px;
-}
-
-.suggestion-row p {
-  margin-top: 7px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
 .embedding-prefixes summary {
   padding-block: 8px;
   font-size: 13px;
@@ -1106,14 +1073,6 @@ h1 {
 
   .settings-section-heading {
     align-items: flex-start;
-  }
-
-  .suggestion-row {
-    flex-wrap: wrap;
-  }
-
-  .suggestion-row > div {
-    flex-basis: 100%;
   }
 }
 

@@ -12,6 +12,10 @@ import {
 } from '../server/lib/nextcloud-dav'
 
 const fixtures = vi.hoisted(() => ({ fetch: vi.fn(), sync: vi.fn(), account: vi.fn() }))
+vi.mock('../server/lib/outbound-servers', async original => ({
+  ...(await original<typeof import('../server/lib/outbound-servers')>()),
+  providerFetch: () => fixtures.fetch,
+}))
 vi.mock('../server/lib/accounts', async original => ({
   ...(await original<typeof import('../server/lib/accounts')>()),
   credentials: () => ({

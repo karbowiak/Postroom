@@ -61,7 +61,17 @@ export function safeError(error: unknown) {
   let stored: string[] = []
   try {
     const saved = credentials()
-    stored = [saved.mail.password, saved.nextcloud?.password || '', saved.ai?.apiKey || '']
+    stored = [
+      saved.mail.password,
+      saved.nextcloud?.password || '',
+      saved.ai?.apiKey || '',
+      saved.smtp?.password || '',
+    ]
+    const groupware = saved.groupware
+    if (groupware?.provider === 'nextcloud') stored.push(groupware.nextcloud.password)
+    if (groupware?.provider === 'generic') {
+      stored.push(groupware.caldav?.password || '', groupware.carddav?.password || '')
+    }
   } catch {
     // No stored connection yet; environment secrets are still redacted below.
   }

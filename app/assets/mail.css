@@ -444,22 +444,26 @@
 
 .reader-header-summary {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: flex-start;
 }
 
+/* The sender and subject keep a readable width; tags and privacy wrap below them when the pane is narrow. */
 .reader-message-info {
-  flex: 1;
+  flex: 1 1 260px;
   min-width: 0;
 }
 
 .reader-header-aside {
   display: flex;
-  flex-shrink: 0;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 10px;
   align-items: flex-end;
+  min-width: 0;
   max-width: 520px;
+  margin-left: auto;
 }
 
 .reader-header-topline {
@@ -524,9 +528,35 @@
 
 .reader-sender-line {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   align-items: baseline;
-  justify-content: space-between;
+}
+
+.reader-sender-email {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* AI suggestions sit beside applied tags, dashed until accepted. */
+.reader-suggestion {
+  outline: 1px dashed currentColor;
+  outline-offset: -1px;
+}
+
+.reader-suggestion-icon {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.reader-suggestion-score {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
 }
 
 .reader-sender-line strong {
@@ -597,17 +627,6 @@
 
 .reader-body-content .attachments {
   margin: 0 0 24px;
-}
-
-.reader-body-content .suggestion-list {
-  padding: 0 0 20px;
-  margin: 0 0 24px;
-}
-
-.reader-body-content .suggestion-list h2 {
-  margin-bottom: 12px;
-  font-size: 13px;
-  font-weight: 600;
 }
 
 /* ── Message body and privacy ─────────────────────────────────────────── */
@@ -875,8 +894,27 @@
   display: contents;
 }
 
+/* Select-all and the selection menu sit left of the All / Unread / Starred filters. */
+.list-select {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  margin-left: 2px;
+}
+
 .selection-menu {
-  margin-left: -6px;
+  margin-left: -2px;
+}
+
+.list-filter-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.list-filter-row .segmented {
+  flex: 1;
+  min-width: 0;
 }
 
 .message-list-row.dragging {

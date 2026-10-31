@@ -15,7 +15,16 @@ import notifications from './migrations/index/0009-notifications'
 import mailListIndex from './migrations/index/0010-mail-list-index'
 import aiRequests from './migrations/index/0011-ai-requests'
 import browserSessions from './migrations/accounts/0004-browser-sessions'
-export const accountMigrations = [accounts, scopes, push, browserSessions] as const
+import serverIdentities from './migrations/accounts/0005-server-identities'
+import loginCase from './migrations/accounts/0006-login-case'
+export const accountMigrations = [
+  accounts,
+  scopes,
+  push,
+  browserSessions,
+  serverIdentities,
+  loginCase,
+] as const
 export const indexMigrations = [
   core,
   tags,
