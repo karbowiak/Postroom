@@ -117,6 +117,19 @@ describe('Durable local tags', () => {
     expect((await searchMail({ review: true })).messages.map(row => row.id)).toEqual([second])
     expect(serverKeywords()).toEqual([{ keyword: '$label1', count: 1 }])
   })
+  it('matches server keywords exactly, without treating LIKE wildcards or prefixes as matches', async () => {
+    const exact = mail('exact')
+    const longer = mail('longer')
+    const lookalike = mail('lookalike')
+    const flags = db().prepare('UPDATE messages SET flags=? WHERE id=?')
+    flags.run(JSON.stringify(['50%_off']), exact)
+    flags.run(JSON.stringify(['50%_offer']), longer)
+    flags.run(JSON.stringify(['50xyoff']), lookalike)
+    const ids = async (serverKeyword: string) =>
+      (await searchMail({ serverKeyword })).messages.map(row => row.id)
+    expect(await ids('50%_off')).toEqual([exact])
+    expect(await ids('50%_of')).toEqual([])
+  })
   it('rolls back bulk operations when a selected message is missing', () => {
     const first = mail()
     const tag = listTags()[0]!

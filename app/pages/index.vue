@@ -437,6 +437,15 @@ const { handleKeydown } = useHotkeys(
       handler: () => (selected.value.length ? (selected.value = []) : void closeMessage()),
       when: () => inMail() && (!!message.value || selected.value.length > 0),
     },
+    // Delete and Backspace trash the selection, or the open message, with the usual undo toast.
+    trash: {
+      handler: () => void mailAction('trash').catch(() => {}),
+      when: () => inMail() && tagTargets.value.length > 0,
+    },
+    'trash-backspace': {
+      handler: () => void mailAction('trash').catch(() => {}),
+      when: () => inMail() && tagTargets.value.length > 0,
+    },
     'next-message': { handler: () => adjacentMessage(1), when: inMail },
     'next-message-arrow': { handler: () => adjacentMessage(1), when: inMail },
     'previous-message': { handler: () => adjacentMessage(-1), when: inMail },

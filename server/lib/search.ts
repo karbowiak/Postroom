@@ -42,6 +42,10 @@ function decodeRow(row: any) {
     attachments: JSON.parse(row.attachments),
   }
 }
+/** A LIKE pattern matching the keyword as a JSON string inside the stored flags array. */
+function likeKeyword(keyword: string) {
+  return `%${JSON.stringify(keyword).replace(/[\\%_]/g, match => `\\${match}`)}%`
+}
 function filters(input: MailQuery) {
   const clauses: string[] = []
   const params: any[] = []
@@ -87,8 +91,13 @@ function filters(input: MailQuery) {
     params.push(input.tagId)
   }
   if (input.serverKeyword) {
-    clauses.push('EXISTS(SELECT 1 FROM json_each(m.flags) WHERE value=?)')
-    params.push(input.serverKeyword)
+    // Collect matching ids first: a cheap text prefilter on the covering (mailbox_id, flags) index,
+    // then the exact JSON check. Filtering row by row while walking the date index parses every
+    // message for rare keywords (hundreds of ms); this stays a few ms for any keyword.
+    clauses.push(
+      `m.id IN (SELECT k.id FROM messages k WHERE k.flags LIKE ? ESCAPE '\\' AND EXISTS(SELECT 1 FROM json_each(k.flags) WHERE value=?))`,
+    )
+    params.push(likeKeyword(input.serverKeyword), input.serverKeyword)
   }
   if (input.review !== undefined) {
     const eligible = classificationEligibility()

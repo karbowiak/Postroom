@@ -35,6 +35,8 @@ export const shortcuts = [
   { id: 'previous-message', keys: 'k', description: 'Previous message', group: 'Mail' },
   { id: 'previous-message-arrow', keys: 'shift+ArrowUp', description: 'Previous message', group: 'Mail' },
   { id: 'close-message', keys: 'Escape', description: 'Close the open message', group: 'Mail' },
+  { id: 'trash', keys: 'Delete', description: 'Move to Trash', group: 'Mail' },
+  { id: 'trash-backspace', keys: 'Backspace', description: 'Move to Trash', group: 'Mail' },
   { id: 'search', keys: '/', description: 'Search your archive', group: 'Search' },
   { id: 'search-mod', keys: 'mod+k', description: 'Search your archive', group: 'Search', external: true },
   { id: 'help', keys: '?', description: 'Show keyboard shortcuts', group: 'General' },
