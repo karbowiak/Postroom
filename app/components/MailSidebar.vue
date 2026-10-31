@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { folderTree, type FolderNode, type FolderSource } from '~/utils/folders'
+import { droppedMail, isMailDrag } from '~/utils/mail-drag'
 import { mailRoles, resolveMailRoles, type MailRole, type MailRoleGroup } from '../../shared/mail-folders'
 const props = defineProps<{
   email?: string
@@ -15,7 +16,23 @@ const emit = defineEmits<{
   folder: [path: string]
   collection: [role: 'sent' | 'junk' | 'trash' | 'archive']
   queue: [queue: 'drafts' | 'outbox']
+  /** Mail dropped on a folder (path) or on a standard mailbox (role). */
+  drop: [target: { path?: string; role?: MailRole }, ids: number[]]
 }>()
+/** Standard mailboxes that accept dropped mail; Sent, Drafts and Outbox do not. */
+const dropRoles: MailRole[] = ['junk', 'trash', 'archive']
+const dropRole = ref<MailRole | null>(null)
+function roleDragOver(event: DragEvent, role: MailRole) {
+  if (!isMailDrag(event) || !dropRoles.includes(role)) return
+  event.preventDefault()
+  event.dataTransfer!.dropEffect = 'move'
+  dropRole.value = role
+}
+function roleDrop(event: DragEvent, role: MailRole) {
+  dropRole.value = null
+  const ids = droppedMail(event)
+  if (ids.length && dropRoles.includes(role)) emit('drop', { role }, ids)
+}
 const expanded = ref<Record<string, boolean>>({})
 const tree = computed(() => folderTree(props.boxes))
 const groups = computed(() => props.groups || resolveMailRoles(props.boxes))
@@ -82,6 +99,7 @@ function choose(role: MailRole) {
     :nodes="tree.filter(node => node.path.toLowerCase() === 'inbox')"
     :active="filtered || collection || queue ? '' : folder"
     @select="emit('folder', $event)"
+    @drop="(path, ids) => emit('drop', { path }, ids)"
   />
   <div class="folder-tree-row">
     <span class="folder-disclosure-spacer" /><button
@@ -105,9 +123,17 @@ function choose(role: MailRole) {
           >
             <UIcon :name="expanded[role] ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" /></button
           ><span v-else class="folder-disclosure-spacer" /><button
-            :class="['side-nav-item', `tone-${looks[role].tone}`, { active: active(group) }]"
+            :class="[
+              'side-nav-item',
+              `tone-${looks[role].tone}`,
+              { active: active(group), 'drop-target': dropRole === role },
+            ]"
+            :data-folder-role="role"
             :aria-current="active(group) ? 'page' : undefined"
             :title="group.paths.join(', ') || group.label"
+            @dragover="roleDragOver($event, role)"
+            @dragleave="dropRole = null"
+            @drop.prevent="roleDrop($event, role)"
             @click="choose(role)"
           >
             <UIcon :name="looks[role].icon" /><span class="side-nav-name">{{ group.label }}</span
@@ -129,6 +155,7 @@ function choose(role: MailRole) {
           :active="folder"
           :depth="1"
           @select="emit('folder', $event)"
+          @drop="(path, ids) => emit('drop', { path }, ids)"
       /></template>
     </li>
   </ul>
@@ -138,6 +165,7 @@ function choose(role: MailRole) {
       :nodes="otherFolders"
       :active="filtered || collection || queue ? '' : folder"
       @select="emit('folder', $event)"
+      @drop="(path, ids) => emit('drop', { path }, ids)"
   /></template>
   <slot />
 </template>

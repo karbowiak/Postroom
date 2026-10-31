@@ -1,10 +1,26 @@
 <script setup lang="ts">
 import type { FolderNode } from '~/utils/folders'
+import { droppedMail, isMailDrag } from '~/utils/mail-drag'
 const props = withDefaults(defineProps<{ nodes: FolderNode[]; active: string; depth?: number }>(), {
   depth: 0,
 })
-const emit = defineEmits<{ select: [path: string] }>()
+const emit = defineEmits<{ select: [path: string]; drop: [path: string, ids: number[]] }>()
 const expanded = ref<Record<string, boolean>>({})
+const dropPath = ref('')
+function selectable(node: FolderNode) {
+  return node.selectable !== false && node.selectable !== 0
+}
+function dragOver(event: DragEvent, node: FolderNode) {
+  if (!isMailDrag(event) || !selectable(node)) return
+  event.preventDefault()
+  event.dataTransfer!.dropEffect = 'move'
+  dropPath.value = node.path
+}
+function drop(event: DragEvent, node: FolderNode) {
+  dropPath.value = ''
+  const ids = droppedMail(event)
+  if (ids.length && selectable(node)) emit('drop', node.path, ids)
+}
 watch(
   () => props.active,
   active => {
@@ -38,9 +54,17 @@ function look(path: string) {
         </button>
         <span v-else class="folder-disclosure-spacer" />
         <button
-          :class="['side-nav-item', `tone-${look(node.path).tone}`, { active: active === node.path }]"
+          :class="[
+            'side-nav-item',
+            `tone-${look(node.path).tone}`,
+            { active: active === node.path, 'drop-target': dropPath === node.path },
+          ]"
           :title="node.path"
+          :data-folder-path="node.path"
           :aria-current="active === node.path ? 'page' : undefined"
+          @dragover="dragOver($event, node)"
+          @dragleave="dropPath = ''"
+          @drop.prevent="drop($event, node)"
           @click="
             node.selectable === false || node.selectable === 0
               ? (expanded[node.path] = !expanded[node.path])
@@ -68,6 +92,7 @@ function look(path: string) {
         :active="active"
         :depth="depth + 1"
         @select="emit('select', $event)"
+        @drop="(path, ids) => emit('drop', path, ids)"
       />
     </li>
   </ul>

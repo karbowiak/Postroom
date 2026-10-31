@@ -210,6 +210,178 @@ async function mailAction(
 async function act(action: MailActionKind, destination?: string) {
   await mailAction(action, destination).catch(() => {})
 }
+// ── Selection, right-click menus and drag and drop ────────────────────────
+type MailRow = { id: number; flags: string[]; attachments?: unknown[] }
+const rows = computed<MailRow[]>(() => result.value?.messages || [])
+const junkPaths = computed<string[]>(
+  () => status.value?.mail.collections?.find((group: { role: string }) => group.role === 'junk')?.paths || [],
+)
+const viewingJunk = computed(() => collection.value === 'junk' || junkPaths.value.includes(folder.value))
+function pick(filter: (row: MailRow) => boolean) {
+  return () => {
+    selected.value = rows.value.filter(filter).map(row => row.id)
+  }
+}
+const selectionItems = computed(() => [
+  [
+    { label: 'Select all', icon: 'i-lucide-check-check', kbds: ['meta', 'a'], onSelect: pick(() => true) },
+    { label: 'Select none', icon: 'i-lucide-x', onSelect: pick(() => false) },
+    {
+      label: 'Invert selection',
+      icon: 'i-lucide-flip-vertical-2',
+      onSelect: pick(row => !selected.value.includes(row.id)),
+    },
+  ],
+  [
+    { label: 'Unread', icon: 'i-lucide-mail-plus', onSelect: pick(row => !row.flags.includes('\\Seen')) },
+    { label: 'Read', icon: 'i-lucide-mail-open', onSelect: pick(row => row.flags.includes('\\Seen')) },
+    { label: 'Flagged', icon: 'i-lucide-flag', onSelect: pick(row => row.flags.includes('\\Flagged')) },
+    {
+      label: 'With attachments',
+      icon: 'i-lucide-paperclip',
+      onSelect: pick(row => !!row.attachments?.length),
+    },
+  ],
+])
+
+/** Messages the open right-click menu applies to. */
+const contextIds = ref<number[]>([])
+async function replyTo(id: number, mode: 'reply' | 'reply-all' | 'forward') {
+  await read(id)
+  await compose(mode)
+}
+const mailContextItems = computed(() => {
+  const ids = contextIds.value
+  if (!ids.length) return []
+  const targets = rows.value.filter(row => ids.includes(row.id))
+  const allSeen = targets.every(row => row.flags.includes('\\Seen'))
+  const allFlagged = targets.every(row => row.flags.includes('\\Flagged'))
+  const run = (kind: MailActionKind, destination?: string) => () =>
+    void mailAction(kind, destination, ids).catch(() => {})
+  const first = ids[0]!
+  return [
+    ids.length === 1
+      ? [
+          { label: 'Open', icon: 'i-lucide-mail-open', onSelect: () => void read(first) },
+          { label: 'Reply', icon: 'i-lucide-reply', onSelect: () => void replyTo(first, 'reply') },
+          {
+            label: 'Reply all',
+            icon: 'i-lucide-reply-all',
+            onSelect: () => void replyTo(first, 'reply-all'),
+          },
+          { label: 'Forward', icon: 'i-lucide-forward', onSelect: () => void replyTo(first, 'forward') },
+        ]
+      : [{ label: `${ids.length} messages`, type: 'label' as const }],
+    [
+      allSeen
+        ? { label: 'Mark unread', icon: 'i-lucide-mail-plus', onSelect: run('unread') }
+        : { label: 'Mark read', icon: 'i-lucide-mail-open', onSelect: run('read') },
+      allFlagged
+        ? { label: 'Remove flag', icon: 'i-lucide-flag-off', onSelect: run('unflag') }
+        : { label: 'Flag', icon: 'i-lucide-flag', onSelect: run('flag') },
+    ],
+    [
+      { label: 'Archive', icon: 'i-lucide-archive', onSelect: run('archive') },
+      { label: 'Move to Trash', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: run('trash') },
+      viewingJunk.value
+        ? { label: 'Not junk', icon: 'i-lucide-shield-check', onSelect: run('not-junk') }
+        : { label: 'Junk', icon: 'i-lucide-shield-alert', onSelect: run('junk') },
+      {
+        label: 'Move to',
+        icon: 'i-lucide-folder-input',
+        children: [
+          folders.value
+            .filter((item: { value: string }) => item.value !== '__all__' && item.value !== folder.value)
+            .map((item: { label: string; value: string }) => ({
+              label: item.label,
+              icon: 'i-lucide-folder',
+              onSelect: run('move', item.value),
+            })),
+        ],
+      },
+    ],
+    [{ label: 'Suggest labels with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
+  ]
+})
+
+/** Dropping on Junk, Trash or Archive uses those actions; Inbox from Junk counts as "not junk". */
+function dropMail(target: { path?: string; role?: string }, ids: number[]) {
+  if (target.role === 'junk' || target.role === 'trash' || target.role === 'archive') {
+    void mailAction(target.role, undefined, ids).catch(() => {})
+  } else if (target.path && target.path !== folder.value) {
+    const notJunk = target.path.toLowerCase() === 'inbox' && viewingJunk.value
+    void mailAction(notJunk ? 'not-junk' : 'move', notJunk ? undefined : target.path, ids).catch(() => {})
+  }
+}
+
+/** The folder a right-click landed on; right-clicks elsewhere in the sidebar keep the browser menu. */
+const contextFolder = ref<{ path?: string; role?: string; element?: HTMLElement } | null>(null)
+function pickFolder(event: MouseEvent) {
+  const element = (event.target as HTMLElement).closest<HTMLElement>('[data-folder-path],[data-folder-role]')
+  if (!element) {
+    event.stopPropagation()
+    return
+  }
+  contextFolder.value = {
+    path: element.dataset.folderPath,
+    role: element.dataset.folderRole,
+    element,
+  }
+}
+const folderContextItems = computed(() => {
+  const target = contextFolder.value
+  if (!target) return []
+  const open = () =>
+    target.path
+      ? chooseFolder(target.path)
+      : target.role === 'drafts' || target.role === 'outbox'
+        ? chooseQueue(target.role)
+        : chooseCollection(target.role as 'sent' | 'junk' | 'trash' | 'archive')
+  const disclosure = target.element
+    ?.closest('.folder-tree-row')
+    ?.querySelector<HTMLButtonElement>('.folder-disclosure')
+  const canReceive = !!target.path || ['junk', 'trash', 'archive'].includes(target.role || '')
+  return [
+    [
+      { label: 'Open', icon: 'i-lucide-folder-open', onSelect: open },
+      ...(disclosure
+        ? [
+            {
+              label:
+                disclosure.getAttribute('aria-expanded') === 'true'
+                  ? 'Collapse subfolders'
+                  : 'Expand subfolders',
+              icon: 'i-lucide-list-tree',
+              onSelect: () => disclosure.click(),
+            },
+          ]
+        : []),
+    ],
+    ...(selected.value.length && canReceive
+      ? [
+          [
+            {
+              label: `Move ${selected.value.length} selected here`,
+              icon: 'i-lucide-folder-input',
+              onSelect: () => dropMail({ path: target.path, role: target.role }, [...selected.value]),
+            },
+          ],
+        ]
+      : []),
+    ...(target.path
+      ? [
+          [
+            {
+              label: 'Copy folder path',
+              icon: 'i-lucide-copy',
+              onSelect: () => void navigator.clipboard.writeText(target.path!).catch(() => {}),
+            },
+          ],
+        ]
+      : []),
+  ]
+})
+
 async function compose(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new') {
   composeBusy.value = true
   try {
@@ -260,7 +432,11 @@ const inMail = () => view.value === 'mail'
 const go = (path: string) => () => void navigateTo(path)
 const { handleKeydown } = useHotkeys(
   bindShortcuts({
-    'close-message': { handler: () => void closeMessage(), when: () => inMail() && !!message.value },
+    // Esc clears a selection first, then closes the open message.
+    'close-message': {
+      handler: () => (selected.value.length ? (selected.value = []) : void closeMessage()),
+      when: () => inMail() && (!!message.value || selected.value.length > 0),
+    },
     'next-message': { handler: () => adjacentMessage(1), when: inMail },
     'next-message-arrow': { handler: () => adjacentMessage(1), when: inMail },
     'previous-message': { handler: () => adjacentMessage(-1), when: inMail },
@@ -333,6 +509,18 @@ function onMailShortcut(key: MailShortcutKey) {
         aria-label="Select all visible messages"
         @update:model-value="toggleAll"
       />
+      <UDropdownMenu :items="selectionItems" :content="{ align: 'start' }">
+        <UButton
+          icon="i-lucide-chevron-down"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          class="selection-menu"
+          aria-label="Select messages"
+          title="Select all, none, invert, unread…"
+          :disabled="loading || !result?.messages?.length"
+        />
+      </UDropdownMenu>
       <span v-if="selected.length" class="toolbar-label">{{ selected.length }} selected</span>
       <UButton v-if="selected.length === 1" variant="ghost" color="neutral" @click="read(selected[0]!)"
         >Read message</UButton
@@ -349,10 +537,15 @@ function onMailShortcut(key: MailShortcutKey) {
         @changed="tagsChanged"
         @suggest="suggestTags()"
       />
-      <UButton v-if="selected.length" variant="ghost" color="neutral" @click="selected = []"
+      <UButton
+        v-if="selected.length"
+        variant="ghost"
+        color="neutral"
+        class="shrink-0 whitespace-nowrap"
+        @click="selected = []"
         >Clear selection</UButton
       >
-      <nav class="bundle-nav" aria-label="Mail bundles">
+      <nav v-if="!selected.length" class="bundle-nav" aria-label="Mail bundles">
         <button
           v-for="tag in bundles"
           :key="tag.id"
@@ -384,19 +577,26 @@ function onMailShortcut(key: MailShortcutKey) {
 
     <div :class="['workspace', { 'with-folders': view === 'mail', 'reading-message': !!message }]">
       <aside v-if="view === 'mail'" class="side-nav" aria-label="Mail folders">
-        <MailSidebar
-          :email="status?.account.email"
-          :boxes="status?.mail.mailboxes || []"
-          :groups="status?.mail.collections"
-          :total="status?.mail.messages || 0"
-          :folder="folder"
-          :collection="queue ? undefined : collection"
-          :queue="queue"
-          :filtered="!!(keywordFilter || mailTab === 'review')"
-          @folder="chooseFolder"
-          @collection="chooseCollection"
-          @queue="chooseQueue"
-        />
+        <div class="mail-sidebar-context" @contextmenu.capture="pickFolder">
+          <UContextMenu :items="folderContextItems">
+            <div class="mail-sidebar-body">
+              <MailSidebar
+                :email="status?.account.email"
+                :boxes="status?.mail.mailboxes || []"
+                :groups="status?.mail.collections"
+                :total="status?.mail.messages || 0"
+                :folder="folder"
+                :collection="queue ? undefined : collection"
+                :queue="queue"
+                :filtered="!!(keywordFilter || mailTab === 'review')"
+                @folder="chooseFolder"
+                @collection="chooseCollection"
+                @queue="chooseQueue"
+                @drop="dropMail"
+              />
+            </div>
+          </UContextMenu>
+        </div>
         <details v-if="tagData?.serverKeywords.length" class="server-keyword-nav">
           <summary>Server keywords</summary>
           <button
@@ -503,15 +703,18 @@ function onMailShortcut(key: MailShortcutKey) {
             <div v-if="loading && !result" class="mail-list-loading" aria-label="Loading messages">
               <USkeleton v-for="n in 6" :key="n" class="h-16 w-full" />
             </div>
-            <MailList
-              v-else-if="result?.messages?.length"
-              :rows="result.messages"
-              :selected="selected"
-              :current="message?.id"
-              :reference-time="mailClock"
-              @read="read(Number($event))"
-              @toggle="toggle(Number($event))"
-            />
+            <UContextMenu v-else-if="result?.messages?.length" :items="mailContextItems">
+              <MailList
+                :rows="result.messages"
+                :selected="selected"
+                :current="message?.id"
+                :reference-time="mailClock"
+                @read="read(Number($event))"
+                @toggle="toggle(Number($event))"
+                @select="selected = $event"
+                @context="contextIds = $event"
+              />
+            </UContextMenu>
             <div v-else-if="!loading && !loadError" class="pane-empty">
               <UIcon name="i-lucide-inbox" />
               <h2>{{ search ? 'No matches found' : 'No messages' }}</h2>

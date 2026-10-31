@@ -264,6 +264,30 @@ const shots: Shot[] = [
   },
   { page: 'spotlight-results', run: page => spotlight(page, 'review') },
   {
+    page: 'mail-select',
+    run: async page => {
+      await open(page, '/mail/inbox')
+      const rows = page.locator('.message-list-button')
+      await rows.nth(0).click({ modifiers: ['Meta'] })
+      await rows.nth(3).click({ modifiers: ['Shift'] })
+      await page.click('.selection-menu')
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'mail-context',
+    run: async page => {
+      await open(page, '/mail/inbox')
+      const rows = page.locator('.message-list-button')
+      await rows.nth(1).click({ modifiers: ['Meta'] })
+      await rows.nth(2).click({ modifiers: ['Meta'] })
+      await rows.nth(2).click({ button: 'right' })
+      await page.waitForTimeout(500)
+      await page.getByText('Move to', { exact: true }).hover()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     page: 'compose',
     run: async (page, ctx) => {
       await open(page, `/mail/${ctx.mailId}`)

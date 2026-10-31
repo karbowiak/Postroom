@@ -32,11 +32,6 @@
       "count": 2
     }
   },
-  "app/components/MailInspector.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "app/components/MailList.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -177,11 +172,11 @@
     }
   },
   "server/lib/dav.ts": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 4
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
     }
   },
   "server/lib/live-socket.ts": {

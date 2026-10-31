@@ -200,6 +200,9 @@
   display: flex;
   gap: 8px;
   padding: var(--row-pad) 10px var(--row-pad) 6px;
+
+  /* Shift+click selects a range of rows, not the text in them. */
+  user-select: none;
 }
 
 .message-list-row::after {
@@ -862,4 +865,39 @@
 /* The reader takes focus back from the sandboxed mail frame; no ring for that. */
 .mail-reader-pane:focus {
   outline: none;
+}
+
+/* ── Selection, right-click and drag and drop ─────────────────────────── */
+
+/* Wrappers that only carry the folder right-click menu; they must not affect sidebar layout. */
+.mail-sidebar-context,
+.mail-sidebar-body {
+  display: contents;
+}
+
+.selection-menu {
+  margin-left: -6px;
+}
+
+.message-list-row.dragging {
+  opacity: 0.45;
+}
+
+.side-nav-item.drop-target {
+  color: var(--ui-text-highlighted);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.mail-drag-badge {
+  position: fixed;
+  top: -100px;
+  left: -100px;
+  padding: 6px 12px;
+  font: 600 12px/1.2 var(--font-sans);
+  color: var(--on-accent);
+  white-space: nowrap;
+  background: var(--accent-fill);
+  border-radius: 999px;
+  box-shadow: 0 8px 20px -8px var(--glow);
 }

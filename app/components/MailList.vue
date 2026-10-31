@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick } from 'vue'
+import { startMailDrag } from '~/utils/mail-drag'
 import { mailQueueState } from '../../shared/mail-queue'
 import {
   mailSender,
@@ -18,8 +19,60 @@ const props = withDefaults(
   }>(),
   { selectable: true },
 )
-const emit = defineEmits<{ read: [id: number | string]; toggle: [id: number | string] }>()
+const emit = defineEmits<{
+  read: [id: number | string]
+  toggle: [id: number | string]
+  /** The whole new selection, for range and modifier clicks. */
+  select: [ids: number[]]
+  /** Messages a right-click applies to: the selection if the row is in it, else just that row. */
+  context: [ids: number[]]
+}>()
 const list = ref<HTMLUListElement>()
+/** Where Shift+click ranges start: the last row clicked with a modifier or checkbox. */
+const anchor = ref<number | null>(null)
+const dragging = ref<number[]>([])
+
+function targets(row: { id: number | string }) {
+  const id = Number(row.id)
+  return props.selected.includes(id) ? (props.selected as number[]) : [id]
+}
+function rangeTo(index: number) {
+  const start = anchor.value ?? index
+  const [from, to] = start < index ? [start, index] : [index, start]
+  const range = props.rows.slice(from, to + 1).map(row => Number(row.id))
+  return [...new Set([...(props.selected as number[]), ...range])]
+}
+function toggled(id: number) {
+  const current = props.selected as number[]
+  return current.includes(id) ? current.filter(item => item !== id) : [...current, id]
+}
+/** Plain click opens; Cmd/Ctrl+click toggles; Shift+click selects a range from the anchor. */
+function rowClick(event: MouseEvent, row: { id: number | string }, index: number) {
+  if (props.selectable && (event.metaKey || event.ctrlKey)) {
+    emit('select', toggled(Number(row.id)))
+    anchor.value = index
+  } else if (props.selectable && event.shiftKey) {
+    emit('select', rangeTo(index))
+  } else {
+    emit('read', row.id)
+  }
+}
+function checkboxClick(event: MouseEvent, row: { id: number | string }, index: number) {
+  emit('select', event.shiftKey ? rangeTo(index) : toggled(Number(row.id)))
+  if (!event.shiftKey) anchor.value = index
+}
+function dragStart(event: DragEvent, row: { id: number | string }) {
+  dragging.value = targets(row)
+  startMailDrag(event, dragging.value)
+}
+function selectAll(event: KeyboardEvent) {
+  if (!props.selectable || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'a') return
+  event.preventDefault()
+  emit(
+    'select',
+    props.rows.map(row => Number(row.id)),
+  )
+}
 async function navigate(event: KeyboardEvent, index: number) {
   if (
     event.altKey ||
@@ -53,6 +106,7 @@ async function navigate(event: KeyboardEvent, index: number) {
     ref="list"
     :class="['message-list', 'pane-scroll', { 'has-selection': selected.length > 0 }]"
     aria-label="Messages"
+    @keydown="selectAll"
   >
     <li
       v-for="(row, index) in rows"
@@ -63,23 +117,30 @@ async function navigate(event: KeyboardEvent, index: number) {
         {
           active: current === row.id || selected.includes(row.id),
           unread: !row.flags.includes('\\Seen'),
+          dragging: dragging.includes(Number(row.id)),
         },
       ]"
+      :draggable="selectable"
+      @dragstart="dragStart($event, row)"
+      @dragend="dragging = []"
+      @contextmenu="selectable && emit('context', targets(row))"
     >
-      <div class="message-select">
+      <div
+        class="message-select"
+        @click.capture.stop.prevent="selectable && checkboxClick($event, row, index)"
+      >
         <UCheckbox
           v-if="selectable"
           class="message-checkbox"
           :model-value="selected.includes(row.id)"
           :aria-label="`Select ${row.subject}`"
-          @update:model-value="emit('toggle', row.id)"
         /><span v-if="!row.flags.includes('\\Seen')" class="unread-dot" title="Unread" />
       </div>
       <button
         class="message-list-button"
         :data-message-id="row.id"
         :aria-current="current === row.id ? 'true' : undefined"
-        @click="emit('read', row.id)"
+        @click="rowClick($event, row, index)"
         @keydown="navigate($event, index)"
       >
         <span class="message-list-heading"

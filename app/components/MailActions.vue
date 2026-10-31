@@ -38,10 +38,10 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 // The reader pane is often only 450–850px wide, so labels are a luxury: all of them when the
-// bar is wide, then just Reply, then none on phones.
+// bar is wide, then just Reply, then none once even that would crowd the navigation.
 const collapsed = computed(() => width.value < (props.bulk ? 420 : 480))
 const labels = computed(() =>
-  width.value >= (props.bulk ? 700 : 860) ? 'all' : width.value >= 360 ? 'reply' : 'none',
+  width.value >= (props.bulk ? 700 : 860) ? 'all' : width.value >= 480 ? 'reply' : 'none',
 )
 
 const replies = computed<Action[]>(() =>
@@ -313,6 +313,19 @@ function move() {
   padding-left: 0;
   margin-left: auto;
   border-left: 0;
+}
+
+/* Icon-only mode is denser so the bar fits narrow reader panes beside the navigation. */
+.mail-actions.labels-none {
+  gap: 6px;
+}
+
+.mail-actions.labels-none .mail-action {
+  padding-inline: 5px;
+}
+
+.mail-actions.labels-none .mail-action-group + .mail-action-group {
+  padding-left: 6px;
 }
 
 .mail-actions.labels-reply .mail-action:not(.primary) .mail-action-label,

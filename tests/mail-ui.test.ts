@@ -77,11 +77,42 @@ describe('Three-pane mail interaction', () => {
     expect(wrapper.findAll('.received-label').map(time => time.text())).toEqual(['13:00', 'Yesterday'])
     expect(wrapper.findAll('.received-detail').map(time => time.text())).toEqual(['30 Oct', '29 Oct · 13:00'])
     await wrapper.findAll('[role=checkbox]')[0]!.trigger('click')
-    expect(wrapper.emitted('toggle')).toEqual([[1]])
+    expect(wrapper.emitted('select')).toEqual([[[1]]])
     expect(wrapper.emitted('read')).toBeUndefined()
     await wrapper.get('[data-message-id="2"]').trigger('click')
     expect(wrapper.emitted('read')).toEqual([[2]])
     expect(wrapper.find('img').exists()).toBe(false)
+  })
+  it('selects with Cmd/Ctrl+click, Shift+click ranges, Cmd/Ctrl+A and right-click targets', async () => {
+    list()
+    await wrapper.get('[data-message-id="2"]').trigger('click', { metaKey: true })
+    expect(wrapper.emitted('select')?.at(-1)).toEqual([[2]])
+    expect(wrapper.emitted('read')).toBeUndefined()
+    await wrapper.setProps({ selected: [2] })
+    await wrapper.get('[data-message-id="1"]').trigger('click', { shiftKey: true })
+    expect(wrapper.emitted('select')?.at(-1)).toEqual([[2, 1]])
+    await wrapper.setProps({ selected: [1, 2] })
+    await wrapper.get('[data-message-id="1"]').trigger('click', { ctrlKey: true })
+    expect(wrapper.emitted('select')?.at(-1)).toEqual([[2]])
+    await wrapper.get('ul').trigger('keydown', { key: 'a', metaKey: true })
+    expect(wrapper.emitted('select')?.at(-1)).toEqual([[1, 2]])
+    // A right-click inside the selection targets all of it; outside, just that row.
+    await wrapper.findAll('li')[0]!.trigger('contextmenu')
+    expect(wrapper.emitted('context')?.at(-1)).toEqual([[1, 2]])
+    await wrapper.setProps({ selected: [2] })
+    await wrapper.findAll('li')[0]!.trigger('contextmenu')
+    expect(wrapper.emitted('context')?.at(-1)).toEqual([[1]])
+  })
+  it('keeps drafts and outbox rows out of selection and dragging', async () => {
+    wrapper = mount(MailList, {
+      attachTo: document.body,
+      props: { rows, selected: [], selectable: false, referenceTime: Date.parse('2026-10-30T22:00:00Z') },
+      global: { stubs },
+    })
+    await wrapper.get('[data-message-id="1"]').trigger('click', { metaKey: true })
+    expect(wrapper.emitted('select')).toBeUndefined()
+    expect(wrapper.emitted('read')).toEqual([[1]])
+    expect(wrapper.findAll('li')[0]!.attributes('draggable')).toBe('false')
   })
   it('opens adjacent messages from the keyboard while retaining focus in the list', async () => {
     list()

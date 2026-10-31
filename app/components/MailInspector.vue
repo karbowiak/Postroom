@@ -1,17 +1,33 @@
 <script setup lang="ts">
+type Attachment = {
+  filename: string
+  contentType: string
+  size: number
+  cid: string | null
+  disposition?: string
+}
+type Inspection = {
+  headers: string
+  html: string
+  sanitizedHtml: string
+  text: string
+  attachments: Attachment[]
+}
+type Verdict = { name: string; result: string; tone: 'pass' | 'fail' | 'neutral' }
+
 const props = defineProps<{ messageId: number | null }>()
 const open = defineModel<boolean>('open', { default: false })
-const tab = ref('headers')
-const data = ref<any>(null)
+const tab = ref<'headers' | 'html' | 'sanitizedHtml' | 'text' | 'attachments'>('headers')
+const data = ref<Inspection | null>(null)
 const loading = ref(false)
 const error = ref('')
 const tabs = [
-  { label: 'Headers', value: 'headers' },
-  { label: 'Original HTML', value: 'html' },
-  { label: 'Safe HTML', value: 'sanitizedHtml' },
-  { label: 'Text', value: 'text' },
-  { label: 'MIME attachments', value: 'attachments' },
-]
+  { label: 'Headers', value: 'headers', icon: 'i-lucide-list' },
+  { label: 'Original HTML', value: 'html', icon: 'i-lucide-file-code-2' },
+  { label: 'Safe HTML', value: 'sanitizedHtml', icon: 'i-lucide-shield-check' },
+  { label: 'Text', value: 'text', icon: 'i-lucide-text' },
+  { label: 'Attachments', value: 'attachments', icon: 'i-lucide-paperclip' },
+] as const
 let generation = 0
 watch(
   [open, () => props.messageId],
@@ -22,73 +38,168 @@ watch(
     loading.value = true
     error.value = ''
     try {
-      const response = await $fetch<any>(`/api/mail/${props.messageId}/inspect`)
+      const response = await $fetch<Inspection>(`/api/mail/${props.messageId}/inspect`)
       if (current === generation) data.value = response
-    } catch (e: any) {
-      if (current === generation) error.value = e.data?.message || 'Could not load message source.'
+    } catch (e: unknown) {
+      const message = (e as { data?: { message?: string } }).data?.message
+      if (current === generation) error.value = message || 'Could not load message source.'
     } finally {
       if (current === generation) loading.value = false
     }
   },
   { immediate: true },
 )
-const source = computed(() =>
-  tab.value === 'attachments'
-    ? JSON.stringify(data.value?.attachments, null, 2)
-    : data.value?.[tab.value] || '(Empty)',
+
+/** One entry per header; folded continuation lines stay with their header. */
+const headers = computed(() =>
+  (data.value?.headers || '')
+    .split(/\r?\n(?=\S)/)
+    .filter(Boolean)
+    .map(raw => {
+      const colon = raw.indexOf(':')
+      return {
+        name: colon > 0 ? raw.slice(0, colon) : raw,
+        value:
+          colon > 0
+            ? raw
+                .slice(colon + 1)
+                .replace(/\r?\n\s+/g, '\n')
+                .trim()
+            : '',
+      }
+    }),
 )
+/** SPF, DKIM and DMARC as reported by the receiving server; a pass anywhere wins. */
+const verdicts = computed<Verdict[]>(() => {
+  const results = headers.value
+    .filter(header => /^authentication-results$/i.test(header.name))
+    .map(header => header.value)
+    .join(' ')
+  return ['spf', 'dkim', 'dmarc'].map(name => {
+    const found = [...results.matchAll(new RegExp(`\\b${name}=(\\w+)`, 'gi'))].map(match =>
+      match[1]!.toLowerCase(),
+    )
+    const result = found.includes('pass') ? 'pass' : found[0] || 'none'
+    const tone =
+      result === 'pass' ? 'pass' : /fail|softfail|permerror|temperror/.test(result) ? 'fail' : 'neutral'
+    return { name: name.toUpperCase(), result, tone }
+  })
+})
+const source = computed(() => {
+  if (!data.value || tab.value === 'headers' || tab.value === 'attachments') return ''
+  return data.value[tab.value] || ''
+})
+function size(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+function attachmentIcon(type: string) {
+  if (type.startsWith('image/')) return 'i-lucide-image'
+  if (type.includes('pdf')) return 'i-lucide-file-text'
+  if (type.includes('calendar')) return 'i-lucide-calendar'
+  return 'i-lucide-file'
+}
 </script>
+
 <template>
   <PostroomModal
     v-model:open="open"
     title="Inspect message"
     description="Original source and the sanitized view. Source is shown as text."
-    :ui="{ content: 'mail-inspect-panel', header: 'mail-inspect-header' }"
+    :ui="{ content: 'mail-inspect-panel', header: 'mail-inspect-header', body: 'mail-inspect-body' }"
     ><template #title
       ><span class="mail-inspect-heading"><UIcon name="i-lucide-code-xml" />Inspect message</span></template
-    ><template #body
-      ><div class="mail-inspect-tools">
-        <USelect v-model="tab" :items="tabs" aria-label="Source view" /><UButton
+    >
+    <template #body>
+      <div class="mail-inspect-tools">
+        <div class="mail-inspect-tabs" role="tablist" aria-label="Source view">
+          <button
+            v-for="item in tabs"
+            :key="item.value"
+            type="button"
+            role="tab"
+            :class="{ active: tab === item.value }"
+            :aria-selected="tab === item.value"
+            @click="tab = item.value"
+          >
+            <UIcon :name="item.icon" />{{ item.label
+            }}<span
+              v-if="item.value === 'attachments' && data?.attachments.length"
+              class="mail-inspect-count"
+              >{{ data.attachments.length }}</span
+            >
+          </button>
+        </div>
+        <UButton
           :href="`/api/mail/${messageId}/original`"
           external
           icon="i-lucide-download"
           variant="soft"
           color="neutral"
+          size="sm"
           >Download .eml</UButton
         >
       </div>
-      <p v-if="loading" class="muted" role="status">Loading original message…</p>
+
+      <div v-if="loading" class="mail-inspect-loading" role="status">
+        <USkeleton v-for="n in 6" :key="n" class="h-6 w-full" />
+      </div>
       <UAlert v-else-if="error" color="error" :description="error" />
-      <pre v-else class="mail-source-code" tabindex="0">{{ source }}</pre>
-    </template></PostroomModal
-  >
+
+      <template v-else-if="data && tab === 'headers'">
+        <div class="mail-inspect-verdicts" aria-label="Sender authentication">
+          <span v-for="verdict in verdicts" :key="verdict.name" :class="['mail-verdict', verdict.tone]">
+            <UIcon
+              :name="
+                verdict.tone === 'pass'
+                  ? 'i-lucide-circle-check'
+                  : verdict.tone === 'fail'
+                    ? 'i-lucide-circle-x'
+                    : 'i-lucide-circle-minus'
+              "
+            />
+            <strong>{{ verdict.name }}</strong
+            >{{ verdict.result }}
+          </span>
+        </div>
+        <dl class="mail-header-table" tabindex="0">
+          <template v-for="(header, index) in headers" :key="index">
+            <dt>{{ header.name }}</dt>
+            <dd>{{ header.value }}</dd>
+          </template>
+        </dl>
+      </template>
+
+      <template v-else-if="data && tab === 'attachments'">
+        <ul v-if="data.attachments.length" class="mail-inspect-attachments">
+          <li v-for="(attachment, index) in data.attachments" :key="index">
+            <span class="mail-inspect-file-icon"
+              ><UIcon :name="attachmentIcon(attachment.contentType)"
+            /></span>
+            <span class="mail-inspect-file">
+              <strong>{{ attachment.filename }}</strong>
+              <span>
+                {{ attachment.contentType }} · {{ size(attachment.size) }}
+                <template v-if="attachment.disposition"> · {{ attachment.disposition }}</template>
+                <template v-if="attachment.cid"> · cid:{{ attachment.cid }}</template>
+              </span>
+            </span>
+          </li>
+        </ul>
+        <p v-else class="mail-inspect-empty">This message has no MIME attachments.</p>
+      </template>
+
+      <pre v-else-if="data && source" class="mail-source-code" tabindex="0">{{ source }}</pre>
+      <p v-else-if="data" class="mail-inspect-empty">Nothing in this part of the message.</p>
+    </template>
+  </PostroomModal>
 </template>
+
 <style>
 .mail-inspect-panel {
   width: min(1100px, calc(100vw - 24px));
   max-width: 1100px;
-}
-
-.mail-inspect-tools {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.mail-source-code {
-  max-height: 65vh;
-  padding: 16px;
-  overflow: auto;
-  font-family: monospace;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ui-text);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  background: var(--subtle);
-  border-radius: var(--radius-row);
 }
 
 .mail-inspect-header {
@@ -112,5 +223,236 @@ const source = computed(() =>
   background: var(--grad);
   border-radius: 9px;
   box-shadow: 0 6px 16px -8px var(--glow);
+}
+
+.mail-inspect-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.mail-inspect-tabs {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mail-inspect-tabs button {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 999px;
+  transition:
+    background 0.15s ease-out,
+    color 0.15s ease-out;
+}
+
+.mail-inspect-tabs button:hover {
+  color: var(--ui-text-highlighted);
+  background: var(--hover);
+}
+
+.mail-inspect-tabs button.active {
+  color: var(--accent);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--selected-ring);
+}
+
+.mail-inspect-tabs .iconify {
+  width: 13px;
+  height: 13px;
+}
+
+.mail-inspect-count {
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--subtle);
+  border-radius: 999px;
+}
+
+.mail-inspect-loading {
+  display: grid;
+  gap: 8px;
+}
+
+/* Authentication verdicts: the first thing people inspect a message for. */
+.mail-inspect-verdicts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mail-verdict {
+  --tone: var(--muted);
+
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 11px 5px 8px;
+  font-size: 12px;
+  color: var(--ui-text);
+  background: color-mix(in oklab, var(--tone) 13%, transparent);
+  border: 1px solid color-mix(in oklab, var(--tone) 30%, transparent);
+  border-radius: 999px;
+}
+
+.mail-verdict.pass {
+  --tone: var(--c-green, #10b981);
+}
+
+.mail-verdict.fail {
+  --tone: var(--c-red, #ef4444);
+}
+
+.mail-verdict .iconify {
+  width: 15px;
+  height: 15px;
+  color: var(--tone);
+}
+
+.mail-verdict strong {
+  font-weight: 700;
+  color: var(--ui-text-highlighted);
+  letter-spacing: 0.04em;
+}
+
+/* Headers read as a two-column table: name, then the value with its folded lines. */
+.mail-header-table {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+  max-height: 60vh;
+  overflow: auto;
+  font-family: ui-monospace, 'SF Mono', menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+}
+
+.mail-header-table dt,
+.mail-header-table dd {
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mail-header-table dt {
+  position: sticky;
+  left: 0;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  background: var(--subtle);
+}
+
+.mail-header-table dd {
+  color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.mail-header-table dt:nth-last-of-type(1),
+.mail-header-table dd:last-of-type {
+  border-bottom: 0;
+}
+
+.mail-source-code {
+  max-height: 65vh;
+  padding: 16px 18px;
+  overflow: auto;
+  font-family: ui-monospace, 'SF Mono', menlo, monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
+  tab-size: 2;
+  white-space: pre-wrap;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+}
+
+.mail-inspect-attachments {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.mail-inspect-attachments li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+}
+
+.mail-inspect-file-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--c-cyan, #06b6d4);
+  background: color-mix(in oklab, var(--c-cyan, #06b6d4) 14%, transparent);
+  border-radius: 9px;
+}
+
+.mail-inspect-file {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mail-inspect-file strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mail-inspect-file span {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.mail-inspect-empty {
+  padding: 40px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (width <= 760px) {
+  .mail-header-table {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mail-header-table dt {
+    position: static;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .mail-header-table dd {
+    padding-top: 2px;
+  }
 }
 </style>
