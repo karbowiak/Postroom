@@ -1,7 +1,7 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-30',
   modules: ['@nuxt/ui', '@nuxtjs/mcp-toolkit', '@pinia/nuxt', '@pinia/colada-nuxt', '@nuxt/eslint'],
-  css: ['~/assets/main.css', '~/assets/theme.css'],
+  css: ['~/assets/main.css'],
   devtools: { enabled: false },
   ui: { fonts: false },
   colorMode: { preference: 'system', fallback: 'dark' },

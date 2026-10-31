@@ -1,0 +1,822 @@
+/*
+ * Mail: folders in the side navigation, then a message list card and a reader card.
+ * Shared shell, side-nav and pane primitives live in main.css.
+ */
+
+/* ── Folder tree ──────────────────────────────────────────────────────── */
+
+.folder-tree {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.folder-tree-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: calc(var(--folder-depth) * 12px);
+}
+
+.folder-tree-row .side-nav-item {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.side-nav > .side-nav-item {
+  padding-left: 18px;
+}
+
+.folder-disclosure,
+.folder-disclosure-spacer {
+  flex: 0 0 14px;
+  width: 14px;
+}
+
+.folder-disclosure {
+  display: grid;
+  place-content: center;
+  min-height: 32px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.folder-disclosure:focus-visible {
+  outline-offset: 1px;
+}
+
+.server-keyword-nav {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.server-keyword-nav summary {
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+/* ── Bundles in the page toolbar ──────────────────────────────────────── */
+
+.bundle-nav {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  margin-left: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bundle-button {
+  display: flex;
+  flex-shrink: 0;
+  gap: 7px;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  transition:
+    background 0.15s ease-out,
+    border-color 0.15s ease-out;
+}
+
+.bundle-button:hover {
+  background: var(--hover);
+}
+
+.bundle-button.active {
+  color: var(--accent);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--selected-ring);
+}
+
+.bundle-button.bundle-tag {
+  color: var(--tag-ink);
+  background: var(--tag-fill);
+  border-color: color-mix(in sRGB, var(--tag-ink) 22%, transparent);
+}
+
+.bundle-button.bundle-tag:hover {
+  background: color-mix(in sRGB, currentColor 18%, transparent);
+}
+
+.bundle-button.bundle-tag.active {
+  font-weight: 600;
+  background: color-mix(in sRGB, currentColor 22%, transparent);
+  border-color: color-mix(in sRGB, currentColor 50%, transparent);
+  box-shadow: none;
+}
+
+.bundle-button:focus-visible {
+  outline-offset: -2px;
+}
+
+.bundle-button > .iconify {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.bundle-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.bundle-tag .bundle-count {
+  color: inherit;
+  opacity: 0.75;
+}
+
+/* ── Panes ────────────────────────────────────────────────────────────── */
+
+.mail-panes {
+  grid-template-columns: clamp(340px, 25vw, 420px) minmax(0, 1fr);
+}
+
+.mail-list-pane .pane-subline .indexing-note {
+  font-size: 11px;
+}
+
+.mail-list-loading {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+/* ── Message list ─────────────────────────────────────────────────────── */
+
+.message-list {
+  padding: 6px;
+  margin: 0;
+  scrollbar-gutter: stable;
+  list-style: none;
+  scroll-padding-block: 6px;
+}
+
+.message-list-row {
+  display: flex;
+  gap: 8px;
+  padding: var(--row-pad) 10px var(--row-pad) 6px;
+}
+
+.message-list-row::after {
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 26px;
+  height: 1px;
+  content: '';
+  background: var(--line);
+}
+
+.message-list-row.active::after,
+.message-list-row:hover::after,
+.message-list-row:has(+ .active)::after {
+  opacity: 0;
+}
+
+.message-select {
+  position: relative;
+  flex: 0 0 12px;
+}
+
+.message-checkbox {
+  position: absolute;
+  top: 2px;
+  left: -2px;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+.unread-dot {
+  position: absolute;
+  top: 8px;
+  left: 3px;
+  width: 7px;
+  height: 7px;
+  background: var(--unread);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in sRGB, var(--unread) 16%, transparent);
+}
+
+.message-list-row:hover .message-checkbox,
+.message-list-row:focus-within .message-checkbox,
+.has-selection .message-checkbox {
+  opacity: 1;
+}
+
+.message-list-row:hover .unread-dot,
+.message-list-row:focus-within .unread-dot,
+.has-selection .unread-dot {
+  opacity: 0;
+}
+
+.message-list-button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  color: var(--ui-text-highlighted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.message-list-button:focus-visible {
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.message-list-heading {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
+  line-height: 20px;
+}
+
+.message-list-heading strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.message-list-row.unread .message-list-heading strong {
+  font-weight: 650;
+}
+
+.message-list-meta {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.message-list-meta .iconify {
+  width: 12px;
+  height: 12px;
+}
+
+.message-list-meta .message-flag {
+  color: var(--c-yellow, #ba850f);
+}
+
+.dark .message-list-meta .message-flag {
+  color: var(--c-yellow, #e6bf63);
+}
+
+.message-list-subject {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+.message-list-preview {
+  display: -webkit-box;
+  height: 36px;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+}
+
+.preview-keyword {
+  color: var(--muted);
+}
+
+.message-list-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  justify-content: flex-end;
+  max-width: 140px;
+  padding-block: 1px;
+}
+
+.message-list-tag {
+  gap: 3px;
+  max-width: 100%;
+  line-height: 16px;
+}
+
+.message-list-tag > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.message-list-tag.is-suggested {
+  outline: 1px dashed currentColor;
+  outline-offset: -1px;
+}
+
+.message-list-tags.tag-stack {
+  flex-direction: column;
+  gap: 0;
+  align-items: flex-start;
+  max-width: 104px;
+  padding-right: 8px;
+}
+
+.tag-stack .message-list-tag {
+  position: relative;
+  padding-block: 2px;
+  margin-left: calc(var(--tag-order) * 2px);
+  line-height: 16px;
+  border: 1px solid color-mix(in sRGB, var(--tag-ink) 20%, transparent);
+}
+
+.tag-stack .message-list-tag + .message-list-tag {
+  margin-top: -3px;
+}
+
+.message-list-received {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.received-summary {
+  display: inline-flex;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.received-summary > .iconify {
+  margin-top: 4px;
+}
+
+.message-list-received time {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.received-detail {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+/* ── Reader ───────────────────────────────────────────────────────────── */
+
+.reader-back {
+  display: none;
+}
+
+.reader-location {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.reader-location .iconify {
+  flex-shrink: 0;
+}
+
+.reader-message-header {
+  padding: 22px 28px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.reader-header-summary {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.reader-message-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.reader-header-aside {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-end;
+  max-width: 520px;
+}
+
+.reader-header-topline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.reader-header-topline > time {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.reader-header-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.reader-tag {
+  gap: 3px;
+  max-width: 220px;
+  padding: 2px 3px 2px 7px;
+}
+
+.reader-tag > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reader-tag-remove {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.reader-tag-remove:hover {
+  background: color-mix(in sRGB, currentColor 14%, transparent);
+}
+
+.reader-tag-remove:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -2px;
+}
+
+.reader-privacy-slot {
+  max-width: 100%;
+}
+
+.reader-sender-line {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.reader-sender-line strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
+}
+
+.reader-message-info h1 {
+  margin: 3px 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ui-text-highlighted);
+  letter-spacing: 0;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.reader-address-toggle {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.reader-address-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-address-toggle .iconify {
+  flex-shrink: 0;
+}
+
+.reader-address-toggle:hover {
+  color: var(--ui-text-highlighted);
+}
+
+.reader-address-toggle:focus-visible,
+.original-text-toggle:focus-visible,
+.mail-text-view-toggle:focus-visible {
+  outline-offset: 4px;
+}
+
+.reader-address-details {
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  gap: 6px 12px;
+  margin: 16px 0 0 52px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reader-address-details dt {
+  color: var(--muted);
+}
+
+.reader-body-content {
+  padding: 24px 28px 48px;
+}
+
+.reader-body-content .attachments {
+  margin: 0 0 24px;
+}
+
+.reader-body-content .suggestion-list {
+  padding: 0 0 20px;
+  margin: 0 0 24px;
+}
+
+.reader-body-content .suggestion-list h2 {
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ── Message body and privacy ─────────────────────────────────────────── */
+
+.message-text {
+  max-width: 78ch;
+  margin: 0 0 24px;
+  font: inherit;
+  font-family: var(--reading-font);
+  font-size: var(--reading-size);
+  line-height: 1.65;
+  color: var(--ui-text-highlighted);
+}
+
+.mail-formatted-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.mail-formatted-text a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mail-formatted-text a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.mail-formatted-text a .iconify {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.original-text-toggle {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 24px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.original-message-text {
+  padding-top: 20px;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.safe-mail-view {
+  min-width: 0;
+}
+
+.mail-privacy-notice,
+.mail-privacy-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mail-privacy-notice > .iconify {
+  flex-shrink: 0;
+}
+
+.mail-privacy-notice strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mail-privacy-notice p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.mail-privacy-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.mail-text-view-toggle {
+  display: block;
+  margin: 6px 0 0 auto;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mail-html-frame {
+  display: block;
+  width: 100%;
+  height: max(520px, calc(100dvh - 400px));
+  color-scheme: light;
+  background: var(--card-solid);
+  border: 0;
+  border-radius: var(--radius-row);
+}
+
+.dark .mail-html-frame {
+  color-scheme: dark;
+}
+
+.mail-render-note {
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mail-html-loading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 140px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.mail-render-error {
+  margin-bottom: 14px;
+}
+
+/* ── Breakpoints ──────────────────────────────────────────────────────── */
+
+@media (width <= 1150px) {
+  .mail-panes {
+    grid-template-columns: 340px minmax(0, 1fr);
+  }
+
+  .reader-header-summary {
+    flex-wrap: wrap;
+  }
+
+  .reader-header-aside {
+    flex: 1 1 100%;
+    align-items: flex-start;
+    max-width: 100%;
+    margin-left: 52px;
+  }
+
+  .reader-header-topline,
+  .reader-header-tags,
+  .mail-privacy-notice,
+  .mail-privacy-summary {
+    justify-content: flex-start;
+  }
+
+  .mail-text-view-toggle {
+    margin-left: 0;
+  }
+
+  .reader-sender-line {
+    flex-direction: column;
+    gap: 2px;
+    align-items: flex-start;
+  }
+
+  .reader-message-header,
+  .reader-body-content {
+    padding-inline: 24px;
+  }
+
+  .bundle-count {
+    display: none;
+  }
+}
+
+@media (width <= 1000px) {
+  .mail-panes {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+
+  .reader-location {
+    max-width: 140px;
+  }
+}
+
+@media (width <= 760px) {
+  .mail-panes {
+    display: block;
+  }
+
+  .mail-list-pane,
+  .mail-reader-pane {
+    height: 100%;
+  }
+
+  .mail-reader-pane,
+  .reading-message .mail-list-pane {
+    display: none;
+  }
+
+  .reading-message .mail-reader-pane {
+    display: flex;
+  }
+
+  .reader-back {
+    display: inline-flex;
+  }
+
+  .reader-close,
+  .reader-location {
+    display: none;
+  }
+
+  .reader-message-header,
+  .reader-body-content {
+    padding: 20px;
+  }
+
+  .reader-header-summary {
+    gap: 10px;
+  }
+
+  .reader-header-aside {
+    margin-left: 0;
+  }
+
+  .reader-address-details {
+    margin-left: 0;
+  }
+
+  .message-list-row {
+    padding-block: 11px;
+  }
+
+  .bundle-nav {
+    margin-left: 0;
+  }
+}
+
+@media (hover: none) {
+  .message-checkbox {
+    opacity: 1;
+  }
+
+  .message-select .unread-dot {
+    display: none;
+  }
+}

@@ -35,7 +35,7 @@ async function submit(save: boolean) {
 </script>
 <template>
   <section aria-labelledby="connections-heading">
-    <h2 id="connections-heading">Connected accounts</h2>
+    <h2 id="connections-heading" class="sr-only">Connected accounts</h2>
     <p class="muted">
       Connections belong to your Postroom account. Background sync continues when you close the browser.
     </p>

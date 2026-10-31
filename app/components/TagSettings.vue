@@ -37,7 +37,7 @@ async function save() {
   <section class="tag-settings" aria-labelledby="tag-heading">
     <div class="settings-section-heading">
       <div>
-        <h2 id="tag-heading">Tags &amp; bundles</h2>
+        <h2 id="tag-heading" class="sr-only">Tags &amp; bundles</h2>
         <p class="muted">Tag descriptions guide the classifier. Bundles are saved views of accepted tags.</p>
       </div>
       <UButton icon="i-lucide-plus" variant="soft" @click="edit()">New tag</UButton>

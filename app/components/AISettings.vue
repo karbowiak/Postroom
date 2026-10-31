@@ -102,7 +102,7 @@ async function retryFailed() {
   <section class="ai-settings" aria-labelledby="ai-heading">
     <div class="settings-section-heading">
       <div>
-        <h2 id="ai-heading">Mail classification</h2>
+        <h2 id="ai-heading" class="sr-only">Mail classification</h2>
         <p class="muted">Suggest tags with a model running in local Ollama.</p>
       </div>
       <UBadge :color="data?.settings.enabled ? 'primary' : 'neutral'" variant="subtle">{{

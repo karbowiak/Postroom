@@ -49,7 +49,7 @@ async function save() {
   <section aria-labelledby="embedding-heading">
     <div class="settings-section-heading">
       <div>
-        <h2 id="embedding-heading">Semantic search</h2>
+        <h2 id="embedding-heading" class="sr-only">Semantic search</h2>
         <p class="muted">
           Generate embeddings through Ollama. These use a separate model from classification.
         </p>

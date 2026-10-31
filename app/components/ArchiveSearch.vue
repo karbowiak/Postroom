@@ -1,30 +1,79 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef, computed } from 'vue'
 import type { SearchTarget } from '~/types/search'
+import { calendarHue, eventMoment, shortDay, todayKey } from '~/utils/calendar'
+import { mailListDate, mailSender } from '~/utils/mail-presentation'
+import { personHue, personInitials } from '~/utils/people'
+
+type Kind = 'mail' | 'contacts' | 'calendar'
+type Mode = 'keyword' | 'semantic' | 'hybrid'
+type Match = {
+  kind: Kind
+  key: string
+  title: string
+  detail: string
+  meta: string
+  /** Name hashed into an avatar colour (mail and people) or calendar colour (events). */
+  hue: string
+  /** Event date tile: day and month. */
+  day?: [string, string]
+  target: SearchTarget
+}
 
 const props = defineProps<{ view: string }>()
 const emit = defineEmits<{ navigate: [target: SearchTarget] }>()
 const open = ref(false)
 const query = ref('')
-const scope = ref('all')
-const mode = ref<'keyword' | 'semantic' | 'hybrid'>('keyword')
+const scope = ref<'all' | Kind>('all')
+// Hybrid combines exact words with meaning, so it is the most forgiving default.
+const mode = ref<Mode>('hybrid')
 const pending = ref(false)
 const error = ref('')
 const active = ref(-1)
-const matches = ref<any[]>([])
-const totals = ref<Record<string, number>>({})
+const matches = ref<Match[]>([])
+const totals = ref<Partial<Record<Kind, number>>>({})
 const warnings = ref<string[]>([])
-const input = useTemplateRef('searchInput')
+const recent = ref<string[]>([])
+const input = useTemplateRef<HTMLInputElement>('searchInput')
 const mod = ref('Ctrl')
+
 const scopes = [
-  { label: 'All', value: 'all' },
-  { label: 'Mail', value: 'mail' },
-  { label: 'Contacts', value: 'contacts' },
-  { label: 'Calendar', value: 'calendar' },
+  { label: 'All', value: 'all', icon: 'i-lucide-layers' },
+  { label: 'Mail', value: 'mail', icon: 'i-lucide-mail' },
+  { label: 'Contacts', value: 'contacts', icon: 'i-lucide-contact-round' },
+  { label: 'Calendar', value: 'calendar', icon: 'i-lucide-calendar-days' },
+] as const
+const modes = [
+  { value: 'keyword', label: 'Keyword', icon: 'i-lucide-text-search', hint: 'Exact words' },
+  { value: 'semantic', label: 'Semantic', icon: 'i-lucide-sparkles', hint: 'By meaning' },
+  { value: 'hybrid', label: 'Hybrid', icon: 'i-lucide-blend', hint: 'Both combined' },
+] as const
+const groups: Record<Kind, { label: string; icon: string }> = {
+  mail: { label: 'Mail', icon: 'i-lucide-mail' },
+  contacts: { label: 'People', icon: 'i-lucide-contact-round' },
+  calendar: { label: 'Events', icon: 'i-lucide-calendar-days' },
+}
+const quickActions = [
+  { label: 'Inbox', icon: 'i-lucide-inbox', to: '/mail/inbox' },
+  { label: 'All mail', icon: 'i-lucide-mails', to: '/mail/all' },
+  { label: 'Needs review', icon: 'i-lucide-sparkles', to: '/mail/review' },
+  { label: 'Today', icon: 'i-lucide-calendar-check', to: `/calendar?start=${todayKey()}` },
+  { label: 'Contacts', icon: 'i-lucide-contact-round', to: '/contacts' },
+  { label: 'Activity', icon: 'i-lucide-activity', to: '/activity' },
+  { label: 'Appearance', icon: 'i-lucide-palette', to: '/settings?section=appearance' },
+  { label: 'Connect MCP', icon: 'i-lucide-plug', to: '/connect' },
 ]
-const viewAllKind = computed(
-  () => (scope.value === 'all' ? 'mail' : scope.value) as 'mail' | 'calendar' | 'contacts',
+/** The next few events, shown before typing. */
+const upcoming = ref<Match[]>([])
+const searchesMail = computed(() => scope.value === 'all' || scope.value === 'mail')
+const terms = computed(() =>
+  query.value
+    .trim()
+    .split(/\s+/)
+    .filter(term => term.length > 1)
+    .map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
 )
+const recentKey = 'postroom.recent-searches'
 let timer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
 let sequence = 0
@@ -38,6 +87,11 @@ function shortcut(event: KeyboardEvent) {
 onMounted(() => {
   mod.value = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
   window.addEventListener('keydown', shortcut)
+  try {
+    recent.value = JSON.parse(localStorage.getItem(recentKey) || '[]').slice(0, 5)
+  } catch {
+    recent.value = []
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', shortcut)
@@ -47,8 +101,10 @@ onBeforeUnmount(() => {
 watch(open, async value => {
   if (value) {
     await nextTick()
-    input.value?.inputRef?.focus()
+    input.value?.focus()
+    input.value?.select()
     if (query.value.trim()) void run()
+    void loadUpcoming()
   } else {
     clearTimeout(timer)
     controller?.abort()
@@ -83,8 +139,8 @@ async function run() {
   const text = query.value.trim()
   pending.value = true
   error.value = ''
-  const tasks: { kind: string; request: Promise<any> }[] = []
-  if (scope.value === 'all' || scope.value === 'mail') {
+  const tasks: { kind: Kind; request: Promise<any> }[] = []
+  if (searchesMail.value) {
     tasks.push({
       kind: 'mail',
       request: $fetch<any>('/api/mail', { query: { query: text, mode: mode.value, limit: 6 }, signal }),
@@ -112,15 +168,14 @@ async function run() {
   }
   const responses = await Promise.allSettled(tasks.map(task => task.request))
   if (current !== sequence) return
-  const rows: any[] = []
+  const rows: Match[] = []
   const notes: string[] = []
-  const counts: Record<string, number> = {}
+  const counts: Partial<Record<Kind, number>> = {}
+  const now = Date.now()
   responses.forEach((response, index) => {
     const kind = tasks[index]!.kind
     if (response.status === 'rejected') {
-      notes.push(
-        `${kind === 'mail' ? 'Mail' : kind === 'contacts' ? 'Contacts' : 'Calendar'} search unavailable. Try again.`,
-      )
+      notes.push(`${groups[kind].label} search is unavailable right now.`)
       return
     }
     const data = response.value
@@ -128,36 +183,47 @@ async function run() {
     for (const warning of data.warnings || []) notes.push(warning)
     if (kind === 'mail') {
       for (const row of data.messages) {
+        const sender = mailSender(row.sender)
         rows.push({
           kind,
           key: `mail-${row.id}`,
-          title: row.subject,
-          detail: row.sender.replace(/<.*>/, '').replaceAll('"', ''),
-          meta: row.folder,
+          title: row.subject || '(No subject)',
+          detail: sender.name,
+          meta: row.date ? mailListDate(row.date, now) : row.folder,
+          hue: sender.email || sender.name,
           target: { view: 'mail', id: row.id, folder: row.folder },
         })
       }
     }
     if (kind === 'contacts') {
       for (const row of data.contacts) {
+        const name = row.name || row.organization || row.emails[0] || 'Unnamed contact'
         rows.push({
           kind,
           key: `contact-${row.id}`,
-          title: row.name || 'Unnamed contact',
-          detail: [...row.emails, ...row.phones].join(' · '),
+          title: name,
+          detail: [row.organization && row.name ? row.organization : '', ...row.emails, ...row.phones]
+            .filter(Boolean)
+            .join(' · '),
           meta: row.addressBook,
+          hue: name,
           target: { view: 'contacts', id: row.id },
         })
       }
     }
     if (kind === 'calendar') {
       for (const row of data.events) {
+        const start = eventMoment(row.start)
         rows.push({
           kind,
           key: `event-${row.id}`,
           title: row.summary || 'Untitled event',
-          detail: row.location || row.calendar,
-          meta: row.start.slice(0, 10),
+          detail: [row.allDay ? 'All day' : start.clock, row.location || row.calendar]
+            .filter(Boolean)
+            .join(' · '),
+          meta: row.calendar,
+          hue: row.calendar,
+          day: shortDay(start.day).split(' ') as [string, string],
           target: { view: 'calendar', id: row.id, date: row.start },
         })
       }
@@ -172,27 +238,93 @@ async function run() {
     error.value = 'Search is temporarily unavailable. Try again.'
   }
 }
+
+function remember() {
+  const text = query.value.trim()
+  if (!text) return
+  recent.value = [text, ...recent.value.filter(item => item.toLowerCase() !== text.toLowerCase())].slice(0, 5)
+  try {
+    localStorage.setItem(recentKey, JSON.stringify(recent.value))
+  } catch {
+    // Private windows may refuse storage; recent searches are a convenience only.
+  }
+}
+function forgetRecent() {
+  recent.value = []
+  try {
+    localStorage.removeItem(recentKey)
+  } catch {
+    // See remember().
+  }
+}
+async function loadUpcoming() {
+  try {
+    const data = await $fetch<any>('/api/calendar', {
+      query: {
+        start: new Date().toISOString(),
+        end: new Date(Date.now() + 14 * 86400_000).toISOString(),
+        limit: 4,
+      },
+    })
+    upcoming.value = (data?.events || []).map((row: any) => {
+      const start = eventMoment(row.start)
+      return {
+        kind: 'calendar',
+        key: `upcoming-${row.id}`,
+        title: row.summary || 'Untitled event',
+        detail: row.allDay ? 'All day' : start.clock,
+        meta: row.calendar,
+        hue: row.calendar,
+        day: shortDay(start.day).split(' ') as [string, string],
+        target: { view: 'calendar', id: row.id, date: row.start },
+      } satisfies Match
+    })
+  } catch {
+    upcoming.value = []
+  }
+}
+function visit(path: string) {
+  open.value = false
+  void navigateTo(path)
+}
+function go(target: SearchTarget) {
+  open.value = false
+  emit('navigate', target)
+}
 function choose(index: number) {
   const match = matches.value[index]
   if (!match) return
-  open.value = false
-  emit('navigate', match.target)
+  remember()
+  go(match.target)
 }
 function move(direction: number) {
   if (!matches.value.length) return
   active.value = (active.value + direction + matches.value.length) % matches.value.length
   document.getElementById(`archive-result-${active.value}`)?.scrollIntoView({ block: 'nearest' })
 }
+function cycleScope(direction: number) {
+  const index = scopes.findIndex(item => item.value === scope.value)
+  scope.value = scopes[(index + direction + scopes.length) % scopes.length]!.value
+}
 function enter() {
   if (active.value >= 0) choose(active.value)
   else void run()
 }
-function allResults(kind: 'mail' | 'calendar' | 'contacts') {
-  open.value = false
-  emit('navigate', { view: kind, query: query.value.trim(), mode: mode.value })
+function allResults(kind: Kind) {
+  remember()
+  go({ view: kind, query: query.value.trim(), mode: mode.value })
 }
-function groupTitle(kind: string) {
-  return kind === 'mail' ? 'Mail' : kind === 'contacts' ? 'Contacts' : 'Calendar · past and next 6 months'
+function isFirstOfGroup(index: number) {
+  return index === 0 || matches.value[index - 1]!.kind !== matches.value[index]!.kind
+}
+/** Split text into plain and matching runs, so matches can be highlighted without v-html. */
+function highlight(text: string) {
+  if (!terms.value.length) return [{ text, hit: false }]
+  // Splitting on a capture group puts the matches at odd indices.
+  return text
+    .split(new RegExp(`(${terms.value.join('|')})`, 'gi'))
+    .map((part, index) => ({ text: part, hit: index % 2 === 1 }))
+    .filter(part => part.text)
 }
 </script>
 
@@ -200,7 +332,7 @@ function groupTitle(kind: string) {
   <UModal
     v-model:open="open"
     title="Search your archive"
-    description="Search indexed mail, contacts and calendar events. Use the arrow keys to choose a result, Enter to open it and Escape to close."
+    description="Search indexed mail, contacts and calendar events. Use the arrow keys to choose a result, Enter to open it, Tab to switch category and Escape to close."
     :ui="{ overlay: 'spotlight-backdrop', content: 'spotlight-panel' }"
   >
     <button
@@ -216,53 +348,82 @@ function groupTitle(kind: string) {
     </button>
     <template #content>
       <form class="spotlight-search" @submit.prevent="enter">
-        <UIcon name="i-lucide-search" />
-        <UInput
+        <UIcon
+          :name="pending ? 'i-lucide-loader-circle' : 'i-lucide-search'"
+          :class="['spotlight-search-icon', { 'animate-spin': pending, typing: query.trim() }]"
+        />
+        <input
           ref="searchInput"
           v-model="query"
-          autofocus
+          class="spotlight-input"
           autocomplete="off"
+          spellcheck="false"
           :maxlength="1000"
-          placeholder="Search mail, people, events…"
+          :placeholder="
+            scope === 'all'
+              ? 'Search mail, people and events…'
+              : scope === 'mail'
+                ? 'Search mail…'
+                : scope === 'contacts'
+                  ? 'Search people…'
+                  : 'Search events…'
+          "
           aria-label="Search your archive"
           role="combobox"
           aria-controls="archive-search-results"
           aria-expanded="true"
           :aria-activedescendant="active >= 0 ? `archive-result-${active}` : undefined"
-          variant="none"
-          size="xl"
-          class="spotlight-input"
           @keydown.down.prevent="move(1)"
           @keydown.up.prevent="move(-1)"
+          @keydown.tab.exact.prevent="cycleScope(1)"
+          @keydown.shift.tab.prevent="cycleScope(-1)"
         />
-        <UIcon v-if="pending" name="i-lucide-loader-circle" class="animate-spin muted" />
+        <button
+          v-if="query"
+          type="button"
+          class="spotlight-clear"
+          aria-label="Clear search"
+          @click="query = ''"
+        >
+          <UIcon name="i-lucide-x" />
+        </button>
         <button type="button" class="spotlight-escape" aria-label="Close search" @click="open = false">
           <UKbd>Esc</UKbd>
         </button>
       </form>
+
       <div class="spotlight-filters">
-        <UTabs
-          v-model="scope"
-          :items="scopes"
-          :content="false"
-          variant="link"
-          size="sm"
-          aria-label="Search category"
-        />
-        <USelect
-          v-if="scope === 'all' || scope === 'mail'"
-          v-model="mode"
-          :items="[
-            { label: 'Keyword', value: 'keyword' },
-            { label: 'Semantic', value: 'semantic' },
-            { label: 'Hybrid', value: 'hybrid' },
-          ]"
-          aria-label="Mail search mode"
-          size="xs"
-          variant="ghost"
-          class="spotlight-mode"
-        />
+        <div class="spotlight-scopes" role="tablist" aria-label="Search category">
+          <button
+            v-for="item in scopes"
+            :key="item.value"
+            type="button"
+            role="tab"
+            :class="{ active: scope === item.value }"
+            :aria-selected="scope === item.value"
+            @click="scope = item.value"
+          >
+            <UIcon :name="item.icon" />{{ item.label }}
+            <span v-if="item.value !== 'all' && totals[item.value] !== undefined" class="spotlight-count">{{
+              totals[item.value]!.toLocaleString('en-GB')
+            }}</span>
+          </button>
+        </div>
+        <div v-if="searchesMail" class="spotlight-modes" role="group" aria-label="Mail search mode">
+          <button
+            v-for="item in modes"
+            :key="item.value"
+            type="button"
+            :class="{ active: mode === item.value }"
+            :aria-pressed="mode === item.value"
+            :title="`${item.label}: ${item.hint}`"
+            @click="mode = item.value"
+          >
+            <UIcon :name="item.icon" /><span class="spotlight-mode-label">{{ item.label }}</span>
+          </button>
+        </div>
       </div>
+
       <div
         id="archive-search-results"
         class="spotlight-results"
@@ -270,21 +431,75 @@ function groupTitle(kind: string) {
         aria-label="Search results"
         :aria-busy="pending"
       >
-        <div v-if="!query.trim()" class="spotlight-empty">
-          <UIcon name="i-lucide-search" />
-          <p>What are you looking for?</p>
-          <span>Find a message, a person or an event.</span>
+        <div v-if="!query.trim()" class="spotlight-start">
+          <section aria-labelledby="spotlight-actions">
+            <h3 id="spotlight-actions" class="spotlight-heading">Quick actions</h3>
+            <div class="spotlight-actions">
+              <button v-for="item in quickActions" :key="item.to" type="button" @click="visit(item.to)">
+                <UIcon :name="item.icon" />
+                <span>{{ item.label }}</span>
+              </button>
+            </div>
+          </section>
+          <div class="spotlight-columns">
+            <section aria-labelledby="spotlight-recent">
+              <h3 id="spotlight-recent" class="spotlight-heading">
+                Recent searches
+                <button
+                  v-if="recent.length"
+                  type="button"
+                  class="spotlight-group-action"
+                  @click="forgetRecent"
+                >
+                  Clear
+                </button>
+              </h3>
+              <button
+                v-for="item in recent"
+                :key="item"
+                type="button"
+                class="spotlight-recent"
+                @click="query = item"
+              >
+                <UIcon name="i-lucide-history" /><span class="spotlight-recent-text">{{ item }}</span>
+              </button>
+              <p v-if="!recent.length" class="spotlight-quiet">Searches you open appear here.</p>
+            </section>
+            <section aria-labelledby="spotlight-upcoming">
+              <h3 id="spotlight-upcoming" class="spotlight-heading">Coming up</h3>
+              <button
+                v-for="item in upcoming"
+                :key="item.key"
+                type="button"
+                class="spotlight-upcoming"
+                @click="go(item.target)"
+              >
+                <span class="spotlight-date" :style="{ '--cal-h': calendarHue(item.hue) }">
+                  <strong>{{ item.day![0] }}</strong
+                  ><small>{{ item.day![1] }}</small>
+                </span>
+                <span class="spotlight-recent-text">{{ item.title }}</span>
+                <small>{{ item.detail }}</small>
+              </button>
+              <p v-if="!upcoming.length" class="spotlight-quiet">Nothing in the next two weeks.</p>
+            </section>
+          </div>
         </div>
-        <div v-else-if="pending" class="spotlight-loading">
-          <USkeleton v-for="n in 3" :key="n" class="h-12 w-full" /><span class="sr-only" role="status"
-            >Searching your archive</span
-          >
+
+        <div v-else-if="pending && !matches.length" class="spotlight-loading">
+          <USkeleton v-for="n in 4" :key="n" class="h-11 w-full" />
+          <span class="sr-only" role="status">Searching your archive</span>
         </div>
+
         <template v-else-if="matches.length">
           <template v-for="(match, index) in matches" :key="match.key">
-            <div v-if="index === 0 || matches[index - 1].kind !== match.kind" class="spotlight-group">
-              {{ groupTitle(match.kind) }} <span>{{ totals[match.kind]?.toLocaleString('en-GB') }}</span>
-            </div>
+            <p v-if="isFirstOfGroup(index)" class="spotlight-group">
+              <UIcon :name="groups[match.kind].icon" />{{ groups[match.kind].label }}
+              <span class="spotlight-count">{{ totals[match.kind]?.toLocaleString('en-GB') }}</span>
+              <button type="button" class="spotlight-group-action" @click="allResults(match.kind)">
+                View all <UIcon name="i-lucide-arrow-right" />
+              </button>
+            </p>
             <button
               :id="`archive-result-${index}`"
               type="button"
@@ -294,44 +509,628 @@ function groupTitle(kind: string) {
               @pointermove="active = index"
               @click="choose(index)"
             >
-              <UIcon
-                :name="
-                  match.kind === 'mail'
-                    ? 'i-lucide-mail'
-                    : match.kind === 'contacts'
-                      ? 'i-lucide-user-round'
-                      : 'i-lucide-calendar-days'
-                "
-              /><span class="spotlight-result-copy"
-                ><strong>{{ match.title }}</strong
-                ><span>{{ match.detail }}</span></span
-              ><small>{{ match.meta }}</small
-              ><UIcon v-if="index === active" name="i-lucide-corner-down-left" class="result-enter" />
+              <span v-if="match.day" class="spotlight-date" :style="{ '--cal-h': calendarHue(match.hue) }">
+                <strong>{{ match.day[0] }}</strong
+                ><small>{{ match.day[1] }}</small>
+              </span>
+              <span v-else class="avatar spotlight-avatar" :style="personHue(match.hue)">{{
+                personInitials(match.kind === 'mail' ? match.detail : match.title)
+              }}</span>
+              <span class="spotlight-result-copy">
+                <strong
+                  ><template v-for="(part, partIndex) in highlight(match.title)" :key="partIndex"
+                    ><mark v-if="part.hit">{{ part.text }}</mark
+                    ><template v-else>{{ part.text }}</template></template
+                  ></strong
+                >
+                <span
+                  ><template v-for="(part, partIndex) in highlight(match.detail)" :key="partIndex"
+                    ><mark v-if="part.hit">{{ part.text }}</mark
+                    ><template v-else>{{ part.text }}</template></template
+                  ></span
+                >
+              </span>
+              <small class="spotlight-meta">{{ match.meta }}</small>
+              <UKbd v-if="index === active" class="spotlight-enter">↵</UKbd>
             </button>
           </template>
         </template>
+
         <div v-else-if="error" class="spotlight-empty" role="alert">
           <UIcon name="i-lucide-circle-alert" />
           <p>{{ error }}</p>
           <UButton variant="soft" @click="run">Try again</UButton>
         </div>
+
         <div v-else class="spotlight-empty">
           <UIcon name="i-lucide-search-x" />
-          <p>No matches for “{{ query }}”</p>
-          <span>Try fewer words or a different category.</span>
+          <p>No matches for “{{ query.trim() }}”</p>
+          <span v-if="searchesMail && mode === 'keyword'">
+            Keyword search needs the exact words.
+            <button type="button" class="spotlight-inline-action" @click="mode = 'semantic'">
+              Search by meaning instead
+            </button>
+          </span>
+          <span v-else>Try fewer words or another category.</span>
         </div>
       </div>
+
       <div v-if="warnings.length" class="spotlight-warnings" role="status">
-        <p v-for="warning in warnings" :key="warning">{{ warning }}</p>
+        <p v-for="warning in warnings" :key="warning">
+          <UIcon name="i-lucide-triangle-alert" />{{ warning }}
+        </p>
       </div>
       <div class="spotlight-footer">
-        <span><UKbd>↑</UKbd><UKbd>↓</UKbd> navigate <UKbd>↵</UKbd> open</span
-        ><button v-if="query.trim() && totals[viewAllKind]" type="button" @click="allResults(viewAllKind)">
-          View all {{ viewAllKind }} results <UIcon name="i-lucide-arrow-right" /></button
-        ><span v-else class="muted">{{
-          props.view === 'mail' ? 'Searches all mail folders' : 'Your personal archive'
-        }}</span>
+        <span><UKbd>↑</UKbd><UKbd>↓</UKbd> navigate</span>
+        <span><UKbd>↵</UKbd> open</span>
+        <span><UKbd>Tab</UKbd> category</span>
+        <span class="spotlight-footer-context">
+          {{ props.view === 'mail' && searchesMail ? 'All mail folders' : 'Your whole archive' }}
+          · {{ searchesMail ? modes.find(item => item.value === mode)!.label : 'Keyword' }}
+        </span>
       </div>
     </template>
   </UModal>
 </template>
+
+<style>
+.spotlight-backdrop {
+  background: rgb(4 8 9 / 45%);
+  backdrop-filter: blur(8px) saturate(1.2);
+}
+
+.spotlight-panel {
+  top: min(14vh, 130px);
+  width: min(720px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(76dvh, 700px);
+  overflow: hidden;
+  background: var(--card-solid);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius-card) + 4px);
+  box-shadow:
+    0 30px 80px -20px rgb(0 0 0 / 55%),
+    0 0 0 1px rgb(255 255 255 / 3%) inset,
+    0 0 70px -24px var(--glow);
+  translate: -50% 0;
+}
+
+/* Query */
+.spotlight-search {
+  display: flex;
+  flex-shrink: 0;
+  gap: 10px;
+  align-items: center;
+  padding: 16px 18px 14px;
+}
+
+.spotlight-search-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  transition: color 0.15s ease-out;
+}
+
+.spotlight-search-icon.typing {
+  color: var(--accent);
+}
+
+.spotlight-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 18px;
+  color: var(--ui-text-highlighted);
+  outline: none;
+  background: transparent;
+  border: 0;
+}
+
+/* The panel itself frames the query; no focus ring inside it. */
+.spotlight-input:focus-visible {
+  outline: none;
+}
+
+.spotlight-input::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.spotlight-clear,
+.spotlight-escape {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.spotlight-clear {
+  padding: 4px;
+  border-radius: 999px;
+}
+
+.spotlight-clear:hover {
+  color: var(--ui-text-highlighted);
+  background: var(--hover);
+}
+
+/* Category and mode */
+.spotlight-filters {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 16px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.spotlight-scopes,
+.spotlight-modes {
+  display: flex;
+  gap: 4px;
+}
+
+.spotlight-scopes button,
+.spotlight-modes button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 999px;
+  transition:
+    background 0.15s ease-out,
+    color 0.15s ease-out;
+}
+
+.spotlight-scopes button:hover,
+.spotlight-modes button:hover {
+  color: var(--ui-text-highlighted);
+  background: var(--hover);
+}
+
+.spotlight-scopes button.active {
+  color: var(--accent);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--selected-ring);
+}
+
+.spotlight-modes {
+  padding: 2px;
+  background: var(--subtle);
+  border-radius: 999px;
+}
+
+.spotlight-modes button {
+  padding: 3px 9px;
+}
+
+.spotlight-modes button.active {
+  color: var(--ui-text-highlighted);
+  background: var(--card-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+.spotlight-scopes .iconify,
+.spotlight-modes .iconify {
+  width: 13px;
+  height: 13px;
+}
+
+.spotlight-count {
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: var(--subtle);
+  border-radius: 999px;
+}
+
+/* Results */
+.spotlight-results {
+  min-height: 180px;
+  padding: 6px 8px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.spotlight-group {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: var(--card-solid);
+}
+
+.spotlight-group .iconify {
+  width: 13px;
+  height: 13px;
+}
+
+.spotlight-group-action {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.spotlight-group-action:hover {
+  text-decoration: underline;
+}
+
+.spotlight-result {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-row);
+}
+
+.spotlight-result.active {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--selected-ring);
+}
+
+.spotlight-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 12px;
+}
+
+.spotlight-date {
+  display: grid;
+  flex-shrink: 0;
+  place-content: center;
+  width: 34px;
+  height: 34px;
+  line-height: 1;
+  color: oklch(70% 0.14 var(--cal-h));
+  text-align: center;
+  background: oklch(68% 0.15 var(--cal-h) / 18%);
+  border-radius: 9px;
+}
+
+.spotlight-date strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.spotlight-date small {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.spotlight-result-copy {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.spotlight-result-copy > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotlight-result-copy strong {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ui-text-highlighted);
+}
+
+.spotlight-result-copy span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.spotlight-result mark {
+  color: inherit;
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+  border-radius: 3px;
+}
+
+.spotlight-meta {
+  flex-shrink: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.spotlight-enter {
+  flex-shrink: 0;
+}
+
+/* Before typing */
+.spotlight-recent {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--ui-text);
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-row);
+}
+
+.spotlight-recent:hover {
+  background: var(--hover);
+}
+
+.spotlight-recent-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotlight-recent .iconify {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+/* Before typing: quick actions, then recent searches beside upcoming events. */
+.spotlight-start {
+  display: grid;
+  gap: 18px;
+  padding: 10px 8px 6px;
+}
+
+.spotlight-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-bottom: 8px;
+  margin: 0 8px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  border-bottom: 1px solid var(--line);
+}
+
+.spotlight-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spotlight-actions button {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 14px 6px 12px;
+  font-size: 13px;
+  color: var(--ui-text);
+  cursor: pointer;
+  border-radius: var(--radius-row);
+  transition:
+    background 0.15s ease-out,
+    color 0.15s ease-out;
+}
+
+.spotlight-actions button:hover,
+.spotlight-actions button:focus-visible {
+  color: var(--ui-text-highlighted);
+  background: var(--hover);
+}
+
+.spotlight-actions .iconify {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+  transition: transform 0.15s ease-out;
+}
+
+.spotlight-actions button:hover .iconify {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.spotlight-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.spotlight-upcoming {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--ui-text-highlighted);
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-row);
+}
+
+.spotlight-upcoming:hover {
+  background: var(--hover);
+}
+
+.spotlight-upcoming small {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.spotlight-quiet {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* States */
+.spotlight-loading {
+  display: grid;
+  gap: 8px;
+  padding: 12px 10px;
+}
+
+.spotlight-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 190px;
+  padding: 24px;
+  text-align: center;
+}
+
+.spotlight-empty > .iconify {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  padding: 12px;
+  color: var(--muted);
+  background: var(--subtle);
+  border-radius: 50%;
+}
+
+.spotlight-empty p {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ui-text-highlighted);
+}
+
+.spotlight-empty > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.spotlight-inline-action {
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.spotlight-inline-action:hover {
+  text-decoration: underline;
+}
+
+.spotlight-warnings {
+  display: grid;
+  gap: 4px;
+  padding: 8px 18px;
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+
+.spotlight-warnings p {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.spotlight-footer {
+  display: flex;
+  flex-shrink: 0;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 18px;
+  font-size: 11px;
+  color: var(--muted);
+  background: color-mix(in oklab, var(--subtle) 50%, transparent);
+  border-top: 1px solid var(--line);
+}
+
+.spotlight-footer > span {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.spotlight-footer-context {
+  margin-left: auto;
+}
+
+@media (width <= 760px) {
+  .spotlight-panel {
+    top: max(8px, env(safe-area-inset-top));
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: var(--radius-card);
+  }
+
+  .spotlight-search {
+    padding: 12px 14px;
+  }
+
+  .spotlight-input {
+    font-size: 16px;
+  }
+
+  /* Categories scroll on their own row; the search mode gets the row below. */
+  .spotlight-filters {
+    padding: 2px 10px 12px;
+  }
+
+  .spotlight-scopes {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .spotlight-scopes button,
+  .spotlight-modes button {
+    flex-shrink: 0;
+  }
+
+  .spotlight-meta,
+  .spotlight-enter,
+  .spotlight-footer {
+    display: none;
+  }
+
+  .spotlight-actions button {
+    padding: 12px 2px 10px;
+    font-size: 11px;
+  }
+
+  .spotlight-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .spotlight-result {
+    padding-block: 10px;
+  }
+}
+</style>

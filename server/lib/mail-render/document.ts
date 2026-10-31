@@ -13,7 +13,7 @@ export function frameCsp(allowExternal = false) {
 const blankImage = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
 // The iframe's color-scheme follows Postroom. Embedded media queries inherit
 // that scheme, so switching themes changes the canvas without reloading assets.
-const canvasStyles = `html{color-scheme:light dark;--postroom-canvas:#fff;--postroom-ink:#202124;background:var(--postroom-canvas)}body{margin:0;padding:16px;color:var(--postroom-ink);background:var(--postroom-canvas);font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:#1565c0;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){html{--postroom-canvas:#202224;--postroom-ink:#eff0f1}a{color:#93bbff}}`
+const canvasStyles = `html{color-scheme:light dark;--postroom-canvas:#fff;--postroom-ink:#202124;background:var(--postroom-canvas)}body{margin:0;padding:16px;color:var(--postroom-ink);background:var(--postroom-canvas);font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:#1565c0;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){html{--postroom-canvas:#151c1d;--postroom-ink:#eff0f1}a{color:#93bbff}}`
 type ResourceKind = 'image' | 'font' | 'css'
 type Resource = { marker: string; url: string; kind: ResourceKind; external: boolean }
 const escape = (value: string) =>

@@ -38,7 +38,7 @@ function look(path: string) {
         </button>
         <span v-else class="folder-disclosure-spacer" />
         <button
-          :class="['folder-link', `tone-${look(node.path).tone}`, { active: active === node.path }]"
+          :class="['side-nav-item', `tone-${look(node.path).tone}`, { active: active === node.path }]"
           :title="node.path"
           :aria-current="active === node.path ? 'page' : undefined"
           @click="
@@ -47,12 +47,12 @@ function look(path: string) {
               : emit('select', node.path)
           "
         >
-          <UIcon :name="look(node.path).icon" /><span class="folder-name">{{
+          <UIcon :name="look(node.path).icon" /><span class="side-nav-name">{{
             node.path.toLowerCase() === 'inbox' ? 'Inbox' : node.name.split(node.delimiter || '/').at(-1)
           }}</span
           ><span
             v-if="node.selectable !== false && node.selectable !== 0 && (node.unread ?? node.indexed) > 0"
-            class="folder-count"
+            class="side-nav-count"
             :title="
               node.unread == null
                 ? `${node.indexed} cached messages`

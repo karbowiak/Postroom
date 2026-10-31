@@ -17,7 +17,7 @@ async function remove(address: string) {
 </script>
 <template>
   <section class="mail-privacy-settings" aria-labelledby="mail-privacy-heading">
-    <h2 id="mail-privacy-heading">External email content</h2>
+    <h2 id="mail-privacy-heading" class="sr-only">External email content</h2>
     <p class="muted">
       External content is blocked by default. These exact sender addresses may load it automatically for your
       account. Email scripts and embedded pages remain disabled.

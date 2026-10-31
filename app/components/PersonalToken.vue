@@ -27,7 +27,7 @@ async function copy() {
 </script>
 <template>
   <section class="personal-token" aria-labelledby="personal-token-heading">
-    <h2 id="personal-token-heading">Personal MCP token</h2>
+    <h2 id="personal-token-heading" class="sr-only">Personal MCP token</h2>
     <p class="muted">
       For local clients, use this token as a Bearer credential. It grants read access to your account.
       Creating a new token revokes your previous personal token.

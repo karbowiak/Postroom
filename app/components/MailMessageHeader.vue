@@ -1,20 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { mailSender, mailHeaderDate } from '~/utils/mail-presentation'
+import { personHue, personInitials } from '~/utils/people'
 const props = defineProps<{ message: any }>()
 const emit = defineEmits<{ removeTag: [id: number] }>()
 const expanded = ref(false)
 const sender = computed(() => mailSender(props.message.sender))
 const acceptedTags = computed(() => (props.message.tags || []).filter((tag: any) => tag.state === 'accepted'))
-const initials = computed(() =>
-  sender.value.name
-    .split(/[\s@]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(part => part[0])
-    .join('')
-    .toUpperCase(),
-)
 watch(
   () => props.message.id,
   () => {
@@ -25,7 +17,9 @@ watch(
 <template>
   <header class="reader-message-header">
     <div class="reader-header-summary">
-      <span class="reader-avatar" aria-hidden="true">{{ initials }}</span>
+      <span class="avatar avatar-lg" :style="personHue(sender.email || sender.name)" aria-hidden="true">{{
+        personInitials(sender.name)
+      }}</span>
       <div class="reader-message-info">
         <div class="reader-sender-line">
           <strong :title="sender.email">{{ sender.name }}</strong>

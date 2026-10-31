@@ -39,15 +39,19 @@ async function navigate(event: KeyboardEvent, index: number) {
 }
 </script>
 <template>
-  <ul ref="list" :class="['message-list', { 'has-selection': selected.length > 0 }]" aria-label="Messages">
+  <ul
+    ref="list"
+    :class="['message-list', 'pane-scroll', { 'has-selection': selected.length > 0 }]"
+    aria-label="Messages"
+  >
     <li
       v-for="(row, index) in rows"
       :key="row.id"
       :class="[
         'message-list-row',
+        'list-row',
         {
-          current: current === row.id,
-          selected: selected.includes(row.id),
+          active: current === row.id || selected.includes(row.id),
           unread: !row.flags.includes('\\Seen'),
         },
       ]"

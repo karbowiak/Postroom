@@ -1,0 +1,218 @@
+<script setup lang="ts">
+type SettingsStatus = {
+  account?: { email?: string }
+  embeddings?: { model?: string; dimensions?: number; error?: string | null }
+  schedules?: { mail?: string; nextcloud?: string; embeddings?: string }
+}
+
+defineProps<{ status?: SettingsStatus | null }>()
+const emit = defineEmits<{ signOut: []; tagsChanged: [] }>()
+const route = useRoute()
+const router = useRouter()
+
+const sections = [
+  {
+    value: 'appearance',
+    label: 'Appearance',
+    icon: 'i-lucide-palette',
+    tone: 'violet',
+    description: 'Colours, text size and layout. Saved to your account and applied on every device.',
+  },
+  {
+    value: 'connections',
+    label: 'Connections',
+    icon: 'i-lucide-plug',
+    tone: 'emerald',
+    description: 'Mail and Nextcloud accounts. Background sync continues when you close the browser.',
+  },
+  {
+    value: 'privacy',
+    label: 'Privacy',
+    icon: 'i-lucide-shield-check',
+    tone: 'sky',
+    description: 'External images and tracking content stay blocked until you allow a sender.',
+  },
+  {
+    value: 'ai',
+    label: 'AI tagging',
+    icon: 'i-lucide-sparkles',
+    tone: 'amber',
+    description: 'A local Ollama model suggests tags. Manual choices always win.',
+  },
+  {
+    value: 'search',
+    label: 'Semantic search',
+    icon: 'i-lucide-brain-circuit',
+    tone: 'blue',
+    description: 'Local embeddings let you search by meaning, not just keywords.',
+  },
+  {
+    value: 'tags',
+    label: 'Tags & bundles',
+    icon: 'i-lucide-tags',
+    tone: 'rose',
+    description: 'Local labels for your mail. Bundles appear as shortcuts above the message list.',
+  },
+  {
+    value: 'general',
+    label: 'System',
+    icon: 'i-lucide-hard-drive',
+    tone: 'neutral',
+    description: 'The local index, background schedules and your session.',
+  },
+] as const
+
+const active = computed({
+  get: () => sections.find(section => section.value === route.query.section) || sections[0],
+  set: section => {
+    void router.replace({ query: { ...route.query, section: section.value } })
+  },
+})
+</script>
+
+<template>
+  <div class="pane-view">
+    <aside class="side-nav" aria-label="Settings sections">
+      <div class="side-nav-heading">
+        <h2>Settings</h2>
+        <span :title="status?.account?.email">{{ status?.account?.email }}</span>
+      </div>
+      <button
+        v-for="section in sections"
+        :key="section.value"
+        :class="['side-nav-item', `tone-${section.tone}`, { active: active.value === section.value }]"
+        :aria-current="active.value === section.value ? 'page' : undefined"
+        @click="active = section"
+      >
+        <UIcon :name="section.icon" />
+        <span class="side-nav-name">{{ section.label }}</span>
+      </button>
+    </aside>
+
+    <div class="pane-layout settings-panes">
+      <section class="pane" :aria-label="active.label">
+        <header class="pane-header settings-header">
+          <span :class="['settings-header-icon', `tone-${active.tone}`]"><UIcon :name="active.icon" /></span>
+          <div>
+            <h1>{{ active.label }}</h1>
+            <p>{{ active.description }}</p>
+          </div>
+          <USelect
+            :model-value="active.value"
+            :items="sections.map(section => ({ label: section.label, value: section.value }))"
+            aria-label="Settings section"
+            class="mobile-only settings-mobile-select"
+            @update:model-value="value => (active = sections.find(section => section.value === value)!)"
+          />
+        </header>
+
+        <div class="pane-scroll">
+          <div class="settings-body">
+            <AppearanceSettings v-if="active.value === 'appearance'" />
+            <div v-else-if="active.value === 'connections'" class="setting-group"><ConnectionSettings /></div>
+            <div v-else-if="active.value === 'privacy'" class="setting-group"><MailPrivacySettings /></div>
+            <div v-else-if="active.value === 'ai'" class="setting-group"><AISettings /></div>
+            <div v-else-if="active.value === 'search'" class="setting-group"><EmbeddingSettings /></div>
+            <div v-else-if="active.value === 'tags'" class="setting-group">
+              <TagSettings @changed="emit('tagsChanged')" />
+            </div>
+            <div v-else class="settings-stack">
+              <section class="setting-group" aria-labelledby="settings-index">
+                <h3 id="settings-index" class="setting-group-title">Local index</h3>
+                <dl class="setting-facts">
+                  <dt>Database</dt>
+                  <dd>SQLite · FTS5 + sqlite-vec</dd>
+                  <dt>Embedding runtime</dt>
+                  <dd>Ollama · local inference</dd>
+                  <dt>Model</dt>
+                  <dd>{{ status?.embeddings?.model || '—' }}</dd>
+                  <dt>Dimensions</dt>
+                  <dd>{{ status?.embeddings?.dimensions || '—' }}</dd>
+                </dl>
+                <UAlert
+                  v-if="status?.embeddings?.error"
+                  color="error"
+                  :description="status.embeddings.error"
+                />
+              </section>
+              <section class="setting-group" aria-labelledby="settings-schedules">
+                <h3 id="settings-schedules" class="setting-group-title">Background work</h3>
+                <dl class="setting-facts">
+                  <dt>Mail sync</dt>
+                  <dd>{{ status?.schedules?.mail }}</dd>
+                  <dt>Nextcloud sync</dt>
+                  <dd>{{ status?.schedules?.nextcloud }}</dd>
+                  <dt>Embedding worker</dt>
+                  <dd>{{ status?.schedules?.embeddings }}</dd>
+                </dl>
+              </section>
+              <section class="setting-group" aria-labelledby="settings-session">
+                <h3 id="settings-session" class="setting-group-title">Session</h3>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <strong>{{ status?.account?.email }}</strong>
+                    <span>Signed in with your mail account.</span>
+                  </div>
+                  <UButton variant="soft" color="neutral" icon="i-lucide-log-out" @click="emit('signOut')">
+                    Sign out
+                  </UButton>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style>
+.settings-panes {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding-block: 16px;
+}
+
+.settings-header h1 {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--ui-text-highlighted);
+  letter-spacing: -0.015em;
+}
+
+.settings-header p {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.settings-header-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--tone);
+  background: color-mix(in oklab, var(--tone) 16%, transparent);
+  border-radius: 12px;
+}
+
+.settings-header-icon .iconify {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-mobile-select {
+  margin-left: auto;
+}
+
+.settings-body {
+  max-width: 820px;
+  padding: 22px 24px 40px;
+}
+</style>

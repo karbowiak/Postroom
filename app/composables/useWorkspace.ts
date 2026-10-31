@@ -1,6 +1,5 @@
 import { useQuery, useQueryCache } from '@pinia/colada'
 import type { SearchTarget } from '~/types/search'
-import { formatDate as date, formatDateTime as time } from '~/utils/dates'
 import { workspacePath, mailFolderPath, mailMessagePath, parseWorkspacePath } from '~/utils/workspace-routes'
 import { folderTree } from '~/utils/folders'
 import { initialMailContext } from '~/stores/workspace'
@@ -57,25 +56,12 @@ export async function useWorkspace() {
   const selected = ref<number[]>([])
   const syncPending = ref(false)
   const suggesting = ref(false)
-  const start = ref(new Date().toISOString().slice(0, 10))
-  const end = ref(new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10))
   const mailTabs = [
     { label: 'All', value: 'all' },
     { label: 'Unread', value: 'unread' },
     { label: 'Starred', value: 'starred' },
     { label: 'Attachments', value: 'attachments' },
     { label: 'Needs review', value: 'review' },
-  ]
-  const toolNames = [
-    'mail_search',
-    'mail_get',
-    'mail_folders',
-    'mail_tags',
-    'calendar_list',
-    'calendar_events',
-    'contacts_search',
-    'contacts_get',
-    'index_status',
   ]
   const bundles = computed<any[]>(() => tagData.value?.tags.filter((tag: any) => tag.bundle) || [])
   const activeTag = computed(() => tagData.value?.tags.find((tag: any) => tag.id === tagFilter.value))
@@ -89,18 +75,11 @@ export async function useWorkspace() {
       .map((box: any) => ({ label: box.path, value: box.path })),
   ])
   const tree = computed(() => folderTree(status.value?.mail.mailboxes || []))
-  const inbox = computed(() =>
-    status.value?.mail.mailboxes.find((box: any) => box.path.toLowerCase() === 'inbox'),
-  )
-  const otherFolders = computed(
-    () => status.value?.mail.mailboxes.filter((box: any) => box.path.toLowerCase() !== 'inbox') || [],
-  )
   const folderChoice = computed({
     get: () => folder.value || '__all__',
     set: (value: string) => chooseFolder(value === '__all__' ? '' : value),
   })
   const activeRun = computed(() => status.value?.runs.find((run: any) => run.status === 'running'))
-  const latestMail = computed(() => status.value?.runs.find((run: any) => run.source === 'mail'))
   const latestDav = computed(() => status.value?.runs.find((run: any) => run.source === 'nextcloud'))
   const allSelected = computed(
     () =>
@@ -155,22 +134,6 @@ export async function useWorkspace() {
           serverKeyword: keywordFilter.value || undefined,
           offset: offset.value,
           limit: 50,
-        },
-      })
-    }
-    if (view.value === 'contacts') {
-      return request<any>('/api/contacts', {
-        query: { query: search.value, offset: offset.value, limit: 50 },
-      })
-    }
-    if (view.value === 'calendar') {
-      return request<any>('/api/calendar', {
-        query: {
-          start: new Date(start.value).toISOString(),
-          end: new Date(end.value).toISOString(),
-          query: search.value,
-          offset: offset.value,
-          limit: 100,
         },
       })
     }
@@ -257,15 +220,9 @@ export async function useWorkspace() {
         message.value = null
         search.value = typeof route.query.q === 'string' ? route.query.q : ''
         offset.value = 0
-        if (typeof route.query.start === 'string') start.value = route.query.start
-        if (typeof route.query.end === 'string') end.value = route.query.end
         if (target.entityId && (target.view === 'calendar' || target.view === 'contacts')) {
           const entry = await request<any>(`/api/${target.view}/${encodeURIComponent(target.entityId)}`)
           if (current === sequence) detail.value = entry
-        }
-        if (current === sequence) {
-          const response = await fetchResults()
-          if (current === sequence) result.value = response
         }
       }
     } catch (e: any) {
@@ -446,55 +403,9 @@ export async function useWorkspace() {
     if (import.meta.client) window.location.assign('/login')
     else await navigateTo('/login')
   }
-  async function copyUrl() {
-    try {
-      await navigator.clipboard.writeText(status.value.mcp.url)
-      toast.add({ title: 'MCP URL copied' })
-    } catch {
-      toast.add({ title: 'Copy the URL from the field below', color: 'warning' })
-    }
-  }
   function page(next: boolean) {
-    offset.value = next
-      ? result.value.nextOffset
-      : Math.max(0, offset.value - (view.value === 'calendar' ? 100 : 50))
+    offset.value = next ? result.value.nextOffset : Math.max(0, offset.value - 50)
     void load()
-  }
-  function initials(value: string) {
-    return value
-      .replace(/<.*>/g, '')
-      .replaceAll('"', '')
-      .split(/[\s@]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(x => x[0])
-      .join('')
-      .toUpperCase()
-  }
-  function avatarHue(value: string) {
-    let hash = 0
-    for (const char of value.toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) % 360
-    return { '--avatar-h': hash }
-  }
-  function folderLook(path: string) {
-    const entries: [RegExp, string, string][] = [
-      [/sent/i, 'i-lucide-send', 'sky'],
-      [/draft/i, 'i-lucide-file-pen', 'amber'],
-      [/trash|deleted|bin/i, 'i-lucide-trash-2', 'rose'],
-      [/spam|junk/i, 'i-lucide-shield-alert', 'rose'],
-      [/archive/i, 'i-lucide-archive', 'violet'],
-    ]
-    const match = entries.find(([pattern]) => pattern.test(path))
-    return match ? { icon: match[1], tone: match[2] } : { icon: 'i-lucide-folder', tone: 'neutral' }
-  }
-  function preview(value: string) {
-    return value
-      .replace(/[\p{Cf}\u034f]/gu, '')
-      .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, '$1')
-      .replace(/https?:\/\/\S+/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
   }
   watch(
     () => route.fullPath,
@@ -555,8 +466,6 @@ export async function useWorkspace() {
   }
   if (initialError.value) loadError.value = 'Could not load this page. Refresh to retry.'
   return {
-    route,
-    router,
     view,
     primaryNav,
     secondaryNav,
@@ -566,8 +475,8 @@ export async function useWorkspace() {
     tagData,
     refreshTags,
     search,
-    folder,
     mode,
+    folder,
     offset,
     mailTab,
     tagFilter,
@@ -579,21 +488,14 @@ export async function useWorkspace() {
     message,
     detail,
     selected,
-    start,
-    end,
     syncPending,
-    toolNames,
     bundles,
-    activeTag,
     tagTargets,
     suggesting,
     folders,
     tree,
-    inbox,
-    otherFolders,
     folderChoice,
     activeRun,
-    latestMail,
     latestDav,
     allSelected,
     title,
@@ -617,16 +519,8 @@ export async function useWorkspace() {
     sync,
     retry,
     logout,
-    copyUrl,
     page,
-    initials,
-    avatarHue,
-    folderLook,
-    preview,
-    date,
-    time,
     workspacePath,
-    live,
     mailLiveLabel,
     mailLiveTitle,
     mailLiveHealthy,

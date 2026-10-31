@@ -5,7 +5,7 @@ const affected: Record<string, string[]> = {
   tags: ['tags'],
   classification: ['tags'],
   dav: ['calendar-month', 'contacts-directory'],
-  settings: ['tags', 'calendar-month', 'contacts-directory'],
+  settings: ['tags', 'calendar-month', 'contacts-directory', 'appearance'],
   resync: ['tags', 'calendar-month', 'contacts-directory'],
 }
 export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>) => void) {
