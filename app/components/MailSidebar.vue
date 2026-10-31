@@ -3,7 +3,6 @@ import { folderTree, type FolderNode, type FolderSource } from '~/utils/folders'
 import { droppedMail, isMailDrag } from '~/utils/mail-drag'
 import { mailRoles, resolveMailRoles, type MailRole, type MailRoleGroup } from '../../shared/mail-folders'
 const props = defineProps<{
-  email?: string
   boxes: FolderSource[]
   groups?: MailRoleGroup[]
   total: number
@@ -91,10 +90,6 @@ function choose(role: MailRole) {
 }
 </script>
 <template>
-  <div class="side-nav-heading">
-    <h2>Mailboxes</h2>
-    <span :title="email">{{ email }}</span>
-  </div>
   <FolderTree
     :nodes="tree.filter(node => node.path.toLowerCase() === 'inbox')"
     :active="filtered || collection || queue ? '' : folder"

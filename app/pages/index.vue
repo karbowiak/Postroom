@@ -572,7 +572,6 @@ function onMailShortcut(key: MailShortcutKey) {
           <UContextMenu :items="folderContextItems">
             <div class="mail-sidebar-body">
               <MailSidebar
-                :email="status?.account.email"
                 :boxes="status?.mail.mailboxes || []"
                 :groups="status?.mail.collections"
                 :total="status?.mail.messages || 0"
