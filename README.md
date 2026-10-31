@@ -144,6 +144,20 @@ Additional read tools: `mail_drafts`, `mail_inspect`, `mail_action_status`. Writ
 
 ## Verification
 
+Git hooks are tracked in `.githooks` and installed locally by `bun install` / `bun run prepare`. For an existing checkout, run `bun run hooks:install` once. The installer preserves any existing custom hooks and reports when integration is needed.
+
+| Gate   | Checks                                                                                                                                                                                                                              |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commit | Whitespace, Prettier, ESLint/SonarJS, Stylelint and debt budgets for staged source blobs. It does not rewrite or stash working files and refuses a commit if the index changes during checking.                                     |
+| Push   | Frozen-lockfile install, formatting, lint, complexity budgets, Nuxt types and tests against an isolated archive of every distinct commit being pushed. Unfinished working changes are not included; deleting a branch skips checks. |
+| GitHub | The same full check on pull requests and `main`, plus a separate high/critical dependency audit. A weekly run also detects newly published advisories.                                                                              |
+
+Use `bun run fix` to apply formatters and lint fixes, review the diff, then stage only the intended changes. Hooks check rather than auto-stage, so partially staged files and another editor's work remain intact. `bun run check:staged` and `bun run check:push` run the hooks' checks manually. The latter checks committed `HEAD` when invoked without Git's pre-push input.
+
+`eslint-suppressions.json` records existing `any`, default-prop and complexity findings using ESLint's bulk suppression format; new findings fail. SonarJS rejects duplicated branches and identical function bodies. `quality-complexity.json` additionally caps the highest and total over-limit complexity per file, so increasing an existing function's complexity is caught even if its finding count does not change. The default cognitive complexity limit is 20; tests/fixtures are exempt from the SonarJS maintainability rules. Neither budget may grow relative to the previous commit (commit hook), remote branch (push hook), or PR base / previous pushed revision (CI). Initial adoption is the only bootstrap exception. Run `bun run lint:prune` after reducing existing debt; it only removes unused suppressions and lowers complexity budgets.
+
+The GitHub workflow is `.github/workflows/quality.yml`. After the repository is hosted, require **Code quality** and **Dependency audit** through branch protection. Hooks provide local feedback; required CI checks enforce the committed result even when a local hook is bypassed. This checkout currently has no Git remote, so remote branch protection cannot be enabled here yet. CI actions are pinned to commit SHAs, use read-only repository permissions, and install the Bun version declared in `package.json`. Checks do not build production output or connect to real mail/Nextcloud/Ollama services.
+
 ```sh
 bun run test     # Isolated database, tenant/security, search and history checks
 bun run typecheck

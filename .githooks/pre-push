@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+if ! command -v bun >/dev/null 2>&1; then
+  echo "Postroom hooks require Bun. Install Bun and run bun install." >&2
+  exit 1
+fi
+exec bun scripts/check-push.ts
