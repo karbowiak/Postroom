@@ -70,17 +70,17 @@ const messageIndex = computed(
 )
 // Long plain-text bodies arrive in chunks; fetch the rest automatically, within a sensible bound.
 // HTML mail renders in a script-less sandboxed frame, so keys pressed inside it never reach
-// Postroom. When a click moves focus into that frame, take focus back so shortcuts keep working.
+// Postroom. Taking focus back on click breaks selecting and copying, so reclaim it only once
+// the pointer leaves the email; shortcuts then work again without disturbing a selection.
 const readerPane = useTemplateRef<HTMLElement>('readerPane')
-function reclaimFocus() {
-  setTimeout(() => {
-    if (document.activeElement?.classList.contains('mail-html-frame')) {
-      readerPane.value?.focus({ preventScroll: true })
-    }
-  })
+function reclaimFocus(event: PointerEvent) {
+  const frame = event.target as HTMLElement
+  if (frame.classList?.contains('mail-html-frame') && document.activeElement === frame) {
+    readerPane.value?.focus({ preventScroll: true })
+  }
 }
-onMounted(() => window.addEventListener('blur', reclaimFocus))
-onBeforeUnmount(() => window.removeEventListener('blur', reclaimFocus))
+onMounted(() => document.addEventListener('pointerleave', reclaimFocus, true))
+onBeforeUnmount(() => document.removeEventListener('pointerleave', reclaimFocus, true))
 const chunkLimit = 8
 let chunks = { id: 0, count: 0 }
 watch(
