@@ -223,17 +223,38 @@ function seed() {
     ])
   }
 
-  const contact = (name: string, email: string, phone: string, org = '') =>
+  const contact = (name: string, email: string, phone: string, org = '', extra: string[] = []) =>
     putObject(people, `c/${name}`, [
       'BEGIN:VCARD',
       'VERSION:3.0',
       `FN:${name}`,
-      `EMAIL:${email}`,
-      `TEL:${phone}`,
+      `EMAIL;TYPE=work:${email}`,
+      `TEL;TYPE=cell:${phone}`,
       ...(org ? [`ORG:${org}`] : []),
+      ...extra,
       'END:VCARD',
     ])
-  contact('Ada Lovelace', 'ada@example.test', '+44 20 7946 0000', 'Analytical Engines Ltd')
+  // One fully filled card, to show every section of the contact view and editor.
+  const soon = new Date(Date.now() + 9 * 86_400_000)
+  contact('Ada Lovelace', 'ada@example.test', '+44 20 7946 0000', 'Analytical Engines Ltd;Research', [
+    'N:Lovelace;Ada;King;Countess;',
+    'NICKNAME:Ada',
+    'TITLE:Lead mathematician',
+    'EMAIL;TYPE=home:ada.home@example.test',
+    'TEL;TYPE=work:+44 20 7946 0001',
+    'ADR;TYPE=home:;;12 St James Square;London;;SW1Y 4JH;United Kingdom',
+    'URL:https://ada.example.test',
+    'X-SOCIALPROFILE;TYPE=mastodon:ada@math.example.test',
+    'X-SOCIALPROFILE;TYPE=github:ada',
+    `BDAY:1815-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`,
+    'ANNIVERSARY:1835-07-08',
+    'RELATED;TYPE=spouse:William King',
+    'CATEGORIES:Friends,Science',
+    'TZ:Europe/London',
+    'item1.X-POSTROOM-FIELD:Difference engine',
+    'item1.X-ABLabel:Favourite machine',
+    'NOTE:Met at the Babbage salon.\\nPrefers letters to telegrams.',
+  ])
   contact('Grace Hopper', 'grace@example.test', '+1 202 555 0100', 'US Navy')
   contact('Margaret Hamilton', 'margaret@example.test', '+1 617 555 0199', 'MIT')
   contact('Alan Turing', 'alan@example.test', '+44 161 496 0000')
@@ -261,6 +282,24 @@ const shots: Shot[] = [
   { page: 'mail-list', run: page => open(page, '/mail/inbox') },
   { page: 'calendar', run: page => open(page, '/calendar') },
   { page: 'contacts', run: page => open(page, '/contacts') },
+  {
+    page: 'contact',
+    run: async page => {
+      await open(page, '/contacts')
+      await page.click('[data-contact]:has-text("Ada Lovelace")')
+      await page.waitForTimeout(1200)
+    },
+  },
+  {
+    page: 'contact-edit',
+    run: async page => {
+      await open(page, '/contacts')
+      await page.click('[data-contact]:has-text("Ada Lovelace")')
+      await page.waitForTimeout(800)
+      await page.click('button:has-text("Edit")')
+      await page.waitForTimeout(1200)
+    },
+  },
   { page: 'settings', run: page => open(page, '/settings?section=appearance') },
   { page: 'connect', run: page => open(page, '/connect') },
   { page: 'activity', run: page => open(page, '/activity') },

@@ -5,6 +5,7 @@ import { db, safeError, transaction, withLease } from './db'
 import { credentials } from './accounts'
 import { accountContext } from './account-context'
 import { publishEvent } from './events'
+import { decodeValue, parseVcard, readFields, unescapeText, type VcardLine } from './vcard'
 
 export async function davClient(kind: 'caldav' | 'carddav', cloud = credentials().nextcloud) {
   if (!cloud) throw new Error('Connect Nextcloud in Settings first.')
@@ -149,12 +150,75 @@ function cached<T>(kind: string, row: DavRow, parse: (data: string) => T): T {
 type Contact = {
   id: number
   addressBook: string
+  addressBookId: number
   name: string
   emails: string[]
   phones: string[]
   organization: string
   note: string
+  hasPhoto: boolean
   haystack: string
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  JPEG: 'image/jpeg',
+  JPG: 'image/jpeg',
+  PNG: 'image/png',
+  GIF: 'image/gif',
+  WEBP: 'image/webp',
+}
+/**
+ * An inline contact photo: vCard 3.0 PHOTO;ENCODING=b;TYPE=JPEG or a vCard 4.0 data: URI. Remote photo URLs
+ * are ignored on purpose, so opening a contact never makes the server fetch an arbitrary address.
+ */
+export function embeddedPhoto(lines: VcardLine[]): { type: string; base64: string } | null {
+  const line = lines.find(item => item.name === 'photo')
+  if (!line) return null
+  const uri = line.value.match(/^data:(image\/(?:jpeg|png|gif|webp));base64,(.+)$/i)
+  if (uri) return { type: uri[1]!.toLowerCase(), base64: uri[2]! }
+  const encoding = (line.params.encoding?.[0] || '').toLowerCase()
+  if (encoding !== 'b' && encoding !== 'base64') return null
+  const declared = (line.params.type?.[0] || 'JPEG').toUpperCase().replace(/^IMAGE\//, '')
+  const type = IMAGE_TYPES[declared]
+  return type && line.value ? { type, base64: line.value.replace(/\s+/g, '') } : null
+}
+
+function contactData(id: number) {
+  return db()
+    .prepare(
+      `SELECT o.data,o.etag FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id WHERE o.id=? AND c.kind='contacts'`,
+    )
+    .get(id) as { data: string; etag: string | null } | undefined
+}
+
+export function contactPhoto(id: number) {
+  const row = contactData(id)
+  const photo = row && embeddedPhoto(parseVcard(row.data))
+  return photo ? { type: photo.type, bytes: Buffer.from(photo.base64, 'base64'), etag: row!.etag } : null
+}
+
+/** The display summary every list and lookup uses. */
+function summarize(lines: VcardLine[]) {
+  const text = (name: string) => unescapeText(lines.find(line => line.name === name)?.value || '')
+  const all = (name: string) => lines.filter(line => line.name === name).map(line => unescapeText(line.value))
+  const org = lines.find(line => line.name === 'org')
+  return {
+    name: text('fn'),
+    emails: all('email'),
+    phones: all('tel'),
+    organization: org ? decodeValue(org.value, 'structured').filter(Boolean).join(', ') : '',
+    note: text('note'),
+    hasPhoto: !!embeddedPhoto(lines),
+  }
+}
+
+/** One contact with every editable property, for the detail card and the editor. */
+export function contactCard(id: number) {
+  const summary = listContacts('', Number.MAX_SAFE_INTEGER).contacts.find(contact => contact.id === id)
+  const row = contactData(id)
+  if (!summary || !row) return null
+  const lines = parseVcard(row.data)
+  return { ...summary, displayName: summary.name, fields: readFields(lines) }
 }
 
 export function listContacts(query = '', limit = 50, offset = 0) {
@@ -164,24 +228,22 @@ export function listContacts(query = '', limit = 50, offset = 0) {
     )
     .all() as DavRow[]
   const needle = query.toLowerCase()
-  const result: Omit<Contact, 'haystack'>[] = []
+  const result: (Omit<Contact, 'haystack'> & { version: string })[] = []
   const errors: number[] = []
   for (const row of rows) {
     try {
       const { haystack, ...contact } = cached(`contact:${row.collection}`, row, data => {
-        const card = new ICAL.Component(ICAL.parse(data))
+        const { hasPhoto, ...details } = summarize(parseVcard(data))
         const parsed = {
           id: row.id,
           addressBook: row.collection,
-          name: String(card.getFirstPropertyValue('fn') || ''),
-          emails: card.getAllProperties('email').map(p => String(p.getFirstValue())),
-          phones: card.getAllProperties('tel').map(p => String(p.getFirstValue())),
-          organization: String(card.getFirstPropertyValue('org') || ''),
-          note: String(card.getFirstPropertyValue('note') || ''),
+          addressBookId: row.collection_id,
+          ...details,
         }
-        return { ...parsed, haystack: JSON.stringify(parsed).toLowerCase() }
+        return { ...parsed, hasPhoto, haystack: JSON.stringify(parsed).toLowerCase() }
       })
-      if (!needle || haystack.includes(needle)) result.push(contact)
+      // The etag versions the photo URL, so an edited photo is never served from the browser cache.
+      if (!needle || haystack.includes(needle)) result.push({ ...contact, version: row.etag || '' })
     } catch {
       errors.push(row.id)
     }

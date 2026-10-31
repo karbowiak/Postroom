@@ -213,6 +213,14 @@ async function destroy(occurrence: boolean) {
         >
       </div>
     </template>
+    <template #close
+      ><UButton
+        icon="i-lucide-x"
+        variant="ghost"
+        color="neutral"
+        aria-label="Close without saving"
+        :disabled="busy"
+    /></template>
     <template #body>
       <form
         class="cal-dialog-grid"

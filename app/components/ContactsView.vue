@@ -2,16 +2,8 @@
 import { useQuery } from '@pinia/colada'
 import { personHue, personInitials } from '~/utils/people'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
+import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/useContactEditing'
 
-type Contact = {
-  id: number
-  addressBook: string
-  name: string
-  emails: string[]
-  phones: string[]
-  organization: string
-  note: string
-}
 type ContactPage = { contacts: Contact[]; nextOffset: number | null }
 
 const props = defineProps<{ detail?: Contact | null; search?: string }>()
@@ -132,6 +124,78 @@ function mailSearch(email: string) {
 function close() {
   void router.push('/contacts')
 }
+
+const { addressBooks, remove } = useContactEditing()
+const editorOpen = ref(false)
+const editing = ref<number | null>(null)
+const activeCard = useContactCard(computed(() => active.value?.id))
+const confirmingDelete = ref(false)
+const deleting = ref(false)
+watch(
+  () => active.value?.id,
+  () => {
+    confirmingDelete.value = false
+  },
+)
+/** New contacts land in the address book being browsed, when there is one. */
+const browsingBookId = computed(() => addressBooks.value?.find(item => item.name === book.value)?.id)
+function edit(contact: Contact | null) {
+  editing.value = contact?.id ?? null
+  editorOpen.value = true
+}
+function saved(contact: ContactCard) {
+  if (!editing.value) void router.push(`/contacts/${contact.id}`)
+}
+async function destroy(contact: Contact) {
+  deleting.value = true
+  const done = await remove(contact)
+  deleting.value = false
+  confirmingDelete.value = false
+  if (done && active.value?.id === contact.id) close()
+}
+
+// Right-click on a person in the list.
+const menuTarget = ref<Contact | null>(null)
+function pickTarget(event: MouseEvent) {
+  const id = Number((event.target as HTMLElement).closest<HTMLElement>('[data-contact]')?.dataset.contact)
+  menuTarget.value = all.value.find(contact => contact.id === id) || null
+  if (!menuTarget.value) event.preventDefault()
+}
+const contactMenu = computed(() => {
+  const contact = menuTarget.value
+  if (!contact) return []
+  return [
+    [
+      { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => edit(contact) },
+      ...(contact.emails[0]
+        ? [
+            {
+              label: 'Copy email address',
+              icon: 'i-lucide-copy',
+              onSelect: () => copy(contact.emails[0]!, 'Email address'),
+            },
+            {
+              label: 'Find mail',
+              icon: 'i-lucide-mails',
+              onSelect: () => router.push(mailSearch(contact.emails[0]!)),
+            },
+          ]
+        : []),
+    ],
+    [
+      {
+        label: 'Delete…',
+        icon: 'i-lucide-trash-2',
+        color: 'error' as const,
+        onSelect: () => {
+          void router.push(`/contacts/${contact.id}`).then(() => {
+            confirmingDelete.value = true
+          })
+        },
+      },
+    ],
+  ]
+})
 watch(
   active,
   contact => {
@@ -181,6 +245,7 @@ watch(
         <header class="pane-header">
           <div class="pane-title">
             <h1>{{ book || 'All contacts' }}</h1>
+            <UButton icon="i-lucide-user-plus" size="sm" class="ppl-new" @click="edit(null)">New</UButton>
           </div>
           <div class="pane-subline">
             <span role="status">
@@ -219,45 +284,53 @@ watch(
         </header>
 
         <div class="ppl-body">
-          <div ref="scroller" class="pane-scroll ppl-scroll">
-            <div v-if="contactsQuery.isPending.value" class="ppl-loading">
-              <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
-            </div>
-            <div v-else-if="!filtered.length" class="pane-empty">
-              <UIcon :name="filter ? 'i-lucide-search-x' : 'i-lucide-contact-round'" />
-              <h2>{{ filter ? `No one matches “${filter}”` : 'No contacts yet' }}</h2>
-              <p>
-                {{
-                  filter
-                    ? 'Try a shorter name or another detail.'
-                    : 'Contacts appear here once Nextcloud has synchronized.'
-                }}
-              </p>
-            </div>
-            <section v-for="[letter, people] in groups" :key="letter" class="ppl-group" :data-letter="letter">
-              <h2 class="ppl-letter">{{ letter }}</h2>
-              <NuxtLink
-                v-for="contact in people"
-                :key="contact.id"
-                :to="`/contacts/${contact.id}`"
-                :data-contact="contact.id"
-                :class="['list-row', 'ppl-row', { active: active?.id === contact.id }]"
-                :aria-current="active?.id === contact.id ? 'page' : undefined"
+          <UContextMenu :items="contactMenu">
+            <div ref="scroller" class="pane-scroll ppl-scroll" @contextmenu="pickTarget">
+              <div v-if="contactsQuery.isPending.value" class="ppl-loading">
+                <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
+              </div>
+              <div v-else-if="!filtered.length" class="pane-empty">
+                <UIcon :name="filter ? 'i-lucide-search-x' : 'i-lucide-contact-round'" />
+                <h2>{{ filter ? `No one matches “${filter}”` : 'No contacts yet' }}</h2>
+                <p>
+                  {{
+                    filter
+                      ? 'Try a shorter name or another detail.'
+                      : 'Contacts appear here once Nextcloud has synchronized.'
+                  }}
+                </p>
+              </div>
+              <section
+                v-for="[letter, people] in groups"
+                :key="letter"
+                class="ppl-group"
+                :data-letter="letter"
               >
-                <span class="avatar" :style="personHue(displayName(contact))">{{
-                  personInitials(displayName(contact))
-                }}</span>
-                <span class="ppl-row-copy">
-                  <strong>{{ displayName(contact) }}</strong>
-                  <span>{{ subtitle(contact) }}</span>
-                </span>
-                <span class="ppl-row-icons" aria-hidden="true">
-                  <UIcon v-if="contact.emails.length" name="i-lucide-mail" />
-                  <UIcon v-if="contact.phones.length" name="i-lucide-phone" />
-                </span>
-              </NuxtLink>
-            </section>
-          </div>
+                <h2 class="ppl-letter">{{ letter }}</h2>
+                <NuxtLink
+                  v-for="contact in people"
+                  :key="contact.id"
+                  :to="`/contacts/${contact.id}`"
+                  :data-contact="contact.id"
+                  :class="['list-row', 'ppl-row', { active: active?.id === contact.id }]"
+                  :aria-current="active?.id === contact.id ? 'page' : undefined"
+                >
+                  <span class="avatar ppl-photo" :style="personHue(displayName(contact))">
+                    <img v-if="contact.hasPhoto" :src="contactPhotoUrl(contact)" alt="" loading="lazy" />
+                    <template v-else>{{ personInitials(displayName(contact)) }}</template>
+                  </span>
+                  <span class="ppl-row-copy">
+                    <strong>{{ displayName(contact) }}</strong>
+                    <span>{{ subtitle(contact) }}</span>
+                  </span>
+                  <span class="ppl-row-icons" aria-hidden="true">
+                    <UIcon v-if="contact.emails.length" name="i-lucide-mail" />
+                    <UIcon v-if="contact.phones.length" name="i-lucide-phone" />
+                  </span>
+                </NuxtLink>
+              </section>
+            </div>
+          </UContextMenu>
           <nav v-if="letters.length > 4" class="ppl-rail" aria-label="Jump to letter">
             <button v-for="letter in letters" :key="letter" @click="jump(letter)">{{ letter }}</button>
           </nav>
@@ -283,6 +356,25 @@ watch(
           </UButton>
           <span class="ppl-location"><UIcon name="i-lucide-book-user" />{{ active.addressBook }}</span>
           <span class="toolbar-spacer" />
+          <template v-if="!confirmingDelete">
+            <UButton icon="i-lucide-pencil" variant="soft" size="sm" @click="edit(active)">Edit</UButton>
+            <UButton
+              icon="i-lucide-trash-2"
+              variant="ghost"
+              color="error"
+              size="sm"
+              aria-label="Delete contact"
+              title="Delete contact"
+              @click="confirmingDelete = true"
+            />
+          </template>
+          <template v-else>
+            <span class="ppl-confirm">Delete {{ displayName(active) }}?</span>
+            <UButton color="error" size="sm" :loading="deleting" @click="destroy(active)">Delete</UButton>
+            <UButton variant="ghost" color="neutral" size="sm" @click="confirmingDelete = false"
+              >Cancel</UButton
+            >
+          </template>
           <UButton
             class="ppl-close"
             icon="i-lucide-x"
@@ -293,88 +385,12 @@ watch(
             @click="close"
           />
         </div>
-        <article class="pane-scroll">
-          <div class="ppl-band" />
-          <div class="ppl-identity">
-            <span class="avatar ppl-avatar">{{ personInitials(displayName(active)) }}</span>
-            <h2>{{ displayName(active) }}</h2>
-            <p v-if="active.organization && active.name">
-              <UIcon name="i-lucide-building-2" />{{ active.organization }}
-            </p>
-            <div class="ppl-actions">
-              <UButton
-                v-if="active.emails[0]"
-                :href="`mailto:${active.emails[0]}`"
-                icon="i-lucide-send"
-                external
-              >
-                Email
-              </UButton>
-              <UButton
-                v-if="active.phones[0]"
-                :href="`tel:${active.phones[0]}`"
-                icon="i-lucide-phone"
-                variant="soft"
-                external
-              >
-                Call
-              </UButton>
-              <UButton
-                v-if="active.emails[0]"
-                :to="mailSearch(active.emails[0])"
-                icon="i-lucide-mails"
-                variant="soft"
-                color="neutral"
-              >
-                Find mail
-              </UButton>
-            </div>
-          </div>
-          <div class="ppl-sections">
-            <section v-if="active.emails.length" class="ppl-section">
-              <h3>Email</h3>
-              <div v-for="email in active.emails" :key="email" class="ppl-field">
-                <span class="ppl-field-icon"><UIcon name="i-lucide-at-sign" /></span>
-                <a :href="`mailto:${email}`">{{ email }}</a>
-                <UButton
-                  icon="i-lucide-copy"
-                  variant="ghost"
-                  color="neutral"
-                  size="xs"
-                  :aria-label="`Copy ${email}`"
-                  @click="copy(email, 'Email address')"
-                />
-                <UButton
-                  :to="mailSearch(email)"
-                  icon="i-lucide-search"
-                  variant="ghost"
-                  color="neutral"
-                  size="xs"
-                  :aria-label="`Find mail with ${email}`"
-                />
-              </div>
-            </section>
-            <section v-if="active.phones.length" class="ppl-section">
-              <h3>Phone</h3>
-              <div v-for="phone in active.phones" :key="phone" class="ppl-field">
-                <span class="ppl-field-icon"><UIcon name="i-lucide-phone" /></span>
-                <a :href="`tel:${phone}`">{{ phone }}</a>
-                <UButton
-                  icon="i-lucide-copy"
-                  variant="ghost"
-                  color="neutral"
-                  size="xs"
-                  :aria-label="`Copy ${phone}`"
-                  @click="copy(phone, 'Phone number')"
-                />
-              </div>
-            </section>
-            <section v-if="active.note" class="ppl-section">
-              <h3>Note</h3>
-              <p class="ppl-note">{{ active.note }}</p>
-            </section>
-          </div>
-        </article>
+        <ContactDetail
+          :contact="active"
+          :card="activeCard.data.value?.id === active.id ? activeCard.data.value : null"
+          :name="displayName(active)"
+          @edit="edit(active)"
+        />
       </section>
 
       <section v-else class="pane ppl-detail" aria-label="Contact">
@@ -383,9 +399,11 @@ watch(
             <span
               v-for="contact in all.slice(0, 5)"
               :key="contact.id"
-              class="avatar"
+              class="avatar ppl-photo"
               :style="personHue(displayName(contact))"
-              >{{ personInitials(displayName(contact)) }}</span
+              ><img v-if="contact.hasPhoto" :src="contactPhotoUrl(contact)" alt="" /><template v-else>{{
+                personInitials(displayName(contact))
+              }}</template></span
             >
           </div>
           <h2>{{ all.length ? 'Pick someone to see their details' : 'Your address book' }}</h2>
@@ -393,12 +411,18 @@ watch(
             {{
               all.length
                 ? `${all.length.toLocaleString('en-GB')} people across ${books.length} address book${books.length === 1 ? '' : 's'}.`
-                : 'Synchronized from Nextcloud, read only.'
+                : 'Synchronized with Nextcloud. Add someone with New.'
             }}
           </p>
         </div>
       </section>
     </div>
+    <ContactDialog
+      v-model:open="editorOpen"
+      :contact-id="editing"
+      :address-book-id="browsingBookId"
+      @saved="saved"
+    />
   </div>
 </template>
 
@@ -523,116 +547,6 @@ watch(
   white-space: nowrap;
 }
 
-.ppl-band {
-  height: 96px;
-  background:
-    radial-gradient(90% 160% at 10% 0%, oklch(70% 0.15 var(--avatar-h) / 60%), transparent 60%),
-    radial-gradient(80% 160% at 90% 10%, oklch(62% 0.15 calc(var(--avatar-h) + 60) / 40%), transparent 65%);
-}
-
-.ppl-identity {
-  position: relative;
-  max-width: 720px;
-  padding: 0 28px 22px;
-  margin-top: -40px;
-}
-
-.ppl-identity .ppl-avatar {
-  width: 80px;
-  height: 80px;
-  margin-bottom: 14px;
-  font-size: 28px;
-  border: 4px solid var(--card-solid);
-  border-radius: 24px;
-  box-shadow: 0 12px 30px -10px oklch(35% 0.1 var(--avatar-h) / 70%);
-}
-
-.ppl-identity h2 {
-  font-size: 26px;
-  font-weight: 650;
-  color: var(--ui-text-highlighted);
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-
-.ppl-identity > p {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  margin-top: 6px;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-.ppl-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-.ppl-sections {
-  display: grid;
-  gap: 4px;
-  max-width: 720px;
-  padding: 6px 28px 28px;
-  border-top: 1px solid var(--line);
-}
-
-.ppl-section h3 {
-  margin: 18px 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.ppl-field {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 7px 8px;
-  margin: 0 -8px;
-  font-size: 14px;
-  border-radius: var(--radius-row);
-  transition: background 0.12s;
-}
-
-.ppl-field:hover {
-  background: var(--hover);
-}
-
-.ppl-field > a {
-  flex: 1;
-  min-width: 0;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-
-.ppl-field > a:hover {
-  color: var(--accent);
-}
-
-.ppl-field-icon {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: oklch(70% 0.13 var(--avatar-h));
-  background: oklch(68% 0.13 var(--avatar-h) / 14%);
-  border-radius: 9px;
-}
-
-.ppl-note {
-  font-family: var(--reading-font);
-  font-size: 13px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 .ppl-orbit {
   display: flex;
   margin-bottom: 10px;
@@ -673,10 +587,19 @@ watch(
   .ppl-location {
     display: none;
   }
+}
 
-  .ppl-identity,
-  .ppl-sections {
-    padding-inline: 18px;
-  }
+.ppl-photo {
+  overflow: hidden;
+}
+
+.ppl-new {
+  margin-left: auto;
+}
+
+.ppl-confirm {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
 }
 </style>
