@@ -17,7 +17,13 @@ import { accountMigrations } from '../database/migrations'
 
 export type MailCredentials = { host: string; port: number; user: string; password: string }
 export type CloudCredentials = { url: string; user: string; password: string }
-export type Credentials = { mail: MailCredentials; nextcloud: CloudCredentials | null }
+/** An OpenAI-compatible endpoint (Requesty, OpenRouter, OpenAI) used instead of local Ollama. */
+export type AICredentials = { baseUrl: string; apiKey: string }
+export type Credentials = {
+  mail: MailCredentials
+  nextcloud: CloudCredentials | null
+  ai?: AICredentials | null
+}
 export interface Account {
   id: string
   email: string

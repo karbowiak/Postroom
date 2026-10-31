@@ -13,6 +13,7 @@ import draftSync from './migrations/index/0008-draft-sync'
 import push from './migrations/accounts/0003-web-push'
 import notifications from './migrations/index/0009-notifications'
 import mailListIndex from './migrations/index/0010-mail-list-index'
+import aiRequests from './migrations/index/0011-ai-requests'
 import browserSessions from './migrations/accounts/0004-browser-sessions'
 export const accountMigrations = [accounts, scopes, push, browserSessions] as const
 export const indexMigrations = [
@@ -26,4 +27,5 @@ export const indexMigrations = [
   draftSync,
   notifications,
   mailListIndex,
+  aiRequests,
 ] as const

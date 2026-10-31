@@ -7,11 +7,11 @@
 // session, photographs each page with playwright-core, then deletes the tenant. It never touches real
 // accounts. Chromium comes from PLAYWRIGHT_CHROMIUM or the newest cached chromium-* in ms-playwright.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright-core'
-import { authDb, registerAccount, digest } from '../server/lib/accounts'
+import { authDb, credentials, registerAccount, digest, saveCredentials } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 
@@ -260,7 +260,60 @@ function seed() {
   contact('Alan Turing', 'alan@example.test', '+44 161 496 0000')
   contact('Linus Torvalds', 'linus@example.test', '+1 503 555 0123')
   contact('Barbara Liskov', 'barbara@example.test', '+1 617 555 0144', 'MIT')
+  seedAIRequests()
   return ids
+}
+
+/** A day of model requests for the AI provider page, plus a real connection when a key file is given. */
+function seedAIRequests() {
+  const insert = db().prepare(
+    `INSERT INTO ai_requests(created_at,purpose,provider,model,items,input_tokens,output_tokens,cost,duration_ms,ok,error)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+  )
+  const remote = 'router.requesty.ai'
+  const rows: [
+    number,
+    string,
+    string,
+    string,
+    number,
+    number,
+    number,
+    number | null,
+    number,
+    number,
+    string | null,
+  ][] = [
+    [0.1, 'classify', remote, 'google/gemini-2.5-flash-lite', 1, 1840, 62, 0.000209, 1240, 1, null],
+    [0.4, 'search', 'ollama', 'postroom-embedding:4k', 1, 14, 0, 0, 180, 1, null],
+    [0.6, 'classify', remote, 'google/gemini-2.5-flash-lite', 1, 2230, 71, 0.000251, 1610, 1, null],
+    [1.5, 'embed', 'ollama', 'postroom-embedding:4k', 16, 5120, 0, 0, 2210, 1, null],
+    [
+      2,
+      'test',
+      remote,
+      'openai/gpt-5.6-luna',
+      1,
+      1650,
+      48,
+      null,
+      30000,
+      0,
+      'router.requesty.ai did not answer within 90 seconds. Try again or pick a faster model.',
+    ],
+    [5, 'classify', 'ollama', 'postroom-d3:4k', 1, 0, 0, 0, 3400, 1, null],
+  ]
+  for (const [hours, ...row] of rows) insert.run(Date.now() - hours * 3600_000, ...row)
+  const keyFile = process.env.POSTROOM_SHOTS_AI_KEY_FILE
+  if (keyFile) {
+    const account = authDb()
+      .prepare('SELECT id FROM accounts WHERE email LIKE ? ORDER BY created_at DESC')
+      .get('postroom-shots-%') as { id: string }
+    saveCredentials(account.id, {
+      ...credentials(account.id),
+      ai: { baseUrl: 'https://router.requesty.ai/v1', apiKey: readFileSync(keyFile, 'utf8').trim() },
+    })
+  }
 }
 
 async function open(page: Page, path: string) {
@@ -301,6 +354,32 @@ const shots: Shot[] = [
     },
   },
   { page: 'settings', run: page => open(page, '/settings?section=appearance') },
+  { page: 'ai-provider', run: page => open(page, '/settings?section=ai-provider') },
+  {
+    page: 'ai-tagging',
+    run: async page => {
+      await open(page, '/settings?section=ai')
+      await page.getByRole('combobox').filter({ hasText: 'Local Ollama' }).first().click()
+      await page.getByRole('option', { name: /AI provider/ }).click()
+      await page.waitForTimeout(2500)
+      await page.fill('input[aria-label="Search models"]', 'clef')
+      await page.getByRole('option').first().click()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'ai-search-rebuild',
+    run: async page => {
+      await open(page, '/settings?section=search')
+      await page.getByRole('combobox').filter({ hasText: 'Local Ollama' }).first().click()
+      await page.getByRole('option', { name: /AI provider/ }).click()
+      await page.waitForTimeout(2000)
+      await page.fill('input[aria-label="Search models"]', 'qwen3')
+      await page.getByRole('option').first().click()
+      await page.waitForTimeout(500)
+      await page.locator('.rebuild-warning').scrollIntoViewIfNeeded()
+    },
+  },
   { page: 'connect', run: page => open(page, '/connect') },
   { page: 'activity', run: page => open(page, '/activity') },
   {
@@ -430,7 +509,12 @@ try {
           const page = await context.newPage()
           const name = `${viewport}-${shot.page}-${scheme}`
           page.on('pageerror', error => console.log('pageerror', name, error.message))
-          await shot.run(page, ctx)
+          try {
+            await shot.run(page, ctx)
+          } catch (error) {
+            // Keep going and capture the page as it was, so a broken step is visible.
+            console.log('failed', name, error instanceof Error ? error.message.split('\n')[0] : error)
+          }
           await page.screenshot({ path: join(outDir, `${name}.png`) })
           await context.close()
           console.log(name)

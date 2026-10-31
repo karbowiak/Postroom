@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import { type ProviderModel, readableCharacters } from '../../shared/ai-providers'
 import { useVisibleInterval } from '../composables/useVisibleInterval'
 const toast = useToast()
 const { data, refresh, error: loadError } = await useFetch('/api/settings/ai')
+const { data: connection } = await useFetch<{ configured: boolean; host: string }>(
+  '/api/settings/ai/connection',
+)
 const draft = ref({
   ...(data.value?.settings || {
     enabled: false,
+    provider: 'ollama' as const,
     engine: 'decision' as const,
     baseUrl: 'http://127.0.0.1:11434',
     model: 'postroom-d3:4k',
@@ -20,18 +25,54 @@ const testing = ref(false)
 const queuing = ref(false)
 const error = ref('')
 const testResult = ref('')
-const models = ref<{ name: string; parameters: string }[]>([])
 const runtime = ref<{ version: string; context: number; allocatedMiB: number; gpuMiB: number } | null>(null)
 const batch = ref(25)
-onMounted(() => {
-  void loadModels()
-})
+const info = ref<ProviderModel | null>(null)
 useVisibleInterval(() => refresh(), 5000, false)
-async function loadModels() {
-  const result = await $fetch('/api/settings/ai/models')
-  models.value = result.models
-  if (result.error) error.value = result.error
-}
+
+const remote = computed(() => draft.value.provider === 'openai')
+const { data: tagList } = await useFetch<{ tags: unknown[] }>('/api/tags')
+// Remote models have far larger contexts than Ollama's 8k-token chat setup.
+const textLimits = computed(() =>
+  [3000, 6000, 12_000, ...(remote.value ? [24_000, 48_000, 96_000, 200_000] : [])].map(value => ({
+    label: `${value.toLocaleString('en-GB')} characters`,
+    value,
+  })),
+)
+watch(remote, value => {
+  if (!value && draft.value.maxCharacters > 12_000) draft.value.maxCharacters = 12_000
+})
+const capacity = computed(() => {
+  if (!remote.value || !info.value?.context) return null
+  const tags = tagList.value?.tags.length ?? 0
+  return {
+    model: info.value.id,
+    context: info.value.context,
+    tags,
+    characters: readableCharacters(info.value.context, tags),
+  }
+})
+// Decision models answer one calibrated yes/no per tag and cost a fraction of a chat model,
+// so a provider switch starts there; Chat stays one click away.
+watch(
+  () => draft.value.provider,
+  () => (draft.value.engine = 'decision'),
+)
+const prior = computed(() => JSON.parse(saved.value) as typeof draft.value)
+const switching = computed(
+  () =>
+    prior.value.provider !== draft.value.provider ||
+    prior.value.model !== draft.value.model ||
+    prior.value.engine !== draft.value.engine,
+)
+/** Upper bound per message: the whole text allowance plus the prompt and tag list, at four characters a token. */
+const estimate = computed(() => {
+  if (!remote.value || info.value?.inputPrice == null) return null
+  const input = (draft.value.maxCharacters + 2500) / 4
+  const output = 200
+  const perMessage = (input * info.value.inputPrice + output * (info.value.outputPrice ?? 0)) / 1e6
+  return { perThousand: perMessage * 1000, input: Math.round(input) }
+})
 async function save() {
   busy.value = true
   error.value = ''
@@ -56,7 +97,6 @@ async function test() {
   runtime.value = null
   try {
     const result = await $fetch('/api/settings/ai/test', { method: 'POST', body: draft.value })
-    models.value = result.models
     if (!result.ok) {
       error.value = result.error || 'Connection test failed.'
     } else {
@@ -64,7 +104,7 @@ async function test() {
       runtime.value = result.runtime
     }
   } catch (e: any) {
-    error.value = e.data?.message || 'The test failed. Check the Ollama address and selected engine.'
+    error.value = e.data?.message || 'The test failed. Check the provider and selected model.'
   } finally {
     testing.value = false
   }
@@ -102,7 +142,7 @@ async function retryFailed() {
     <div class="settings-section-heading">
       <div>
         <h2 id="ai-heading" class="sr-only">Mail classification</h2>
-        <p class="muted">Suggest tags with a model running in local Ollama.</p>
+        <p class="muted">Suggest tags with a model in local Ollama or through your AI provider.</p>
       </div>
       <UBadge :color="data?.settings.enabled ? 'primary' : 'neutral'" variant="subtle">{{
         data?.settings.enabled ? 'Enabled' : 'Paused'
@@ -121,46 +161,96 @@ async function retryFailed() {
         description="Existing mail is processed only when you queue it below."
       />
       <div class="settings-form-grid">
-        <UFormField label="Ollama address" help="A local instance, private IP, or Kubernetes service address."
+        <UFormField label="Runs on"
+          ><USelect
+            v-model="draft.provider"
+            :items="[
+              { label: 'Local Ollama', value: 'ollama' },
+              {
+                label: connection?.configured
+                  ? `AI provider · ${connection.host}`
+                  : 'AI provider (not connected)',
+                value: 'openai',
+                disabled: !connection?.configured && draft.provider !== 'openai',
+              },
+            ]"
+            class="w-full"
+        /></UFormField>
+        <UFormField
+          v-if="!remote"
+          label="Ollama address"
+          help="A local instance, private IP, or Kubernetes service address."
           ><UInput v-model="draft.baseUrl" type="url" required class="w-full"
         /></UFormField>
         <UFormField label="Classification engine"
           ><USelect
             v-model="draft.engine"
             :items="[
+              { label: 'Decision · System One (Clef, Jev, …)', value: 'decision' },
               { label: 'Chat · structured JSON', value: 'chat' },
-              { label: 'Decision · Nimble / System One', value: 'decision' },
             ]"
             class="w-full"
         /></UFormField>
-        <UFormField
-          label="Model"
-          help="Decision models use System One. Install models on the Ollama host first."
-          ><div class="model-field">
-            <UInput v-model="draft.model" list="ai-installed-models" required class="w-full" /><UButton
-              icon="i-lucide-refresh-cw"
-              variant="ghost"
-              color="neutral"
-              aria-label="Refresh installed Ollama models"
-              @click="loadModels"
-            />
-          </div>
-          <datalist id="ai-installed-models">
-            <option v-for="model in models" :key="model.name" :value="model.name">
-              {{ model.parameters }}
-            </option>
-          </datalist></UFormField
-        >
         <UFormField label="Message text" help="Maximum characters per message; attachments are excluded."
-          ><USelect
-            v-model="draft.maxCharacters"
-            :items="[
-              { label: '3,000 characters', value: 3000 },
-              { label: '6,000 characters', value: 6000 },
-              { label: '12,000 characters', value: 12000 },
-            ]"
-            class="w-full"
-        /></UFormField>
+          ><USelect v-model="draft.maxCharacters" :items="textLimits" class="w-full" />
+          <p v-if="capacity" :class="['text-capacity', { over: draft.maxCharacters > capacity.characters }]">
+            {{ capacity.model }} reads about {{ capacity.characters.toLocaleString('en-GB') }} characters ({{
+              capacity.context.toLocaleString('en-GB')
+            }}-token context, {{ capacity.tags }} tags).<template
+              v-if="draft.maxCharacters > capacity.characters"
+            >
+              Longer text is cut by the provider, or the request is retried with less.</template
+            >
+          </p></UFormField
+        >
+      </div>
+      <UFormField
+        :label="draft.engine === 'decision' ? 'Decision model' : 'Model'"
+        :help="
+          remote
+            ? draft.engine === 'decision'
+              ? 'Decision models answer one yes/no question per tag and only bill input tokens.'
+              : 'Prices are per million tokens. Privacy facts come from the provider.'
+            : draft.engine === 'decision'
+              ? 'Decision models answer System One questions. Install them on the Ollama host first.'
+              : 'Install models on the Ollama host first.'
+        "
+        ><AIModelPicker
+          v-model="draft.model"
+          :provider="draft.provider"
+          :kind="draft.engine === 'decision' ? 'decision' : 'chat'"
+          :base-url="draft.baseUrl"
+          auto-select
+          @info="info = $event"
+      /></UFormField>
+      <UAlert
+        v-if="remote"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-cloud-upload"
+        title="Mail leaves your network"
+        :description="`Each classified message's sender, subject and up to ${draft.maxCharacters.toLocaleString('en-GB')} characters of text are sent to ${connection?.host || 'the provider'} and the model's host. Prefer models marked Zero retention and No training.`"
+      />
+      <div v-if="switching && data?.settings" class="switch-impact">
+        <strong
+          ><UIcon name="i-lucide-arrow-right-left" /> Switching from {{ prior.model }} to
+          {{ draft.model }}</strong
+        >
+        <ul>
+          <li>
+            <strong>Embeddings are not affected.</strong> Semantic search uses its own model, so nothing is
+            rebuilt or deleted.
+          </li>
+          <li>Tags already applied or suggested stay as they are. Your manual decisions always win.</li>
+          <li>
+            Queued, retrying and failed jobs from the old model are cancelled. Queue an archive batch again to
+            classify them with the new one.
+          </li>
+          <li v-if="estimate">
+            Roughly ${{ estimate.perThousand.toFixed(estimate.perThousand < 1 ? 3 : 2) }} per 1,000 messages
+            at most (about {{ estimate.input.toLocaleString('en-GB') }} input tokens each).
+          </li>
+        </ul>
       </div>
       <USwitch
         v-model="draft.autoApply"
@@ -246,3 +336,41 @@ async function retryFailed() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.text-capacity {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.text-capacity.over {
+  color: var(--ui-warning);
+}
+
+.switch-impact {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+  background: color-mix(in oklab, var(--ui-info) 8%, transparent);
+  border: 1px solid color-mix(in oklab, var(--ui-info) 30%, transparent);
+  border-radius: var(--radius-card);
+}
+
+.switch-impact > strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.switch-impact ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  line-height: 1.5;
+  list-style: disc;
+}
+</style>

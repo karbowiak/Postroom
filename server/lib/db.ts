@@ -61,7 +61,7 @@ export function safeError(error: unknown) {
   let stored: string[] = []
   try {
     const saved = credentials()
-    stored = [saved.mail.password, saved.nextcloud?.password || '']
+    stored = [saved.mail.password, saved.nextcloud?.password || '', saved.ai?.apiKey || '']
   } catch {
     // No stored connection yet; environment secrets are still redacted below.
   }

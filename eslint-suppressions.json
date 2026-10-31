@@ -148,11 +148,6 @@
       "count": 1
     }
   },
-  "server/api/settings/ai/test.post.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "server/lib/accounts.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2

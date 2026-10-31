@@ -1,7 +1,7 @@
 <script setup lang="ts">
 type SettingsStatus = {
   account?: { email?: string }
-  embeddings?: { model?: string; dimensions?: number; error?: string | null }
+  embeddings?: { model?: string; dimensions?: number; provider?: string; error?: string | null }
   schedules?: { mail?: string; nextcloud?: string; embeddings?: string }
 }
 
@@ -47,18 +47,26 @@ const sections = [
     description: 'External images and tracking content stay blocked until you allow a sender.',
   },
   {
+    value: 'ai-provider',
+    label: 'AI provider',
+    icon: 'i-lucide-cloud',
+    tone: 'violet',
+    description:
+      'Connect Requesty, OpenRouter or another OpenAI-compatible API, and see every model request.',
+  },
+  {
     value: 'ai',
     label: 'AI tagging',
     icon: 'i-lucide-sparkles',
     tone: 'amber',
-    description: 'A local Ollama model suggests tags. Manual choices always win.',
+    description: 'A model suggests tags, locally or through your AI provider. Manual choices always win.',
   },
   {
     value: 'search',
     label: 'Semantic search',
     icon: 'i-lucide-brain-circuit',
     tone: 'blue',
-    description: 'Local embeddings let you search by meaning, not just keywords.',
+    description: 'Embeddings let you search by meaning, not just keywords.',
   },
   {
     value: 'tags',
@@ -127,6 +135,7 @@ const active = computed({
             <MailSettings v-else-if="active.value === 'mail'" />
             <NotificationSettings v-else-if="active.value === 'notifications'" />
             <div v-else-if="active.value === 'privacy'" class="setting-group"><MailPrivacySettings /></div>
+            <AIProviderSettings v-else-if="active.value === 'ai-provider'" />
             <div v-else-if="active.value === 'ai'" class="setting-group"><AISettings /></div>
             <div v-else-if="active.value === 'search'" class="setting-group"><EmbeddingSettings /></div>
             <div v-else-if="active.value === 'tags'" class="setting-group">
@@ -139,7 +148,13 @@ const active = computed({
                   <dt>Database</dt>
                   <dd>SQLite · FTS5 + sqlite-vec</dd>
                   <dt>Embedding runtime</dt>
-                  <dd>Ollama · local inference</dd>
+                  <dd>
+                    {{
+                      status?.embeddings?.provider === 'Ollama' || !status?.embeddings?.provider
+                        ? 'Ollama · local inference'
+                        : status.embeddings.provider
+                    }}
+                  </dd>
                   <dt>Model</dt>
                   <dd>{{ status?.embeddings?.model || '—' }}</dd>
                   <dt>Dimensions</dt>

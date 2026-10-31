@@ -9,7 +9,7 @@ import {
   ensureEmbeddingIndex,
   embeddingIndex,
 } from '../server/lib/embedding-config'
-import { embed } from '../server/lib/embeddings'
+import { embed, processEmbeddings } from '../server/lib/embeddings'
 import { claimJobs, completeJob, indexChunks } from '../server/lib/queue'
 import { changeTags, listTags } from '../server/lib/tags'
 
@@ -80,6 +80,44 @@ describe('Ollama embeddings', () => {
     vi.stubGlobal('fetch', request)
     await expect(embed(['sample'], 'passage')).rejects.toThrow('locally')
     expect(request).toHaveBeenCalledTimes(1)
+  })
+  it('drains the queue with several batches in flight at once', async () => {
+    const box = Number(
+      db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','INBOX')").run().lastInsertRowid,
+    )
+    for (let uid = 1; uid <= 10; uid++) {
+      const text = `chunk ${uid}`
+      const id = Number(
+        db()
+          .prepare(
+            'INSERT INTO messages(mailbox_id,uid,date,text,content_hash,indexed_at) VALUES(?,?,?,?,?,?)',
+          )
+          .run(box, uid, new Date().toISOString(), text, hash(text), new Date().toISOString())
+          .lastInsertRowid,
+      )
+      indexChunks(id, text)
+    }
+    saveEmbeddingSettings({ ...embeddingSettings(), batchSize: 2, concurrency: 3 })
+    let inFlight = 0
+    let peak = 0
+    const sizes: number[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, options: { body: string }) => {
+        if (url.endsWith('/api/show')) return new Response(JSON.stringify({ capabilities: ['embedding'] }))
+        const input: string[] = JSON.parse(options.body).input
+        sizes.push(input.length)
+        peak = Math.max(peak, ++inFlight)
+        await new Promise(resolve => setTimeout(resolve, 20))
+        inFlight--
+        return new Response(JSON.stringify({ embeddings: input.map(() => [1, ...Array(31).fill(0)]) }))
+      }),
+    )
+    const result = await processEmbeddings()
+    expect(result).toMatchObject({ processed: 10 })
+    expect(peak).toBe(3)
+    expect(sizes.every(size => size <= 2)).toBe(true)
+    expect(db().prepare(`SELECT COUNT(*) AS n FROM ${ensureEmbeddingIndex().table}`).get()).toEqual({ n: 10 })
   })
   it('resets vectors and jobs without deleting mail or tags and rejects stale acknowledgements', () => {
     const id = message()
