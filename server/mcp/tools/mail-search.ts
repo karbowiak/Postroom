@@ -2,6 +2,8 @@ import { mcpScopeDenied } from '../../lib/mcp-scopes'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { searchMail } from '../../lib/search'
+import { rolePaths } from '../../lib/mail-collections'
+import { mailCollectionNames } from '../../lib/mcp-mail'
 
 const hints = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -21,6 +23,12 @@ export default defineMcpTool({
     query: z.string().max(1000).optional(),
     mode: z.enum(['keyword', 'semantic', 'hybrid']).default('keyword'),
     folder: z.string().optional(),
+    collection: z
+      .enum(mailCollectionNames)
+      .optional()
+      .describe(
+        'Special mailbox collection; preserves filtering across all matching Sent/Trash/etc. folders.',
+      ),
     sender: z.string().optional(),
     after: z.iso.datetime().optional(),
     before: z.iso.datetime().optional(),
@@ -36,6 +44,8 @@ export default defineMcpTool({
   handler: async input => {
     const denied = mcpScopeDenied('mail.read')
     if (denied) return denied
-    return result(await searchMail(input))
+    const { collection, ...query } = input
+    if (collection && input.folder) throw new Error('Choose folder or collection, not both.')
+    return result(await searchMail({ ...query, ...(collection ? { folders: rolePaths(collection) } : {}) }))
   },
 })

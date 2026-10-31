@@ -2,9 +2,7 @@
 const route = useRoute()
 const { data, error } = await useFetch('/api/oauth/consent', { query: route.query })
 const pending = ref(false)
-const grantedScopes = ref<string[]>(
-  data.value?.scopes.filter(scope => !['mail.write', 'mail.send'].includes(scope)) || [],
-)
+const grantedScopes = ref<string[]>(data.value?.scopes.filter(scope => scope.endsWith('.read')) || [])
 const failure = ref('')
 const scopeLabels: Record<string, string> = {
   'mail.read': 'Read mail, drafts and message source',
@@ -12,6 +10,8 @@ const scopeLabels: Record<string, string> = {
   'contacts.read': 'Read contacts',
   'mail.write': 'Change read state, flags, labels, folders and drafts',
   'mail.send': 'Send email to recipients and cancel queued sends',
+  'calendar.write': 'Create/change/delete calendars, events and tasks; invite attendees and share calendars',
+  'contacts.write': 'Create/change/delete/merge contacts and manage address books, groups and sharing',
 }
 async function approve() {
   pending.value = true

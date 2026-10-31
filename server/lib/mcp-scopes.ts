@@ -2,7 +2,13 @@ import { createError } from 'h3'
 import { accountContext } from './account-context'
 import { publicUrl } from './config'
 export const readScopes = ['mail.read', 'calendar.read', 'contacts.read'] as const
-export const supportedScopes = [...readScopes, 'mail.write', 'mail.send'] as const
+export const supportedScopes = [
+  ...readScopes,
+  'mail.write',
+  'mail.send',
+  'calendar.write',
+  'contacts.write',
+] as const
 export type McpScope = (typeof supportedScopes)[number]
 export function normalizeScopes(value: string | undefined) {
   const scopes = [

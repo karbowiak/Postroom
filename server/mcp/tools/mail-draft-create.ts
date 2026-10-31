@@ -13,10 +13,15 @@ export default defineMcpTool({
   inputSchema: {
     mode: z.enum(['new', 'reply', 'reply-all', 'forward']).default('new'),
     messageId: z.number().int().positive().optional(),
+    creationId: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('For new drafts only: reuse this UUID when retrying to avoid duplicate drafts.'),
   },
   handler: async input => {
     const denied = mcpScopeDenied('mail.write')
     if (denied) return denied
-    return toolResult(await createDraft(input.mode, input.messageId))
+    return toolResult(await createDraft(input.mode, input.messageId, input.creationId))
   },
 })

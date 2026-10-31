@@ -5,6 +5,8 @@ const error = ref('')
 const copied = ref(false)
 const write = ref(false)
 const send = ref(false)
+const calendarWrite = ref(false)
+const contactsWrite = ref(false)
 const granted = ref<string[]>([])
 async function generate() {
   busy.value = true
@@ -13,7 +15,12 @@ async function generate() {
   try {
     const result = await $fetch('/api/settings/token', {
       method: 'POST',
-      body: { write: write.value, send: send.value },
+      body: {
+        write: write.value,
+        send: send.value,
+        calendarWrite: calendarWrite.value,
+        contactsWrite: contactsWrite.value,
+      },
     })
     token.value = result.token
     granted.value = result.scopes
@@ -48,6 +55,16 @@ async function copy() {
       v-model="send"
       label="Allow sending mail"
       description="Includes mail changes. Your MCP client controls per-action confirmation."
+    />
+    <UCheckbox
+      v-model="calendarWrite"
+      label="Allow calendar changes"
+      description="Events, recurrence, tasks, attendee invitations, calendar management and sharing."
+    />
+    <UCheckbox
+      v-model="contactsWrite"
+      label="Allow contact changes"
+      description="Contacts, reviewed merges, groups, address books and sharing."
     />
     <p v-if="token" class="muted">Granted: {{ granted.join(', ') }}</p>
     <UButton variant="soft" :loading="busy" @click="generate">{{

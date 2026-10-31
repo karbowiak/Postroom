@@ -238,16 +238,6 @@
       "count": 1
     }
   },
-  "server/mcp/tools/contacts-get.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "server/mcp/tools/contacts-search.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "server/mcp/tools/index-status.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1

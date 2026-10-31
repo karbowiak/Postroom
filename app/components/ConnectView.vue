@@ -16,6 +16,10 @@ const toolGroups = [
         description: 'Read drafts, original headers, HTML source and MIME metadata',
       },
       { name: 'mail_tags', description: 'Local tags, bundles and server keywords' },
+      {
+        name: 'mail_attachment_get / mail_labels_selection',
+        description: 'Attachment bytes and folder-scoped label counts',
+      },
     ],
   },
   {
@@ -31,6 +35,14 @@ const toolGroups = [
       },
       { name: 'mail_draft_create / mail_draft_save', description: 'Prepare and edit drafts without sending' },
       { name: 'mail_send / mail_send_cancel', description: 'Submit reviewed drafts or undo queued sends' },
+      {
+        name: 'mail_label_update / mail_label_delete / mail_label_retry',
+        description: 'Maintain labels and retry server mirroring',
+      },
+      {
+        name: 'mail_draft_attachment_add / mail_draft_sync / mail_draft_delete',
+        description: 'Attach files, save to IMAP and discard drafts',
+      },
     ],
   },
   {
@@ -40,6 +52,22 @@ const toolGroups = [
     tools: [
       { name: 'calendar_list', description: 'List the calendars synced from Nextcloud' },
       { name: 'calendar_events', description: 'Events in a date range, with recurrences expanded' },
+      {
+        name: 'calendar_search / calendar_get',
+        description: 'Search across all dates and read full versioned objects',
+      },
+      {
+        name: 'calendar_create / calendar_update / calendar_delete',
+        description: 'Events, recurrence instances, attendees and reminders',
+      },
+      {
+        name: 'calendar_object_put / calendar_free_busy',
+        description: 'Full iCalendar, tasks, timezones and server availability',
+      },
+      {
+        name: 'calendar_capabilities / calendar_dav_read / calendar_dav_write',
+        description: 'Server capabilities, calendar management, sharing and extensions',
+      },
     ],
   },
   {
@@ -49,6 +77,23 @@ const toolGroups = [
     tools: [
       { name: 'contacts_search', description: 'Find people by name, company, email or phone' },
       { name: 'contacts_get', description: 'Read every detail of one contact' },
+      {
+        name: 'contacts_create / contacts_update / contacts_delete',
+        description: 'Versioned contact editing, photos and custom fields',
+      },
+      {
+        name: 'contacts_duplicates / contacts_merge_preview / contacts_merge',
+        description: 'Find duplicates and apply reviewed merges',
+      },
+      { name: 'contacts_groups / contacts_group_change', description: 'Contact group membership' },
+      {
+        name: 'contacts_address_books / contacts_field_schema / contacts_object_put',
+        description: 'Address books, field discovery and full vCards',
+      },
+      {
+        name: 'contacts_capabilities / contacts_dav_read / contacts_dav_write',
+        description: 'Server capabilities, address-book management, sharing and extensions',
+      },
     ],
   },
   {
@@ -62,7 +107,7 @@ const steps = [
   'In ChatGPT, open Settings → Connectors and add a custom MCP server.',
   'Paste the endpoint above and choose OAuth as the authentication method.',
   'Sign in with your mail account when Postroom asks.',
-  'Choose read access, mail changes and sending separately. Configure your client to ask before write actions.',
+  'Choose read access, mail changes/sending, calendar writes and contact writes separately. Configure your client to ask before writes.',
 ]
 const isLocal = computed(() => props.url?.startsWith('http:'))
 
@@ -128,7 +173,7 @@ async function copy() {
           <dt>Authentication</dt>
           <dd>OAuth 2.0 with PKCE</dd>
           <dt>Access</dt>
-          <dd>Read scopes + optional mail.write and mail.send</dd>
+          <dd>Separate read, mail.write, mail.send, calendar.write and contacts.write scopes</dd>
           <dt>Local clients</dt>
           <dd>Personal bearer token</dd>
         </dl>

@@ -6,13 +6,22 @@ export default defineEventHandler(async event => {
   rateLimit(event, 'personal-token', 10)
   const account = currentAccount()!
   const input = validateInput(
-    z.object({ write: z.boolean().default(false), send: z.boolean().default(false) }).strict(),
+    z
+      .object({
+        write: z.boolean().default(false),
+        send: z.boolean().default(false),
+        calendarWrite: z.boolean().default(false),
+        contactsWrite: z.boolean().default(false),
+      })
+      .strict(),
     (await readBody(event)) || {},
   )
   const scopes = [
     ...readScopes,
     ...(input.write || input.send ? ['mail.write'] : []),
     ...(input.send ? ['mail.send'] : []),
+    ...(input.calendarWrite ? ['calendar.write'] : []),
+    ...(input.contactsWrite ? ['contacts.write'] : []),
   ]
   const token = randomToken()
   authDb()
