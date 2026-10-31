@@ -1,0 +1,879 @@
+<script setup lang="ts">
+import { nextTick } from 'vue'
+const props = defineProps<{ draftId: string | null; sender?: string; signature?: string }>()
+const open = defineModel<boolean>('open', { default: false })
+const emit = defineEmits<{ changed: [] }>()
+const toast = useToast()
+const form = reactive({ to: '', cc: '', bcc: '', subject: '', text: '', attachmentIds: [] as string[] })
+const files = ref<{ id: string; filename: string; size: number }[]>([])
+const row = ref<any>(null)
+const loading = ref(false)
+const saving = ref(false)
+const sending = ref(false)
+const uploading = ref(false)
+const error = ref('')
+const discarding = ref(false)
+const showCc = ref(false)
+const showBcc = ref(false)
+const confirmDiscard = ref(false)
+const saved = ref(false)
+const creating = ref(false)
+const activeId = ref<string | null>(props.draftId)
+const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+const editable = computed(() => row.value?.state === 'draft')
+function focusComposer(event?: Event) {
+  event?.preventDefault()
+  void nextTick(() => {
+    const target = recipients(form.to).length ? 'compose-body' : 'compose-to'
+    document.getElementById(target)?.focus()
+  })
+}
+let revision = 0
+let version = 0
+let confirmed = 0
+let applying = false
+let savePromise: Promise<void> | null = null
+let timer: ReturnType<typeof setTimeout> | undefined
+let generation = 0
+let creationPromise: Promise<void> | null = null
+let createMode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new'
+let sourceId: number | undefined
+let creationKey = ''
+const recipients = (value: string) =>
+  value
+    .split(/[,;\n]/)
+    .map(v => (v.match(/<([^<>]+)>/)?.[1] || v).trim())
+    .filter(Boolean)
+const payload = () => ({
+  id: activeId.value!,
+  revision,
+  to: recipients(form.to),
+  cc: recipients(form.cc),
+  bcc: recipients(form.bcc),
+  subject: form.subject,
+  text: form.text,
+  attachmentIds: [...form.attachmentIds],
+  references: row.value?.references || [],
+  ...(row.value?.inReplyTo ? { inReplyTo: row.value.inReplyTo } : {}),
+})
+watch(
+  form,
+  () => {
+    if (applying || !editable.value) return
+    version++
+    saved.value = false
+    clearTimeout(timer)
+    timer = setTimeout(() => void save().catch(() => {}), 650)
+  },
+  { deep: true, flush: 'sync' },
+)
+watch(
+  [() => props.draftId, open],
+  async () => {
+    if (!open.value || !props.draftId) return
+    const current = ++generation
+    loading.value = true
+    row.value = null
+    activeId.value = null
+    error.value = ''
+    clearTimeout(timer)
+    try {
+      const result = await $fetch<any>(`/api/mail/drafts/${props.draftId}`)
+      if (current !== generation) return
+      applying = true
+      row.value = result
+      activeId.value = result.id
+      revision = result.revision
+      version = confirmed = 0
+      Object.assign(form, {
+        to: result.to.join(', '),
+        cc: result.cc.join(', '),
+        bcc: result.bcc.join(', '),
+        subject: result.subject,
+        text: result.text,
+        attachmentIds: [...result.attachmentIds],
+      })
+      files.value = result.attachments
+      showCc.value = !!result.cc.length
+      showBcc.value = !!result.bcc.length
+      confirmDiscard.value = false
+      saved.value = true
+      applying = false
+      focusComposer()
+    } catch (e: any) {
+      if (current === generation) error.value = e.data?.message || 'Could not open the draft.'
+    } finally {
+      if (current === generation) loading.value = false
+    }
+  },
+  { immediate: true },
+)
+async function save() {
+  clearTimeout(timer)
+  if (savePromise) return savePromise
+  if (!editable.value) return
+  await ensureCreated()
+  if (savePromise) return savePromise
+  if (!activeId.value || confirmed >= version) {
+    saved.value = true
+    return
+  }
+  const id = activeId.value
+  savePromise = (async () => {
+    saving.value = true
+    error.value = ''
+    try {
+      while (confirmed < version) {
+        const writing = version
+        const result = await $fetch<any>(`/api/mail/drafts/${id}`, { method: 'PUT', body: payload() })
+        revision = result.revision
+        confirmed = writing
+        row.value = { ...row.value, revision, error: result.error }
+      }
+      saved.value = true
+      emit('changed')
+    } catch (e: any) {
+      error.value = e.data?.message || 'Draft could not be saved. Your edits are still here.'
+      throw e
+    } finally {
+      saving.value = false
+      savePromise = null
+    }
+  })()
+  return savePromise
+}
+async function close() {
+  if (uploading.value || sending.value || loading.value) return
+  try {
+    await save()
+    open.value = false
+  } catch {
+    /* Keep unsaved edits visible. */
+  }
+}
+async function send() {
+  sending.value = true
+  error.value = ''
+  try {
+    await save()
+    const result = await $fetch<any>(`/api/mail/drafts/${activeId.value}/send`, {
+      method: 'POST',
+      body: { revision },
+    })
+    row.value = result
+    emit('changed')
+    open.value = false
+    toast.add({
+      title: 'Message queued in Outbox',
+      description: 'It will send after your undo window.',
+      duration: 12000,
+      actions: [
+        {
+          label: 'Undo send',
+          onClick: async () => {
+            try {
+              await $fetch(`/api/mail/drafts/${result.id}/cancel`, { method: 'POST' })
+              emit('changed')
+              toast.add({ title: 'Send cancelled. Your draft is saved.' })
+            } catch (e: any) {
+              toast.add({ title: e.data?.message || 'Submission has already started.', color: 'error' })
+            }
+          },
+        },
+      ],
+    })
+  } catch (e: any) {
+    error.value = e.data?.message || 'Could not queue this message.'
+  } finally {
+    sending.value = false
+  }
+}
+async function cancel() {
+  try {
+    row.value = await $fetch<any>(`/api/mail/drafts/${activeId.value}/cancel`, { method: 'POST' })
+    emit('changed')
+  } catch (e: any) {
+    error.value = e.data?.message || 'Could not cancel this send.'
+  }
+}
+async function discard() {
+  discarding.value = true
+  try {
+    await save()
+    await $fetch(`/api/mail/drafts/${activeId.value}`, { method: 'DELETE' })
+    open.value = false
+    emit('changed')
+  } catch (e: any) {
+    error.value = e.data?.message || 'Could not discard this draft.'
+  } finally {
+    discarding.value = false
+  }
+}
+async function attach(event: Event) {
+  const input = event.target as HTMLInputElement
+  const chosen = [...(input.files || [])]
+  input.value = ''
+  uploading.value = true
+  error.value = ''
+  try {
+    await save()
+    for (const file of chosen) {
+      if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} exceeds the 10 MB attachment limit.`)
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      let binary = ''
+      for (let i = 0; i < bytes.length; i += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
+      }
+      const result = await $fetch<any>(`/api/mail/drafts/${activeId.value}/attachments`, {
+        method: 'POST',
+        body: {
+          filename: file.name,
+          contentType: file.type || 'application/octet-stream',
+          base64: btoa(binary),
+        },
+      })
+      files.value.push(result)
+      form.attachmentIds.push(result.id)
+      await save()
+    }
+  } catch (e: any) {
+    error.value = e.data?.message || e.message || 'Could not attach this file.'
+  } finally {
+    uploading.value = false
+  }
+}
+async function removeFile(id: string) {
+  form.attachmentIds = form.attachmentIds.filter(value => value !== id)
+  try {
+    await save()
+    files.value = files.value.filter(file => file.id !== id)
+  } catch {
+    /* Preserve the save error. */
+  }
+}
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (version > confirmed) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+async function ensureCreated() {
+  if (activeId.value) return
+  if (creationPromise) return creationPromise
+  const current = generation
+  creating.value = true
+  creationPromise = (async () => {
+    try {
+      const result = await $fetch<any>('/api/mail/drafts', {
+        method: 'POST',
+        body: {
+          mode: createMode,
+          ...(sourceId ? { messageId: sourceId } : {}),
+          ...(createMode === 'new' ? { id: creationKey } : {}),
+        },
+      })
+      if (current !== generation) return
+      activeId.value = result.id
+      revision = result.revision
+      row.value = result
+      if (version === 0) {
+        applying = true
+        Object.assign(form, {
+          to: result.to.join(', '),
+          cc: result.cc.join(', '),
+          bcc: result.bcc.join(', '),
+          subject: result.subject,
+          text: result.text,
+          attachmentIds: [...result.attachmentIds],
+        })
+        files.value = result.attachments
+        showCc.value = !!result.cc.length
+        showBcc.value = !!result.bcc.length
+        applying = false
+        saved.value = true
+      }
+      if (createMode !== 'new') focusComposer()
+      emit('changed')
+    } finally {
+      creating.value = false
+      loading.value = false
+      creationPromise = null
+    }
+  })()
+  return creationPromise
+}
+async function create(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new', messageId?: number) {
+  generation++
+  clearTimeout(timer)
+  activeId.value = null
+  createMode = mode
+  sourceId = messageId
+  creationKey = crypto.randomUUID()
+  version = confirmed = revision = 0
+  error.value = ''
+  saved.value = false
+  confirmDiscard.value = false
+  showCc.value = showBcc.value = false
+  files.value = []
+  applying = true
+  row.value = { state: 'draft', references: [] }
+  Object.assign(form, {
+    to: '',
+    cc: '',
+    bcc: '',
+    subject: '',
+    text: props.signature ? `\n\n-- \n${props.signature}` : '',
+    attachmentIds: [],
+  })
+  applying = false
+  loading.value = mode !== 'new'
+  open.value = true
+  try {
+    await ensureCreated()
+  } catch (e: any) {
+    error.value =
+      e.data?.message || 'Could not create a draft. Your text is still here; closing or sending will retry.'
+    throw e
+  }
+}
+defineExpose({ create })
+onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  window.removeEventListener('beforeunload', beforeUnload)
+})
+</script>
+<template>
+  <PostroomModal
+    :open="open"
+    :close-on-outside="false"
+    :content="{ onOpenAutoFocus: focusComposer }"
+    title="New message"
+    description="Compose an email. Drafts save automatically."
+    :ui="{
+      content: 'mail-compose-panel',
+      header: 'mail-compose-header',
+      body: 'mail-compose-main',
+      footer: 'mail-compose-footer-shell',
+      description: 'sr-only',
+      wrapper: 'composer-heading-wrap',
+    }"
+    @update:open="
+      value => {
+        if (!value) void close()
+      }
+    "
+  >
+    <template #title
+      ><span class="composer-heading"
+        ><UIcon name="i-lucide-square-pen" /><span>New message</span
+        ><span
+          class="composer-heading-status"
+          :data-state="creating || saving ? 'saving' : saved ? 'saved' : 'dirty'"
+          role="status"
+          ><UIcon
+            :name="
+              creating || saving ? 'i-lucide-loader-circle' : saved ? 'i-lucide-check' : 'i-lucide-pencil'
+            "
+            :class="{ 'animate-spin': creating || saving }"
+          />{{
+            creating ? 'Creating draft…' : saving ? 'Saving…' : saved ? 'Draft saved' : 'Unsaved edits'
+          }}</span
+        ></span
+      ></template
+    >
+    <template #actions
+      ><div class="composer-header-actions">
+        <template v-if="editable"
+          ><UButton
+            icon="i-lucide-paperclip"
+            variant="ghost"
+            color="neutral"
+            class="composer-attach"
+            :loading="uploading"
+            :disabled="sending"
+            @click="fileInput?.click()"
+            >Attach</UButton
+          ><UButton
+            icon="i-lucide-send"
+            :loading="sending"
+            :disabled="loading || uploading || (!form.to.trim() && !form.cc.trim() && !form.bcc.trim())"
+            @click="send"
+            >Send</UButton
+          ></template
+        ><UButton v-else-if="row?.state === 'queued'" variant="soft" :disabled="sending" @click="cancel"
+          >Undo send</UButton
+        >
+      </div></template
+    >
+    <template #close
+      ><UButton
+        icon="i-lucide-x"
+        variant="ghost"
+        color="neutral"
+        aria-label="Close composer"
+        :disabled="saving || uploading || sending || loading"
+    /></template>
+    <template #body>
+      <div v-if="loading" class="muted" role="status">Opening draft…</div>
+      <div v-else-if="row" class="mail-compose-form">
+        <div class="composer-notices">
+          <UAlert
+            v-if="row.state === 'uncertain'"
+            color="warning"
+            title="Delivery status is uncertain"
+            description="The connection ended during submission. Check Sent and confirm delivery before composing a replacement. This message will not be retried automatically."
+          />
+          <UAlert
+            v-else-if="row.state !== 'draft'"
+            color="info"
+            :title="
+              row.state === 'queued'
+                ? 'Waiting in Outbox'
+                : row.state === 'sent-unfiled'
+                  ? 'Sent · saving a Sent copy'
+                  : 'Message submitted'
+            "
+            :description="row.error || 'This message can no longer be edited.'"
+          />
+          <UAlert v-if="row.warning" color="warning" :description="row.warning" />
+        </div>
+        <div class="composer-envelope">
+          <div class="composer-field">
+            <label for="compose-to">To</label
+            ><MailRecipients
+              id="compose-to"
+              v-model="form.to"
+              :disabled="!editable"
+              placeholder="Add recipients"
+            />
+            <div class="composer-copy-actions">
+              <UButton v-if="!showCc" variant="ghost" color="neutral" size="xs" @click="showCc = true"
+                >Cc</UButton
+              ><UButton v-if="!showBcc" variant="ghost" color="neutral" size="xs" @click="showBcc = true"
+                >Bcc</UButton
+              >
+            </div>
+          </div>
+          <div v-if="showCc" class="composer-field">
+            <label for="compose-cc">Cc</label
+            ><MailRecipients
+              id="compose-cc"
+              v-model="form.cc"
+              :disabled="!editable"
+              placeholder="Copy recipients"
+            />
+          </div>
+          <div v-if="showBcc" class="composer-field">
+            <label for="compose-bcc">Bcc</label
+            ><MailRecipients
+              id="compose-bcc"
+              v-model="form.bcc"
+              :disabled="!editable"
+              placeholder="Hidden recipients"
+            />
+          </div>
+          <div class="composer-field">
+            <label for="compose-subject">Subject</label
+            ><input
+              id="compose-subject"
+              v-model="form.subject"
+              :disabled="!editable"
+              maxlength="998"
+              placeholder="Add a subject"
+              class="composer-subject"
+            />
+          </div>
+          <div class="composer-field composer-from">
+            <span class="composer-field-label">From</span
+            ><span class="composer-sender">{{ sender || 'Your account' }}</span
+            ><span
+              class="composer-signature"
+              :title="
+                signature
+                  ? 'Your account signature is configured in Settings → Mail.'
+                  : 'Add a signature in Settings → Mail.'
+              "
+              >Signature: {{ signature && form.text.includes(signature) ? 'Account' : 'None' }}</span
+            ><span class="composer-format">Plain text</span>
+          </div>
+        </div>
+        <label class="sr-only" for="compose-body">Message</label>
+        <textarea
+          id="compose-body"
+          v-model="form.text"
+          :disabled="!editable"
+          maxlength="1000000"
+          class="composer-body"
+          placeholder="Write your message…"
+        />
+        <div v-if="files.length" class="composer-attachments">
+          <div
+            v-for="file in files.filter(file => form.attachmentIds.includes(file.id))"
+            :key="file.id"
+            class="composer-file"
+          >
+            <UIcon name="i-lucide-paperclip" /><span
+              >{{ file.filename }} <small class="muted">{{ Math.ceil(file.size / 1024) }} KB</small></span
+            ><UButton
+              v-if="editable"
+              icon="i-lucide-x"
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              :aria-label="`Remove ${file.filename}`"
+              :disabled="uploading || saving"
+              @click="removeFile(file.id)"
+            />
+          </div>
+        </div>
+        <input
+          ref="fileInput"
+          type="file"
+          multiple
+          class="sr-only"
+          aria-label="Attach files"
+          @change="attach"
+        />
+        <div class="composer-notices">
+          <UAlert v-if="error" color="error" :description="error" />
+          <p v-else-if="row.error" class="error-text" role="status">{{ row.error }}</p>
+          <p v-if="confirmDiscard" class="muted">
+            Discard this draft and its attachments?
+            <UButton color="error" variant="soft" :loading="discarding" @click="discard"
+              >Discard draft</UButton
+            ><UButton variant="ghost" color="neutral" @click="confirmDiscard = false">Keep editing</UButton>
+          </p>
+        </div>
+      </div>
+      <UAlert v-else-if="error" color="error" :description="error" />
+    </template>
+    <template #footer>
+      <div class="composer-footer">
+        <UButton
+          v-if="editable"
+          icon="i-lucide-trash-2"
+          variant="ghost"
+          color="neutral"
+          title="Discard draft"
+          aria-label="Discard draft"
+          :disabled="sending || uploading"
+          @click="confirmDiscard = true"
+          >Discard draft</UButton
+        >
+        <span class="composer-save-status" role="status"
+          ><UIcon
+            :name="saving ? 'i-lucide-loader-circle' : saved ? 'i-lucide-check' : 'i-lucide-pencil'"
+            :class="{ 'animate-spin': saving }"
+          />{{ saving ? 'Saving changes…' : saved ? 'All changes saved' : 'Unsaved edits' }}</span
+        >
+      </div>
+    </template>
+  </PostroomModal>
+</template>
+<style>
+.mail-compose-panel {
+  width: min(1100px, calc(100vw - 32px));
+  max-width: 1100px;
+  height: min(820px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 48px);
+  background: var(--card-solid);
+}
+
+.mail-compose-header {
+  gap: 14px;
+  min-height: 72px;
+  padding: 16px 24px;
+}
+
+.composer-heading-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.composer-heading > .iconify {
+  width: 19px;
+  height: 19px;
+  color: var(--muted);
+}
+
+.composer-heading-status {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-left: 20px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.composer-header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.mail-compose-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: auto;
+}
+
+.mail-compose-main > .muted {
+  padding: 24px;
+}
+
+.mail-compose-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.composer-notices:empty {
+  display: none;
+}
+
+.composer-notices:not(:empty) {
+  display: grid;
+  gap: 10px;
+  padding: 16px 24px;
+}
+
+.composer-envelope {
+  padding-inline: 24px;
+}
+
+.composer-field {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  min-height: 52px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.composer-field > label,
+.composer-field-label {
+  flex: 0 0 64px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.composer-copy-actions {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.composer-subject {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  font-size: 14px;
+  color: var(--ui-text-highlighted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+
+.composer-subject:focus-visible {
+  outline: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
+  outline-offset: 4px;
+}
+
+.composer-sender {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--ui-text);
+  white-space: nowrap;
+}
+
+.composer-signature,
+.composer-format {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.composer-format {
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.composer-body {
+  flex: 1;
+  width: 100%;
+  min-height: 280px;
+  padding: 28px;
+  font-family: var(--reading-font);
+  font-size: max(15px, var(--reading-size));
+  line-height: 1.75;
+  color: var(--ui-text-highlighted);
+  resize: none;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.composer-body:focus-visible {
+  outline: 1px solid color-mix(in oklab, var(--accent) 35%, transparent);
+  outline-offset: -5px;
+}
+
+.mail-compose-footer-shell {
+  padding: 12px 20px;
+}
+
+.composer-footer {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.composer-save-status {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 80px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 24px 20px;
+}
+
+@media (width <=760px) {
+  .mail-compose-panel {
+    width: calc(100vw - 16px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  .mail-compose-header {
+    gap: 6px;
+    min-height: 64px;
+    padding: 12px;
+  }
+
+  .composer-heading {
+    gap: 8px;
+    font-size: 14px;
+  }
+
+  .composer-heading-status,
+  .composer-signature {
+    display: none;
+  }
+
+  .composer-header-actions {
+    gap: 4px;
+  }
+
+  .composer-envelope {
+    padding-inline: 16px;
+  }
+
+  .composer-field {
+    gap: 10px;
+  }
+
+  .composer-field > label,
+  .composer-field-label {
+    flex-basis: 46px;
+  }
+
+  .composer-body {
+    padding: 22px 16px;
+  }
+
+  .composer-save-status {
+    font-size: 11px;
+  }
+
+  .mail-compose-footer-shell {
+    padding: 10px;
+  }
+}
+
+.composer-file {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  background: var(--subtle);
+  border-radius: var(--radius-control);
+}
+
+/* Colour: an accent wash on the header, a gradient tile for the icon, and a state-coloured status. */
+.mail-compose-header {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
+}
+
+.composer-heading > .iconify {
+  box-sizing: content-box;
+  padding: 7px;
+  color: var(--on-accent);
+  background: var(--grad);
+  border-radius: 9px;
+  box-shadow: 0 6px 16px -8px var(--glow);
+}
+
+.composer-heading-status[data-state='saved'] .iconify {
+  color: var(--c-green, #10b981);
+}
+
+.composer-heading-status[data-state='dirty'] .iconify {
+  color: var(--c-yellow, #eab308);
+}
+
+.composer-attach .iconify {
+  color: var(--c-cyan, #06b6d4);
+}
+
+.composer-header-actions .iconify[class*='send'] {
+  filter: drop-shadow(0 0 6px var(--glow));
+}
+
+.composer-field > label,
+.composer-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.composer-recipient-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  background: oklch(var(--avatar-l) var(--avatar-c) var(--avatar-h, 160));
+  border-radius: 50%;
+}
+
+.composer-file .iconify {
+  color: var(--c-cyan, #06b6d4);
+}
+</style>

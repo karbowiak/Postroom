@@ -5,6 +5,7 @@ import { authDb, registerAccount, digest, type Account } from '../server/lib/acc
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { publishEvent } from '../server/lib/events'
+import { mailIdentity, recordAnnotation, listTags } from '../server/lib/tags'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
@@ -94,6 +95,63 @@ try {
   const settings = await get(bob, '/api/settings/connections')
   assert.equal(settings.mail.user, bob.email)
   assert.ok(!JSON.stringify(settings).includes('"password":'))
+  const bundleId = withAccount(alice.id, () => {
+    const [tag, review] = listTags()
+    for (const [path, role] of [
+      ['Deleted Items', '\\Trash'],
+      ['Unwanted', '\\Junk'],
+    ]) {
+      const box = Number(
+        db().prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)').run(path!, path!, role!)
+          .lastInsertRowid,
+      )
+      const mail = Number(
+        db()
+          .prepare(
+            "INSERT INTO messages(mailbox_id,uid,subject,date,content_hash,indexed_at) VALUES(?,1,?,'2026-10-31',?,'now')",
+          )
+          .run(box, path!, hash(path!)).lastInsertRowid,
+      )
+      recordAnnotation(
+        mailIdentity(mail),
+        role === '\\Trash' ? tag! : review!,
+        'ai',
+        role === '\\Trash' ? 'accepted' : 'suggested',
+        null,
+        null,
+        null,
+        false,
+      )
+    }
+    recordAnnotation(mailIdentity(1), tag!, 'manual', 'accepted', null, null, null, false)
+    recordAnnotation(mailIdentity(1), review!, 'ai', 'suggested', null, null, null, false)
+    return tag!.id
+  })
+  const tagCount = (response: { counts: { id: number; count: number }[] }) =>
+    response.counts.find(row => row.id === bundleId)?.count || 0
+  assert.equal(tagCount(await get(alice, '/api/mail/bundles?folder=INBOX')), 1)
+  assert.equal(tagCount(await get(alice, '/api/mail/bundles?collection=trash')), 1)
+  assert.equal(tagCount(await get(alice, '/api/mail/bundles')), 2)
+  assert.equal(
+    tagCount(await get(bob, '/api/mail/bundles?folder=INBOX')),
+    0,
+    'bundle counts are tenant isolated',
+  )
+  assert.equal(
+    (await get(alice, `/api/mail?folder=INBOX&tagId=${bundleId}`)).messages[0].subject,
+    'alice private fixture',
+  )
+  assert.equal(
+    (await get(alice, `/api/mail?collection=trash&tagId=${bundleId}`)).messages[0].subject,
+    'Deleted Items',
+  )
+  assert.equal((await get(alice, '/api/mail?review=true')).total, 1, 'Needs Review excludes Junk')
+  assert.equal((await get(alice, '/api/tags')).classification.review, 1, 'review counter excludes Junk')
+  const filtered = await fetch(base + `/mail/bundle/${bundleId}/deleted`, { headers: headers(alice) })
+  assert.equal(filtered.status, 200)
+  const filteredHtml = await filtered.text()
+  assert.ok(filteredHtml.includes('Deleted · '), 'filtered mailbox title is server rendered')
+  assert.ok(filteredHtml.includes('Deleted Items'), 'filtered mailbox contains only scoped mail')
   for (const [account, own, other] of [
     [alice, 'alice', 'bob'],
     [bob, 'bob', 'alice'],
@@ -104,7 +162,9 @@ try {
     assert.ok(body.includes(`${own} private fixture`))
     assert.ok(!body.includes(`${other} private fixture`))
     const token = randomUUID()
-    authDb().prepare('INSERT INTO api_tokens VALUES(?,?,?)').run(digest(token), account.id, Date.now())
+    authDb()
+      .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
+      .run(digest(token), account.id, Date.now())
     const client = new Client({ name: 'Postroom tenant isolation test', version: '1' })
     try {
       await client.connect(
@@ -165,6 +225,8 @@ try {
         websocketHandshake: 'authenticated and origin checked',
         websocketEvents: 'isolated',
         sessionRevocation: '4401 close',
+        bundles: 'folder scoped, counts isolated, filtered URLs server rendered',
+        review: 'junk excluded',
       },
       null,
       2,

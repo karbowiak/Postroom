@@ -1,4 +1,9 @@
+import { currentAccount } from '../../lib/accounts'
+import { withAccount } from '../../lib/account-context'
 import { tagActionSchema, changeTags } from '../../lib/tags'
-export default defineEventHandler(async event =>
-  changeTags(validateInput(tagActionSchema, await readBody(event))),
-)
+import { processKeywords } from '../../lib/mail-keywords'
+export default defineEventHandler(async event => {
+  const result = changeTags(validateInput(tagActionSchema, await readBody(event)))
+  void withAccount(currentAccount()!.id, () => processKeywords()).catch(() => {})
+  return result
+})

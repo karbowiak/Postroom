@@ -20,10 +20,16 @@ export default defineEventHandler(async event => {
     const allowed = alwaysAllowed || input.external === 'once'
     // Colours come from the stored scheme ids, never from the request.
     const appearance = appearanceSettings()
-    const output = await renderDocument(mail, allowed, {
-      dark: appearance.schemeDark,
-      light: appearance.schemeLight,
-    })
+    // security middleware validates Origin, including the localhost/127.0.0.1 alias.
+    const output = await renderDocument(
+      mail,
+      allowed,
+      {
+        dark: appearance.schemeDark,
+        light: appearance.schemeLight,
+      },
+      getHeader(event, 'origin'),
+    )
     return { ...output, senderAddress: mail.senderAddress, alwaysAllowed, externalAllowed: allowed }
   } catch (error) {
     if ((error as any)?.statusCode) throw error

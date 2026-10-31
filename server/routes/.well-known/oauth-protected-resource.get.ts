@@ -1,8 +1,8 @@
 import { publicUrl } from '../../lib/config'
-import { readScope, resourceUrl } from '../../lib/oauth'
+import { supportedScopes, resourceUrl } from '../../lib/oauth'
 export default defineEventHandler(() => ({
   resource: resourceUrl,
   authorization_servers: [publicUrl],
-  scopes_supported: readScope.split(' '),
+  scopes_supported: supportedScopes,
   bearer_methods_supported: ['header'],
 }))

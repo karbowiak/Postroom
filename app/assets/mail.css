@@ -5,6 +5,40 @@
 
 /* ── Folder tree ──────────────────────────────────────────────────────── */
 
+/* One line on wider screens: the action bar collapses itself instead of wrapping. */
+.mail-reader-toolbar {
+  gap: 6px 16px;
+}
+
+/* Previous/Next/Close drop their words when the reader pane itself is narrow. */
+.mail-reader-pane {
+  container-type: inline-size;
+}
+
+@container (width < 900px) {
+  .mail-reader-navigation .nav-text {
+    display: none;
+  }
+}
+
+.mail-reader-navigation {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  margin-left: auto;
+}
+
+@media (width <= 760px) {
+  .mail-reader-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .mail-reader-navigation {
+    justify-content: flex-end;
+    width: 100%;
+  }
+}
+
 .folder-tree {
   padding: 0;
   margin: 0;

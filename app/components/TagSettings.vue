@@ -8,6 +8,14 @@ const error = ref('')
 const empty = () => ({ name: '', color: 'emerald' as string, description: '', bundle: true })
 const draft = ref(empty())
 const colors = ['emerald', 'amber', 'sky', 'violet', 'rose', 'blue', 'neutral']
+async function retryMirroring() {
+  try {
+    await $fetch('/api/mail/labels/retry', { method: 'POST' })
+    await refresh()
+  } catch (e: any) {
+    error.value = e.data?.message || 'Could not retry label mirroring.'
+  }
+}
 function edit(tag?: any) {
   editId.value = tag?.id || null
   draft.value = tag
@@ -56,6 +64,16 @@ async function save() {
         >
       </div>
     </div>
+    <p class="muted" role="status">
+      Server mirroring: {{ data?.mirroring.pending || 0 }} pending · {{ data?.mirroring.failed || 0 }} failed.
+      Keyword names stay stable when you rename a label.
+    </p>
+    <UButton v-if="data?.mirroring.failed" variant="soft" color="neutral" @click="retryMirroring"
+      >Retry failed labels</UButton
+    >
+    <p v-for="(item, index) in data?.mirroring.errors || []" :key="index" class="error-text">
+      {{ item.name }}: {{ item.error }}
+    </p>
     <form v-if="open" class="settings-form tag-editor" @submit.prevent="save">
       <h3>{{ editId ? 'Edit tag' : 'New tag' }}</h3>
       <div class="settings-form-grid">

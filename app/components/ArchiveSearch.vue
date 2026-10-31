@@ -351,11 +351,12 @@ function highlight(text: string) {
 </script>
 
 <template>
-  <UModal
+  <PostroomModal
     v-model:open="open"
+    :close-on-outside="true"
     title="Search your archive"
     description="Search indexed mail, contacts and calendar events. Use the arrow keys to choose a result, Enter to open it, Tab to switch category and Escape to close."
-    :ui="{ overlay: 'spotlight-backdrop', content: 'spotlight-panel' }"
+    :ui="{ content: 'spotlight-panel' }"
   >
     <button
       class="nav-search"
@@ -603,15 +604,10 @@ function highlight(text: string) {
         <button type="button" class="spotlight-help" @click="showHelp"><UKbd>?</UKbd> shortcuts</button>
       </div>
     </template>
-  </UModal>
+  </PostroomModal>
 </template>
 
 <style>
-.spotlight-backdrop {
-  background: rgb(4 8 9 / 45%);
-  backdrop-filter: blur(8px) saturate(1.2);
-}
-
 .spotlight-panel {
   top: min(14vh, 130px);
   width: min(720px, calc(100vw - 32px));

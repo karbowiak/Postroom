@@ -11,7 +11,7 @@ let cookie = ''
 let registeredId = ''
 try {
   authDb()
-    .prepare('INSERT INTO api_tokens VALUES(?,?,?)')
+    .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
     .run(digest(mcpToken), defaultAccount()!.id, Date.now())
 
   const base = 'http://localhost:3010'
@@ -72,7 +72,8 @@ try {
     }),
   )
   const tools = await client.listTools()
-  assert.equal(tools.tools.length, 9)
+  assert.ok(tools.tools.some(tool => tool.name === 'mail_send' && tool.annotations?.readOnlyHint === false))
+  assert.ok(tools.tools.some(tool => tool.name === 'mail_get' && tool.annotations?.readOnlyHint === true))
   const result = await client.callTool({ name: 'index_status', arguments: {} })
   assert.ok(!result.isError)
   const searched = await client.callTool({
@@ -107,7 +108,10 @@ try {
   const consent = await fetch(base + '/api/oauth/approve', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: base, Cookie: cookie },
-    body: JSON.stringify(authorization),
+    body: JSON.stringify({
+      ...authorization,
+      grantedScopes: ['mail.read', 'calendar.read', 'contacts.read'],
+    }),
   })
   assert.equal(consent.status, 200)
   const approved = await consent.json()
@@ -134,7 +138,7 @@ try {
       requestInit: { headers: { Authorization: `Bearer ${tokens.access_token}` } },
     }),
   )
-  assert.equal((await oauthClient.listTools()).tools.length, 9)
+  assert.equal((await oauthClient.listTools()).tools.length, tools.tools.length)
   await oauthClient.close()
   await fetch(base + '/oauth/revoke', {
     method: 'POST',

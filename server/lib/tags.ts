@@ -3,6 +3,7 @@ import { createError } from 'h3'
 import { db, transaction } from './db'
 import { identitySQL } from './mail-identity'
 import { publishEvent } from './events'
+import { ensureTagKeyword, queueKeyword } from './mail-keywords'
 
 export const tagSchema = z.object({
   name: z.string().trim().min(1).max(40),
@@ -33,13 +34,38 @@ export function listTags() {
     GROUP BY t.id ORDER BY t.name`,
       )
       .all() as any[]
-  ).map(row => ({ ...row, bundle: !!row.bundle })) as Tag[]
+  ).map(row => ({ ...row, bundle: !!row.bundle, imap_keyword: ensureTagKeyword(row.id) })) as Tag[]
+}
+export function bundleCounts(scope: { folder?: string; folders?: string[]; excludeDraftCopies?: boolean }) {
+  const clauses: string[] = []
+  const params: string[] = []
+  if (scope.folder) {
+    clauses.push('b.path=?')
+    params.push(scope.folder)
+  }
+  if (scope.folders) {
+    clauses.push(scope.folders.length ? `b.path IN (${scope.folders.map(() => '?').join(',')})` : '0')
+    params.push(...scope.folders)
+  }
+  if (scope.excludeDraftCopies) {
+    clauses.push(
+      'NOT EXISTS(SELECT 1 FROM mail_drafts d WHERE d.message_id=m.message_id OR (d.remote_folder=b.path AND d.remote_uid=m.uid AND d.remote_validity=b.uid_validity))',
+    )
+  }
+  return db()
+    .prepare(
+      `SELECT a.tag_id AS id,SUM(a.state='accepted') AS count
+    FROM mail_annotations a JOIN messages m ON ${identitySQL()}=a.identity
+    JOIN mailboxes b ON b.id=m.mailbox_id WHERE a.state='accepted'
+    ${clauses.length ? ' AND ' + clauses.join(' AND ') : ''} GROUP BY a.tag_id`,
+    )
+    .all(...params) as { id: number; count: number }[]
 }
 export function serverKeywords() {
   return db()
     .prepare(
       `SELECT f.value AS keyword,COUNT(*) AS count FROM messages m,json_each(m.flags) f
-    WHERE substr(f.value,1,1)!=char(92) GROUP BY f.value ORDER BY count DESC`,
+    WHERE substr(f.value,1,1)!=char(92) AND NOT EXISTS(SELECT 1 FROM mail_tags t WHERE t.imap_keyword=f.value COLLATE NOCASE) GROUP BY f.value ORDER BY count DESC`,
     )
     .all() as { keyword: string; count: number }[]
 }
@@ -56,15 +82,18 @@ export function saveTag(input: z.infer<typeof tagSchema>, id?: number) {
     ) {
       throw createError({ statusCode: 404, message: 'Tag not found.' })
     }
+    publishEvent('tags', { kind: 'definition', tagId: id })
     return { id }
   }
-  return {
+  const created = {
     id: Number(
       db()
         .prepare('INSERT INTO mail_tags(name,color,description,bundle) VALUES(?,?,?,?)')
         .run(input.name, input.color, input.description, Number(input.bundle)).lastInsertRowid,
     ),
   }
+  publishEvent('tags', { kind: 'definition', tagId: created.id })
+  return created
 }
 export function annotations(identity: string) {
   return (
@@ -84,6 +113,7 @@ export function recordAnnotation(
   model: string | null = null,
   score: number | null = null,
   reason: string | null = null,
+  mirror = true,
 ) {
   const now = Date.now()
   db()
@@ -97,6 +127,7 @@ export function recordAnnotation(
       'INSERT INTO annotation_events(identity,tag_id,tag_name,source,state,model,score,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
     )
     .run(identity, tag.id, tag.name, source, state, model, score, reason, now)
+  if (mirror && state !== 'suggested') queueKeyword(identity, tag.id)
   publishEvent('tags', { tagId: tag.id })
 }
 export function changeTags(input: z.infer<typeof tagActionSchema>) {
@@ -129,4 +160,20 @@ export function annotationHistory(id: number) {
       'SELECT tag_name,source,state,model,score,reason,created_at FROM annotation_events WHERE identity=? ORDER BY id DESC LIMIT 50',
     )
     .all(mailIdentity(id))
+}
+
+export function selectionTags(ids: number[]) {
+  const identities = [...new Set(ids.map(mailIdentity))]
+  return {
+    total: identities.length,
+    tags: listTags().map(tag => ({
+      ...tag,
+      selected: identities.filter(
+        identity =>
+          !!db()
+            .prepare("SELECT 1 FROM mail_annotations WHERE identity=? AND tag_id=? AND state='accepted'")
+            .get(identity, tag.id),
+      ).length,
+    })),
+  }
 }

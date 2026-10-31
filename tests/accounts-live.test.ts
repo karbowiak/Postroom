@@ -127,7 +127,7 @@ describe('Account isolation', () => {
   })
   it('binds personal MCP tokens and OAuth grants to the consenting account', () => {
     authDb()
-      .prepare('INSERT OR REPLACE INTO api_tokens VALUES(?,?,?)')
+      .prepare('INSERT OR REPLACE INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
       .run(digest('bob-personal-token'), bob.id, Date.now())
     const event = new H3Event(
       new Request('http://localhost:3010/mcp', { headers: { Authorization: 'Bearer bob-personal-token' } }),

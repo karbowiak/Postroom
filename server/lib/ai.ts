@@ -6,6 +6,7 @@ import { identitySQL } from './mail-identity'
 import { listTags, mailIdentity, recordAnnotation } from './tags'
 import { publishEvent } from './events'
 import { instanceConnections } from './accounts'
+import { classificationEligibility } from './mail-classification-scope'
 
 export const aiSettingsSchema = z.object({
   enabled: z.boolean(),
@@ -288,6 +289,7 @@ export async function classifyMail(
   return output
 }
 export function classificationStatus() {
+  const eligible = classificationEligibility()
   const queue = { queued: 0, running: 0, retry: 0, failed: 0, done: 0, cancelled: 0 }
   for (const row of db()
     .prepare('SELECT state,COUNT(*) AS n FROM classification_jobs GROUP BY state')
@@ -299,10 +301,10 @@ export function classificationStatus() {
     review: (
       db()
         .prepare(
-          `SELECT COUNT(DISTINCT a.identity) AS n FROM mail_annotations a WHERE state='suggested'
-    AND EXISTS(SELECT 1 FROM messages m WHERE ${identitySQL()}=a.identity)`,
+          `SELECT COUNT(*) AS n FROM messages m WHERE ${eligible.sql}
+    AND EXISTS(SELECT 1 FROM mail_annotations a WHERE a.identity=${identitySQL()} AND a.state='suggested')`,
         )
-        .get() as { n: number }
+        .get(...eligible.params) as { n: number }
     ).n,
     recent: db()
       .prepare(
@@ -326,7 +328,19 @@ export function enqueueClassification(messageIds: number[], settings = aiSetting
   const now = Date.now()
   return transaction(() => {
     let queued = 0
-    for (const identity of new Set(messageIds.map(mailIdentity))) {
+    const ids = [...new Set(messageIds)]
+    const identities = ids.map(mailIdentity)
+    const eligible = classificationEligibility()
+    const allowed = new Set(
+      (
+        db()
+          .prepare(
+            `SELECT m.id FROM messages m WHERE m.id IN (${ids.map(() => '?').join(',') || 'NULL'}) AND ${eligible.sql}`,
+          )
+          .all(...ids, ...eligible.params) as { id: number }[]
+      ).map(row => row.id),
+    )
+    for (const identity of new Set(identities.filter((_identity, index) => allowed.has(ids[index]!)))) {
       queued += db()
         .prepare(
           `INSERT INTO classification_jobs(identity,revision,available_at,created_at) VALUES(?,?,?,?)
@@ -336,19 +350,20 @@ export function enqueueClassification(messageIds: number[], settings = aiSetting
         .run(identity, revision, now, now).changes
     }
     if (queued) publishEvent('classification', { state: 'queued', count: queued })
-    return { queued }
+    return { queued, skipped: ids.length - allowed.size }
   })
 }
 export function queueRecentMail(limit: number) {
   const settings = aiSettings()
   const revision = classifierRevision(settings)
+  const eligible = classificationEligibility()
   const rows = db()
     .prepare(
-      `SELECT min(m.id) AS id FROM messages m WHERE NOT EXISTS(
+      `SELECT min(m.id) AS id FROM messages m WHERE ${eligible.sql} AND NOT EXISTS(
       SELECT 1 FROM classification_jobs j WHERE j.identity=${identitySQL()} AND j.revision=? AND j.state NOT IN ('failed','cancelled'))
     GROUP BY ${identitySQL()} ORDER BY max(m.date) DESC LIMIT ?`,
     )
-    .all(revision, limit) as { id: number }[]
+    .all(...eligible.params, revision, limit) as { id: number }[]
   return enqueueClassification(
     rows.map(row => row.id),
     settings,
@@ -361,8 +376,22 @@ export interface ClassificationJob {
   attempts: number
   lease_token: string
 }
+export function cancelIneligibleClassifications() {
+  const eligible = classificationEligibility()
+  const changes = db()
+    .prepare(
+      `UPDATE classification_jobs SET state='cancelled',
+    error='Excluded from AI tagging: junk or no eligible indexed copy',lease_token=NULL,lease_until=NULL,completed_at=?
+    WHERE state IN ('queued','retry','failed','running') AND NOT EXISTS(
+      SELECT 1 FROM messages m WHERE ${identitySQL()}=classification_jobs.identity AND ${eligible.sql})`,
+    )
+    .run(Date.now(), ...eligible.params).changes
+  if (changes) publishEvent('classification', { state: 'cancelled', count: changes })
+  return changes
+}
 export function claimClassification(): ClassificationJob | undefined {
   return transaction(() => {
+    cancelIneligibleClassifications()
     const now = Date.now()
     db()
       .prepare(
@@ -396,7 +425,11 @@ export function finishClassification(
       )
       .get(job.id, job.lease_token, Date.now())
     if (!live) return false
-    if (!aiSettings().enabled || classifierRevision() !== job.revision) {
+    const eligible = classificationEligibility()
+    const indexed = db()
+      .prepare(`SELECT 1 FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`)
+      .get(job.identity, ...eligible.params)
+    if (!indexed || !aiSettings().enabled || classifierRevision() !== job.revision) {
       db()
         .prepare(
           "UPDATE classification_jobs SET state='cancelled',lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=?",
@@ -467,9 +500,13 @@ export async function processClassifications() {
             .run(Date.now(), job.id, job.lease_token)
           continue
         }
+        const eligible = classificationEligibility()
         const mail = db()
-          .prepare(`SELECT sender,subject,text FROM messages m WHERE ${identitySQL()}=? LIMIT 1`)
-          .get(job.identity) as { sender: string; subject: string; text: string } | undefined
+          .prepare(
+            `SELECT sender,subject,text FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`,
+          )
+          .get(job.identity, ...eligible.params) as
+          { sender: string; subject: string; text: string } | undefined
         if (!mail) {
           db()
             .prepare(

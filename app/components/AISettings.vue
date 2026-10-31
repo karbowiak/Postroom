@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useVisibleInterval } from '../composables/useVisibleInterval'
 const toast = useToast()
 const { data, refresh, error: loadError } = await useFetch('/api/settings/ai')
 const draft = ref({
@@ -22,12 +23,10 @@ const testResult = ref('')
 const models = ref<{ name: string; parameters: string }[]>([])
 const runtime = ref<{ version: string; context: number; allocatedMiB: number; gpuMiB: number } | null>(null)
 const batch = ref(25)
-let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   void loadModels()
-  timer = setInterval(() => void refresh(), 5000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+useVisibleInterval(() => refresh(), 5000, false)
 async function loadModels() {
   const result = await $fetch('/api/settings/ai/models')
   models.value = result.models

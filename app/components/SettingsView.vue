@@ -26,6 +26,20 @@ const sections = [
     description: 'Mail and Nextcloud accounts. Background sync continues when you close the browser.',
   },
   {
+    value: 'mail',
+    label: 'Mail',
+    icon: 'i-lucide-mail',
+    tone: 'blue',
+    description: 'Reading, server labels, special folders and outgoing mail.',
+  },
+  {
+    value: 'notifications',
+    label: 'Notifications',
+    icon: 'i-lucide-bell',
+    tone: 'blue',
+    description: 'New Inbox mail, delivered to this browser.',
+  },
+  {
     value: 'privacy',
     label: 'Privacy',
     icon: 'i-lucide-shield-check',
@@ -51,7 +65,7 @@ const sections = [
     label: 'Tags & bundles',
     icon: 'i-lucide-tags',
     tone: 'rose',
-    description: 'Local labels for your mail. Bundles appear as shortcuts above the message list.',
+    description: 'Labels mirrored to your mail server. Bundles appear as shortcuts above the message list.',
   },
   {
     value: 'general',
@@ -110,6 +124,8 @@ const active = computed({
           <div class="settings-body">
             <AppearanceSettings v-if="active.value === 'appearance'" />
             <div v-else-if="active.value === 'connections'" class="setting-group"><ConnectionSettings /></div>
+            <MailSettings v-else-if="active.value === 'mail'" />
+            <NotificationSettings v-else-if="active.value === 'notifications'" />
             <div v-else-if="active.value === 'privacy'" class="setting-group"><MailPrivacySettings /></div>
             <div v-else-if="active.value === 'ai'" class="setting-group"><AISettings /></div>
             <div v-else-if="active.value === 'search'" class="setting-group"><EmbeddingSettings /></div>

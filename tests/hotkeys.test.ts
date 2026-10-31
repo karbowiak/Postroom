@@ -6,15 +6,17 @@ import { bindShortcuts, shortcuts, useHotkeys, type Hotkey } from '../app/compos
 
 let wrapper: VueWrapper<any>
 function setup(hotkeys: Hotkey[]) {
+  let binding!: ReturnType<typeof useHotkeys>
   wrapper = mount(
     defineComponent({
       setup() {
-        useHotkeys(hotkeys)
+        binding = useHotkeys(hotkeys)
         return () => h('div')
       },
     }),
     { attachTo: document.body },
   )
+  return binding
 }
 function press(key: string, init: KeyboardEventInit = {}, target: EventTarget = window) {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
@@ -83,6 +85,27 @@ describe('useHotkeys', () => {
     enabled = true
     press('j')
     expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies the same navigation and dialog guards to validated frame shortcuts', () => {
+    const next = vi.fn()
+    const close = vi.fn()
+    let enabled = false
+    const { handleKeydown } = setup([hotkey('j', next, { when: () => enabled }), hotkey('Escape', close)])
+    const forward = (key: string) => handleKeydown(new KeyboardEvent('keydown', { key }))
+    forward('j')
+    expect(next).not.toHaveBeenCalled()
+    enabled = true
+    forward('j')
+    expect(next).toHaveBeenCalledTimes(1)
+    document.body.insertAdjacentHTML('beforeend', '<section role="dialog"></section>')
+    forward('j')
+    forward('Escape')
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(close).not.toHaveBeenCalled()
+    document.querySelector('[role=dialog]')!.remove()
+    forward('Escape')
+    expect(close).toHaveBeenCalledTimes(1)
   })
 
   it('supports two-key sequences that expire', () => {

@@ -15,6 +15,9 @@ export default defineTask({
         .prepare(`DELETE FROM ${ensureEmbeddingIndex().table} WHERE chunk_id NOT IN (SELECT id FROM chunks)`)
         .run()
       db().prepare('DELETE FROM live_events WHERE id<(SELECT MAX(id)-10000 FROM live_events)').run()
+      db()
+        .prepare('DELETE FROM mail_arrivals WHERE expires_at<?')
+        .run(now - 7 * 86400_000)
       db().pragma('optimize')
     })
     return { result: { ok: true } }

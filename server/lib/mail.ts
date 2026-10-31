@@ -1,12 +1,15 @@
+import { recoverMovedMail } from './mail-recovery'
 import { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
 import { randomUUID } from 'node:crypto'
 import { publishEvent } from './events'
+import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './mail-arrivals'
 import { db, hash, safeError, transaction, withLease } from './db'
 import { indexChunks } from './queue'
 import { aiSettings, enqueueClassification } from './ai'
 import { credentials, instanceConnections } from './accounts'
 import { cacheParsedMail } from './mail-render/cache'
+import { reconcileRemoteLabels } from './mail-keywords'
 
 export function imapClient(user?: string, password?: string, live = false) {
   const saved = user ? { ...instanceConnections().mail, user, password: password || '' } : credentials().mail
@@ -76,6 +79,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       }
       db().prepare('UPDATE mailboxes SET remote_count=? WHERE id=?').run(remote.exists, local.id)
       const uids = remote.exists ? (await client.search({ all: true }, { uid: true })) || [] : []
+      const baseline = arrivalBaseline(local.id, validity, uids)
       const remoteSet = new Set(uids)
       const cached = db().prepare('SELECT id,uid,flags FROM messages WHERE mailbox_id=?').all(local.id) as {
         id: number
@@ -85,6 +89,15 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       transaction(() => {
         for (const row of cached) {
           if (!remoteSet.has(row.uid)) {
+            if (
+              db()
+                .prepare(
+                  "SELECT 1 FROM mail_actions a,json_each(a.payload,'$.messageIds') j WHERE a.state IN ('running','uncertain') AND a.kind IN ('move','archive','trash','junk','not-junk') AND a.created_at>? AND j.value=?",
+                )
+                .get(Date.now() - 86400_000, row.id)
+            ) {
+              continue
+            }
             db().prepare('DELETE FROM messages WHERE id=?').run(row.id)
             removed++
           }
@@ -113,31 +126,55 @@ export async function syncMailbox(client: ImapFlow, path: string) {
           }))
           let messageId = 0
           transaction(() => {
-            const row = db()
-              .prepare(
-                `INSERT INTO messages(mailbox_id,uid,message_id,subject,sender,recipients,date,text,snippet,flags,attachments,content_hash,size,indexed_at)
+            const recovered = recoverMovedMail(
+              path,
+              local!.id,
+              item.uid,
+              parsed.messageId || null,
+              hash(`${subject}\n${sender}\n${recipients}\n${text}`),
+              [...(item.flags || [])],
+            )
+            const row = recovered
+              ? { id: recovered }
+              : (db()
+                  .prepare(
+                    `INSERT INTO messages(mailbox_id,uid,message_id,subject,sender,recipients,date,text,snippet,flags,attachments,content_hash,size,indexed_at)
               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(mailbox_id,uid) DO UPDATE SET flags=excluded.flags RETURNING id`,
-              )
-              .get(
-                local!.id,
-                item.uid,
-                parsed.messageId || null,
-                subject,
-                sender,
-                recipients,
-                dateValue(parsed.date, item.internalDate),
-                text,
-                text.replace(/\s+/g, ' ').slice(0, 240),
-                JSON.stringify([...(item.flags || [])].sort()),
-                JSON.stringify(attachments),
-                hash(`${subject}\n${sender}\n${recipients}\n${text}`),
-                item.size || item.source!.length,
-                new Date().toISOString(),
-              ) as { id: number }
-            indexChunks(row.id, `Subject: ${subject}\nFrom: ${sender}\nTo: ${recipients}\n\n${text}`)
-            if (aiSettings().enabled) enqueueClassification([row.id])
+                  )
+                  .get(
+                    local!.id,
+                    item.uid,
+                    parsed.messageId || null,
+                    subject,
+                    sender,
+                    recipients,
+                    dateValue(parsed.date, item.internalDate),
+                    text,
+                    text.replace(/\s+/g, ' ').slice(0, 240),
+                    JSON.stringify([...(item.flags || [])].sort()),
+                    JSON.stringify(attachments),
+                    hash(`${subject}\n${sender}\n${recipients}\n${text}`),
+                    item.size || item.source!.length,
+                    new Date().toISOString(),
+                  ) as { id: number })
+            if (!recovered) {
+              indexChunks(row.id, `Subject: ${subject}\nFrom: ${sender}\nTo: ${recipients}\n\n${text}`)
+            }
+            if (!recovered && aiSettings().enabled) enqueueClassification([row.id])
             ids.push(row.id)
             messageId = row.id
+            observeMailArrival({
+              mailboxId: local!.id,
+              folder: path,
+              validity,
+              uid: item.uid,
+              baseline,
+              id: row.id,
+              messageId: parsed.messageId || null,
+              contentHash: hash(`${subject}\n${sender}\n${recipients}\n${text}`),
+              flags: [...(item.flags || [])],
+              recovered: !!recovered,
+            })
             db().prepare('UPDATE mailboxes SET last_uid=MAX(last_uid,?) WHERE id=?').run(item.uid, local!.id)
           })
           // MIME HTML/inline parts are a separate cache; MCP and embeddings keep
@@ -151,6 +188,10 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       if (uids.length) {
         for await (const item of client.fetch('1:*', { uid: true, flags: true })) {
           const flags = JSON.stringify([...(item.flags || [])].sort())
+          const messageRow = db()
+            .prepare('SELECT id FROM messages WHERE mailbox_id=? AND uid=?')
+            .get(local.id, item.uid) as { id: number } | null
+          if (messageRow) reconcileRemoteLabels(messageRow.id, [...(item.flags || [])])
           if (knownFlags.get(item.uid) !== flags) {
             db()
               .prepare('UPDATE messages SET flags=? WHERE mailbox_id=? AND uid=?')
@@ -162,6 +203,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       db()
         .prepare('UPDATE mailboxes SET synced_at=?,error=NULL WHERE id=?')
         .run(new Date().toISOString(), local.id)
+      advanceArrivalBaseline(local.id, validity, uids)
       if (removed || flagsUpdated) {
         publishEvent('mail', { folder: path, kind: 'reconciled', removed, flagsUpdated })
       }

@@ -1,3 +1,4 @@
+import { mcpScopeDenied } from '../../lib/mcp-scopes'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { listTags, serverKeywords } from '../../lib/tags'
 export default defineMcpTool({
@@ -9,6 +10,8 @@ export default defineMcpTool({
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read'] }] },
   inputSchema: {},
   handler: () => {
+    const denied = mcpScopeDenied('mail.read')
+    if (denied) return denied
     const data = { tags: listTags(), serverKeywords: serverKeywords() }
     return { content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data }
   },

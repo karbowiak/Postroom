@@ -6,6 +6,8 @@ import { embeddingState } from './embeddings'
 import { aiSettings, classificationStatus } from './ai'
 import { liveMailStatus } from './live-mail'
 import { currentAccount, credentials } from './accounts'
+import { mailRoleGroups } from './mail-collections'
+import { queueCount } from './mail-queue'
 
 export interface MailboxStatus {
   id: number
@@ -35,6 +37,13 @@ export function status() {
   const embedding = embeddingSettings()
   const count = (table: string) =>
     (db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
+  const mailboxes = db()
+    .prepare(
+      `SELECT b.id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,COUNT(m.id) AS indexed,
+        SUM(CASE WHEN m.id IS NOT NULL AND instr(m.flags,?)=0 THEN 1 ELSE 0 END) AS unread
+        FROM mailboxes b LEFT JOIN messages m ON m.mailbox_id=b.id GROUP BY b.id ORDER BY b.path`,
+    )
+    .all(JSON.stringify('\\Seen')) as MailboxStatus[]
   return {
     account: { id: currentAccount()!.id, email: currentAccount()!.email },
     runtime: {
@@ -47,13 +56,14 @@ export function status() {
       remoteMessages: (
         db().prepare('SELECT COALESCE(SUM(remote_count),0) AS n FROM mailboxes').get() as { n: number }
       ).n,
-      mailboxes: db()
-        .prepare(
-          `SELECT b.id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,COUNT(m.id) AS indexed,
-        SUM(CASE WHEN m.id IS NOT NULL AND instr(m.flags,?)=0 THEN 1 ELSE 0 END) AS unread
-        FROM mailboxes b LEFT JOIN messages m ON m.mailbox_id=b.id GROUP BY b.id ORDER BY b.path`,
-        )
-        .all(JSON.stringify('\\Seen')) as MailboxStatus[],
+      collections: mailRoleGroups(mailboxes).map(group => ({
+        ...group,
+        count:
+          group.role === 'drafts' || group.role === 'outbox'
+            ? queueCount(group.role, group.paths)
+            : group.count,
+      })),
+      mailboxes,
     },
     nextcloud: {
       configured: !!credentials().nextcloud,
@@ -73,7 +83,7 @@ export function status() {
     },
     classification: { enabled: aiSettings().enabled, model: aiSettings().model, ...classificationStatus() },
     runs: db().prepare('SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT 30').all() as SyncRun[],
-    mcp: { url: `${publicUrl}/mcp`, authentication: 'OAuth 2.0 + PKCE or Bearer token', readOnly: true },
+    mcp: { url: `${publicUrl}/mcp`, authentication: 'OAuth 2.0 + PKCE or Bearer token', readOnly: false },
     schedules: {
       mail: 'IMAP IDLE + reconciliation every 5 minutes',
       nextcloud: 'Every 5 minutes',

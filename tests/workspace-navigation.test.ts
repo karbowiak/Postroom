@@ -7,14 +7,17 @@ import { PiniaColada } from '@pinia/colada'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, Suspense, watch } from 'vue'
 import { useWorkspace } from '../app/composables/useWorkspace'
 import { useWorkspaceStore } from '../app/stores/workspace'
+import type { MailActionChange } from '../shared/mail'
 
 let wrapper: VueWrapper<any>
+type FixtureMessage = { id: number; subject: string; folder: string; flags: string[]; tags?: number[] }
 afterEach(() => {
   wrapper?.unmount()
   vi.unstubAllGlobals()
 })
-async function create(path = '/contacts') {
+async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
   let workspace!: Awaited<ReturnType<typeof useWorkspace>>
+  const indexed = initialMessages || [{ id: 1, subject: 'Message', folder: 'INBOX', flags: [], tags: [3] }]
   const request = vi.fn(async (url: string, _options?: Record<string, unknown>) => {
     if (url === '/api/status') {
       return {
@@ -22,11 +25,42 @@ async function create(path = '/contacts') {
         runs: [],
       }
     }
-    if (url === '/api/tags') return { tags: [] }
-    if (url === '/api/mail/1') return { id: 1, subject: 'Message', folder: 'INBOX' }
-    if (url.startsWith('/api/mail/')) return { id: 2, subject: 'Archived', folder: 'Archive/2025' }
+    if (url === '/api/tags') {
+      return {
+        tags: [
+          { id: 3, name: 'Newsletters', color: 'violet', bundle: true, count: 99 },
+          { id: 4, name: 'Work', color: 'blue', bundle: true, count: 99 },
+        ],
+      }
+    }
+    if (url === '/api/mail/bundles') {
+      const query = _options?.query as { folder?: string; collection?: string }
+      return {
+        counts: [{ id: 3, count: query.collection === 'trash' ? 1 : query.folder === 'INBOX' ? 2 : 0 }],
+      }
+    }
+    if (url.startsWith('/api/mail/')) {
+      return (
+        indexed.find(row => row.id === Number(url.split('/').at(-1))) || {
+          id: 2,
+          subject: 'Archived',
+          folder: 'Archive/2025',
+        }
+      )
+    }
     if (url === '/api/mail') {
-      return { messages: [{ id: 1, subject: 'Message', flags: [] }], total: 1, nextOffset: null }
+      const query = _options?.query as { folder?: string; tagId?: number; offset?: number } | undefined
+      const matches = indexed.filter(
+        row =>
+          (!query?.folder || query.folder === row.folder) &&
+          (!query?.tagId || row.tags?.includes(query.tagId)),
+      )
+      const offset = query?.offset || 0
+      return {
+        messages: matches.slice(offset, offset + 50).map(row => ({ ...row })),
+        total: matches.length,
+        nextOffset: offset + 50 < matches.length ? offset + 50 : null,
+      }
     }
     return { contacts: [], events: [], total: 0, nextOffset: null }
   })
@@ -76,12 +110,39 @@ async function create(path = '/contacts') {
   return {
     router,
     request,
+    moveMessageTo(folder: string, id = 1) {
+      indexed.find(row => row.id === id)!.folder = folder
+    },
     get state() {
       return workspace
     },
   }
 }
 describe('Workspace navigation and history', () => {
+  it('preserves a combined collection when returning from a message', async () => {
+    const app = await create('/mail/sent')
+    expect(app.state.collection.value).toBe('sent')
+    await app.state.read(1)
+    await flushPromises()
+    await app.state.closeMessage()
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/sent')
+    expect(app.state.collection.value).toBe('sent')
+    expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
+      query: { collection: 'sent' },
+    })
+  })
+  it('treats draft previews as their own view rather than requesting an IMAP message', async () => {
+    const app = await create('/mail/drafts/11111111-1111-4111-a111-111111111111')
+    expect(app.state.queue.value).toBe('drafts')
+    expect(app.state.message.value).toBeNull()
+    expect(app.request.mock.calls.some(call => call[0] === '/api/mail')).toBe(false)
+    await app.state.chooseFolder('INBOX')
+    await flushPromises()
+    app.router.back()
+    await flushPromises()
+    expect(app.state.queue.value).toBe('drafts')
+  })
   it('toggles the active bundle off and restores the folder, search, filter and page', async () => {
     const app = await create('/mail/folder/Archive/2025?q=receipt&mode=hybrid')
     app.state.mailTab.value = 'unread'
@@ -89,7 +150,12 @@ describe('Workspace navigation and history', () => {
     app.state.offset.value = 50
     await app.state.chooseBundle(3)
     await flushPromises()
-    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3')
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/folder/Archive/2025')
+    expect(app.state.mailTab.value).toBe('unread')
+    expect(app.state.offset.value).toBe(0)
+    expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
+      query: { folder: 'Archive/2025', tagId: 3, query: 'receipt', mode: 'hybrid', unread: true },
+    })
     await app.state.chooseBundle(3)
     await flushPromises()
     expect(app.router.currentRoute.value.fullPath).toBe('/mail/folder/Archive/2025?q=receipt&mode=hybrid')
@@ -121,6 +187,70 @@ describe('Workspace navigation and history', () => {
     await flushPromises()
     expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
     expect(app.state.tagFilter.value).toBeUndefined()
+  })
+  it('keeps the bundle selected across folders, scopes its counts and clears it in the current mailbox', async () => {
+    const app = await create('/mail/inbox')
+    await app.state.chooseBundle(3)
+    await flushPromises()
+    expect(app.state.collectionTitle.value).toBe('Inbox · Newsletters')
+    expect(app.state.bundles.value.find(tag => tag.id === 3)?.count).toBe(2)
+    expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
+      query: { folder: 'INBOX', tagId: 3 },
+    })
+    await app.state.chooseCollection('trash')
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/deleted')
+    expect(app.state.collection.value).toBe('trash')
+    expect(app.state.collectionTitle.value).toBe('Deleted · Newsletters')
+    expect(app.state.tagFilter.value).toBe(3)
+    expect(app.state.bundles.value.find(tag => tag.id === 3)?.count).toBe(1)
+    expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
+      query: { folder: undefined, collection: 'trash', tagId: 3 },
+    })
+    await app.state.chooseBundle(3)
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/deleted')
+    expect(app.state.collection.value).toBe('trash')
+    expect(app.state.tagFilter.value).toBeUndefined()
+    app.router.back()
+    await flushPromises()
+    expect(app.state.tagFilter.value).toBe(3)
+    expect(app.state.collection.value).toBe('trash')
+    app.router.back()
+    await flushPromises()
+    expect(app.state.folder.value).toBe('INBOX')
+    expect(app.state.tagFilter.value).toBe(3)
+  })
+  it('keeps the selected bundle when opening custom folders, All mail, and draft queues', async () => {
+    const app = await create('/mail/bundle/3/inbox')
+    await app.state.chooseFolder('Archive/2025')
+    await flushPromises()
+    expect(app.state.folder.value).toBe('Archive/2025')
+    expect(app.state.tagFilter.value).toBe(3)
+    await app.state.chooseFolder('')
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/all')
+    expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
+      query: { folder: undefined, collection: undefined, tagId: 3 },
+    })
+    await app.state.chooseQueue('drafts')
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/drafts')
+    expect(app.state.tagFilter.value).toBe(3)
+    await app.state.chooseFolder('INBOX')
+    await flushPromises()
+    expect(app.state.tagFilter.value).toBe(3)
+  })
+  it('restores both mailbox and bundle from a directly opened URL', async () => {
+    const app = await create('/mail/bundle/3/deleted')
+    expect(app.state.collection.value).toBe('trash')
+    expect(app.state.tagFilter.value).toBe(3)
+    await app.state.read(1)
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/1')
+    await app.state.closeMessage()
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/deleted')
   })
   it('restores an originating open message even when its URL is already active', async () => {
     const app = await create('/mail/1')
@@ -191,5 +321,278 @@ describe('Workspace navigation and history', () => {
     await app.state.closeMessage()
     await flushPromises()
     expect(app.router.currentRoute.value.path).toBe('/mail/folder/Archive/2025')
+  })
+})
+
+function moved(id = 1, folder = 'Deleted Items'): MailActionChange {
+  return { id, before: { folder: 'INBOX', flags: [] }, after: { folder, flags: [] } }
+}
+function incoming(...subjects: string[]): FixtureMessage[] {
+  return subjects.map((subject, index) => ({ id: index + 1, subject, folder: 'INBOX', flags: [], tags: [3] }))
+}
+
+describe('Reader after mail actions', () => {
+  it.each([
+    ['archive', 'Archive'],
+    ['trash', 'Deleted Items'],
+    ['junk', 'Junk Mail'],
+    ['move', 'Projects/Postroom'],
+  ])('closes the reader when filing the only message with %s', async (_action, destination) => {
+    const app = await create('/mail/inbox')
+    await app.state.read(1)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo(destination)
+    await app.state.reconcileMailAction({ changes: [moved(1, destination)] }, reader)
+    await flushPromises()
+    expect(app.state.message.value).toBeNull()
+    expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
+    expect(app.state.result.value.messages).toEqual([])
+    app.router.back()
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).not.toBe('/mail/1')
+  })
+
+  it.each(['Deleted Items', 'Junk Mail', 'Archive', 'Projects/Postroom'])(
+    'opens the following message after filing to %s',
+    async destination => {
+      const app = await create('/mail/inbox', incoming('LinkedIn', 'Wolt', 'Receipt'))
+      await app.state.read(1)
+      await flushPromises()
+      const reader = app.state.captureReader()
+      app.moveMessageTo(destination)
+      await app.state.reconcileMailAction({ changes: [moved(1, destination)] }, reader)
+      await flushPromises()
+      expect(app.state.message.value?.subject).toBe('Wolt')
+      expect(app.router.currentRoute.value.path).toBe('/mail/2')
+      expect(app.state.folder.value).toBe('INBOX')
+      expect(app.state.result.value.messages.map((row: { id: number }) => row.id)).toEqual([2, 3])
+      app.router.back()
+      await flushPromises()
+      expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
+    },
+  )
+
+  it('continues through consecutive filing actions without skipping a message', async () => {
+    const app = await create('/mail/inbox', incoming('LinkedIn', 'Wolt', 'Receipt'))
+    await app.state.read(1)
+    await flushPromises()
+    for (const id of [1, 2]) {
+      const reader = app.state.captureReader()
+      app.moveMessageTo('Archive', id)
+      await app.state.reconcileMailAction({ changes: [moved(id, 'Archive')] }, reader)
+      await flushPromises()
+      expect(app.state.message.value?.id).toBe(id + 1)
+    }
+  })
+
+  it('uses the previous remaining message at the end of the list', async () => {
+    const app = await create('/mail/inbox', incoming('LinkedIn', 'Wolt', 'Receipt'))
+    await app.state.read(3)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive', 3)
+    await app.state.reconcileMailAction({ changes: [moved(3, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.state.message.value?.subject).toBe('Wolt')
+    expect(app.router.currentRoute.value.path).toBe('/mail/2')
+  })
+
+  it('skips other messages filed in the same bulk action', async () => {
+    const app = await create('/mail/inbox', incoming('Previous', 'LinkedIn', 'Also filed', 'Wolt'))
+    await app.state.read(2)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Deleted Items', 2)
+    app.moveMessageTo('Deleted Items', 3)
+    await app.state.reconcileMailAction({ changes: [moved(2), moved(3)] }, reader)
+    await flushPromises()
+    expect(app.state.message.value?.subject).toBe('Wolt')
+  })
+
+  it('keeps the bundle and mailbox scope while advancing', async () => {
+    const rows = incoming('LinkedIn', 'Wolt', 'Not a newsletter', 'Archived newsletter')
+    rows[2]!.tags = []
+    rows[3]!.folder = 'Archive'
+    const app = await create('/mail/bundle/3/inbox', rows)
+    await app.state.read(1)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Deleted Items')
+    await app.state.reconcileMailAction({ changes: [moved()] }, reader)
+    await flushPromises()
+    expect(app.state.message.value?.subject).toBe('Wolt')
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/2')
+    expect(app.state.tagFilter.value).toBe(3)
+    expect(app.state.folder.value).toBe('INBOX')
+    expect(app.state.result.value.messages.map((row: { id: number }) => row.id)).toEqual([2])
+    await app.state.closeMessage()
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/inbox')
+  })
+
+  it('advances using the original list even when a live refresh already removed the filed row', async () => {
+    const app = await create('/mail/inbox', incoming('Previous', 'LinkedIn', 'Wolt'))
+    await app.state.read(2)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive', 2)
+    await app.state.refreshAnnotations()
+    await app.state.reconcileMailAction({ changes: [moved(2, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.state.message.value?.subject).toBe('Wolt')
+  })
+
+  it('opens the following page item pulled into the last visible slot', async () => {
+    const app = await create(
+      '/mail/inbox',
+      incoming(...Array.from({ length: 51 }, (_value, index) => `Message ${index + 1}`)),
+    )
+    await app.state.read(50)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive', 50)
+    await app.state.reconcileMailAction({ changes: [moved(50, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.state.message.value?.id).toBe(51)
+    expect(app.state.offset.value).toBe(0)
+  })
+
+  it('backs up a page if filing its final message leaves that page empty', async () => {
+    const app = await create(
+      '/mail/inbox',
+      incoming(...Array.from({ length: 51 }, (_value, index) => `Message ${index + 1}`)),
+    )
+    app.state.offset.value = 50
+    await app.state.read(51)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive', 51)
+    await app.state.reconcileMailAction({ changes: [moved(51, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.state.message.value?.id).toBe(50)
+    expect(app.state.offset.value).toBe(0)
+  })
+
+  it('does not override navigation that happens during the list refresh', async () => {
+    const app = await create('/mail/inbox', incoming('LinkedIn', 'Wolt', 'Receipt'))
+    await app.state.read(1)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive')
+    let resolve!: (rows: Awaited<ReturnType<typeof app.request>>) => void
+    app.request.mockImplementationOnce(
+      () =>
+        new Promise(done => {
+          resolve = done
+        }),
+    )
+    const action = app.state.reconcileMailAction({ changes: [moved(1, 'Archive')] }, reader)
+    await app.state.read(3)
+    await flushPromises()
+    resolve({ messages: [], total: 0, nextOffset: null })
+    await action
+    await flushPromises()
+    expect(app.state.message.value?.id).toBe(3)
+    expect(app.router.currentRoute.value.path).toBe('/mail/3')
+  })
+
+  it('keeps the source search, filters and page when filing a message', async () => {
+    const app = await create(
+      '/mail/inbox?q=receipt&mode=hybrid',
+      incoming(...Array.from({ length: 53 }, (_value, index) => `Receipt ${index + 1}`)),
+    )
+    app.state.mailTab.value = 'unread'
+    await flushPromises()
+    app.state.offset.value = 50
+    await app.state.read(51)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive', 51)
+    await app.state.reconcileMailAction({ changes: [moved(51, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.state.message.value?.id).toBe(52)
+    await app.state.closeMessage()
+    await flushPromises()
+    expect(app.router.currentRoute.value.fullPath).toBe('/mail/inbox?q=receipt&mode=hybrid')
+    expect(app.state.mailTab.value).toBe('unread')
+    expect(app.state.offset.value).toBe(50)
+    expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
+      query: { folder: 'INBOX', query: 'receipt', mode: 'hybrid', unread: true, offset: 50 },
+    })
+  })
+
+  it('returns a filed message to its bundle rather than switching to its destination', async () => {
+    const app = await create('/mail/bundle/3')
+    await app.state.read(1)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive')
+    await app.state.reconcileMailAction({ changes: [moved(1, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.state.message.value).toBeNull()
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/inbox')
+    expect(app.state.tagFilter.value).toBe(3)
+    expect(app.state.folder.value).toBe('INBOX')
+  })
+
+  it.each([
+    ['no acknowledged change', []],
+    ['a change to a different message', [moved(2)]],
+    ['a no-op in the same folder', [moved(1, 'INBOX')]],
+    [
+      'read and flag changes',
+      [
+        {
+          id: 1,
+          before: { folder: 'INBOX', flags: [] },
+          after: { folder: 'INBOX', flags: ['\\Seen', '\\Flagged'] },
+        },
+      ],
+    ],
+  ] satisfies [string, MailActionChange[]][])('leaves the reader open for %s', async (_reason, changes) => {
+    const app = await create('/mail/1')
+    await app.state.reconcileMailAction({ changes }, app.state.captureReader())
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/1')
+    expect(app.state.message.value?.id).toBe(1)
+  })
+
+  it('clears only acknowledged selections when a bulk action partially succeeds', async () => {
+    const app = await create('/mail/inbox')
+    await app.state.read(1)
+    await flushPromises()
+    app.state.selected.value = [1, 2]
+    await app.state.reconcileMailAction({ changes: [moved(2)] }, app.state.captureReader())
+    await flushPromises()
+    expect(app.state.message.value?.id).toBe(1)
+    expect(app.state.selected.value).toEqual([1])
+  })
+
+  it('does not close a different message opened while the action was pending', async () => {
+    const app = await create('/mail/1')
+    const reader = app.state.captureReader()
+    await app.state.read(2)
+    await flushPromises()
+    app.moveMessageTo('Archive')
+    await app.state.reconcileMailAction({ changes: [moved(1, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/2')
+    expect(app.state.message.value?.id).toBe(2)
+  })
+
+  it('does not close the same message explicitly reopened after navigation', async () => {
+    const app = await create('/mail/1')
+    const reader = app.state.captureReader()
+    app.moveMessageTo('Archive')
+    await app.state.chooseFolder('Archive')
+    await flushPromises()
+    await app.state.read(1)
+    await flushPromises()
+    await app.state.reconcileMailAction({ changes: [moved(1, 'Archive')] }, reader)
+    await flushPromises()
+    expect(app.router.currentRoute.value.path).toBe('/mail/1')
+    expect(app.state.message.value?.id).toBe(1)
+    expect(app.state.folder.value).toBe('Archive')
   })
 })

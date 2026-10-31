@@ -21,6 +21,7 @@ type Shot = { page: string; run: (page: Page, ctx: Context) => Promise<void> }
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
+  laptop: { width: 1180, height: 820 },
   phone: { width: 390, height: 844 },
 } as const
 
@@ -262,6 +263,14 @@ const shots: Shot[] = [
     },
   },
   { page: 'spotlight-results', run: page => spotlight(page, 'review') },
+  {
+    page: 'compose',
+    run: async (page, ctx) => {
+      await open(page, `/mail/${ctx.mailId}`)
+      await page.getByRole('button', { name: 'Reply', exact: true }).first().click()
+      await page.waitForTimeout(2000)
+    },
+  },
 ]
 
 const account = registerAccount({

@@ -1,13 +1,9 @@
+import { useVisibleInterval } from './useVisibleInterval'
 export function useMailClock() {
   // Serialize the reference time so relative dates hydrate without a midnight race.
   const clock = useState('mail-clock', () => Date.now())
-  let timer: ReturnType<typeof setInterval> | undefined
-  onMounted(() => {
+  useVisibleInterval(() => {
     clock.value = Date.now()
-    timer = setInterval(() => {
-      clock.value = Date.now()
-    }, 60_000)
-  })
-  onBeforeUnmount(() => clearInterval(timer))
+  }, 60_000)
   return clock
 }

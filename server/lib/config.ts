@@ -15,6 +15,10 @@ const schema = z.object({
   SYNC_ON_START: z.string().default('true'),
   MCP_API_TOKEN: z.string().default(''),
   TRUST_PROXY: z.string().default('false'),
+  WEB_PUSH_SUBJECT: z
+    .string()
+    .regex(/^(?:mailto:[^\s@]+@[^\s@]+|https:\/\/[^\s]+)?$/)
+    .default(''),
 })
 export const config = schema.parse(process.env)
 export const publicUrl = config.PUBLIC_URL.replace(/\/$/, '')

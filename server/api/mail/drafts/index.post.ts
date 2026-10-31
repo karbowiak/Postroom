@@ -1,0 +1,17 @@
+import { z } from 'zod'
+import { createDraft } from '../../../lib/mail-compose'
+import { rateLimit } from '../../../lib/auth'
+export default defineEventHandler(async event => {
+  rateLimit(event, 'mail-drafts', 60, 60_000)
+  const input = validateInput(
+    z
+      .object({
+        mode: z.enum(['new', 'reply', 'reply-all', 'forward']).default('new'),
+        messageId: z.number().int().positive().optional(),
+        id: z.string().uuid().optional(),
+      })
+      .strict(),
+    await readBody(event),
+  )
+  return createDraft(input.mode, input.messageId, input.id)
+})

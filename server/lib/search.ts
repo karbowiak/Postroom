@@ -3,11 +3,13 @@ import { embed } from './embeddings'
 import { ensureEmbeddingIndex, embeddingIndex } from './embedding-config'
 import { identitySQL } from './mail-identity'
 import { annotations, annotationHistory } from './tags'
+import { classificationEligibility } from './mail-classification-scope'
 
 export interface MailQuery {
   query?: string
   mode?: 'keyword' | 'semantic' | 'hybrid'
   folder?: string
+  folders?: string[]
   sender?: string
   after?: string
   before?: string
@@ -31,7 +33,11 @@ function decodeRow(row: any) {
   return {
     ...data,
     flags,
-    serverKeywords: flags.filter((flag: string) => !flag.startsWith('\\')),
+    serverKeywords: flags.filter(
+      (flag: string) =>
+        !flag.startsWith('\\') &&
+        !db().prepare('SELECT 1 FROM mail_tags WHERE imap_keyword=? COLLATE NOCASE').get(flag),
+    ),
     tags: annotations(identity),
     attachments: JSON.parse(row.attachments),
   }
@@ -42,6 +48,10 @@ function filters(input: MailQuery) {
   if (input.folder) {
     clauses.push('b.path=?')
     params.push(input.folder)
+  }
+  if (input.folders) {
+    clauses.push(input.folders.length ? `b.path IN (${input.folders.map(() => '?').join(',')})` : '0')
+    params.push(...input.folders)
   }
   if (input.sender) {
     clauses.push("m.sender LIKE ? ESCAPE '\\'")
@@ -81,9 +91,11 @@ function filters(input: MailQuery) {
     params.push(input.serverKeyword)
   }
   if (input.review !== undefined) {
+    const eligible = classificationEligibility()
     clauses.push(
-      `${input.review ? '' : 'NOT '}EXISTS(SELECT 1 FROM mail_annotations a WHERE a.identity=${identitySQL()} AND a.state='suggested')`,
+      `${input.review ? '' : 'NOT '}(${eligible.sql} AND EXISTS(SELECT 1 FROM mail_annotations a WHERE a.identity=${identitySQL()} AND a.state='suggested'))`,
     )
+    params.push(...eligible.params)
   }
   return { sql: clauses.length ? ` AND ${clauses.join(' AND ')}` : '', params }
 }

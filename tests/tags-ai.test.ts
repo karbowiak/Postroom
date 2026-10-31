@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { db, hash, transaction } from '../server/lib/db'
 import { databasePath } from '../server/lib/config'
-import { changeTags, listTags, mailIdentity, saveTag, serverKeywords } from '../server/lib/tags'
+import { changeTags, listTags, mailIdentity, saveTag, serverKeywords, bundleCounts } from '../server/lib/tags'
 import { getMail, searchMail } from '../server/lib/search'
 import {
   aiSettings,
@@ -14,6 +14,8 @@ import {
   enqueueClassification,
   finishClassification,
   saveAISettings,
+  classificationStatus,
+  queueRecentMail,
 } from '../server/lib/ai'
 
 vi.mock('../server/lib/embeddings', () => ({ embed: async () => [[1, ...Array(383).fill(0)]] }))
@@ -61,6 +63,31 @@ afterAll(() => {
 })
 
 describe('Durable local tags', () => {
+  it('scopes bundles to mailbox paths and counts the same physical copies as the message list', async () => {
+    const incoming = mail('Inbox newsletter')
+    const deleted = mail('Deleted newsletter', '<deleted@example.test>', 'Deleted Items')
+    const copy = mail('Inbox newsletter', '<stable@example.test>', 'Archive/2026')
+    const untagged = mail('Not a newsletter')
+    const tag = listTags()[0]!
+    changeTags({ messageIds: [incoming, deleted], tagId: tag.id, action: 'apply' })
+    const count = (scope: Parameters<typeof bundleCounts>[0]) =>
+      bundleCounts(scope).find(row => row.id === tag.id)?.count || 0
+    expect(count({ folder: 'INBOX' })).toBe(1)
+    expect(count({ folder: 'Deleted Items' })).toBe(1)
+    expect(count({ folders: ['INBOX', 'Archive/2026'] })).toBe(2)
+    expect(count({ folders: [] })).toBe(0)
+    expect(count({})).toBe(3)
+    expect((await searchMail({ tagId: tag.id, folder: 'INBOX' })).messages.map(row => row.id)).toEqual([
+      incoming,
+    ])
+    expect(
+      (await searchMail({ tagId: tag.id, folders: ['Deleted Items'] })).messages.map(row => row.id),
+    ).toEqual([deleted])
+    expect((await searchMail({ tagId: tag.id })).messages.map(row => row.id).sort()).toEqual(
+      [incoming, deleted, copy].sort(),
+    )
+    expect(getMail(untagged).tags).toHaveLength(0)
+  })
   it('preserves annotations through moves and full cache deletion, and separates Message-ID collisions', () => {
     const first = mail()
     const tag = listTags()[0]!
@@ -108,6 +135,70 @@ describe('Durable local tags', () => {
 })
 
 describe('Classification queue and human decisions', () => {
+  it('skips junk folders, their children and junk flags before creating jobs or applying the recent limit', () => {
+    mail('Spam folder', '<spam-folder@example.test>', 'Spam')
+    db().prepare("UPDATE mailboxes SET special_use=? WHERE path='Spam'").run('\\Junk')
+    mail('Spam child', '<spam-child@example.test>', 'Spam/Nested')
+    const flagged = mail('Flagged spam')
+    db()
+      .prepare('UPDATE messages SET flags=? WHERE id=?')
+      .run(JSON.stringify(['$JuNk']), flagged)
+    const clean = mail('Actual message', '<clean@example.test>', 'Spammy business')
+    const ids = (db().prepare('SELECT id FROM messages').all() as { id: number }[]).map(row => row.id)
+    expect(enqueueClassification(ids)).toEqual({ queued: 1, skipped: 3 })
+    expect(claimClassification()?.identity).toBe(mailIdentity(clean))
+    db().exec('DELETE FROM classification_jobs')
+    expect(queueRecentMail(1).queued).toBe(1)
+    expect(claimClassification()?.identity).toBe(mailIdentity(clean))
+  })
+  it('cancels queued junk work, ignores results that became junk in flight, and permits reclassification after rescue', () => {
+    const queued = mail('Queued then marked junk')
+    enqueueClassification([queued])
+    db()
+      .prepare('UPDATE messages SET flags=? WHERE id=?')
+      .run(JSON.stringify(['Junk']), queued)
+    expect(claimClassification()).toBeUndefined()
+    expect((db().prepare('SELECT state FROM classification_jobs').get() as { state: string }).state).toBe(
+      'cancelled',
+    )
+    db()
+      .prepare('UPDATE messages SET flags=? WHERE id=?')
+      .run(JSON.stringify(['$NotJunk']), queued)
+    expect(enqueueClassification([queued]).queued).toBe(1)
+    const running = claimClassification()!
+    db()
+      .prepare('UPDATE messages SET flags=? WHERE id=?')
+      .run(JSON.stringify(['$Junk']), queued)
+    expect(
+      finishClassification(
+        running,
+        { tags: [{ tagId: listTags()[0]!.id, score: 0.9, reason: 'stale' }] },
+        aiSettings(),
+      ),
+    ).toBe(false)
+    expect(getMail(queued).tags).toHaveLength(0)
+  })
+  it('hides existing junk suggestions from Needs Review while preserving manual tags and clean copies', async () => {
+    const original = mail('Newsletter')
+    const settings = aiSettings()
+    enqueueClassification([original])
+    const job = claimClassification()!
+    const tag = listTags()[0]!
+    finishClassification(job, { tags: [{ tagId: tag.id, score: 0.8, reason: 'Newsletter' }] }, settings)
+    const copy = mail('Newsletter', '<stable@example.test>', 'Junk Mail')
+    expect((await searchMail({ review: true })).messages.map(row => row.id)).toEqual([original])
+    expect(classificationStatus().review).toBe(1)
+    db()
+      .prepare('UPDATE messages SET flags=? WHERE id=?')
+      .run(JSON.stringify(['\\Junk']), original)
+    expect((await searchMail({ review: true })).messages).toEqual([])
+    expect((await searchMail({ review: true, query: 'body' })).messages).toEqual([])
+    expect(classificationStatus().review).toBe(0)
+    changeTags({ messageIds: [copy], tagId: tag.id, action: 'accept' })
+    expect((await searchMail({ tagId: tag.id, folder: 'Junk Mail' })).messages.map(row => row.id)).toEqual([
+      copy,
+    ])
+  })
   it('deduplicates copies, prevents double claims, and ignores expired worker results', () => {
     const first = mail()
     const copy = mail('mail body', '<stable@example.test>', 'Archive')

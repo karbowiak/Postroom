@@ -20,7 +20,7 @@ type ActivityStatus = {
 }
 
 const props = defineProps<{ status?: ActivityStatus | null; syncing?: boolean }>()
-const emit = defineEmits<{ retry: []; sync: [] }>()
+const emit = defineEmits<{ retry: []; sync: []; openDraft: [id: string] }>()
 
 const queueStates = [
   { key: 'done', label: 'Done', tone: 'emerald' },
@@ -79,6 +79,7 @@ function runTone(run: SyncRun) {
       >
     </header>
 
+    <MailWriteActivity @open-draft="emit('openDraft', $event)" />
     <div class="stat-grid">
       <section class="card stat-card tone-emerald">
         <span class="stat-label"><UIcon name="i-lucide-mail" />Mail index</span>
@@ -91,7 +92,7 @@ function runTone(run: SyncRun) {
           aria-valuemin="0"
           aria-valuemax="100"
         >
-          <span :style="{ width: `${mailProgress}%` }" />
+          <span :style="{ transform: `scaleX(${mailProgress / 100})` }" />
         </div>
       </section>
       <section class="card stat-card tone-blue">
@@ -113,7 +114,7 @@ function runTone(run: SyncRun) {
           aria-valuemin="0"
           aria-valuemax="100"
         >
-          <span :style="{ width: `${embeddingProgress}%` }" />
+          <span :style="{ transform: `scaleX(${embeddingProgress / 100})` }" />
         </div>
       </section>
       <section class="card stat-card tone-sky">
@@ -264,10 +265,12 @@ function runTone(run: SyncRun) {
 
 .meter span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--tone);
   border-radius: inherit;
-  transition: width 0.4s ease-out;
+  transform-origin: left;
+  transition: transform 0.4s ease-out;
 }
 
 .activity-grid {

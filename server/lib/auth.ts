@@ -71,13 +71,16 @@ export function bearerIdentity(event: H3Event) {
   const header = getHeader(event, 'authorization') || ''
   if (!header.startsWith('Bearer ') || header.length > 4096) return false
   const tokenHash = digest(header.slice(7))
-  const row = (authDb().prepare('SELECT account_id FROM api_tokens WHERE token_hash=?').get(tokenHash) ||
+  const row = (authDb()
+    .prepare('SELECT account_id,scopes FROM api_tokens WHERE token_hash=?')
+    .get(tokenHash) ||
     authDb()
       .prepare(
-        "SELECT account_id FROM oauth_tokens WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>?",
+        "SELECT account_id,scopes FROM oauth_tokens WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>?",
       )
-      .get(tokenHash, `${publicUrl}/mcp`, Date.now())) as { account_id: string } | undefined
+      .get(tokenHash, `${publicUrl}/mcp`, Date.now())) as { account_id: string; scopes: string } | undefined
   if (!row) return false
   event.context.accountId = row.account_id
+  event.context.mcpScopes = row.scopes.split(/\s+/)
   return true
 }

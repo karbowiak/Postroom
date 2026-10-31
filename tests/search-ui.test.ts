@@ -95,7 +95,7 @@ function create() {
     attachTo: document.body,
     global: {
       stubs: {
-        UModal: Modal,
+        PostroomModal: Modal,
         UInput: Input,
         UTabs: Tabs,
         USelect: Select,

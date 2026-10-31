@@ -1,8 +1,26 @@
 import { useQuery, useQueryCache } from '@pinia/colada'
 import type { SearchTarget } from '~/types/search'
-import { workspacePath, mailFolderPath, mailMessagePath, parseWorkspacePath } from '~/utils/workspace-routes'
+import {
+  workspacePath,
+  mailFolderPath,
+  mailMessagePath,
+  mailBundlePath,
+  mailCollectionPath,
+  mailQueuePath,
+  parseWorkspacePath,
+} from '~/utils/workspace-routes'
+import { mailRoleLabels, type MailCollection } from '../../shared/mail-folders'
 import { folderTree } from '~/utils/folders'
-import { initialMailContext } from '~/stores/workspace'
+import type { MailActionResult } from '../../shared/mail'
+import { useVisibleInterval } from './useVisibleInterval'
+import { clearNotificationDevice } from '~/utils/notifications'
+
+export interface MailReaderSnapshot {
+  id: number | null
+  navigation: number
+  messageIds: number[]
+  context: string
+}
 
 export async function useWorkspace() {
   const route = useRoute()
@@ -39,15 +57,28 @@ export async function useWorkspace() {
   const tagData = tagsQuery.data
   const statusError = statusQuery.error
   const refreshStatus = () => statusQuery.refetch()
-  const refreshTags = () => tagsQuery.refetch()
   const ctx = store.mailContext
   const search = ref(ctx.search)
   const folder = ref(ctx.folder)
+  const collection = ref(ctx.collection)
+  const queue = computed(() => (parsed.value?.mail?.kind === 'queue' ? parsed.value.mail.queue : undefined))
   const mode = ref(ctx.mode)
   const offset = ref(ctx.offset)
   const mailTab = ref(ctx.mailTab)
   const tagFilter = ref(ctx.tagFilter)
   const keywordFilter = ref(ctx.keywordFilter)
+  const bundleCountsQuery = useQuery({
+    key: () => [accountId, 'mail-bundles', folder.value, queue.value || collection.value || ''],
+    query: () =>
+      request<{ counts: { id: number; count: number }[] }>('/api/mail/bundles', {
+        query: {
+          folder: queue.value || collection.value ? undefined : folder.value || undefined,
+          collection: queue.value || collection.value,
+        },
+      }),
+    staleTime: 1000,
+  })
+  const refreshTags = () => Promise.all([tagsQuery.refetch(), bundleCountsQuery.refetch()])
   const loading = ref(false)
   const loadError = ref('')
   const result = ref<any>(null)
@@ -63,7 +94,16 @@ export async function useWorkspace() {
     { label: 'Attachments', value: 'attachments' },
     { label: 'Needs review', value: 'review' },
   ]
-  const bundles = computed<any[]>(() => tagData.value?.tags.filter((tag: any) => tag.bundle) || [])
+  const bundles = computed(() => {
+    const definitions: { id: number; name: string; color: string; bundle: boolean }[] =
+      tagData.value?.tags || []
+    return definitions
+      .filter(tag => tag.bundle)
+      .map(tag => ({
+        ...tag,
+        count: bundleCountsQuery.data.value?.counts.find(count => count.id === tag.id)?.count || 0,
+      }))
+  })
   const activeTag = computed(() => tagData.value?.tags.find((tag: any) => tag.id === tagFilter.value))
   const tagTargets = computed<number[]>(() =>
     selected.value.length ? selected.value : message.value ? [message.value.id] : [],
@@ -76,9 +116,43 @@ export async function useWorkspace() {
   ])
   const tree = computed(() => folderTree(status.value?.mail.mailboxes || []))
   const folderChoice = computed({
-    get: () => folder.value || '__all__',
-    set: (value: string) => chooseFolder(value === '__all__' ? '' : value),
+    get: () =>
+      queue.value
+        ? `queue:${queue.value}`
+        : collection.value
+          ? `collection:${collection.value}`
+          : folder.value || '__all__',
+    set: (value: string) => {
+      if (value.startsWith('queue:')) return chooseQueue(value.slice(6) as 'drafts' | 'outbox')
+      if (value.startsWith('collection:')) return chooseCollection(value.slice(11) as MailCollection)
+      return chooseFolder(value === '__all__' ? '' : value)
+    },
   })
+  const folderOptions = computed(() => [
+    { label: 'Inbox', value: 'INBOX' },
+    { label: 'All mail', value: '__all__' },
+    ...['drafts', 'outbox'].map(value => ({
+      label: mailRoleLabels[value as 'drafts' | 'outbox'],
+      value: `queue:${value}`,
+    })),
+    ...['sent', 'junk', 'trash', 'archive'].map(value => ({
+      label: mailRoleLabels[value as MailCollection],
+      value: `collection:${value}`,
+    })),
+    ...folders.value.filter(item => !['__all__', 'INBOX'].includes(item.value)),
+  ])
+  watch(
+    [view, folder, collection, queue, () => status.value?.mail.collections],
+    () => {
+      if (view.value !== 'mail') return
+      const role = queue.value || collection.value
+      store.watchedFolder =
+        (role
+          ? status.value?.mail.collections?.find((group: any) => group.role === role)?.path
+          : folder.value) || 'INBOX'
+    },
+    { immediate: true },
+  )
   const activeRun = computed(() => status.value?.runs.find((run: any) => run.status === 'running'))
   const latestDav = computed(() => status.value?.runs.find((run: any) => run.source === 'nextcloud'))
   const allSelected = computed(
@@ -87,15 +161,20 @@ export async function useWorkspace() {
       result.value.messages.every((row: any) => selected.value.includes(row.id)),
   )
   const title = computed(() => [...primaryNav, ...secondaryNav].find(item => item.id === view.value)?.label)
-  const collectionTitle = computed(
+  const mailboxTitle = computed(
     () =>
-      activeTag.value?.name ||
+      (queue.value ? mailRoleLabels[queue.value] : null) ||
       keywordFilter.value ||
       (mailTab.value === 'review'
         ? 'Needs review'
         : folder.value.toLowerCase() === 'inbox'
           ? 'Inbox'
-          : folder.value || 'All mail'),
+          : collection.value
+            ? mailRoleLabels[collection.value]
+            : folder.value || 'All mail'),
+  )
+  const collectionTitle = computed(() =>
+    [mailboxTitle.value, activeTag.value?.name].filter(Boolean).join(' · '),
   )
   const isIncomplete = computed(
     () =>
@@ -104,12 +183,14 @@ export async function useWorkspace() {
         status.value.mail.mailboxes.some((box: any) => box.selectable && (!box.synced_at || box.error))),
   )
   let sequence = 0
+  let navigation = 0
   let applying = false
-  let timer: ReturnType<typeof setInterval> | undefined
   let readingPath: string | null = null
   function saveContext() {
+    if (queue.value) return
     store.mailContext = {
       folder: folder.value,
+      collection: collection.value,
       search: search.value,
       mode: mode.value,
       mailTab: mailTab.value,
@@ -117,14 +198,19 @@ export async function useWorkspace() {
       keywordFilter: keywordFilter.value,
       offset: offset.value,
     }
-    store.watchedFolder = folder.value || 'INBOX'
+    store.watchedFolder =
+      (collection.value
+        ? status.value?.mail.collections?.find((group: any) => group.role === collection.value)?.path
+        : folder.value) || 'INBOX'
   }
   async function fetchResults(): Promise<any> {
+    if (queue.value) return { messages: [], total: 0, nextOffset: null }
     if (view.value === 'mail') {
       return request<any>('/api/mail', {
         query: {
           query: search.value,
           folder: folder.value || undefined,
+          collection: collection.value,
           mode: mode.value,
           unread: mailTab.value === 'unread' ? true : undefined,
           flagged: mailTab.value === 'starred' ? true : undefined,
@@ -155,6 +241,7 @@ export async function useWorkspace() {
     }
   }
   async function transition(initial = false) {
+    navigation++
     const target = parsed.value
     const current = ++sequence
     if (!target) return
@@ -167,12 +254,16 @@ export async function useWorkspace() {
       if (target.view === 'mail') {
         const mail = target.mail!
         const restore =
-          tagFilter.value && readingPath !== route.fullPath && store.bundleReturn?.path === route.fullPath
+          tagFilter.value &&
+          !mail.tagId &&
+          readingPath !== route.fullPath &&
+          store.bundleReturn?.path === route.fullPath
             ? store.bundleReturn
             : null
         if (restore) {
           const context = restore.context
           folder.value = context.folder
+          collection.value = context.collection
           search.value = context.search
           mode.value = context.mode
           offset.value = context.offset
@@ -181,15 +272,25 @@ export async function useWorkspace() {
           keywordFilter.value = context.keywordFilter
           store.lastMailPath = restore.listPath
         }
+        if (mail.kind === 'queue') {
+          tagFilter.value = mail.tagId
+          message.value = null
+          result.value = null
+          store.watchedFolder =
+            status.value?.mail.collections?.find((group: any) => group.role === mail.queue)?.path || 'INBOX'
+          return
+        }
         if (mail.kind === 'message') {
           loading.value = true
           const entry = await request<any>(`/api/mail/${mail.id}`)
           if (current !== sequence) return
           message.value = entry
+          tagFilter.value = mail.tagId
+          if (!initial && !restore) store.lastMailPath = mailBundlePath(mail.tagId, store.lastMailPath)
           if (initial && !restore) {
-            store.lastMailPath = mailFolderPath(entry.folder)
+            store.lastMailPath = mailBundlePath(mail.tagId, mailFolderPath(entry.folder))
             folder.value = entry.folder
-            tagFilter.value = undefined
+            collection.value = undefined
             keywordFilter.value = ''
             mailTab.value = 'all'
             offset.value = 0
@@ -199,11 +300,16 @@ export async function useWorkspace() {
           const response = await fetchResults()
           if (current === sequence) result.value = response
         } else {
-          const returningToList = !!restore || (!!message.value && store.lastMailPath === route.fullPath)
+          const returningToList =
+            !!restore ||
+            (!!message.value && store.lastMailPath === route.fullPath) ||
+            (!initial &&
+              mailBundlePath(undefined, store.lastMailPath) === mailBundlePath(undefined, route.fullPath))
+          const changedBundle = tagFilter.value !== mail.tagId
           message.value = null
           if (!returningToList) {
             folder.value = mail.folder || ''
-            tagFilter.value = mail.tagId
+            collection.value = mail.collection
             keywordFilter.value = mail.keyword || ''
             mailTab.value = mail.kind === 'review' ? 'review' : 'all'
             offset.value = 0
@@ -211,6 +317,8 @@ export async function useWorkspace() {
             mode.value =
               route.query.mode === 'semantic' || route.query.mode === 'hybrid' ? route.query.mode : 'keyword'
           }
+          tagFilter.value = mail.tagId
+          if (changedBundle && !restore) offset.value = 0
           store.lastMailPath = route.fullPath
           saveContext()
           const response = await fetchResults()
@@ -239,7 +347,7 @@ export async function useWorkspace() {
   }
   async function read(id: number) {
     saveContext()
-    const path = mailMessagePath(id)
+    const path = mailBundlePath(tagFilter.value, mailMessagePath(id))
     if (route.fullPath === path) return router.push(path)
     readingPath = path
     try {
@@ -252,19 +360,20 @@ export async function useWorkspace() {
     return router.push(store.lastMailPath || mailFolderPath(folder.value))
   }
   function chooseFolder(path: string) {
-    return router.push(mailFolderPath(path))
+    store.bundleReturn = null
+    return router.push(mailBundlePath(tagFilter.value, mailFolderPath(path)))
+  }
+  function chooseCollection(role: MailCollection) {
+    store.bundleReturn = null
+    return router.push(mailBundlePath(tagFilter.value, mailCollectionPath(role)))
+  }
+  function chooseQueue(value: 'drafts' | 'outbox') {
+    store.bundleReturn = null
+    return router.push(mailBundlePath(tagFilter.value, mailQueuePath(value)))
   }
   async function chooseBundle(id?: number) {
     if (tagFilter.value && (!id || id === tagFilter.value)) {
-      const previous = store.bundleReturn ?? {
-        path: '/mail/inbox',
-        listPath: '/mail/inbox',
-        context: initialMailContext(),
-      }
-      store.bundleReturn = previous
-      // A message can appear in both views with the same URL but a different list.
-      if (route.fullPath === previous.path) return transition()
-      return router.push(previous.path)
+      return router.push(store.bundleReturn?.path || mailBundlePath(undefined, route.fullPath))
     }
     if (id && !tagFilter.value) {
       saveContext()
@@ -274,7 +383,8 @@ export async function useWorkspace() {
         context: { ...store.mailContext },
       }
     }
-    return router.push(id ? `/mail/bundle/${id}` : '/mail/all')
+    const path = queue.value ? mailQueuePath(queue.value) : store.lastMailPath
+    return router.push(mailBundlePath(id, path))
   }
   function chooseKeyword(keyword: string) {
     return router.push(`/mail/keyword/${encodeURIComponent(keyword)}`)
@@ -300,7 +410,7 @@ export async function useWorkspace() {
     await refreshAnnotations()
   }
   async function refreshAnnotations() {
-    if (view.value !== 'mail' || loading.value) return
+    if (view.value !== 'mail' || loading.value || queue.value) return
     const current = sequence
     const entry = message.value
     if (entry) {
@@ -312,11 +422,89 @@ export async function useWorkspace() {
           history: fresh.history,
           serverKeywords: fresh.serverKeywords,
           flags: fresh.flags,
+          folder: fresh.folder,
         }
       }
     }
     const rows = await fetchResults()
     if (current === sequence) result.value = rows
+  }
+  function readerContext() {
+    return JSON.stringify([
+      folder.value,
+      collection.value,
+      search.value,
+      mode.value,
+      mailTab.value,
+      tagFilter.value,
+      keywordFilter.value,
+      offset.value,
+    ])
+  }
+  function captureReader(): MailReaderSnapshot {
+    return {
+      id: message.value?.id ?? null,
+      navigation,
+      messageIds: result.value?.messages?.map((row: { id: number }) => row.id) || [],
+      context: readerContext(),
+    }
+  }
+  async function reconcileMailAction(outcome: Pick<MailActionResult, 'changes'>, reader: MailReaderSnapshot) {
+    const completed = new Set(outcome.changes.map(change => change.id))
+    selected.value = selected.value.filter(id => !completed.has(id))
+    const moved = new Set(
+      outcome.changes.filter(change => change.before.folder !== change.after.folder).map(change => change.id),
+    )
+    let context = reader.context
+    const currentReader = () =>
+      reader.id !== null &&
+      reader.navigation === navigation &&
+      message.value?.id === reader.id &&
+      context === readerContext()
+    const movedReader = currentReader() && moved.has(reader.id!)
+    if (movedReader) {
+      let rows = await fetchResults()
+      if (currentReader()) {
+        let previousPage = false
+        if (!rows.messages.length && rows.total > 0 && offset.value > 0) {
+          offset.value = Math.min(offset.value - 50, Math.floor((rows.total - 1) / 50) * 50)
+          context = readerContext()
+          previousPage = true
+          rows = await fetchResults()
+        }
+        if (currentReader()) {
+          result.value = rows
+          const remaining = new Set<number>(rows.messages.map((row: { id: number }) => row.id))
+          const index = reader.messageIds.indexOf(reader.id!)
+          const available = (id: number) => remaining.has(id) && !moved.has(id)
+          const following = index < 0 ? reader.messageIds : reader.messageIds.slice(index + 1)
+          const previous = index < 0 ? undefined : reader.messageIds.slice(0, index).reverse().find(available)
+          const anchor = rows.messages.findIndex((row: { id: number }) => row.id === previous)
+          // A later page can fill the gap when the last visible message is filed.
+          const newlyVisible = previousPage
+            ? undefined
+            : rows.messages
+                .slice(anchor + 1)
+                .find((row: { id: number }) => row.id !== reader.id && !moved.has(row.id))?.id
+          const next =
+            following.find(available) ??
+            newlyVisible ??
+            previous ??
+            (previousPage ? [...rows.messages].reverse() : rows.messages).find(
+              (row: { id: number }) => row.id !== reader.id && !moved.has(row.id),
+            )?.id
+          // Replace the filed message so Back cannot immediately reopen it.
+          await router.replace(
+            next !== undefined
+              ? mailBundlePath(tagFilter.value, mailMessagePath(next))
+              : store.lastMailPath || mailFolderPath(folder.value),
+          )
+        }
+      }
+    } else {
+      await refreshAnnotations()
+    }
+    await Promise.all([refreshStatus(), refreshTags()])
   }
   async function reviewTag(tagId: number, action: 'accept' | 'reject' | 'remove') {
     try {
@@ -333,7 +521,10 @@ export async function useWorkspace() {
     suggesting.value = true
     try {
       const response = await $fetch('/api/ai/queue', { method: 'POST', body: { messageIds } })
-      toast.add({ title: `${response.queued} messages queued for AI tags` })
+      toast.add({
+        title: response.queued ? `${response.queued} messages queued for AI tags` : 'No new messages queued',
+        description: response.skipped ? `${response.skipped} junk messages skipped.` : undefined,
+      })
       await refreshTags()
     } catch (e: any) {
       toast.add({ title: e.data?.message || 'Could not queue classification', color: 'error' })
@@ -344,6 +535,7 @@ export async function useWorkspace() {
   async function navigateSearch(target: SearchTarget) {
     if (target.view === 'mail' && target.id) {
       folder.value = target.folder || 'INBOX'
+      collection.value = undefined
       tagFilter.value = undefined
       keywordFilter.value = ''
       mailTab.value = 'all'
@@ -394,6 +586,7 @@ export async function useWorkspace() {
   }
   async function logout() {
     await $fetch('/api/auth/logout', { method: 'POST' })
+    if (import.meta.client) await clearNotificationDevice().catch(() => {})
     for (const entry of cache.getEntries({ key: [accountId] })) {
       cache.cancel(entry)
       cache.remove(entry)
@@ -414,16 +607,12 @@ export async function useWorkspace() {
   watch(mailTab, () => {
     if (!applying && view.value === 'mail') void load(true)
   })
-  const live = useLiveUpdates(accountId, topics => {
-    void refreshStatus()
-    if (['tags', 'classification', 'mail', 'resync', 'settings'].some(topic => topics.has(topic))) {
-      void refreshTags()
-    }
+  const live = useLiveUpdates(accountId, async topics => {
     if (
       view.value === 'mail' &&
       ['mail', 'tags', 'classification', 'resync'].some(topic => topics.has(topic))
     ) {
-      void refreshAnnotations().catch(() => {})
+      await refreshAnnotations().catch(() => {})
     }
   })
   const mailLiveHealthy = computed(() => status.value?.mail.live.idling && live.socketState === 'live')
@@ -442,16 +631,17 @@ export async function useWorkspace() {
     () =>
       `IMAP: ${status.value?.mail.live.state || 'connecting'} · Browser updates: ${live.socketState}. Inbox and viewed folders listen for changes; all folders reconcile every five minutes.`,
   )
-  onMounted(() => {
-    timer = setInterval(() => {
+  useVisibleInterval(
+    () => {
       if (live.socketState !== 'live') {
         void refreshStatus()
         void refreshTags()
         if (view.value === 'mail') void refreshAnnotations().catch(() => {})
       }
-    }, 30_000)
-  })
-  onBeforeUnmount(() => clearInterval(timer))
+    },
+    30_000,
+    false,
+  )
   const { data: initial, error: initialError } = await useAsyncData(
     `workspace:${accountId}:${route.fullPath}`,
     async () => {
@@ -474,9 +664,14 @@ export async function useWorkspace() {
     statusError,
     tagData,
     refreshTags,
+    refreshAnnotations,
+    captureReader,
+    reconcileMailAction,
     search,
     mode,
     folder,
+    collection,
+    queue,
     offset,
     mailTab,
     tagFilter,
@@ -495,6 +690,7 @@ export async function useWorkspace() {
     folders,
     tree,
     folderChoice,
+    folderOptions,
     activeRun,
     latestDav,
     allSelected,
@@ -505,6 +701,8 @@ export async function useWorkspace() {
     read,
     closeMessage,
     chooseFolder,
+    chooseCollection,
+    chooseQueue,
     chooseBundle,
     chooseKeyword,
     showReview,

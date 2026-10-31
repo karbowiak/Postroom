@@ -2,6 +2,7 @@ import { allowedOrigin, sessionByToken } from './auth'
 import { withAccount } from './account-context'
 import { eventCursor, eventsSince } from './events'
 import { watchFolder, unwatchFolder } from './live-mail'
+import { authDb } from './accounts'
 
 type Peer = {
   id: string
@@ -19,6 +20,9 @@ type Client = {
   heartbeat: number
   window: number
   messages: number
+  subscriptionId?: string
+  active?: boolean
+  lastSeenAt?: number
 }
 const clients = new Map<string, Client>()
 let timer: ReturnType<typeof setInterval> | undefined
@@ -77,7 +81,24 @@ export function socketMessage(peer: Peer, message: { text: () => string }) {
     return
   }
   if (input.type === 'ping') {
+    client.lastSeenAt = Date.now()
     peer.send({ type: 'pong' })
+    return
+  }
+  if (
+    input.type === 'presence' &&
+    typeof input.active === 'boolean' &&
+    (input.subscriptionId === null ||
+      (typeof input.subscriptionId === 'string' && /^[a-f0-9]{64}$/.test(input.subscriptionId)))
+  ) {
+    const owned =
+      input.subscriptionId &&
+      authDb()
+        .prepare('SELECT 1 FROM push_subscriptions WHERE id=? AND account_id=?')
+        .get(input.subscriptionId, client.accountId)
+    client.subscriptionId = owned ? input.subscriptionId : undefined
+    client.active = input.active
+    client.lastSeenAt = Date.now()
     return
   }
   if (input.type === 'watch' && typeof input.folder === 'string' && input.folder.length <= 500) {
@@ -91,6 +112,16 @@ export function socketMessage(peer: Peer, message: { text: () => string }) {
 export function socketClose(peer: Peer) {
   clients.delete(peer.id)
   unwatchFolder(peer.id)
+}
+export function notificationDeviceActive(accountId: string, subscriptionId: string) {
+  return [...clients.values()].some(
+    client =>
+      client.accountId === accountId &&
+      client.subscriptionId === subscriptionId &&
+      client.active &&
+      Date.now() - (client.lastSeenAt || 0) < 45_000 &&
+      sessionByToken(client.token)?.account_id === accountId,
+  )
 }
 export function startSocketHub() {
   timer = setInterval(() => {

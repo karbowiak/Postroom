@@ -36,8 +36,9 @@ const message = {
   date: '2026-10-30T12:00:00Z',
   folder: 'INBOX',
 }
-const result = (allowed = false, always = false) => ({
+const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32)) => ({
   document: `<html><body>${allowed ? 'approved' : 'blocked'}</body></html>`,
+  shortcutToken,
   externalCount: 2,
   failed: 0,
   senderAddress: 'news@example.test',
@@ -78,7 +79,7 @@ afterEach(() => {
 })
 
 describe('HTML mail consent and browser isolation', () => {
-  it('places consent under the timestamp and grants no script or same-origin privilege', async () => {
+  it('places consent under the timestamp and permits the bridge without same-origin privilege', async () => {
     const fetcher = vi.fn().mockResolvedValue(result())
     vi.stubGlobal('$fetch', fetcher)
     reader()
@@ -90,13 +91,77 @@ describe('HTML mail consent and browser isolation', () => {
     )
     expect(document.querySelector('.safe-mail-view .mail-privacy-notice')).toBeNull()
     const frame = wrapper!.get('iframe')
-    expect(frame.attributes('sandbox').split(' ')).toEqual(['allow-popups', 'allow-popups-to-escape-sandbox'])
+    expect(frame.attributes('sandbox').split(' ')).toEqual([
+      'allow-scripts',
+      'allow-popups',
+      'allow-popups-to-escape-sandbox',
+    ])
     expect(frame.attributes('referrerpolicy')).toBe('no-referrer')
     expect(frame.attributes()).toHaveProperty('credentialless')
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(
       '/api/mail/17/render',
       expect.objectContaining({ method: 'POST', body: { external: 'default' }, timeout: 25_000, retry: 0 }),
     )
+  })
+  it('accepts only the focused frame, opaque origin, current token and allowed key payload', async () => {
+    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue(result()))
+    reader()
+    await flushPromises()
+    const view = wrapper!.findComponent(MailHtmlView)
+    const frame = wrapper!.get('iframe').element as HTMLIFrameElement
+    const payload = { type: 'postroom:mail-shortcut', token: 'a'.repeat(32), key: 'j' }
+    function send(data: unknown = payload, init: MessageEventInit = {}) {
+      window.dispatchEvent(
+        new MessageEvent('message', { origin: 'null', source: frame.contentWindow, data, ...init }),
+      )
+    }
+    send() // A background frame must not navigate the reader.
+    frame.focus()
+    send(payload, { source: window })
+    send(payload, { origin: window.location.origin })
+    send({ ...payload, token: 'stale' })
+    send({ ...payload, key: 'Delete' })
+    send({ ...payload, action: 'delete' })
+    for (const invalid of [null, 'j', [], { key: 'j' }]) send(invalid)
+    expect(view.emitted('shortcut')).toBeUndefined()
+    for (const key of ['j', 'k', 'Escape']) send({ ...payload, key })
+    expect(view.emitted('shortcut')).toEqual([['j'], ['k'], ['Escape']])
+    await click('Show text version')
+    send()
+    expect(view.emitted('shortcut')).toHaveLength(3)
+  })
+  it('rejects queued shortcuts after a new render and removes its listener on unmount', async () => {
+    vi.stubGlobal(
+      '$fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(result())
+        .mockResolvedValueOnce(result(true, false, 'b'.repeat(32))),
+    )
+    reader()
+    await flushPromises()
+    const view = wrapper!.findComponent(MailHtmlView)
+    const frame = wrapper!.get('iframe').element as HTMLIFrameElement
+    await click('Allow once')
+    frame.focus()
+    function send(token: string) {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: 'null',
+          source: frame.contentWindow,
+          data: { type: 'postroom:mail-shortcut', token, key: 'j' },
+        }),
+      )
+    }
+    send('a'.repeat(32))
+    expect(view.emitted('shortcut')).toBeUndefined()
+    send('b'.repeat(32))
+    expect(view.emitted('shortcut')).toEqual([['j']])
+    const remove = vi.spyOn(window, 'removeEventListener')
+    wrapper!.unmount()
+    wrapper = undefined
+    expect(remove).toHaveBeenCalledWith('message', expect.any(Function))
+    remove.mockRestore()
   })
   it('allows once without saving a sender grant, and blocks again on reopening', async () => {
     const fetcher = vi.fn(async (_path, options) => result(options.body.external === 'once'))

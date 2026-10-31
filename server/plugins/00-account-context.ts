@@ -6,7 +6,10 @@ export default defineNitroPlugin(() => {
   setRequestAccountResolver(() => {
     try {
       const event = useEvent()
-      return { accountId: event.context.accountId as string | undefined }
+      return {
+        accountId: event.context.accountId as string | undefined,
+        mcpScopes: event.context.mcpScopes as string[] | undefined,
+      }
     } catch {
       return undefined
     }

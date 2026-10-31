@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { MailCollection } from '../../shared/mail-folders'
 export const initialMailContext = () => ({
   folder: 'INBOX',
+  collection: undefined as MailCollection | undefined,
   search: '',
   mode: 'keyword' as 'keyword' | 'semantic' | 'hybrid',
   mailTab: 'all',

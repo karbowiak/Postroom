@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { rmSync } from 'node:fs'
 import { authDb, registerAccount, digest, type Account } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { simpleParser } from 'mailparser'
 import { cacheParsedMail } from '../server/lib/mail-render/cache'
+import { Window } from 'happy-dom'
 
 // Synthetic tenants only: no real sender grants, IMAP writes or external assets.
 const base = 'http://localhost:3010'
@@ -66,6 +67,46 @@ async function ok(account: Account, path: string, method = 'POST', body: unknown
   assert.equal(response.headers.get('cache-control'), 'no-store')
   return response.json() as Promise<any>
 }
+function assertBridge(html: string) {
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
+  assert.equal(scripts.length, 1)
+  const source = scripts[0]![1]!
+  const hash = createHash('sha256').update(source).digest('base64')
+  assert.ok(html.includes(`script-src &#39;sha256-${hash}&#39;; script-src-attr &#39;none&#39;`))
+  assert.ok(source.includes('postroom:mail-shortcut'))
+  assert.ok(source.includes('--postroom-canvas'))
+  return source
+}
+async function assertReadability(source: string) {
+  // Exercise the exact Nitro-emitted script, whose compiler may format the
+  // serialized function differently from the CLI. No email resources are loaded.
+  const browser = new Window()
+  const document = browser.document
+  const frames: FrameRequestCallback[] = []
+  browser.requestAnimationFrame = callback => {
+    frames.push(callback)
+    return frames.length
+  }
+  document.documentElement.style.cssText =
+    '--postroom-canvas:#121212;--postroom-ink:#eff0f1;--postroom-link:#93bbff;background-color:#121212'
+  document.body.innerHTML = '<p id="contrast" style="color:#000;background:transparent">Read this chapter</p>'
+  const script = document.createElement('script')
+  script.setAttribute('data-postroom-shortcuts', 'a'.repeat(32))
+  script.setAttribute('data-postroom-origin', base)
+  Object.defineProperty(document, 'currentScript', { value: script })
+  try {
+    new Function('document', 'window', 'Element', source)(document, browser, browser.Element)
+    document.dispatchEvent(new browser.Event('DOMContentLoaded'))
+    frames.splice(0).forEach(callback => callback(0))
+    assert.equal(
+      browser.getComputedStyle(document.getElementById('contrast')!).color,
+      'rgb(239, 240, 241)',
+      'emitted bridge repairs dark-on-dark text',
+    )
+  } finally {
+    await browser.happyDOM.abort()
+  }
+}
 try {
   const alice = await add('alice')
   const bob = await add('bob')
@@ -78,12 +119,13 @@ try {
   assert.ok(b.document.includes('bob private content'))
   assert.equal(a.externalAllowed, false)
   assert.ok(!a.document.includes('https://assets.example.test'))
-  assert.ok(!a.document.includes('<script>'))
+  await assertReadability(assertBridge(a.document))
+  assert.ok(!a.document.includes('parent.document.cookie'))
   const once = await ok(alice, route, 'POST', { external: 'once' })
   assert.equal(once.externalAllowed, true)
   assert.equal(once.alwaysAllowed, false)
   assert.ok(once.document.includes('src="https://assets.example.test/image.png"'))
-  assert.ok(once.document.includes('script-src &#39;none&#39;'))
+  assertBridge(once.document)
   assert.equal((await ok(alice, route)).externalAllowed, false)
   assert.deepEqual(await ok(alice, policy, 'PUT', { allow: true }), {
     senderAddress: 'news@example.test',
@@ -111,6 +153,7 @@ try {
         revocation: 'blocked on next render',
         authentication: 'required',
         crossOriginWrites: 'blocked',
+        readability: 'emitted hash-pinned script repairs low contrast',
         elapsedMs: Math.round(performance.now() - start),
       },
       null,

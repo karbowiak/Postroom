@@ -1,10 +1,11 @@
+import { mcpScopeDenied } from '../../lib/mcp-scopes'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { calendarEvents } from '../../lib/dav'
 
 const hints = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read', 'calendar.read', 'contacts.read'] }] },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['calendar.read'] }] },
 }
 const result = (data: any) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(data) }],
@@ -24,5 +25,9 @@ export default defineMcpTool({
     limit: z.number().int().min(1).max(200).default(100),
     offset: z.number().int().min(0).default(0),
   },
-  handler: p => result(calendarEvents(p.start, p.end, p.query, p.calendarId, p.limit, p.offset)),
+  handler: p => {
+    const denied = mcpScopeDenied('calendar.read')
+    if (denied) return denied
+    return result(calendarEvents(p.start, p.end, p.query, p.calendarId, p.limit, p.offset))
+  },
 })

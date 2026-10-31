@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { mailShortcutKey, type MailShortcutKey } from '../../shared/mail-shortcuts'
 const props = defineProps<{ messageId: number; text: string }>()
+const emit = defineEmits<{ shortcut: [key: MailShortcutKey]; ready: [id: number] }>()
 type RenderResult = {
   document: string | null
+  shortcutToken: string | null
   externalCount: number
   failed: number
   senderAddress: string | null
@@ -14,6 +17,23 @@ const pending = ref(true)
 const busy = ref(false)
 const error = ref('')
 const textView = ref(false)
+const frame = ref<HTMLIFrameElement | null>(null)
+function onFrameMessage(event: MessageEvent) {
+  const token = rendered.value?.shortcutToken
+  // Opaque origins all serialize as "null"; source and the current render token
+  // identify this frame. Focus also excludes queued messages after leaving it.
+  if (
+    !token ||
+    !frame.value ||
+    document.activeElement !== frame.value ||
+    event.source !== frame.value.contentWindow ||
+    event.origin !== 'null'
+  ) {
+    return
+  }
+  const key = mailShortcutKey(event.data, token)
+  if (key) emit('shortcut', key)
+}
 let stopped = false
 let generation = 0
 let controller: AbortController | undefined
@@ -40,7 +60,13 @@ async function load(external: 'default' | 'once' = 'default') {
           : 'HTML could not be loaded. You can read the text version below.')
     }
   } finally {
-    if (!stopped && current === generation) pending.value = false
+    if (!stopped && current === generation) {
+      pending.value = false
+      if (!rendered.value?.document) {
+        await nextTick()
+        emit('ready', props.messageId)
+      }
+    }
   }
 }
 async function allowOnce() {
@@ -68,10 +94,14 @@ async function senderPolicy(allow: boolean) {
     busy.value = false
   }
 }
-onMounted(() => void load())
+onMounted(() => {
+  window.addEventListener('message', onFrameMessage)
+  void load()
+})
 onBeforeUnmount(() => {
   stopped = true
   controller?.abort()
+  window.removeEventListener('message', onFrameMessage)
 })
 </script>
 <template>
@@ -148,16 +178,18 @@ onBeforeUnmount(() => {
         ><UButton variant="soft" color="neutral" @click="load()">Retry</UButton></template
       ></UAlert
     >
-    <!-- Neither scripts nor same-origin privileges are granted. Only CSP resource
-         permissions change after consent; HTML/styles never enter Postroom's DOM. -->
+    <!-- CSP permits only our hash-pinned keyboard and readability bridge. The frame keeps its
+         opaque origin; email scripts and access to Postroom's DOM stay blocked. -->
     <iframe
       v-if="rendered?.document && !textView"
+      ref="frame"
       :srcdoc="rendered.document"
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
+      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       referrerpolicy="no-referrer"
       credentialless
       title="Formatted email"
       class="mail-html-frame"
+      @load="emit('ready', messageId)"
     />
     <MailMessageBody v-else-if="!pending" :text="text" />
   </section>

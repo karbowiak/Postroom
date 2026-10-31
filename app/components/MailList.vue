@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick } from 'vue'
+import { mailQueueState } from '../../shared/mail-queue'
 import {
   mailSender,
   mailPreview,
@@ -7,8 +8,17 @@ import {
   mailListDateDetail,
   mailHeaderDate,
 } from '~/utils/mail-presentation'
-const props = defineProps<{ rows: any[]; selected: number[]; current?: number; referenceTime: number }>()
-const emit = defineEmits<{ read: [id: number]; toggle: [id: number] }>()
+const props = withDefaults(
+  defineProps<{
+    rows: any[]
+    selected: (number | string)[]
+    current?: number | string
+    referenceTime: number
+    selectable?: boolean
+  }>(),
+  { selectable: true },
+)
+const emit = defineEmits<{ read: [id: number | string]; toggle: [id: number | string] }>()
 const list = ref<HTMLUListElement>()
 async function navigate(event: KeyboardEvent, index: number) {
   if (
@@ -58,6 +68,7 @@ async function navigate(event: KeyboardEvent, index: number) {
     >
       <div class="message-select">
         <UCheckbox
+          v-if="selectable"
           class="message-checkbox"
           :model-value="selected.includes(row.id)"
           :aria-label="`Select ${row.subject}`"
@@ -74,6 +85,18 @@ async function navigate(event: KeyboardEvent, index: number) {
         <span class="message-list-heading"
           ><strong :title="mailSender(row.sender).name">{{ mailSender(row.sender).name }}</strong
           ><span class="message-list-meta">
+            <span
+              v-if="row.state && !['draft', 'server'].includes(row.state)"
+              :class="[
+                'mail-tag',
+                row.state === 'uncertain'
+                  ? 'tag-rose'
+                  : row.state === 'sent-unfiled'
+                    ? 'tag-sky'
+                    : 'tag-amber',
+              ]"
+              >{{ mailQueueState(row.state) }}</span
+            >
             <span
               v-if="row.tags.length"
               :class="['message-list-tags', { 'tag-stack': row.tags.length > 2 }]"

@@ -115,7 +115,7 @@ export function authDb() {
             }
             if (config.MCP_API_TOKEN) {
               sql
-                .prepare('INSERT OR IGNORE INTO api_tokens VALUES(?,?,?)')
+                .prepare('INSERT OR IGNORE INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
                 .run(digest(config.MCP_API_TOKEN), account.id, Date.now())
             }
             if (existsSync(databasePath)) {
@@ -138,7 +138,9 @@ export function authDb() {
                     }
                     if (table === 'oauth_codes') {
                       sql
-                        .prepare('INSERT OR IGNORE INTO oauth_codes VALUES(?,?,?,?,?,?,?)')
+                        .prepare(
+                          'INSERT OR IGNORE INTO oauth_codes(code_hash,client_id,redirect_uri,challenge,resource,expires_at,account_id) VALUES(?,?,?,?,?,?,?)',
+                        )
                         .run(
                           row.code_hash,
                           row.client_id,
@@ -151,7 +153,9 @@ export function authDb() {
                     }
                     if (table === 'oauth_tokens') {
                       sql
-                        .prepare('INSERT OR IGNORE INTO oauth_tokens VALUES(?,?,?,?,?,?,?)')
+                        .prepare(
+                          'INSERT OR IGNORE INTO oauth_tokens(token_hash,kind,client_id,resource,grant_id,expires_at,account_id) VALUES(?,?,?,?,?,?,?)',
+                        )
                         .run(
                           row.token_hash,
                           row.kind,

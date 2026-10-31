@@ -147,4 +147,6 @@ export function useHotkeys(hotkeys: Hotkey[] | (() => Hotkey[])) {
     window.removeEventListener('keydown', onKeydown)
     reset()
   })
+  // Validated iframe shortcuts use the same guards without broadcasting a DOM event.
+  return { handleKeydown: onKeydown }
 }

@@ -1,0 +1,391 @@
+<script setup lang="ts">
+import type { MailActionKind } from '../../shared/mail'
+
+type Tone = 'accent' | 'blue' | 'red' | 'orange' | 'cyan' | 'green' | 'yellow' | 'purple' | 'neutral'
+type Action = { key: string; label: string; icon: string; tone: Tone; run: () => void }
+
+const props = defineProps<{
+  messageIds: number[]
+  flags?: string[]
+  folder?: string
+  folders: { label: string; value: string }[]
+  busy?: boolean
+  bulk?: boolean
+  tags: { id: number; name: string; color: string }[]
+}>()
+const emit = defineEmits<{
+  action: [kind: MailActionKind, folder?: string]
+  compose: [mode: 'reply' | 'reply-all' | 'forward']
+  inspect: []
+  changed: []
+  suggest: []
+}>()
+const destination = ref('')
+const moving = ref(false)
+const seen = computed(() => props.flags?.includes('\\Seen'))
+const flagged = computed(() => props.flags?.includes('\\Flagged'))
+const inJunk = computed(() => /junk|spam/i.test(props.folder || ''))
+
+// The bar measures itself: less-used actions fold into "More" first, then labels drop to icons.
+const root = useTemplateRef<HTMLElement>('root')
+const width = ref(Number.POSITIVE_INFINITY)
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  observer = new ResizeObserver(([entry]) => {
+    width.value = entry!.contentRect.width
+  })
+  if (root.value) observer.observe(root.value)
+})
+onBeforeUnmount(() => observer?.disconnect())
+// The reader pane is often only 450–850px wide, so labels are a luxury: all of them when the
+// bar is wide, then just Reply, then none on phones.
+const collapsed = computed(() => width.value < (props.bulk ? 420 : 480))
+const labels = computed(() =>
+  width.value >= (props.bulk ? 700 : 860) ? 'all' : width.value >= 360 ? 'reply' : 'none',
+)
+
+const replies = computed<Action[]>(() =>
+  props.bulk
+    ? []
+    : [
+        {
+          key: 'reply',
+          label: 'Reply',
+          icon: 'i-lucide-reply',
+          tone: 'accent',
+          run: () => emit('compose', 'reply'),
+        },
+        {
+          key: 'reply-all',
+          label: 'Reply all',
+          icon: 'i-lucide-reply-all',
+          tone: 'accent',
+          run: () => emit('compose', 'reply-all'),
+        },
+        {
+          key: 'forward',
+          label: 'Forward',
+          icon: 'i-lucide-forward',
+          tone: 'accent',
+          run: () => emit('compose', 'forward'),
+        },
+      ],
+)
+const filing = computed<Action[]>(() => [
+  {
+    key: 'archive',
+    label: 'Archive',
+    icon: 'i-lucide-archive',
+    tone: 'blue',
+    run: () => emit('action', 'archive'),
+  },
+  { key: 'trash', label: 'Trash', icon: 'i-lucide-trash-2', tone: 'red', run: () => emit('action', 'trash') },
+  {
+    key: 'junk',
+    label: inJunk.value ? 'Not junk' : 'Junk',
+    icon: inJunk.value ? 'i-lucide-shield-check' : 'i-lucide-shield-alert',
+    tone: 'orange',
+    run: () => emit('action', inJunk.value ? 'not-junk' : 'junk'),
+  },
+])
+const readState = computed<Action[]>(() =>
+  props.bulk
+    ? [
+        {
+          key: 'read',
+          label: 'Read',
+          icon: 'i-lucide-mail-open',
+          tone: 'green',
+          run: () => emit('action', 'read'),
+        },
+        {
+          key: 'unread',
+          label: 'Unread',
+          icon: 'i-lucide-mail-plus',
+          tone: 'green',
+          run: () => emit('action', 'unread'),
+        },
+      ]
+    : [
+        {
+          key: 'read-state',
+          label: seen.value ? 'Mark unread' : 'Mark read',
+          icon: seen.value ? 'i-lucide-mail-plus' : 'i-lucide-mail-open',
+          tone: 'green',
+          run: () => emit('action', seen.value ? 'unread' : 'read'),
+        },
+      ],
+)
+/** Less-used actions: icons at the right of the bar, or entries in "More" when space runs out. */
+const secondary = computed<Action[]>(() => [
+  ...(props.bulk
+    ? [
+        {
+          key: 'flag',
+          label: 'Flag',
+          icon: 'i-lucide-flag',
+          tone: 'yellow' as const,
+          run: () => emit('action', 'flag'),
+        },
+        {
+          key: 'unflag',
+          label: 'Remove flag',
+          icon: 'i-lucide-flag-off',
+          tone: 'yellow' as const,
+          run: () => emit('action', 'unflag'),
+        },
+      ]
+    : [
+        {
+          key: 'flag',
+          label: flagged.value ? 'Remove flag' : 'Flag',
+          icon: flagged.value ? 'i-lucide-flag-off' : 'i-lucide-flag',
+          tone: 'yellow' as const,
+          run: () => emit('action', flagged.value ? 'unflag' : 'flag'),
+        },
+      ]),
+  {
+    key: 'suggest',
+    label: 'Suggest labels with AI',
+    icon: 'i-lucide-sparkles',
+    tone: 'purple',
+    run: () => emit('suggest'),
+  },
+  ...(props.bulk
+    ? []
+    : [
+        {
+          key: 'inspect',
+          label: 'Inspect message',
+          icon: 'i-lucide-code-xml',
+          tone: 'neutral' as const,
+          run: () => emit('inspect'),
+        },
+      ]),
+])
+const overflow = computed(() => [
+  secondary.value.map(action => ({ label: action.label, icon: action.icon, onSelect: action.run })),
+])
+
+function move() {
+  if (!destination.value) return
+  emit('action', 'move', destination.value)
+  moving.value = false
+  destination.value = ''
+}
+</script>
+
+<template>
+  <div ref="root" :class="['mail-actions', `labels-${labels}`]" role="group" aria-label="Mail actions">
+    <div v-if="replies.length" class="mail-action-group" role="group" aria-label="Reply">
+      <UButton
+        v-for="(action, index) in replies"
+        :key="action.key"
+        :icon="action.icon"
+        :variant="index === 0 ? 'soft' : 'ghost'"
+        :color="index === 0 ? 'primary' : 'neutral'"
+        :class="['mail-action', { primary: index === 0 }]"
+        :data-tone="action.tone"
+        :title="action.label"
+        :aria-label="action.label"
+        :disabled="busy"
+        @click="action.run"
+        ><span class="mail-action-label">{{ action.label }}</span></UButton
+      >
+    </div>
+
+    <div class="mail-action-group" role="group" aria-label="File and mark">
+      <UButton
+        v-for="action in filing"
+        :key="action.key"
+        :icon="action.icon"
+        variant="ghost"
+        color="neutral"
+        class="mail-action"
+        :data-tone="action.tone"
+        :title="action.label"
+        :aria-label="action.label"
+        :disabled="busy"
+        @click="action.run"
+        ><span class="mail-action-label">{{ action.label }}</span></UButton
+      >
+      <UPopover v-model:open="moving">
+        <UButton
+          icon="i-lucide-folder-input"
+          variant="ghost"
+          color="neutral"
+          class="mail-action"
+          data-tone="cyan"
+          title="Move to folder"
+          aria-label="Move to folder"
+          :disabled="busy"
+          ><span class="mail-action-label">Move</span></UButton
+        >
+        <template #content>
+          <form class="mail-move-menu" @submit.prevent="move">
+            <UFormField label="Move to">
+              <USelectMenu
+                v-model="destination"
+                :items="folders.filter(item => item.value !== '__all__' && item.value !== folder)"
+                value-key="value"
+                placeholder="Find a folder"
+                class="w-full"
+              />
+            </UFormField>
+            <UButton type="submit" icon="i-lucide-folder-input" :disabled="!destination">
+              Move {{ messageIds.length > 1 ? `${messageIds.length} messages` : 'message' }}
+            </UButton>
+          </form>
+        </template>
+      </UPopover>
+      <UButton
+        v-for="action in readState"
+        :key="action.key"
+        :icon="action.icon"
+        variant="ghost"
+        color="neutral"
+        class="mail-action"
+        :data-tone="action.tone"
+        :title="action.label"
+        :aria-label="action.label"
+        :disabled="busy"
+        @click="action.run"
+        ><span class="mail-action-label">{{ action.label }}</span></UButton
+      >
+    </div>
+
+    <div class="mail-action-group mail-action-secondary" role="group" aria-label="More actions">
+      <MailTagMenu :message-ids="messageIds" :tags="tags" @changed="emit('changed')" />
+      <template v-if="!collapsed">
+        <UButton
+          v-for="action in secondary"
+          :key="action.key"
+          :icon="action.icon"
+          variant="ghost"
+          color="neutral"
+          class="mail-action"
+          :data-tone="action.tone"
+          :title="action.label"
+          :aria-label="action.label"
+          :disabled="busy"
+          @click="action.run"
+        />
+      </template>
+      <UDropdownMenu v-else :items="overflow" :content="{ align: 'end' }">
+        <UButton
+          icon="i-lucide-ellipsis"
+          variant="ghost"
+          color="neutral"
+          class="mail-action"
+          data-tone="neutral"
+          title="More actions"
+          aria-label="More actions"
+          :disabled="busy"
+        />
+      </UDropdownMenu>
+    </div>
+  </div>
+</template>
+
+<style>
+.mail-actions {
+  display: flex;
+  flex: 1;
+  gap: 6px 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.mail-action-group {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  align-items: center;
+}
+
+.mail-action-group + .mail-action-group {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+/* Less-used actions sit at the far right, just before message navigation. */
+.mail-action-group.mail-action-secondary {
+  padding-left: 0;
+  margin-left: auto;
+  border-left: 0;
+}
+
+.mail-actions.labels-reply .mail-action:not(.primary) .mail-action-label,
+.mail-actions.labels-none .mail-action-label {
+  display: none;
+}
+
+/* Each action's icon carries its meaning colour from the scheme palette; hover tints the button. */
+.mail-action {
+  --tone: var(--muted);
+}
+
+.mail-action[data-tone='accent'] {
+  --tone: var(--accent);
+}
+
+.mail-action[data-tone='blue'] {
+  --tone: var(--c-blue, #3b82f6);
+}
+
+.mail-action[data-tone='red'] {
+  --tone: var(--c-red, #ef4444);
+}
+
+.mail-action[data-tone='orange'] {
+  --tone: var(--c-orange, #f97316);
+}
+
+.mail-action[data-tone='cyan'] {
+  --tone: var(--c-cyan, #06b6d4);
+}
+
+.mail-action[data-tone='green'] {
+  --tone: var(--c-green, #10b981);
+}
+
+.mail-action[data-tone='yellow'] {
+  --tone: var(--c-yellow, #eab308);
+}
+
+.mail-action[data-tone='pink'] {
+  --tone: var(--c-pink, #ec4899);
+}
+
+.mail-action[data-tone='purple'] {
+  --tone: var(--c-purple, #8b5cf6);
+}
+
+.mail-action .iconify {
+  color: var(--tone);
+}
+
+.mail-action:not(.primary):hover:not(:disabled) {
+  color: var(--ui-text-highlighted);
+  background: color-mix(in oklab, var(--tone) 14%, transparent);
+}
+
+.mail-move-menu {
+  display: grid;
+  gap: 14px;
+  width: 300px;
+  padding: 16px;
+}
+
+@media (width <= 760px) {
+  .mail-actions {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .mail-action-group + .mail-action-group {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+</style>

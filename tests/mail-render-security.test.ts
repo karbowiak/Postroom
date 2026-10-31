@@ -2,6 +2,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { Parser } from 'htmlparser2'
 import { simpleParser } from 'mailparser'
 import { renderDocument, frameCsp } from '../server/lib/mail-render/document'
+import { mailFrameBridge } from '../server/lib/mail-render/bridge'
+import { createHash } from 'node:crypto'
 import { schemeFor } from '../shared/schemes'
 import { externalURL, publicAddress } from '../server/lib/mail-render/external'
 import { safeImage } from '../server/lib/mail-render/media'
@@ -53,9 +55,7 @@ describe('Isolated HTML document', () => {
     const parsed = elements(result.document!)
     expect(
       parsed.some(item =>
-        ['script', 'form', 'input', 'svg', 'math', 'iframe', 'video', 'object', 'embed', 'base'].includes(
-          item.tag,
-        ),
+        ['form', 'input', 'svg', 'math', 'iframe', 'video', 'object', 'embed', 'base'].includes(item.tag),
       ),
     ).toBe(false)
     for (const item of parsed) {
@@ -66,7 +66,17 @@ describe('Isolated HTML document', () => {
       ).toBe(false)
       if (item.tag === 'img') expect(item.attributes.src).toMatch(/^data:image\//)
     }
-    expect(result.document).toContain('script-src &#39;none&#39;')
+    const scripts = parsed.filter(item => item.tag === 'script')
+    expect(scripts).toHaveLength(1)
+    expect(scripts[0]!.attributes).toEqual({
+      'data-postroom-shortcuts': result.shortcutToken,
+      'data-postroom-origin': 'http://localhost:3010',
+    })
+    const script = /<script[^>]*>([\s\S]*?)<\/script>/.exec(result.document!)![1]!
+    expect(script).toBe(mailFrameBridge)
+    const hash = createHash('sha256').update(script).digest('base64')
+    expect(frameCsp()).toContain(`script-src 'sha256-${hash}'; script-src-attr 'none'`)
+    expect(result.document).not.toContain("fetch('https://evil.example/script')")
     expect(frameCsp()).toContain("connect-src 'none'")
     expect(frameCsp()).toContain('img-src data:')
     expect(frameCsp()).not.toMatch(/https?:|\*/)
@@ -92,7 +102,7 @@ describe('Isolated HTML document', () => {
     })
     expect(result.document).toContain('https://cdn.example.test/bg.png')
     for (const directive of [
-      "script-src 'none'",
+      "script-src-attr 'none'",
       "connect-src 'none'",
       "frame-src 'none'",
       "form-action 'none'",
@@ -100,6 +110,27 @@ describe('Isolated HTML document', () => {
       expect(frameCsp(true)).toContain(directive)
     }
     expect(frameCsp(true)).toContain('img-src data: https: http:')
+  })
+  it('uses a fresh shortcut token per render while keeping the bridge policy fixed', async () => {
+    const first = await renderDocument(mail('<p>First</p>'), false)
+    const second = await renderDocument(mail('<p>Second</p>'), true)
+    expect(first.shortcutToken).toMatch(/^[a-f0-9]{32}$/)
+    expect(second.shortcutToken).toMatch(/^[a-f0-9]{32}$/)
+    expect(first.shortcutToken).not.toBe(second.shortcutToken)
+    const scriptPolicy = (external: boolean) => /(?:^|; )script-src ([^;]+)/.exec(frameCsp(external))![1]
+    expect(scriptPolicy(false)).toBe(scriptPolicy(true))
+    expect(scriptPolicy(true)).toMatch(/^'sha256-[A-Za-z0-9+/=]+'$/)
+    expect(await renderDocument({ ...mail(''), html: null }, false)).toMatchObject({
+      document: null,
+      shortcutToken: null,
+    })
+  })
+  it('targets the validated parent origin, including the supported loopback alias', async () => {
+    const result = await renderDocument(mail('<p>Local development</p>'), false, {}, 'http://127.0.0.1:3010')
+    expect(elements(result.document!).find(item => item.tag === 'script')!.attributes).toMatchObject({
+      'data-postroom-origin': 'http://127.0.0.1:3010',
+    })
+    expect(result.document).toContain(mailFrameBridge)
   })
   it('handles stylesheets, escaped CSS URLs, and relative paths through consent', async () => {
     const source = mail(
@@ -146,7 +177,11 @@ describe('Isolated HTML document', () => {
       true,
     )
     expect(result.failed).toBe(2)
-    expect(result.document).not.toContain('function')
+    expect(
+      elements(result.document!)
+        .filter(item => item.tag === 'img')
+        .every(item => item.attributes.src?.startsWith('data:image/')),
+    ).toBe(true)
     expect(result.document).not.toContain('image/svg+xml')
   })
 })

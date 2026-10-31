@@ -11,7 +11,26 @@ const toolGroups = [
       { name: 'mail_search', description: 'Search by keyword, meaning or both, with folder and tag filters' },
       { name: 'mail_get', description: 'Read a message as clean text with its tags' },
       { name: 'mail_folders', description: 'List folders with message and unread counts' },
+      {
+        name: 'mail_drafts / mail_inspect',
+        description: 'Read drafts, original headers, HTML source and MIME metadata',
+      },
       { name: 'mail_tags', description: 'Local tags, bundles and server keywords' },
+    ],
+  },
+  {
+    label: 'Mail changes',
+    icon: 'i-lucide-pencil',
+    tone: 'amber',
+    tools: [
+      { name: 'mail_mark_read / mail_set_flag', description: 'Set read state and flags' },
+      { name: 'mail_move', description: 'Archive, trash, junk or move mail' },
+      {
+        name: 'mail_label_create / mail_label_change',
+        description: 'Create and apply labels mirrored as IMAP keywords',
+      },
+      { name: 'mail_draft_create / mail_draft_save', description: 'Prepare and edit drafts without sending' },
+      { name: 'mail_send / mail_send_cancel', description: 'Submit reviewed drafts or undo queued sends' },
     ],
   },
   {
@@ -43,7 +62,7 @@ const steps = [
   'In ChatGPT, open Settings → Connectors and add a custom MCP server.',
   'Paste the endpoint above and choose OAuth as the authentication method.',
   'Sign in with your mail account when Postroom asks.',
-  'Allow read access. Postroom never changes mail, events or contacts.',
+  'Choose read access, mail changes and sending separately. Configure your client to ask before write actions.',
 ]
 const isLocal = computed(() => props.url?.startsWith('http:'))
 
@@ -71,7 +90,8 @@ async function copy() {
         </div>
         <p>
           Search mail, calendars and contacts from ChatGPT or any MCP client, through one authenticated
-          endpoint.
+          endpoint. Write tools request confirmation by default in ChatGPT; client settings control remembered
+          approvals.
         </p>
         <div class="endpoint-field">
           <UIcon name="i-lucide-link" />
@@ -108,7 +128,7 @@ async function copy() {
           <dt>Authentication</dt>
           <dd>OAuth 2.0 with PKCE</dd>
           <dt>Access</dt>
-          <dd>Read only · mail, calendar, contacts</dd>
+          <dd>Read scopes + optional mail.write and mail.send</dd>
           <dt>Local clients</dt>
           <dd>Personal bearer token</dd>
         </dl>

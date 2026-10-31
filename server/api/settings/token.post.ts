@@ -1,14 +1,27 @@
+import { z } from 'zod'
+import { readScopes } from '../../lib/mcp-scopes'
 import { authDb, currentAccount, digest } from '../../lib/accounts'
 import { randomToken, rateLimit } from '../../lib/auth'
-export default defineEventHandler(event => {
+export default defineEventHandler(async event => {
   rateLimit(event, 'personal-token', 10)
   const account = currentAccount()!
+  const input = validateInput(
+    z.object({ write: z.boolean().default(false), send: z.boolean().default(false) }).strict(),
+    (await readBody(event)) || {},
+  )
+  const scopes = [
+    ...readScopes,
+    ...(input.write || input.send ? ['mail.write'] : []),
+    ...(input.send ? ['mail.send'] : []),
+  ]
   const token = randomToken()
   authDb()
     .transaction(() => {
       authDb().prepare('DELETE FROM api_tokens WHERE account_id=?').run(account.id)
-      authDb().prepare('INSERT INTO api_tokens VALUES(?,?,?)').run(digest(token), account.id, Date.now())
+      authDb()
+        .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at,scopes) VALUES(?,?,?,?)')
+        .run(digest(token), account.id, Date.now(), scopes.join(' '))
     })
     .immediate()
-  return { token }
+  return { token, scopes }
 })
