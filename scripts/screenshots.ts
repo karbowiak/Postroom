@@ -190,6 +190,18 @@ function seed() {
   event(work, 'b', '03', 'Lunch with Grace', ['1100', '1200'])
   event(personal, 'c', '08', 'Climbing', ['1600', '1800'], 'Boulders')
   event(work, 'd', '12', 'Quarterly planning')
+  // A multi-day event crossing a week boundary, drawn as a spanning bar.
+  putObject(work, 'e/conference', [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:conference',
+    `DTSTART;VALUE=DATE:${month}17`,
+    `DTEND;VALUE=DATE:${month}21`,
+    'SUMMARY:Nordic.js conference',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ])
   event(personal, 'e', '15', 'Dinner at Ada’s', ['1730', '2100'], 'Nørrebro')
   event(work, 'f', '21', 'Launch', ['0800', '0900'])
   event(personal, 'g', '27', 'Train to Stockholm', ['0612', '1130'])
@@ -285,6 +297,57 @@ const shots: Shot[] = [
       await page.waitForTimeout(500)
       await page.getByText('Move to', { exact: true }).hover()
       await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'calendar-peek',
+    run: async page => {
+      await open(page, '/calendar')
+      await page.locator('.cal-chip').first().click()
+      await page.waitForTimeout(900)
+    },
+  },
+  {
+    page: 'calendar-dialog',
+    run: async page => {
+      await open(page, '/calendar')
+      await page.locator('.cal-chip').first().click()
+      await page.waitForTimeout(400)
+      await page.getByRole('button', { name: 'Open event' }).click()
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    page: 'calendar-new',
+    run: async page => {
+      await open(page, '/calendar')
+      await page.getByRole('button', { name: 'New event', exact: true }).click()
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    page: 'calendar-context',
+    run: async page => {
+      await open(page, '/calendar')
+      await page.locator('.cal-chip').first().click({ button: 'right' })
+      await page.waitForTimeout(700)
+    },
+  },
+  {
+    page: 'calendar-week',
+    run: async page => {
+      await open(page, '/calendar')
+      await page.getByRole('button', { name: 'Week', exact: true }).click()
+      await page.waitForTimeout(900)
+    },
+  },
+  {
+    page: 'calendar-day',
+    run: async page => {
+      await open(page, '/calendar')
+      await page.locator('.cal-day-number').nth(5).click()
+      await page.getByRole('button', { name: 'Day', exact: true }).click()
+      await page.waitForTimeout(900)
     },
   },
   {

@@ -11,6 +11,9 @@ export type CalendarEvent = {
   allDay: boolean
   floating: boolean
   timezone: string
+  /** Present once the server supports editing: the owning calendar and whether this repeats. */
+  calendarId?: number
+  recurring?: boolean
 }
 
 const calendarZone = 'Europe/Copenhagen'
@@ -116,4 +119,29 @@ export function calendarHue(name: string) {
   let hash = 7
   for (const char of name.toLowerCase()) hash = (hash * 37 + char.charCodeAt(0)) % 360
   return hash
+}
+
+/**
+ * The UTC instant for a wall-clock date and time in Postroom's calendar zone (the inverse of
+ * eventMoment). Two passes settle the zone offset across daylight-saving changes.
+ */
+export function zonedToIso(day: string, clock: string) {
+  const target = Date.parse(`${day}T${clock}:00Z`)
+  let guess = target
+  for (let pass = 0; pass < 2; pass++) {
+    const shown = zonedParts(new Date(guess), calendarZone)
+    guess += target - Date.parse(`${shown.day}T${shown.clock}:00Z`)
+  }
+  return new Date(guess).toISOString()
+}
+
+/** ISO 8601 week number (Monday weeks; week 1 holds the year's first Thursday). */
+export function isoWeek(day: string) {
+  const date = new Date(`${day}T00:00:00Z`)
+  const thursday = new Date(date)
+  thursday.setUTCDate(date.getUTCDate() + 3 - ((date.getUTCDay() + 6) % 7))
+  const firstThursday = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4))
+  return (
+    1 + Math.round(((+thursday - +firstThursday) / 86400_000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7)
+  )
 }

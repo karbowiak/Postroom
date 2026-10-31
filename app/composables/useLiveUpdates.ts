@@ -5,9 +5,26 @@ const affected: Record<string, string[]> = {
   mail: ['tags', 'mail-bundles', 'mail-queue', 'mail-queue-item'],
   tags: ['tags', 'mail-bundles'],
   classification: ['tags', 'mail-bundles'],
-  dav: ['calendar-month', 'contacts-directory'],
-  settings: ['tags', 'mail-bundles', 'calendar-month', 'contacts-directory', 'appearance'],
-  resync: ['tags', 'mail-bundles', 'calendar-month', 'contacts-directory', 'mail-queue', 'mail-queue-item'],
+  dav: ['calendar-month', 'contacts-directory', 'calendar-list', 'calendar-upcoming'],
+  settings: [
+    'tags',
+    'mail-bundles',
+    'calendar-month',
+    'contacts-directory',
+    'appearance',
+    'calendar-list',
+    'calendar-upcoming',
+  ],
+  resync: [
+    'tags',
+    'mail-bundles',
+    'calendar-month',
+    'contacts-directory',
+    'mail-queue',
+    'mail-queue-item',
+    'calendar-list',
+    'calendar-upcoming',
+  ],
 }
 export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>) => void | Promise<void>) {
   const store = useWorkspaceStore()

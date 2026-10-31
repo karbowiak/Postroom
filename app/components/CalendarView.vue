@@ -12,12 +12,13 @@ import {
   shortDay,
   weekdayOf,
   eventDays,
-  eventDuration,
   calendarHue,
+  isoWeek,
 } from '~/utils/calendar'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
 
 type Placed = { event: CalendarEvent; clock: string; continues: boolean }
+type EventPage = { events: CalendarEvent[]; warnings?: string[]; nextOffset: number | null }
 
 const props = defineProps<{ detail?: CalendarEvent | null; search?: string }>()
 const route = useRoute()
@@ -25,6 +26,8 @@ const router = useRouter()
 const request = useRequestFetch()
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const accountId = session.value?.user?.accountId || ''
+const { calendars: calendarList, remove, save } = useCalendarEditing()
+const toast = useToast()
 const today = todayKey()
 const weekNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -50,11 +53,9 @@ const eventsQuery = useQuery({
     const warnings: string[] = []
     // The API caps a page at 200 occurrences; busy months need a few pages.
     for (let offset = 0, page = 0; page < 10; page++) {
-      const response = await request<{
-        events: CalendarEvent[]
-        warnings?: string[]
-        nextOffset: number | null
-      }>('/api/calendar', { query: { ...range.value, query: props.search || undefined, limit: 200, offset } })
+      const response = await request<EventPage>('/api/calendar', {
+        query: { ...range.value, query: props.search || undefined, limit: 200, offset },
+      })
       events.push(...response.events)
       warnings.push(...(response.warnings || []))
       if (response.nextOffset === null || response.nextOffset === undefined) break
@@ -66,11 +67,25 @@ const eventsQuery = useQuery({
   // Keep the previous month on screen while the next one loads; live refetches stay silent.
   placeholderData: previous => previous,
 })
+/** The next two weeks from today, independent of the month on screen. */
+const upcomingQuery = useQuery({
+  key: () => [accountId, 'calendar-upcoming', today],
+  query: () =>
+    request<EventPage>('/api/calendar', {
+      query: {
+        start: new Date().toISOString(),
+        end: new Date(Date.now() + 14 * 86400_000).toISOString(),
+        limit: 200,
+      },
+    }).then(response => response.events),
+  staleTime: 30_000,
+})
 
 const allEvents = computed(() => eventsQuery.data.value?.events || [])
 const visible = computed(() => allEvents.value.filter(event => !hidden.value.includes(event.calendar)))
 const calendars = computed(() => {
   const counts = new Map<string, number>()
+  for (const item of calendarList.value || []) counts.set(item.name, 0)
   for (const event of allEvents.value) {
     const inMonth = eventDays(event).some(day => day.startsWith(month.value))
     counts.set(event.calendar, (counts.get(event.calendar) || 0) + (inMonth ? 1 : 0))
@@ -98,6 +113,60 @@ const byDay = computed(() => {
   }
   return map
 })
+/** Multi-day events become bars spanning their days within each week, stacked in lanes. */
+type Bar = {
+  event: CalendarEvent
+  week: number
+  column: number
+  span: number
+  lane: number
+  startsBefore: boolean
+  endsAfter: boolean
+}
+const multiDay = computed(() => visible.value.filter(event => eventDays(event).length > 1))
+function weekBars(week: number): Bar[] {
+  const days = grid.value.slice(week * 7, week * 7 + 7)
+  const laneEnds: number[] = []
+  return multiDay.value
+    .map(event => {
+      const covered = eventDays(event)
+      const first = days.findIndex(day => covered.includes(day))
+      const last = days.findLastIndex(day => covered.includes(day))
+      return { event, covered, first, last }
+    })
+    .filter(item => item.first >= 0)
+    .sort((a, b) => a.first - b.first || b.last - b.first - (a.last - a.first))
+    .map(({ event, covered, first, last }) => {
+      let lane = laneEnds.findIndex(end => end < first)
+      if (lane < 0) lane = laneEnds.length
+      laneEnds[lane] = last
+      return {
+        event,
+        week,
+        column: first,
+        span: last - first + 1,
+        lane,
+        startsBefore: covered[0]! < days[first]!,
+        endsAfter: covered.at(-1)! > days[last]!,
+      }
+    })
+}
+const bars = computed(() => Array.from({ length: 6 }, (_, week) => weekBars(week)).flat())
+const lanesByWeek = computed(() =>
+  Array.from({ length: 6 }, (_, week) =>
+    bars.value.filter(bar => bar.week === week).reduce((most, bar) => Math.max(most, bar.lane + 1), 0),
+  ),
+)
+const busyDays = computed(() => new Set(byDay.value.keys()))
+const multiDayIds = computed(() => new Set(multiDay.value.map(event => event.id)))
+/** Single-day events shown as chips; multi-day ones are drawn as bars instead. */
+function chips(day: string) {
+  return (byDay.value.get(day) || []).filter(item => !multiDayIds.value.has(item.event.id))
+}
+function chipLimit(index: number) {
+  return Math.max(1, 3 - (lanesByWeek.value[Math.floor(index / 7)] || 0))
+}
+
 const monthTotal = computed(
   () =>
     new Set(
@@ -106,41 +175,72 @@ const monthTotal = computed(
         .flatMap(day => (byDay.value.get(day) || []).map(item => item.event.id)),
     ).size,
 )
-const entityId = computed(() => parseWorkspacePath(route.path)?.entityId)
-const active = computed(() => {
-  if (!entityId.value) return null
-  if (props.detail?.id === entityId.value) return props.detail
-  return visible.value.find(event => event.id === entityId.value) || props.detail || null
-})
 const selectedEvents = computed(() => byDay.value.get(selectedDay.value) || [])
+/** Upcoming events after the selected day's agenda, grouped by day. */
 const comingUp = computed(() => {
-  const seen = new Set<string>()
-  const list: Placed[] = []
-  for (
-    let day = today < grid.value[0]! ? grid.value[0]! : today;
-    day <= grid.value[41]!;
-    day = addDays(day, 1)
-  ) {
-    for (const item of byDay.value.get(day) || []) {
-      if (item.continues || seen.has(item.event.id)) continue
-      seen.add(item.event.id)
-      list.push(item)
-      if (list.length === 5) return list
-    }
+  const groups = new Map<string, Placed[]>()
+  for (const event of upcomingQuery.data.value || []) {
+    if (hidden.value.includes(event.calendar)) continue
+    const start = eventMoment(event.start)
+    if (start.day <= today) continue
+    if (!groups.has(start.day)) groups.set(start.day, [])
+    groups.get(start.day)!.push({ event, clock: start.clock, continues: false })
   }
-  return list
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
 })
 
+// ── Event popover and dialog ────────────────────────────────────────────
+const peek = ref<{ event: CalendarEvent; anchor: HTMLElement } | null>(null)
+const peekOpen = computed({
+  get: () => !!peek.value,
+  set: value => {
+    if (!value) peek.value = null
+  },
+})
+const dialogOpen = ref(false)
+const dialogEvent = ref<CalendarEvent | null>(null)
+const dialogDay = ref(today)
+const entityId = computed(() => parseWorkspacePath(route.path)?.entityId)
+function writable(event: CalendarEvent) {
+  return !!calendarList.value?.find(item => item.id === event.calendarId)?.writable
+}
+function peekAt(event: CalendarEvent, origin: MouseEvent) {
+  peek.value = { event, anchor: origin.currentTarget as HTMLElement }
+}
+function expand(event: CalendarEvent) {
+  peek.value = null
+  dialogEvent.value = event
+  dialogOpen.value = true
+}
+const dialogAllDay = ref(false)
+const dialogTime = ref<string | undefined>()
+function create(day = selectedDay.value, allDay = false, time?: string) {
+  peek.value = null
+  dialogEvent.value = null
+  dialogDay.value = day
+  dialogAllDay.value = allDay
+  dialogTime.value = time
+  dialogOpen.value = true
+}
+async function deleteFromPeek(occurrence: boolean) {
+  const event = peek.value?.event
+  if (event && (await remove(event, occurrence))) peek.value = null
+}
+// Deep links (search results) open the event in the dialog.
 watch(
   () => props.detail,
   event => {
-    if (!event) return
+    if (!event || event.id !== entityId.value) return
     const day = eventMoment(event.start).day
     selectedDay.value = day
     month.value = day.slice(0, 7)
+    expand(event)
   },
+  { immediate: true },
 )
-
+watch(dialogOpen, value => {
+  if (!value && entityId.value) void router.replace({ path: '/calendar', query: route.query })
+})
 // Links such as the spotlight's "Today" set ?start= while the calendar may already be open.
 watch(
   () => route.query.start,
@@ -150,10 +250,138 @@ watch(
     month.value = value.slice(0, 7)
   },
 )
+
+// ── Right-click menu on days and events ────────────────────────────────
+const contextTarget = ref<{ event?: CalendarEvent; day?: string } | null>(null)
+const knownEvents = computed(
+  () => new Map([...visible.value, ...(upcomingQuery.data.value || [])].map(event => [event.id, event])),
+)
+/** Remembers what was right-clicked; anywhere else keeps the browser's own menu. */
+function pickTarget(origin: MouseEvent) {
+  const element = (origin.target as HTMLElement).closest<HTMLElement>('[data-event-id],[data-day]')
+  const event = element?.dataset.eventId ? knownEvents.value.get(element.dataset.eventId) : undefined
+  if (!element || (element.dataset.eventId && !event)) {
+    origin.stopPropagation()
+    return
+  }
+  peek.value = null
+  contextTarget.value = event ? { event } : { day: element.dataset.day }
+}
+async function copy(text: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.add({ title: `${label} copied`, icon: 'i-lucide-check' })
+  } catch {
+    toast.add({ title: 'Could not copy to the clipboard', color: 'warning' })
+  }
+}
+function duplicate(event: CalendarEvent) {
+  const { calendarId, summary, location, description, allDay, start, end } = event
+  if (calendarId) {
+    void save({ calendarId, summary: `${summary} (copy)`, location, description, allDay, start, end })
+  }
+}
+function eventItems(event: CalendarEvent) {
+  const editable = writable(event)
+  return [
+    [
+      { label: 'Open', icon: 'i-lucide-panel-top-open', onSelect: () => expand(event) },
+      { label: 'Edit', icon: 'i-lucide-pencil', disabled: !editable, onSelect: () => expand(event) },
+      {
+        label: 'Duplicate',
+        icon: 'i-lucide-copy-plus',
+        // Floating times carry no zone, so a copy could not be written back faithfully.
+        disabled: !editable || event.floating,
+        onSelect: () => duplicate(event),
+      },
+    ],
+    [
+      { label: 'Copy title', icon: 'i-lucide-copy', onSelect: () => void copy(event.summary, 'Title') },
+      ...(event.location
+        ? [
+            {
+              label: 'Copy location',
+              icon: 'i-lucide-map-pin',
+              onSelect: () => void copy(event.location, 'Location'),
+            },
+          ]
+        : []),
+    ],
+    editable
+      ? event.recurring
+        ? [
+            {
+              label: 'Delete this occurrence',
+              icon: 'i-lucide-calendar-x',
+              color: 'error' as const,
+              onSelect: () => void remove(event, true),
+            },
+            {
+              label: 'Delete whole series',
+              icon: 'i-lucide-trash-2',
+              color: 'error' as const,
+              onSelect: () => void remove(event, false),
+            },
+          ]
+        : [
+            {
+              label: 'Delete event',
+              icon: 'i-lucide-trash-2',
+              color: 'error' as const,
+              onSelect: () => void remove(event),
+            },
+          ]
+      : [],
+  ]
+}
+function dayItems(day: string) {
+  return [
+    [{ label: dayLabel(day), type: 'label' as const }],
+    [
+      { label: 'New event', icon: 'i-lucide-calendar-plus', onSelect: () => create(day) },
+      { label: 'New all-day event', icon: 'i-lucide-sun', onSelect: () => create(day, true) },
+    ],
+    [
+      { label: 'Show agenda', icon: 'i-lucide-list', onSelect: () => selectDay(day) },
+      ...(day === today
+        ? []
+        : [{ label: 'Go to today', icon: 'i-lucide-calendar-check', onSelect: goToday }]),
+    ],
+  ]
+}
+const contextItems = computed(() => {
+  const target = contextTarget.value
+  if (target?.event) return eventItems(target.event)
+  return target?.day ? dayItems(target.day) : []
+})
+
 function hue(name: string) {
   return { '--cal-h': calendarHue(name) }
 }
+// ── Day, week and month views ───────────────────────────────────────────
+type CalendarMode = 'day' | 'week' | 'month'
+const modes: { value: CalendarMode; label: string }[] = [
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+]
+const mode = ref<CalendarMode>('month')
+/** Monday to Sunday around the selected day; the month query always covers it. */
+const weekDays = computed(() => {
+  const offset = (new Date(`${selectedDay.value}T00:00:00Z`).getUTCDay() + 6) % 7
+  return Array.from({ length: 7 }, (_, index) => addDays(selectedDay.value, index - offset))
+})
+const heading = computed(() => {
+  if (mode.value === 'month') return monthLabel(month.value)
+  if (mode.value === 'day') return dayLabel(selectedDay.value)
+  const [first, last] = [weekDays.value[0]!, weekDays.value[6]!]
+  return `${shortDay(first)} – ${shortDay(last)} ${last.slice(0, 4)}`
+})
 function shift(count: number) {
+  if (mode.value !== 'month') {
+    selectDay(addDays(selectedDay.value, count * (mode.value === 'week' ? 7 : 1)))
+    return
+  }
   month.value = addMonths(month.value, count)
   if (!selectedDay.value.startsWith(month.value)) selectedDay.value = `${month.value}-01`
 }
@@ -164,10 +392,6 @@ function goToday() {
 function selectDay(day: string) {
   selectedDay.value = day
   if (!day.startsWith(month.value)) month.value = day.slice(0, 7)
-  if (entityId.value) void router.push('/calendar')
-}
-function open(event: CalendarEvent) {
-  void router.push(`/calendar/${encodeURIComponent(event.id)}`)
 }
 function toggleCalendar(name: string) {
   hidden.value = hidden.value.includes(name)
@@ -188,9 +412,6 @@ function timeRange(event: CalendarEvent) {
     ? `${start.clock} – ${end.clock}`
     : `${shortDay(start.day)} ${start.clock} – ${shortDay(end.day)} ${end.clock}`
 }
-function mapLink(location: string) {
-  return `https://www.openstreetmap.org/search?query=${encodeURIComponent(location)}`
-}
 function onKey(event: KeyboardEvent) {
   if ((event.target as HTMLElement)?.closest('input,textarea,[role=dialog]') || !event.altKey) return
   if (event.key === 'ArrowLeft') shift(-1)
@@ -201,7 +422,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <div class="pane-view">
+  <div class="pane-view" @contextmenu.capture="pickTarget">
     <aside class="side-nav" aria-label="Calendars">
       <div class="side-nav-heading">
         <h2>Calendars</h2>
@@ -221,239 +442,335 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <span class="side-nav-count">{{ calendar.count }}</span>
       </button>
       <p v-if="!calendars.length && !eventsQuery.isPending.value" class="side-nav-section">
-        No events this month
+        No calendars yet
       </p>
-
-      <template v-if="comingUp.length">
-        <p class="side-nav-section">Coming up</p>
-        <button
-          v-for="item in comingUp"
-          :key="item.event.id"
-          class="side-nav-item cal-upcoming"
-          :style="hue(item.event.calendar)"
-          @click="open(item.event)"
-        >
-          <span class="cal-upcoming-date">{{ shortDay(eventMoment(item.event.start).day) }}</span>
-          <span class="cal-upcoming-copy">
-            <strong>{{ item.event.summary || 'Untitled event' }}</strong>
-            <span>{{ item.clock || 'All day' }}</span>
-          </span>
-        </button>
-      </template>
+      <CalendarMiniMonth
+        :month="month"
+        :selected="selectedDay"
+        :today="today"
+        :busy="busyDays"
+        @select="selectDay"
+      />
     </aside>
 
-    <div class="pane-layout cal-panes">
-      <section class="pane cal-month" aria-label="Month">
-        <header class="pane-header">
-          <div class="pane-title">
-            <h1>{{ monthLabel(month) }}</h1>
-            <div class="cal-nav">
-              <UIcon
-                v-if="eventsQuery.isPlaceholderData.value"
-                name="i-lucide-loader-circle"
-                class="animate-spin muted"
-              />
-              <UButton
-                icon="i-lucide-chevron-left"
-                variant="ghost"
-                color="neutral"
-                size="sm"
-                aria-label="Previous month"
-                title="Previous month (Alt+←)"
-                @click="shift(-1)"
-              />
-              <UButton
-                variant="soft"
-                size="xs"
-                :disabled="month === today.slice(0, 7) && selectedDay === today"
-                @click="goToday"
-              >
-                Today
-              </UButton>
-              <UButton
-                icon="i-lucide-chevron-right"
-                variant="ghost"
-                color="neutral"
-                size="sm"
-                aria-label="Next month"
-                title="Next month (Alt+→)"
-                @click="shift(1)"
-              />
-            </div>
-          </div>
-          <div class="pane-subline">
-            <span role="status">
-              {{ eventsQuery.isPending.value ? 'Loading…' : `${monthTotal} events this month` }}
-            </span>
-          </div>
-          <button
-            v-if="search"
-            class="search-filter-chip"
-            aria-label="Clear search filter"
-            @click="clearSearch"
-          >
-            <UIcon name="i-lucide-search" />
-            <span>{{ search }}</span>
-            <UIcon name="i-lucide-x" />
-          </button>
-          <UAlert
-            v-if="eventsQuery.error.value"
-            color="error"
-            variant="soft"
-            description="Could not load events for this month."
-          />
-          <UAlert
-            v-for="warning in eventsQuery.data.value?.warnings || []"
-            :key="warning"
-            color="warning"
-            variant="soft"
-            :description="warning"
-          />
-        </header>
-
-        <div class="cal-weekdays" aria-hidden="true">
-          <span v-for="name in weekNames" :key="name">{{ name }}</span>
-        </div>
-        <div :class="['cal-grid', { busy: eventsQuery.isPlaceholderData.value }]">
-          <div
-            v-for="day in grid"
-            :key="day"
-            :class="[
-              'cal-day',
-              {
-                outside: !day.startsWith(month),
-                today: day === today,
-                selected: day === selectedDay,
-                weekend: ['Saturday', 'Sunday'].includes(weekdayOf(day)),
-                past: day < today,
-              },
-            ]"
-            @click.self="selectDay(day)"
-          >
-            <button
-              class="cal-day-number"
-              :aria-label="`${dayLabel(day)}, ${byDay.get(day)?.length || 0} events`"
-              :aria-pressed="day === selectedDay"
-              @click="selectDay(day)"
-            >
-              {{ Number(day.slice(8, 10)) }}
-            </button>
-            <button
-              v-for="item in (byDay.get(day) || []).slice(0, 3)"
-              :key="item.event.id"
-              :class="['cal-chip', { 'all-day': !item.clock, active: active?.id === item.event.id }]"
-              :style="hue(item.event.calendar)"
-              :title="`${item.event.summary || 'Untitled event'} · ${timeRange(item.event)}`"
-              @click="open(item.event)"
-            >
-              <span v-if="item.clock" class="cal-chip-time">{{ item.clock }}</span>
-              <span class="cal-chip-title">{{ item.event.summary || 'Untitled event' }}</span>
-            </button>
-            <button v-if="(byDay.get(day)?.length || 0) > 3" class="cal-more" @click="selectDay(day)">
-              +{{ byDay.get(day)!.length - 3 }} more
-            </button>
-            <span class="cal-dots" aria-hidden="true">
-              <span
-                v-for="item in (byDay.get(day) || []).slice(0, 4)"
-                :key="item.event.id"
-                class="cal-dot"
-                :style="hue(item.event.calendar)"
-              />
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <section
-        v-if="active"
-        :key="active.id"
-        class="pane cal-detail"
-        :style="hue(active.calendar)"
-        aria-label="Event"
-      >
-        <div class="pane-toolbar">
-          <span class="cal-pill"><span class="cal-dot" />{{ active.calendar }}</span>
-          <span class="toolbar-spacer" />
-          <UButton
-            icon="i-lucide-x"
-            variant="ghost"
-            color="neutral"
-            size="sm"
-            aria-label="Close event"
-            @click="selectDay(eventMoment(active.start).day)"
-          />
-        </div>
-        <article class="pane-scroll">
-          <div class="cal-event-band" />
-          <div class="cal-event-body">
-            <h2>{{ active.summary || 'Untitled event' }}</h2>
-            <dl class="cal-facts">
-              <dt><UIcon name="i-lucide-calendar-days" /></dt>
-              <dd>
-                <strong>{{ dayLabel(eventMoment(active.start).day) }}</strong>
-                <span>
-                  {{ timeRange(active) }}
-                  <template v-if="eventDuration(active) && !active.allDay">
-                    · {{ eventDuration(active) }}</template
+    <UContextMenu :items="contextItems">
+      <div class="pane-layout cal-panes">
+        <section class="pane cal-month" aria-label="Month">
+          <header class="pane-header">
+            <div class="pane-title">
+              <h1>{{ heading }}</h1>
+              <div class="cal-nav">
+                <div class="segmented cal-modes" role="group" aria-label="Calendar view">
+                  <button
+                    v-for="item in modes"
+                    :key="item.value"
+                    :class="{ active: mode === item.value }"
+                    :aria-pressed="mode === item.value"
+                    @click="mode = item.value"
                   >
-                </span>
-              </dd>
-              <template v-if="active.location">
-                <dt><UIcon name="i-lucide-map-pin" /></dt>
-                <dd>
-                  <strong>{{ active.location }}</strong>
-                  <a :href="mapLink(active.location)" target="_blank" rel="noopener noreferrer">
-                    Open in map <UIcon name="i-lucide-arrow-up-right" />
-                  </a>
-                </dd>
-              </template>
-              <template v-if="!active.allDay">
-                <dt><UIcon name="i-lucide-globe" /></dt>
-                <dd>
-                  <span>{{ active.floating ? 'Floating time' : active.timezone }}</span>
-                </dd>
-              </template>
-            </dl>
-            <p v-if="active.description" class="cal-event-description">{{ active.description }}</p>
-          </div>
-        </article>
-      </section>
-
-      <section v-else class="pane cal-detail" aria-label="Day agenda">
-        <header class="pane-header cal-agenda-head">
-          <span class="cal-agenda-date">{{ Number(selectedDay.slice(8, 10)) }}</span>
-          <div>
-            <h2>{{ weekdayOf(selectedDay) }}</h2>
-            <span>{{
-              selectedDay === today ? 'Today' : dayLabel(selectedDay).split(' ').slice(1).join(' ')
-            }}</span>
-          </div>
-        </header>
-        <ol v-if="selectedEvents.length" class="pane-scroll cal-agenda">
-          <li v-for="item in selectedEvents" :key="item.event.id">
-            <button
-              class="list-row cal-agenda-item"
-              :style="hue(item.event.calendar)"
-              @click="open(item.event)"
-            >
-              <span class="cal-agenda-time">{{ item.clock || (item.continues ? 'Cont.' : 'All day') }}</span>
-              <span class="cal-agenda-copy">
-                <strong>{{ item.event.summary || 'Untitled event' }}</strong>
-                <span v-if="item.event.location"
-                  ><UIcon name="i-lucide-map-pin" />{{ item.event.location }}</span
+                    {{ item.label }}
+                  </button>
+                </div>
+                <UIcon
+                  v-if="eventsQuery.isPlaceholderData.value"
+                  name="i-lucide-loader-circle"
+                  class="animate-spin muted"
+                />
+                <UButton icon="i-lucide-plus" size="sm" @click="create()">New event</UButton>
+                <UButton
+                  icon="i-lucide-chevron-left"
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  aria-label="Previous month"
+                  title="Previous month (Alt+←)"
+                  @click="shift(-1)"
+                />
+                <UButton
+                  variant="soft"
+                  size="xs"
+                  :disabled="month === today.slice(0, 7) && selectedDay === today"
+                  @click="goToday"
                 >
-                <span v-else>{{ item.event.calendar }}</span>
+                  Today
+                </UButton>
+                <UButton
+                  icon="i-lucide-chevron-right"
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  aria-label="Next month"
+                  title="Next month (Alt+→)"
+                  @click="shift(1)"
+                />
+              </div>
+            </div>
+            <div class="pane-subline">
+              <span role="status">
+                {{
+                  eventsQuery.isPending.value
+                    ? 'Loading…'
+                    : mode === 'month'
+                      ? `${monthTotal} events this month`
+                      : `Week ${isoWeek(selectedDay)}`
+                }}
               </span>
+              <span class="muted">{{
+                mode === 'month'
+                  ? 'Double-click a day to add an event'
+                  : 'Double-click a time to add an event'
+              }}</span>
+            </div>
+            <button
+              v-if="search"
+              class="search-filter-chip"
+              aria-label="Clear search filter"
+              @click="clearSearch"
+            >
+              <UIcon name="i-lucide-search" />
+              <span>{{ search }}</span>
+              <UIcon name="i-lucide-x" />
             </button>
-          </li>
-        </ol>
-        <div v-else class="pane-empty">
-          <UIcon name="i-lucide-coffee" />
-          <h2>{{ eventsQuery.isPending.value ? 'Loading…' : 'Nothing scheduled' }}</h2>
-          <p>Pick another day in the month to see its agenda.</p>
+            <UAlert
+              v-if="eventsQuery.error.value"
+              color="error"
+              variant="soft"
+              description="Could not load events for this month."
+            />
+            <UAlert
+              v-for="warning in eventsQuery.data.value?.warnings || []"
+              :key="warning"
+              color="warning"
+              variant="soft"
+              :description="warning"
+            />
+          </header>
+
+          <CalendarTimeGrid
+            v-if="mode !== 'month'"
+            class="cal-time-grid"
+            :days="mode === 'week' ? weekDays : [selectedDay]"
+            :events="visible"
+            :today="today"
+            :active-id="peek?.event.id"
+            @peek="peekAt"
+            @open="expand"
+            @create="(day, time) => create(day, !time, time)"
+          />
+          <template v-else>
+            <div class="cal-weekdays" aria-hidden="true">
+              <span v-for="name in weekNames" :key="name">{{ name }}</span>
+            </div>
+            <div :class="['cal-grid', { busy: eventsQuery.isPlaceholderData.value }]">
+              <div
+                v-for="(day, index) in grid"
+                :key="day"
+                :class="[
+                  'cal-day',
+                  {
+                    outside: !day.startsWith(month),
+                    today: day === today,
+                    selected: day === selectedDay,
+                    weekend: ['Saturday', 'Sunday'].includes(weekdayOf(day)),
+                    past: day < today,
+                    'last-column': index % 7 === 6,
+                    'last-row': index >= 35,
+                  },
+                ]"
+                :style="{ gridRow: Math.floor(index / 7) + 1, gridColumn: (index % 7) + 1 }"
+                :data-day="day"
+                @click.self="selectDay(day)"
+                @dblclick.self="create(day)"
+              >
+                <div class="cal-day-head" @click.self="selectDay(day)" @dblclick.self="create(day)">
+                  <span v-if="index % 7 === 0" class="cal-week-number" :title="`Week ${isoWeek(day)}`">{{
+                    isoWeek(day)
+                  }}</span>
+                  <button
+                    class="cal-day-number"
+                    :aria-label="`${dayLabel(day)}, ${byDay.get(day)?.length || 0} events`"
+                    :aria-pressed="day === selectedDay"
+                    @click="selectDay(day)"
+                    @dblclick="create(day)"
+                  >
+                    {{ Number(day.slice(8, 10)) }}
+                  </button>
+                </div>
+                <span
+                  v-if="lanesByWeek[Math.floor(index / 7)]"
+                  class="cal-bar-space"
+                  :style="{ height: `${lanesByWeek[Math.floor(index / 7)]! * 21}px` }"
+                  aria-hidden="true"
+                />
+                <button
+                  v-for="item in chips(day).slice(0, chipLimit(index))"
+                  :key="item.event.id"
+                  :class="[
+                    'cal-chip',
+                    {
+                      'all-day': !item.clock,
+                      active:
+                        peek?.event.id === item.event.id || (dialogOpen && dialogEvent?.id === item.event.id),
+                    },
+                  ]"
+                  :style="hue(item.event.calendar)"
+                  :title="`${item.event.summary || 'Untitled event'} · ${timeRange(item.event)}`"
+                  :data-event-id="item.event.id"
+                  @click="peekAt(item.event, $event)"
+                  @dblclick.stop="expand(item.event)"
+                >
+                  <span class="cal-chip-title">{{ item.event.summary || 'Untitled event' }}</span>
+                  <span v-if="item.clock" class="cal-chip-time">{{ item.clock }}</span>
+                </button>
+                <button v-if="chips(day).length > chipLimit(index)" class="cal-more" @click="selectDay(day)">
+                  +{{ chips(day).length - chipLimit(index) }} more
+                </button>
+                <span class="cal-dots" aria-hidden="true">
+                  <span
+                    v-for="item in (byDay.get(day) || []).slice(0, 4)"
+                    :key="item.event.id"
+                    class="cal-dot"
+                    :style="hue(item.event.calendar)"
+                  />
+                </span>
+              </div>
+              <button
+                v-for="bar in bars"
+                :key="`${bar.event.id}-${bar.week}`"
+                :class="[
+                  'cal-bar',
+                  {
+                    'starts-before': bar.startsBefore,
+                    'ends-after': bar.endsAfter,
+                    active: peek?.event.id === bar.event.id,
+                  },
+                ]"
+                :style="{
+                  ...hue(bar.event.calendar),
+                  gridRow: bar.week + 1,
+                  gridColumn: `${bar.column + 1} / span ${bar.span}`,
+                  marginTop: `${32 + bar.lane * 21}px`,
+                }"
+                :title="`${bar.event.summary || 'Untitled event'} · ${timeRange(bar.event)}`"
+                :data-event-id="bar.event.id"
+                @click="peekAt(bar.event, $event)"
+                @dblclick.stop="expand(bar.event)"
+              >
+                <span class="cal-chip-title">{{ bar.event.summary || 'Untitled event' }}</span>
+                <span v-if="!bar.event.allDay && !bar.startsBefore" class="cal-chip-time">{{
+                  eventMoment(bar.event.start).clock
+                }}</span>
+              </button>
+            </div>
+          </template>
+        </section>
+
+        <div class="cal-side-stack">
+          <section class="pane cal-detail" aria-label="Day agenda">
+            <header class="pane-header cal-agenda-head">
+              <span class="cal-agenda-date">{{ Number(selectedDay.slice(8, 10)) }}</span>
+              <div>
+                <h2>{{ selectedDay === today ? 'Today' : weekdayOf(selectedDay) }}</h2>
+                <span>{{ dayLabel(selectedDay) }}</span>
+              </div>
+              <UButton
+                icon="i-lucide-plus"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                class="cal-agenda-add"
+                :aria-label="`New event on ${dayLabel(selectedDay)}`"
+                @click="create(selectedDay)"
+              />
+            </header>
+            <ol v-if="selectedEvents.length" class="pane-scroll cal-agenda">
+              <li v-for="item in selectedEvents" :key="item.event.id">
+                <button
+                  class="list-row cal-agenda-item"
+                  :style="hue(item.event.calendar)"
+                  :data-event-id="item.event.id"
+                  @click="peekAt(item.event, $event)"
+                >
+                  <span class="cal-agenda-time">{{
+                    item.clock || (item.continues ? 'Cont.' : 'All day')
+                  }}</span>
+                  <span class="cal-agenda-copy">
+                    <strong>{{ item.event.summary || 'Untitled event' }}</strong>
+                    <span v-if="item.event.location"
+                      ><UIcon name="i-lucide-map-pin" />{{ item.event.location }}</span
+                    >
+                    <span v-else>{{ item.event.calendar }}</span>
+                  </span>
+                </button>
+              </li>
+            </ol>
+            <div v-else class="pane-empty cal-agenda-empty">
+              <UIcon name="i-lucide-coffee" />
+              <h2>{{ eventsQuery.isPending.value ? 'Loading…' : 'Nothing scheduled' }}</h2>
+            </div>
+          </section>
+
+          <section class="pane cal-detail" aria-label="Coming up">
+            <header class="pane-header cal-upcoming-head">
+              <h2><UIcon name="i-lucide-calendar-clock" />Coming up</h2>
+              <span class="muted">Next 14 days</span>
+            </header>
+            <div v-if="comingUp.length" class="pane-scroll cal-upcoming-list">
+              <section v-for="[day, items] in comingUp" :key="day" class="cal-upcoming-day">
+                <h3>
+                  <span>{{ weekdayOf(day).slice(0, 3) }}</span
+                  >{{ shortDay(day) }}
+                </h3>
+                <button
+                  v-for="item in items"
+                  :key="item.event.id"
+                  class="list-row cal-agenda-item"
+                  :style="hue(item.event.calendar)"
+                  :data-event-id="item.event.id"
+                  @click="peekAt(item.event, $event)"
+                >
+                  <span class="cal-agenda-time">{{ item.clock || 'All day' }}</span>
+                  <span class="cal-agenda-copy">
+                    <strong>{{ item.event.summary || 'Untitled event' }}</strong>
+                    <span>{{ item.event.location || item.event.calendar }}</span>
+                  </span>
+                </button>
+              </section>
+            </div>
+            <div v-else class="pane-empty cal-agenda-empty">
+              <UIcon name="i-lucide-sun" />
+              <h2>{{ upcomingQuery.isPending.value ? 'Loading…' : 'A quiet two weeks' }}</h2>
+            </div>
+          </section>
         </div>
-      </section>
-    </div>
+      </div>
+    </UContextMenu>
+
+    <UPopover
+      v-model:open="peekOpen"
+      :reference="peek?.anchor"
+      :content="{ side: 'right', align: 'start', sideOffset: 10, collisionPadding: 12 }"
+      :ui="{ content: 'cal-peek' }"
+    >
+      <template #content>
+        <CalendarEventCard
+          v-if="peek"
+          :event="peek.event"
+          :range="timeRange(peek.event)"
+          :editable="writable(peek.event)"
+          @expand="expand(peek.event)"
+          @close="peek = null"
+          @delete="deleteFromPeek"
+        />
+      </template>
+    </UPopover>
+    <CalendarEventDialog
+      v-model:open="dialogOpen"
+      :event="dialogEvent"
+      :day="dialogDay"
+      :all-day="dialogAllDay"
+      :time="dialogTime"
+    />
   </div>
 </template>
 
@@ -481,40 +798,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .cal-toggle.off .cal-swatch {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px oklch(68% 0.15 var(--cal-h));
-}
-
-.cal-upcoming {
-  align-items: flex-start;
-}
-
-.cal-upcoming-date {
-  flex: 0 0 44px;
-  padding-top: 1px;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.cal-upcoming-copy {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-  padding-left: 9px;
-  border-left: 2px solid oklch(68% 0.15 var(--cal-h));
-}
-
-.cal-upcoming-copy strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.cal-upcoming-copy span {
-  font-size: 11px;
-  color: var(--muted);
 }
 
 /* Month grid */
@@ -567,11 +850,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   transition: background 0.12s;
 }
 
-.cal-day:nth-child(7n) {
+.cal-day.last-column {
   border-right: 0;
 }
 
-.cal-day:nth-last-child(-n + 7) {
+.cal-day.last-row {
   border-bottom: 0;
 }
 
@@ -597,10 +880,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 
 .cal-day-number {
-  align-self: flex-start;
+  align-self: auto;
   min-width: 26px;
   height: 26px;
   padding: 0 6px;
+  margin-left: auto;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -629,15 +913,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   display: flex;
   gap: 5px;
   align-items: center;
+  justify-content: space-between;
   width: 100%;
   min-width: 0;
-  padding: 2px 6px;
+  padding: 2px 6px 2px 8px;
   font-size: 11px;
   line-height: 1.45;
   color: var(--ui-text-highlighted);
   text-align: left;
   cursor: pointer;
   border-radius: 5px;
+  box-shadow: inset 3px 0 0 oklch(68% 0.15 var(--cal-h));
   transition: background 0.12s;
 }
 
@@ -649,7 +935,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   flex-shrink: 0;
   width: 6px;
   height: 6px;
-  content: '';
+  content: none;
   background: oklch(68% 0.15 var(--cal-h));
   border-radius: 50%;
 }
@@ -670,6 +956,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 .cal-chip-time {
   flex-shrink: 0;
+  margin-left: auto;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -797,95 +1085,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 
 /* Event */
-.cal-pill {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  padding: 3px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-}
-
-.cal-event-band {
-  height: 64px;
-  background:
-    radial-gradient(120% 140% at 0% 0%, oklch(72% 0.15 var(--cal-h) / 50%), transparent 60%),
-    radial-gradient(120% 140% at 100% 0%, oklch(66% 0.14 calc(var(--cal-h) + 50) / 35%), transparent 65%);
-}
-
-.cal-event-body {
-  padding: 0 20px 24px;
-  margin-top: -28px;
-}
-
-.cal-event-body h2 {
-  margin: 0 0 18px;
-  font-size: 20px;
-  font-weight: 650;
-  line-height: 1.3;
-  color: var(--ui-text-highlighted);
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-
-.cal-facts {
-  display: grid;
-  grid-template-columns: 32px 1fr;
-  gap: 14px 10px;
-}
-
-.cal-facts dt {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  color: oklch(70% 0.14 var(--cal-h));
-  background: oklch(68% 0.15 var(--cal-h) / 14%);
-  border-radius: 9px;
-}
-
-.cal-facts dd {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  justify-content: center;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.cal-facts dd strong {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-
-.cal-facts a {
-  display: inline-flex;
-  gap: 3px;
-  align-items: center;
-  width: fit-content;
-  color: var(--accent);
-}
-
-.cal-facts a:hover {
-  text-decoration: underline;
-}
-
-.cal-event-description {
-  padding-top: 18px;
-  margin-top: 20px;
-  font-family: var(--reading-font);
-  font-size: 13px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  border-top: 1px solid var(--line);
-}
 
 @media (width <= 1250px) {
   .cal-panes {
@@ -942,5 +1141,166 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     width: 5px;
     height: 5px;
   }
+}
+
+/* Right column: the selected day above the next two weeks. */
+.cal-side-stack {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--pane-gap);
+  min-width: 0;
+  min-height: 0;
+}
+
+.cal-agenda-add {
+  margin-left: auto;
+}
+
+.pane-empty.cal-agenda-empty {
+  height: auto;
+  padding: 28px 16px;
+}
+
+.cal-agenda-empty h2 {
+  font-size: 14px;
+}
+
+.cal-upcoming-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cal-upcoming-head h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ui-text-highlighted);
+}
+
+.cal-upcoming-head .iconify {
+  color: var(--accent);
+}
+
+.cal-upcoming-head .muted {
+  font-size: 12px;
+}
+
+.cal-upcoming-list {
+  padding: 2px 6px 10px;
+}
+
+.cal-upcoming-day h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: var(--card-solid);
+}
+
+.cal-upcoming-day h3 span {
+  margin-right: 6px;
+  color: var(--accent);
+}
+
+/* Day cells: week number on the left of each week, the date on the right (after Apple Calendar). */
+.cal-day-head {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+}
+
+.cal-week-number {
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+/* Chips: a coloured bar, the title, then the start time on the right. */
+
+.cal-peek {
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+}
+
+@media (width <= 900px) {
+  .cal-side-stack {
+    grid-template-rows: auto auto;
+  }
+}
+
+/* Multi-day bars sit in the month grid itself, spanning their days; cells keep room for them. */
+.cal-bar {
+  z-index: 1;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  align-self: start;
+  min-width: 0;
+  height: 19px;
+  padding: 0 8px;
+  margin-inline: 4px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  text-align: left;
+  cursor: pointer;
+  background: oklch(68% 0.15 var(--cal-h) / 24%);
+  border-radius: 5px;
+  box-shadow: inset 3px 0 0 oklch(68% 0.15 var(--cal-h));
+}
+
+.cal-bar:hover {
+  background: oklch(68% 0.15 var(--cal-h) / 34%);
+}
+
+.cal-bar.active {
+  box-shadow:
+    inset 3px 0 0 oklch(68% 0.15 var(--cal-h)),
+    inset 0 0 0 1px oklch(70% 0.15 var(--cal-h));
+}
+
+.cal-bar.starts-before {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  box-shadow: none;
+}
+
+.cal-bar.ends-after {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.cal-bar-space {
+  flex-shrink: 0;
+}
+
+@media (width <= 700px) {
+  .cal-bar,
+  .cal-bar-space {
+    display: none;
+  }
+}
+
+.cal-modes {
+  flex: 0 0 auto;
+}
+
+.cal-month > .cal-time-grid {
+  flex: 1;
+  min-height: 0;
 }
 </style>

@@ -129,6 +129,9 @@ export function clearDavCache() {
   parseCache.clear()
   davParseStats.parses = 0
 }
+export function invalidateDavObject(id: number) {
+  for (const key of parseCache.keys()) if (key.endsWith(`:${id}`)) parseCache.delete(key)
+}
 function cached<T>(kind: string, row: DavRow, parse: (data: string) => T): T {
   const key = `${accountContext().accountId ?? ''}:${kind}:${row.id}`
   const stamp = `${row.etag ?? ''}|${row.synced_at}`
@@ -249,6 +252,8 @@ export function calendarEvents(
           events.push({
             id: `${row.id}:${occurrenceStart.toString()}`,
             objectId: row.id,
+            calendarId: row.collection_id,
+            recurring: event.isRecurring(),
             uid: event.uid,
             calendar: row.collection,
             summary: instance.summary || '',

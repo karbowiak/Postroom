@@ -1,0 +1,136 @@
+import { createError } from 'h3'
+import { db, safeError, transaction } from './db'
+import { davClient, invalidateDavObject } from './dav'
+import { publishEvent } from './events'
+
+export type DavKind = 'calendar' | 'contacts'
+export type DavObjectRow = {
+  id: number
+  collection_id: number
+  collection_url: string
+  url: string
+  etag: string | null
+  data: string
+}
+
+const contentTypes: Record<DavKind, string> = {
+  calendar: 'text/calendar; charset=utf-8',
+  contacts: 'text/vcard; charset=utf-8',
+}
+export const CONFLICT_MESSAGE = 'This event changed on the server. Reload and try again.'
+
+/** Runs a DAV operation, passing HTTP errors through and turning anything else into a safe 502. */
+export async function guardDav<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (error && typeof error === 'object' && 'statusCode' in error) throw error
+    throw createError({ statusCode: 502, message: `Nextcloud request failed: ${safeError(error)}` })
+  }
+}
+
+export function davCollection(collectionId: number, kind: DavKind) {
+  const row = db()
+    .prepare('SELECT id,url FROM dav_collections WHERE id=? AND kind=?')
+    .get(collectionId, kind) as { id: number; url: string } | undefined
+  if (!row) throw createError({ statusCode: 404, message: 'Calendar not found' })
+  return row
+}
+
+export function davObject(objectId: number, kind: DavKind): DavObjectRow {
+  const row = db()
+    .prepare(
+      `SELECT o.id,o.collection_id,c.url AS collection_url,o.url,o.etag,o.data FROM dav_objects o
+       JOIN dav_collections c ON c.id=o.collection_id WHERE o.id=? AND c.kind=?`,
+    )
+    .get(objectId, kind) as DavObjectRow | undefined
+  if (!row) throw createError({ statusCode: 404, message: 'Object not found' })
+  return row
+}
+
+function assertOk(response: Response) {
+  if (response.ok) return
+  if (response.status === 412) throw createError({ statusCode: 409, message: CONFLICT_MESSAGE })
+  if (response.status === 404 || response.status === 410) {
+    throw createError({ statusCode: 409, message: 'This item no longer exists on the server. Reload.' })
+  }
+  if (response.status === 403) {
+    throw createError({ statusCode: 403, message: 'Nextcloud does not allow changes to this collection.' })
+  }
+  throw createError({ statusCode: 502, message: `Nextcloud rejected the change (HTTP ${response.status}).` })
+}
+
+async function currentEtag(kind: DavKind, collectionUrl: string, url: string): Promise<string | null> {
+  try {
+    const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
+    const [object] =
+      kind === 'calendar'
+        ? await client.fetchCalendarObjects({ calendar: { url: collectionUrl }, objectUrls: [url] })
+        : await client.fetchVCards({ addressBook: { url: collectionUrl }, objectUrls: [url] })
+    return object?.etag || null
+  } catch {
+    return null
+  }
+}
+
+function afterWrite(collectionId: number, url: string, data: string, etag: string | null) {
+  const now = new Date().toISOString()
+  const result = transaction(() => {
+    db()
+      .prepare(
+        `INSERT INTO dav_objects(collection_id,url,etag,data,search_text,synced_at) VALUES(?,?,?,?,?,?)
+         ON CONFLICT(url) DO UPDATE SET etag=excluded.etag,data=excluded.data,search_text=excluded.search_text,synced_at=excluded.synced_at`,
+      )
+      .run(collectionId, url, etag, data, data.toLowerCase(), now)
+    return db().prepare('SELECT id FROM dav_objects WHERE url=?').get(url) as { id: number }
+  })
+  invalidateDavObject(result.id)
+  publishEvent('sync', { source: 'nextcloud', state: 'success' })
+  return result.id
+}
+
+/** PUT a new object with If-None-Match: * and cache it locally. Returns the local object id. */
+export async function davCreate(kind: DavKind, collectionId: number, filename: string, data: string) {
+  const collection = davCollection(collectionId, kind)
+  const url = `${collection.url.replace(/\/+$/, '')}/${encodeURIComponent(filename).replaceAll('%40', '@')}`
+  return guardDav(async () => {
+    const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
+    const response = await client.createObject({
+      url,
+      data,
+      headers: { 'Content-Type': contentTypes[kind], 'If-None-Match': '*' },
+    })
+    assertOk(response)
+    const etag = response.headers.get('etag') || (await currentEtag(kind, collection.url, url))
+    return afterWrite(collection.id, url, data, etag)
+  })
+}
+
+/** PUT replacement data with If-Match: <cached etag> and refresh the local row. */
+export async function davUpdate(kind: DavKind, row: DavObjectRow, data: string) {
+  return guardDav(async () => {
+    const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
+    const response = await client.updateObject({
+      url: row.url,
+      data,
+      etag: row.etag || undefined,
+      headers: { 'Content-Type': contentTypes[kind] },
+    })
+    assertOk(response)
+    const etag = response.headers.get('etag') || (await currentEtag(kind, row.collection_url, row.url))
+    return afterWrite(row.collection_id, row.url, data, etag)
+  })
+}
+
+/** DELETE with If-Match and drop the local row. */
+export async function davDelete(kind: DavKind, row: DavObjectRow) {
+  return guardDav(async () => {
+    const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
+    const response = await client.deleteObject({ url: row.url, etag: row.etag || undefined })
+    // A 404 means it is already gone remotely; the local copy should go too.
+    if (response.status !== 404) assertOk(response)
+    db().prepare('DELETE FROM dav_objects WHERE id=?').run(row.id)
+    invalidateDavObject(row.id)
+    publishEvent('sync', { source: 'nextcloud', state: 'success' })
+  })
+}
