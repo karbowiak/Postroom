@@ -2,6 +2,7 @@
 const route = useRoute()
 const email = ref('')
 const password = ref('')
+const remember = ref(false)
 const pending = ref(false)
 const error = ref('')
 async function login() {
@@ -10,14 +11,15 @@ async function login() {
   try {
     await $fetch('/api/auth/login', {
       method: 'POST',
-      body: { email: email.value, password: password.value },
+      body: { email: email.value, password: password.value, remember: remember.value },
     })
     password.value = ''
     await refreshNuxtData('auth-session')
     const next = typeof route.query.next === 'string' ? route.query.next : '/'
     await navigateTo(next.startsWith('/') && !next.startsWith('//') ? next : '/')
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not sign in. Please try again.'
+  } catch (e: unknown) {
+    error.value =
+      (e as { data?: { message?: string } }).data?.message || 'Could not sign in. Please try again.'
   } finally {
     pending.value = false
   }
@@ -50,6 +52,7 @@ async function login() {
           class="w-full"
           required
       /></UFormField>
+      <UCheckbox v-model="remember" label="Remember this browser for 30 days" />
       <UAlert v-if="error" color="error" variant="soft" :description="error" />
       <UButton type="submit" size="xl" block :loading="pending"
         >Sign in <UIcon name="i-lucide-arrow-right"

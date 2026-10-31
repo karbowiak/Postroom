@@ -1,4 +1,5 @@
 import { allowedOrigin, sessionByToken } from './auth'
+import { sessionById } from './browser-sessions'
 import { withAccount } from './account-context'
 import { eventCursor, eventsSince } from './events'
 import { watchFolder, unwatchFolder } from './live-mail'
@@ -15,7 +16,7 @@ type Peer = {
 type Client = {
   peer: Peer
   accountId: string
-  token: string
+  sessionHash: string
   cursor: number
   heartbeat: number
   window: number
@@ -34,7 +35,7 @@ export function socketIdentity(request: Pick<Request, 'url' | 'headers'>) {
   if ([...clients.values()].filter(client => client.accountId === identity.account_id).length >= 10) {
     return { status: 429 as const }
   }
-  return { status: 200 as const, accountId: identity.account_id, token }
+  return { status: 200 as const, accountId: identity.account_id, sessionHash: identity.session_hash }
 }
 export function socketOpen(peer: Peer) {
   const identity = socketIdentity(peer.request)
@@ -46,7 +47,7 @@ export function socketOpen(peer: Peer) {
   clients.set(peer.id, {
     peer,
     accountId: identity.accountId!,
-    token: identity.token!,
+    sessionHash: identity.sessionHash!,
     cursor,
     heartbeat: Date.now(),
     window: Date.now(),
@@ -56,7 +57,7 @@ export function socketOpen(peer: Peer) {
 }
 export function socketMessage(peer: Peer, message: { text: () => string }) {
   const client = clients.get(peer.id)
-  if (!client || sessionByToken(client.token)?.account_id !== client.accountId) {
+  if (!client || sessionById(client.sessionHash)?.account_id !== client.accountId) {
     peer.close(4401, 'Session expired')
     return
   }
@@ -120,13 +121,13 @@ export function notificationDeviceActive(accountId: string, subscriptionId: stri
       client.subscriptionId === subscriptionId &&
       client.active &&
       Date.now() - (client.lastSeenAt || 0) < 45_000 &&
-      sessionByToken(client.token)?.account_id === accountId,
+      sessionById(client.sessionHash)?.account_id === accountId,
   )
 }
 export function startSocketHub() {
   timer = setInterval(() => {
     for (const client of clients.values()) {
-      if (sessionByToken(client.token)?.account_id !== client.accountId) {
+      if (sessionById(client.sessionHash)?.account_id !== client.accountId) {
         client.peer.close(4401, 'Session expired')
         socketClose(client.peer)
         continue

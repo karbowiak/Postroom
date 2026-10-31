@@ -17,6 +17,8 @@ bun run dev
 
 Open http://localhost:3010 and sign in with a real account on the configured IMAP server. Successful IMAP login creates or updates that user's Postroom account. Configure their Nextcloud username and app password under **Settings → Connections**. Sessions contain an account binding and expiry, never credentials.
 
+Logins normally expire after 12 hours. Select **Remember this browser for 30 days** on the login form for a persistent 30-day session. Remembered browser tokens rotate daily during use, with a short overlap for concurrent tabs; renewal never extends the original 30-day deadline. Cookies are HttpOnly, SameSite=Lax, and Secure with HTTPS. Sign-out revokes the session, its rotated tokens, live connections, and that browser's push subscription; other browsers remain signed in. Existing sessions retain their original expiry until you sign in again.
+
 `bun run dev` runs the Nuxt development server directly with Bun on port 3010 and hot reload. Keep that terminal session running. The optional detached launcher (`server:start`, `server:status`, `server:stop`) is still available when needed; it is not used for the current dev session.
 
 Nuxt UI 4.12 still imports the retired Vaul drawer. A Bun override resolves that import to `packages/reka-drawer`, a small adapter around Reka UI's maintained Drawer primitives. The retired Vaul implementation, VueUse 10 and vue-demi are not installed. Include `packages/` when copying the project before `bun install`; see the adapter README for supported mappings and removal criteria. Other Nuxt UI components are unchanged.

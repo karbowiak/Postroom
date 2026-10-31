@@ -12,7 +12,8 @@ import draftAttachments from './migrations/index/0007-draft-attachments'
 import draftSync from './migrations/index/0008-draft-sync'
 import push from './migrations/accounts/0003-web-push'
 import notifications from './migrations/index/0009-notifications'
-export const accountMigrations = [accounts, scopes, push] as const
+import browserSessions from './migrations/accounts/0004-browser-sessions'
+export const accountMigrations = [accounts, scopes, push, browserSessions] as const
 export const indexMigrations = [
   core,
   tags,

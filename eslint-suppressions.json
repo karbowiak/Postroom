@@ -108,11 +108,6 @@
       "count": 7
     }
   },
-  "app/pages/login.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "app/pages/oauth/consent.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1

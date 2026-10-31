@@ -1,43 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import { createError, getCookie, setCookie, getHeader, getRequestIP, type H3Event } from 'h3'
+import { createError, getHeader, getRequestIP, type H3Event } from 'h3'
 import { config, publicUrl } from './config'
-import { authDb, digest, type Account } from './accounts'
+import { authDb, digest } from './accounts'
+
+export { createSession, requireSession, session, sessionByToken } from './browser-sessions'
 
 export const randomToken = () => randomBytes(32).toString('base64url')
-export function sessionByToken(token: string) {
-  return authDb()
-    .prepare('SELECT account_id,email,expires_at FROM sessions WHERE token_hash=? AND expires_at>?')
-    .get(digest(token), Date.now()) as { account_id: string; email: string; expires_at: number } | undefined
-}
-export function session(event: H3Event) {
-  const token = getCookie(event, 'imapmcp_session')
-  const row = token ? sessionByToken(token) : undefined
-  if (!row) return null
-  event.context.accountId = row.account_id
-  return { accountId: row.account_id, email: row.email, expires_at: row.expires_at }
-}
-export function requireSession(event: H3Event) {
-  const user = session(event)
-  if (!user) throw createError({ statusCode: 401, message: 'Sign in to continue' })
-  return user
-}
-export function createSession(event: H3Event, account: Account) {
-  const previous = getCookie(event, 'imapmcp_session')
-  if (previous) authDb().prepare('DELETE FROM sessions WHERE token_hash=?').run(digest(previous))
-  const token = randomToken()
-  const maxAge = 12 * 3600
-  authDb()
-    .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-    .run(digest(token), account.id, account.email, Date.now() + maxAge * 1000)
-  event.context.accountId = account.id
-  setCookie(event, 'imapmcp_session', token, {
-    httpOnly: true,
-    secure: publicUrl.startsWith('https:'),
-    sameSite: 'lax',
-    path: '/',
-    maxAge,
-  })
-}
 export function allowedOrigin(origin: string | null | undefined) {
   const allowed = new Set([new URL(publicUrl).origin])
   if (new URL(publicUrl).hostname === 'localhost') {

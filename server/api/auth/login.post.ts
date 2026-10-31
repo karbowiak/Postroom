@@ -9,7 +9,11 @@ import { runAccountTask } from '../../lib/account-tasks'
 export default defineEventHandler(async event => {
   rateLimit(event, 'login', 10)
   const body = validateInput(
-    z.object({ email: z.email(), password: z.string().min(1).max(1024) }),
+    z.object({
+      email: z.email(),
+      password: z.string().min(1).max(1024),
+      remember: z.boolean().default(false),
+    }),
     await readBody(event),
   )
   let valid = false
@@ -26,7 +30,7 @@ export default defineEventHandler(async event => {
     user: body.email.toLowerCase(),
     password: body.password,
   })
-  createSession(event, account)
+  createSession(event, account, body.remember)
   startAccountLive(account.id)
   event.waitUntil(
     withAccount(account.id, () =>

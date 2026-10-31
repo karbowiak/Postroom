@@ -1,5 +1,6 @@
 import { useQueryCache } from '@pinia/colada'
 import { useNotifications } from './useNotifications'
+import { useSessionRenewal } from './useSessionRenewal'
 // Cached queries each live topic can make stale. Status follows every event; embedding progress touches nothing else.
 const affected: Record<string, string[]> = {
   mail: ['tags', 'mail-bundles', 'mail-queue', 'mail-queue-item'],
@@ -30,6 +31,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
   const store = useWorkspaceStore()
   const cache = useQueryCache()
   const notifications = useNotifications(accountId)
+  const authentication = useSessionRenewal(accountId)
   let socket: WebSocket | undefined
   let reconnect: ReturnType<typeof setTimeout> | undefined
   let heartbeat: ReturnType<typeof setInterval> | undefined
@@ -88,10 +90,20 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     // New events received during a refresh get one coalesced follow-up pass.
     if (topics.size && !topics.has('resync')) schedule()
   }
-  function connect() {
+  function scheduleReconnect() {
+    store.socketState = 'reconnecting'
+    reconnect = setTimeout(connect, Math.min(30_000, 750 * 2 ** Math.min(attempt++, 5)) + Math.random() * 400)
+  }
+  async function connect() {
     if (stopped || suspended) return
     const current = ++generation
     store.socketState = attempt ? 'reconnecting' : 'connecting'
+    const authenticated = await authentication.refresh()
+    if (current !== generation || stopped || suspended) return
+    if (!authenticated) {
+      scheduleReconnect()
+      return
+    }
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live`)
     const connection = socket
     socket.onopen = () => {
@@ -130,18 +142,14 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       schedule()
     }
     socket.onerror = () => connection.close()
-    socket.onclose = event => {
+    socket.onclose = async event => {
       if (stopped || suspended || current !== generation) return
       if (event.code === 4401) {
-        store.socketState = 'offline'
-        window.location.assign('/login')
+        await authentication.refresh(true)
+        if (!stopped && !suspended && current === generation) scheduleReconnect()
         return
       }
-      store.socketState = 'reconnecting'
-      reconnect = setTimeout(
-        connect,
-        Math.min(30_000, 750 * 2 ** Math.min(attempt++, 5)) + Math.random() * 400,
-      )
+      scheduleReconnect()
     }
   }
   function ensureConnection() {
@@ -164,6 +172,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       refresh = undefined
       return
     }
+    void authentication.refresh()
     ensureConnection()
     topics.add('resync')
     schedule(0)
@@ -201,6 +210,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     window.addEventListener('blur', presence)
     heartbeat = setInterval(() => {
       if (suspended) return
+      if (document.visibilityState === 'visible') void authentication.refresh()
       if (Date.now() - lastMessage > 50_000) ensureConnection()
       else if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ping' }))
     }, 20_000)

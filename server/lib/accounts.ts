@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+} from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createError } from 'h3'
@@ -43,6 +50,14 @@ function credentialKey() {
   key = readFileSync(path)
   if (key.length !== 32) throw new Error('The credential encryption key has an invalid length')
   return key
+}
+export function browserSessionToken(sessionHash: string, rotatedAt: number) {
+  // Domain separation keeps browser tokens distinct from encrypted credentials.
+  // Reconstructing the current token lets concurrent tabs recover a lost renewal
+  // response without ever storing a usable browser credential in SQLite.
+  return createHmac('sha256', credentialKey())
+    .update(`postroom:browser-token:v1:${sessionHash}:${rotatedAt}`)
+    .digest('base64url')
 }
 export function encryptCredentials(accountId: string, value: Credentials) {
   const iv = randomBytes(12)
