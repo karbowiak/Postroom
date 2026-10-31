@@ -215,4 +215,25 @@ const active = computed({
   max-width: 820px;
   padding: 22px 24px 40px;
 }
+
+@media (width <= 760px) {
+  .settings-header {
+    flex-wrap: wrap;
+    padding-block: 14px;
+  }
+
+  .settings-header > div {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .settings-mobile-select {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .settings-body {
+    padding: 12px 10px 28px;
+  }
+}
 </style>

@@ -36,7 +36,7 @@ const contactsQuery = useQuery({
     const contacts: Contact[] = []
     // The directory is local and small enough to hold in full, so filtering is instant.
     for (let offset = 0, page = 0; page < 50; page++) {
-      const response = await request<ContactPage>('/api/contacts', { query: { limit: 100, offset } })
+      const response = await request<ContactPage>('/api/contacts', { query: { limit: 500, offset } })
       contacts.push(...response.contacts)
       if (response.nextOffset === null || response.nextOffset === undefined) break
       offset = response.nextOffset

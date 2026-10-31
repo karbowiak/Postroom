@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { Parser } from 'htmlparser2'
 import { simpleParser } from 'mailparser'
 import { renderDocument, frameCsp } from '../server/lib/mail-render/document'
+import { schemeFor } from '../shared/schemes'
 import { externalURL, publicAddress } from '../server/lib/mail-render/external'
 import { safeImage } from '../server/lib/mail-render/media'
 import {
@@ -228,5 +229,35 @@ describe('MIME cache and per-user sender permission', () => {
         from: { value: [{ address: 'a@example.test' }, { address: 'b@example.test' }] },
       } as any),
     ).toBeNull()
+  })
+
+  it('colours the canvas from known scheme ids only, without changing the CSP', async () => {
+    const source = mail('<p style="color:#123456">Hello</p><a href="https://example.test/">x</a>')
+    const css = (document: string | null) => /<style>(html\{color-scheme[^<]*)<\/style>/.exec(document!)![1]!
+    const csp = (document: string | null) => /Content-Security-Policy" content="([^"]*)"/.exec(document!)![1]!
+
+    const defaults = await renderDocument(source, false)
+    expect(css(defaults.document)).toContain('--postroom-canvas:#fff;')
+    expect(css(defaults.document)).toContain('--postroom-canvas:#151c1d')
+
+    const mocha = schemeFor('catppuccin-mocha', 'dark')
+    const latte = schemeFor('catppuccin-latte', 'light')
+    const themed = await renderDocument(source, false, { dark: mocha.id, light: latte.id })
+    expect(css(themed.document)).toContain(`--postroom-canvas:${latte.surface};--postroom-ink:${latte.ink}`)
+    expect(css(themed.document)).toContain(`--postroom-canvas:${mocha.surface};--postroom-ink:${mocha.ink}`)
+    expect(themed.document).toContain('color:#123456')
+
+    const hostile = await renderDocument(source, false, {
+      dark: '</style><script>alert(1)</script>',
+      light: { surface: 'red' },
+    })
+    expect(css(hostile.document)).toBe(css(defaults.document))
+    expect(hostile.document).not.toContain('alert(1)')
+    // A scheme of the wrong mode falls back to its family's variant for that mode.
+    const swapped = await renderDocument(source, false, { dark: latte.id, light: mocha.id })
+    expect(css(swapped.document)).toBe(css(themed.document))
+
+    expect(csp(themed.document)).toBe(csp(defaults.document))
+    expect(csp(themed.document)).toBe(frameCsp(false).replace(/'/g, '&#39;'))
   })
 })

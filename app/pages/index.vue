@@ -69,6 +69,18 @@ const messageIndex = computed(
   () => result.value?.messages?.findIndex((row: any) => row.id === message.value?.id) ?? -1,
 )
 // Long plain-text bodies arrive in chunks; fetch the rest automatically, within a sensible bound.
+// HTML mail renders in a script-less sandboxed frame, so keys pressed inside it never reach
+// Postroom. When a click moves focus into that frame, take focus back so shortcuts keep working.
+const readerPane = useTemplateRef<HTMLElement>('readerPane')
+function reclaimFocus() {
+  setTimeout(() => {
+    if (document.activeElement?.classList.contains('mail-html-frame')) {
+      readerPane.value?.focus({ preventScroll: true })
+    }
+  })
+}
+onMounted(() => window.addEventListener('blur', reclaimFocus))
+onBeforeUnmount(() => window.removeEventListener('blur', reclaimFocus))
 const chunkLimit = 8
 let chunks = { id: 0, count: 0 }
 watch(
@@ -81,9 +93,35 @@ watch(
   },
 )
 function adjacentMessage(direction: number) {
-  const row = result.value?.messages?.[messageIndex.value + direction]
-  if (messageIndex.value >= 0 && row) void read(row.id)
+  const rows = result.value?.messages
+  if (messageIndex.value < 0) {
+    if (rows?.[0]) void read(rows[0].id)
+    return
+  }
+  const row = rows?.[messageIndex.value + direction]
+  if (row) void read(row.id)
 }
+
+const searchPanel = useTemplateRef<{ show: () => void }>('searchPanel')
+const helpOpen = ref(false)
+const inMail = () => view.value === 'mail'
+const go = (path: string) => () => void navigateTo(path)
+useHotkeys(
+  bindShortcuts({
+    'close-message': { handler: () => void closeMessage(), when: () => inMail() && !!message.value },
+    'next-message': { handler: () => adjacentMessage(1), when: inMail },
+    'next-message-arrow': { handler: () => adjacentMessage(1), when: inMail },
+    'previous-message': { handler: () => adjacentMessage(-1), when: inMail },
+    'previous-message-arrow': { handler: () => adjacentMessage(-1), when: inMail },
+    inbox: { handler: go(mailFolderPath('INBOX')) },
+    'all-mail': { handler: go(mailFolderPath('')) },
+    calendar: { handler: go(workspacePath('calendar')) },
+    contacts: { handler: go(workspacePath('contacts')) },
+    settings: { handler: go(workspacePath('settings')) },
+    search: { handler: () => searchPanel.value?.show() },
+    help: { handler: () => (helpOpen.value = true) },
+  }),
+)
 </script>
 
 <template>
@@ -102,7 +140,7 @@ function adjacentMessage(direction: number) {
           >
         </nav>
       </div>
-      <ArchiveSearch :view="view" @navigate="navigateSearch" />
+      <ArchiveSearch ref="searchPanel" :view="view" @navigate="navigateSearch" @help="helpOpen = true" />
       <nav class="secondary-nav" aria-label="Application">
         <NuxtLink
           v-for="item in secondaryNav"
@@ -122,6 +160,7 @@ function adjacentMessage(direction: number) {
         />
       </nav>
     </header>
+    <ShortcutHelp v-model:open="helpOpen" />
 
     <div v-if="view === 'mail'" class="page-toolbar">
       <UCheckbox
@@ -331,7 +370,7 @@ function adjacentMessage(direction: number) {
               />
             </div>
           </section>
-          <section class="pane mail-reader-pane" aria-label="Message reader">
+          <section ref="readerPane" class="pane mail-reader-pane" tabindex="-1" aria-label="Message reader">
             <div v-if="message" class="pane-toolbar">
               <UButton
                 class="reader-back"

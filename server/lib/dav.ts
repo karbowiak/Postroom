@@ -3,6 +3,7 @@ import ICAL from 'ical.js'
 import { randomUUID } from 'node:crypto'
 import { db, safeError, transaction, withLease } from './db'
 import { credentials } from './accounts'
+import { accountContext } from './account-context'
 import { publishEvent } from './events'
 
 export async function davClient(kind: 'caldav' | 'carddav', cloud = credentials().nextcloud) {
@@ -110,28 +111,74 @@ export async function syncDav() {
   })
 }
 
-type DavRow = { id: number; data: string; collection: string; collection_id: number }
+type DavRow = {
+  id: number
+  collection: string
+  collection_id: number
+  etag: string | null
+  synced_at: string
+}
+type DavData = { data: string }
+
+// Parsed objects are cached per account and object, and stay valid while the object's etag and synced_at
+// are unchanged (a sync rewrites both). The cache is bounded and rebuilt on demand.
+const CACHE_LIMIT = 20_000
+const parseCache = new Map<string, { stamp: string; value: unknown }>()
+export const davParseStats = { parses: 0 }
+export function clearDavCache() {
+  parseCache.clear()
+  davParseStats.parses = 0
+}
+function cached<T>(kind: string, row: DavRow, parse: (data: string) => T): T {
+  const key = `${accountContext().accountId ?? ''}:${kind}:${row.id}`
+  const stamp = `${row.etag ?? ''}|${row.synced_at}`
+  const hit = parseCache.get(key)
+  if (hit && hit.stamp === stamp) return hit.value as T
+  const object = db().prepare('SELECT data FROM dav_objects WHERE id=?').get(row.id) as DavData | undefined
+  if (!object) throw new Error('DAV object disappeared')
+  davParseStats.parses++
+  const value = parse(object.data)
+  if (parseCache.size >= CACHE_LIMIT) parseCache.clear()
+  parseCache.set(key, { stamp, value })
+  return value
+}
+
+type Contact = {
+  id: number
+  addressBook: string
+  name: string
+  emails: string[]
+  phones: string[]
+  organization: string
+  note: string
+  haystack: string
+}
+
 export function listContacts(query = '', limit = 50, offset = 0) {
   const rows = db()
     .prepare(
-      `SELECT o.*,c.name AS collection FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id WHERE c.kind='contacts' ORDER BY o.id`,
+      `SELECT o.id,o.etag,o.synced_at,o.collection_id,c.name AS collection FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id WHERE c.kind='contacts' ORDER BY o.id`,
     )
     .all() as DavRow[]
-  const result = []
+  const needle = query.toLowerCase()
+  const result: Omit<Contact, 'haystack'>[] = []
   const errors: number[] = []
   for (const row of rows) {
     try {
-      const card = new ICAL.Component(ICAL.parse(row.data))
-      const contact = {
-        id: row.id,
-        addressBook: row.collection,
-        name: String(card.getFirstPropertyValue('fn') || ''),
-        emails: card.getAllProperties('email').map(p => String(p.getFirstValue())),
-        phones: card.getAllProperties('tel').map(p => String(p.getFirstValue())),
-        organization: String(card.getFirstPropertyValue('org') || ''),
-        note: String(card.getFirstPropertyValue('note') || ''),
-      }
-      if (!query || JSON.stringify(contact).toLowerCase().includes(query.toLowerCase())) result.push(contact)
+      const { haystack, ...contact } = cached(`contact:${row.collection}`, row, data => {
+        const card = new ICAL.Component(ICAL.parse(data))
+        const parsed = {
+          id: row.id,
+          addressBook: row.collection,
+          name: String(card.getFirstPropertyValue('fn') || ''),
+          emails: card.getAllProperties('email').map(p => String(p.getFirstValue())),
+          phones: card.getAllProperties('tel').map(p => String(p.getFirstValue())),
+          organization: String(card.getFirstPropertyValue('org') || ''),
+          note: String(card.getFirstPropertyValue('note') || ''),
+        }
+        return { ...parsed, haystack: JSON.stringify(parsed).toLowerCase() }
+      })
+      if (!needle || haystack.includes(needle)) result.push(contact)
     } catch {
       errors.push(row.id)
     }
@@ -160,14 +207,14 @@ export function calendarEvents(
   }
   const rows = db()
     .prepare(
-      `SELECT o.*,c.name AS collection FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id WHERE c.kind='calendar' ${calendarId ? 'AND c.id=?' : ''} ${objectId ? 'AND o.id=?' : ''}`,
+      `SELECT o.id,o.etag,o.synced_at,o.collection_id,c.name AS collection FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id WHERE c.kind='calendar' ${calendarId ? 'AND c.id=?' : ''} ${objectId ? 'AND o.id=?' : ''}`,
     )
     .all(...(calendarId ? [calendarId] : []), ...(objectId ? [objectId] : [])) as DavRow[]
   const events: any[] = []
   const warnings: string[] = []
   for (const row of rows) {
     try {
-      const component = new ICAL.Component(ICAL.parse(row.data))
+      const component = new ICAL.Component(cached('ical', row, data => ICAL.parse(data) as unknown[]))
       for (const tz of component.getAllSubcomponents('vtimezone')) {
         ICAL.TimezoneService.register(new ICAL.Timezone(tz))
       }

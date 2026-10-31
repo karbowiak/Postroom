@@ -5,15 +5,44 @@ import { randomBytes } from 'node:crypto'
 import { externalURL } from './external'
 import { safeImage, safeFont } from './media'
 import { cidKey, type RenderMail } from './cache'
+import { schemeFor, type SchemeMode } from '../../../shared/schemes'
 
 export function frameCsp(allowExternal = false) {
   const remote = allowExternal ? ' https: http:' : ''
   return `default-src 'none'; script-src 'none'; script-src-attr 'none'; style-src 'unsafe-inline'${remote}; img-src data:${remote}; font-src data:${remote}; connect-src 'none'; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`
 }
 const blankImage = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map(at => {
+    const channel = parseInt(hex.slice(at, at + 2), 16) / 255
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+// Canvas matches the scheme's card colour. Links use the blue hue when readable on it,
+// else the accent, else plain ink. Every value comes from the static scheme table, never from input.
+function canvasColors(id: unknown, mode: SchemeMode) {
+  const scheme = schemeFor(id, mode)
+  if (scheme.family === 'postroom') {
+    return mode === 'dark'
+      ? { canvas: '#151c1d', ink: '#eff0f1', link: '#93bbff' }
+      : { canvas: '#fff', ink: '#202124', link: '#1565c0' }
+  }
+  const link = [scheme.palette.blue, scheme.accent].find(color => contrast(color, scheme.surface) >= 4.5)
+  return { canvas: scheme.surface, ink: scheme.ink, link: link || scheme.ink }
+}
+export type MailSchemes = { dark?: unknown; light?: unknown }
 // The iframe's color-scheme follows Postroom. Embedded media queries inherit
 // that scheme, so switching themes changes the canvas without reloading assets.
-const canvasStyles = `html{color-scheme:light dark;--postroom-canvas:#fff;--postroom-ink:#202124;background:var(--postroom-canvas)}body{margin:0;padding:16px;color:var(--postroom-ink);background:var(--postroom-canvas);font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:#1565c0;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){html{--postroom-canvas:#151c1d;--postroom-ink:#eff0f1}a{color:#93bbff}}`
+export function canvasStyles(schemes: MailSchemes = {}) {
+  const light = canvasColors(schemes.light, 'light')
+  const dark = canvasColors(schemes.dark, 'dark')
+  return `html{color-scheme:light dark;--postroom-canvas:${light.canvas};--postroom-ink:${light.ink};background:var(--postroom-canvas)}body{margin:0;padding:16px;color:var(--postroom-ink);background:var(--postroom-canvas);font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:${light.link};overflow-wrap:anywhere}@media(prefers-color-scheme:dark){html{--postroom-canvas:${dark.canvas};--postroom-ink:${dark.ink}}a{color:${dark.link}}}`
+}
 type ResourceKind = 'image' | 'font' | 'css'
 type Resource = { marker: string; url: string; kind: ResourceKind; external: boolean }
 const escape = (value: string) =>
@@ -21,7 +50,7 @@ const escape = (value: string) =>
     /[&<>"']/g,
     char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!,
   )
-export async function renderDocument(mail: RenderMail, allowExternal: boolean) {
+export async function renderDocument(mail: RenderMail, allowExternal: boolean, schemes: MailSchemes = {}) {
   if (!mail.html) return { document: null, externalCount: 0, failed: 0 }
   const prefix = randomBytes(16).toString('hex')
   const resources = new Map<string, Resource>()
@@ -337,6 +366,6 @@ export async function renderDocument(mail: RenderMail, allowExternal: boolean) {
   let content = `${styles.map(style => `<style>${style}</style>`).join('')}${html}`
   for (const [marker, value] of replacements) content = content.split(marker).join(value)
   const externalCount = [...resources.values()].filter(resource => resource.external).length + skipped
-  const document = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(frameCsp(allowExternal))}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${canvasStyles}</style></head><body>${content}</body></html>`
+  const document = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(frameCsp(allowExternal))}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${canvasStyles(schemes)}</style></head><body>${content}</body></html>`
   return { document, externalCount, failed: failed + skipped }
 }

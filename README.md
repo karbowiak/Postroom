@@ -118,6 +118,7 @@ bun run smoke    # Running server: real login, six SSR pages, all MCP tools,
                  # hybrid search, OAuth PKCE and access-token revocation; no mail text printed
 bun run profile  # Local-only view timings and Inbox SSR/filter checks; no IMAP connection
 bun scripts/verify-live.ts # Disposable tenants against the running HTTP/SSR/MCP/WS stack
+bun scripts/screenshots.ts [outDir] [--page=calendar] [--viewport=phone] # Screenshots of the running dev server using a disposable synthetic tenant
 bun scripts/verify-mail-render.ts # Synthetic mail consent, sender policy and tenant isolation over HTTP
 bun run ai:models    # Explicit download/setup of the comparison models and 4k-context aliases
 bun run benchmark:ai # Synthetic Danish/English decision-model comparison; writes .data/benchmarks/classification.json

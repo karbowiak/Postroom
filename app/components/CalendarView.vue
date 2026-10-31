@@ -906,6 +906,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 
 @media (width <= 700px) {
+  .cal-panes {
+    grid-template-rows: auto auto;
+  }
+
   .cal-weekdays span {
     padding: 6px 0;
     text-align: center;

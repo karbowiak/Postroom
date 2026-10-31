@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { renderMail, senderAllowed } from '../../../lib/mail-render/cache'
 import { renderDocument } from '../../../lib/mail-render/document'
+import { appearanceSettings } from '../../../lib/appearance'
 import { rateLimit } from '../../../lib/auth'
 import { currentAccount } from '../../../lib/accounts'
 import { safeError } from '../../../lib/db'
@@ -17,7 +18,12 @@ export default defineEventHandler(async event => {
     const mail = await renderMail(id)
     const alwaysAllowed = senderAllowed(mail.senderAddress)
     const allowed = alwaysAllowed || input.external === 'once'
-    const output = await renderDocument(mail, allowed)
+    // Colours come from the stored scheme ids, never from the request.
+    const appearance = appearanceSettings()
+    const output = await renderDocument(mail, allowed, {
+      dark: appearance.schemeDark,
+      light: appearance.schemeLight,
+    })
     return { ...output, senderAddress: mail.senderAddress, alwaysAllowed, externalAllowed: allowed }
   } catch (error) {
     if ((error as any)?.statusCode) throw error

@@ -807,7 +807,11 @@
   }
 
   .bundle-nav {
+    flex: 1 1 0;
     margin-left: 0;
+
+    /* Pills scroll sideways; the fade hints that there are more. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   }
 }
 
@@ -819,4 +823,9 @@
   .message-select .unread-dot {
     display: none;
   }
+}
+
+/* The reader takes focus back from the sandboxed mail frame; no ring for that. */
+.mail-reader-pane:focus {
+  outline: none;
 }

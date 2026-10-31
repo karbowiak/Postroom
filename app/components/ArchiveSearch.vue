@@ -21,7 +21,7 @@ type Match = {
 }
 
 const props = defineProps<{ view: string }>()
-const emit = defineEmits<{ navigate: [target: SearchTarget] }>()
+const emit = defineEmits<{ navigate: [target: SearchTarget]; help: [] }>()
 const open = ref(false)
 const query = ref('')
 const scope = ref<'all' | Kind>('all')
@@ -30,6 +30,9 @@ const mode = ref<Mode>('hybrid')
 const pending = ref(false)
 const error = ref('')
 const active = ref(-1)
+// Highlighted Quick actions tile while the query is empty.
+const tile = ref(0)
+const tileColumns = 4
 const matches = ref<Match[]>([])
 const totals = ref<Partial<Record<Kind, number>>>({})
 const warnings = ref<string[]>([])
@@ -100,6 +103,7 @@ onBeforeUnmount(() => {
 })
 watch(open, async value => {
   if (value) {
+    tile.value = 0
     await nextTick()
     input.value?.focus()
     input.value?.select()
@@ -287,6 +291,11 @@ function visit(path: string) {
   open.value = false
   void navigateTo(path)
 }
+function showHelp() {
+  open.value = false
+  emit('help')
+}
+defineExpose({ show: () => (open.value = true) })
 function go(target: SearchTarget) {
   open.value = false
   emit('navigate', target)
@@ -297,7 +306,19 @@ function choose(index: number) {
   remember()
   go(match.target)
 }
+function moveTile(delta: number) {
+  const last = quickActions.length - 1
+  tile.value = Math.min(last, Math.max(0, tile.value + delta))
+  document.getElementById(`quick-action-${tile.value}`)?.scrollIntoView({ block: 'nearest' })
+}
+function sideways(direction: number, event: KeyboardEvent) {
+  // With a query, left and right belong to the text caret.
+  if (query.value.trim()) return
+  event.preventDefault()
+  moveTile(direction)
+}
 function move(direction: number) {
+  if (!query.value.trim()) return moveTile(direction * tileColumns)
   if (!matches.value.length) return
   active.value = (active.value + direction + matches.value.length) % matches.value.length
   document.getElementById(`archive-result-${active.value}`)?.scrollIntoView({ block: 'nearest' })
@@ -307,6 +328,7 @@ function cycleScope(direction: number) {
   scope.value = scopes[(index + direction + scopes.length) % scopes.length]!.value
 }
 function enter() {
+  if (!query.value.trim()) return visit(quickActions[tile.value]!.to)
   if (active.value >= 0) choose(active.value)
   else void run()
 }
@@ -375,6 +397,8 @@ function highlight(text: string) {
           :aria-activedescendant="active >= 0 ? `archive-result-${active}` : undefined"
           @keydown.down.prevent="move(1)"
           @keydown.up.prevent="move(-1)"
+          @keydown.left="sideways(-1, $event)"
+          @keydown.right="sideways(1, $event)"
           @keydown.tab.exact.prevent="cycleScope(1)"
           @keydown.shift.tab.prevent="cycleScope(-1)"
         />
@@ -435,7 +459,15 @@ function highlight(text: string) {
           <section aria-labelledby="spotlight-actions">
             <h3 id="spotlight-actions" class="spotlight-heading">Quick actions</h3>
             <div class="spotlight-actions">
-              <button v-for="item in quickActions" :key="item.to" type="button" @click="visit(item.to)">
+              <button
+                v-for="(item, index) in quickActions"
+                :id="`quick-action-${index}`"
+                :key="item.to"
+                type="button"
+                :class="{ active: index === tile }"
+                @pointermove="tile = index"
+                @click="visit(item.to)"
+              >
                 <UIcon :name="item.icon" />
                 <span>{{ item.label }}</span>
               </button>
@@ -568,6 +600,7 @@ function highlight(text: string) {
           {{ props.view === 'mail' && searchesMail ? 'All mail folders' : 'Your whole archive' }}
           · {{ searchesMail ? modes.find(item => item.value === mode)!.label : 'Keyword' }}
         </span>
+        <button type="button" class="spotlight-help" @click="showHelp"><UKbd>?</UKbd> shortcuts</button>
       </div>
     </template>
   </UModal>
@@ -944,6 +977,7 @@ function highlight(text: string) {
 }
 
 .spotlight-actions button:hover,
+.spotlight-actions button.active,
 .spotlight-actions button:focus-visible {
   color: var(--ui-text-highlighted);
   background: var(--hover);
@@ -956,7 +990,8 @@ function highlight(text: string) {
   transition: transform 0.15s ease-out;
 }
 
-.spotlight-actions button:hover .iconify {
+.spotlight-actions button:hover .iconify,
+.spotlight-actions button.active .iconify {
   transform: translateY(-1px) scale(1.06);
 }
 
@@ -1070,6 +1105,18 @@ function highlight(text: string) {
   color: var(--muted);
   background: color-mix(in oklab, var(--subtle) 50%, transparent);
   border-top: 1px solid var(--line);
+}
+
+.spotlight-help {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: inherit;
+  cursor: pointer;
+}
+
+.spotlight-help:hover {
+  color: var(--ui-text-highlighted);
 }
 
 .spotlight-footer > span {

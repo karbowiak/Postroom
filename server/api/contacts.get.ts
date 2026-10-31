@@ -4,7 +4,7 @@ export default defineEventHandler(event => {
   const p = validateInput(
     z.object({
       query: z.string().max(1000).default(''),
-      limit: z.coerce.number().int().min(1).max(100).default(50),
+      limit: z.coerce.number().int().min(1).max(500).default(50),
       offset: z.coerce.number().int().min(0).default(0),
     }),
     getQuery(event),

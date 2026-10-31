@@ -1,0 +1,314 @@
+// Screenshots of the running dev server for visual review.
+//
+//   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone]
+//                              [--scheme=dark|light] [--base=http://localhost:3010]
+//
+// Registers a disposable tenant with synthetic mail, calendar and contacts, signs in with a short-lived
+// session, photographs each page with playwright-core, then deletes the tenant. It never touches real
+// accounts. Chromium comes from PLAYWRIGHT_CHROMIUM or the newest cached chromium-* in ms-playwright.
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { chromium, type Page } from 'playwright-core'
+import { authDb, registerAccount, digest } from '../server/lib/accounts'
+import { withAccount } from '../server/lib/account-context'
+import { db, hash } from '../server/lib/db'
+
+type Scheme = 'dark' | 'light'
+type Context = { mailId: number }
+type Shot = { page: string; run: (page: Page, ctx: Context) => Promise<void> }
+
+const viewports = {
+  desktop: { width: 1440, height: 900 },
+  phone: { width: 390, height: 844 },
+} as const
+
+function flag(name: string) {
+  return process.argv.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
+}
+const outDir = process.argv.slice(2).find(arg => !arg.startsWith('--')) || 'screenshots'
+const base = flag('base') || 'http://localhost:3010'
+const pageFilter = flag('page')?.split(',')
+const viewportFilter = flag('viewport')
+const schemeFilter = flag('scheme')
+
+function chromiumExecutable() {
+  const fromEnv = process.env.PLAYWRIGHT_CHROMIUM
+  if (fromEnv) return fromEnv
+  const cache =
+    process.env.PLAYWRIGHT_BROWSERS_PATH ||
+    join(homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright')
+  const versions = existsSync(cache)
+    ? readdirSync(cache)
+        .filter(name => /^chromium-\d+$/.test(name))
+        .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+    : []
+  const candidates = [
+    'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
+    'chrome-linux64/chrome',
+    'chrome-linux/chrome',
+  ]
+  for (const version of versions) {
+    for (const candidate of candidates) {
+      const path = join(cache, version, candidate)
+      if (existsSync(path)) return path
+    }
+  }
+  throw new Error(
+    `No Chromium found in ${cache}. Set PLAYWRIGHT_CHROMIUM or run: bunx playwright-core install chromium`,
+  )
+}
+
+const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
+
+function seed() {
+  const ids: Context = { mailId: 0 }
+  const box = (path: string, name: string) =>
+    Number(
+      db()
+        .prepare('INSERT INTO mailboxes(path,name,remote_count,synced_at) VALUES(?,?,?,?)')
+        .run(path, name, 6, ago(0)).lastInsertRowid,
+    )
+  const inbox = box('INBOX', 'Inbox')
+  for (const [path, name] of [
+    ['Archive', 'Archive'],
+    ['Sent', 'Sent'],
+    ['Drafts', 'Drafts'],
+  ]) {
+    box(path!, name!)
+  }
+  const mails = [
+    [
+      'Ada Lovelace <ada@example.test>',
+      'Notes on the analytical engine',
+      'I have added a few thoughts on the second table. Let me know if the ordering makes sense.',
+      false,
+    ],
+    [
+      'Grace Hopper <grace@example.test>',
+      'Compiler review on Thursday',
+      'Can we move the review to Thursday afternoon? I would like to walk through the linker changes.',
+      false,
+    ],
+    [
+      'Nordic Rail <tickets@example.test>',
+      'Your booking: Copenhagen to Stockholm',
+      'Departure 07:12 from Copenhagen Central. Seat 41, coach 5. Show this ticket on your phone.',
+      true,
+    ],
+    [
+      'Linus <linus@example.test>',
+      'Re: patch series v3',
+      'Applied, thanks. The second patch needed a small rebase but looks fine now.',
+      true,
+    ],
+    [
+      'Bookshop <hello@example.test>',
+      'Your order has shipped',
+      'Three books are on their way and should arrive on Monday.',
+      true,
+    ],
+    [
+      'Margaret Hamilton <margaret@example.test>',
+      'Launch checklist',
+      'Attached is the final checklist. Please double-check items 14 to 22 before Friday.',
+      true,
+    ],
+  ] as const
+  mails.forEach(([sender, subject, snippet, seen], index) => {
+    const id = Number(
+      db()
+        .prepare(
+          'INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,text,snippet,flags,content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        )
+        .run(
+          inbox,
+          index + 1,
+          subject,
+          sender,
+          'you@example.test',
+          ago(index * 5),
+          `${snippet}\n\nBest regards`,
+          snippet,
+          JSON.stringify(seen ? ['\\Seen'] : []),
+          hash(subject),
+          ago(0),
+        ).lastInsertRowid,
+    )
+    if (index === 1) ids.mailId = id
+  })
+
+  const collection = (kind: string, name: string) =>
+    Number(
+      db()
+        .prepare('INSERT INTO dav_collections(kind,url,name,synced_at) VALUES(?,?,?,?)')
+        .run(kind, `https://dav.example.test/${kind}/${name}`, name, ago(0)).lastInsertRowid,
+    )
+  const personal = collection('calendar', 'Personal')
+  const work = collection('calendar', 'Work')
+  const people = collection('contacts', 'Contacts')
+  const putObject = (collectionId: number, uid: string, lines: string[]) =>
+    db()
+      .prepare('INSERT INTO dav_objects(collection_id,url,data,synced_at) VALUES(?,?,?,?)')
+      .run(collectionId, `https://dav.example.test/${uid}`, lines.join('\r\n'), ago(0))
+
+  const now = new Date()
+  const month = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+  const event = (
+    cal: number,
+    uid: string,
+    day: string,
+    summary: string,
+    timed?: [string, string],
+    location = '',
+  ) =>
+    putObject(
+      cal,
+      `e/${uid}`,
+      [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        ...(timed
+          ? [`DTSTART:${month}${day}T${timed[0]}00Z`, `DTEND:${month}${day}T${timed[1]}00Z`]
+          : [
+              `DTSTART;VALUE=DATE:${month}${day}`,
+              `DTEND;VALUE=DATE:${month}${String(Number(day) + 1).padStart(2, '0')}`,
+            ]),
+        `SUMMARY:${summary}`,
+        location ? `LOCATION:${location}` : '',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].filter(Boolean),
+    )
+  event(work, 'a', '03', 'Design review', ['0900', '1000'], 'Room 4')
+  event(work, 'b', '03', 'Lunch with Grace', ['1100', '1200'])
+  event(personal, 'c', '08', 'Climbing', ['1600', '1800'], 'Boulders')
+  event(work, 'd', '12', 'Quarterly planning')
+  event(personal, 'e', '15', 'Dinner at Ada’s', ['1730', '2100'], 'Nørrebro')
+  event(work, 'f', '21', 'Launch', ['0800', '0900'])
+  event(personal, 'g', '27', 'Train to Stockholm', ['0612', '1130'])
+  for (const [uid, days, summary, hour] of [
+    ['soon1', 1, 'Dentist', '09'],
+    ['soon2', 3, 'Team offsite', '13'],
+  ] as const) {
+    const day = new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10).replaceAll('-', '')
+    putObject(personal, `e/${uid}`, [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      `UID:${uid}`,
+      `DTSTART:${day}T${hour}0000Z`,
+      `DTEND:${day}T${hour}5900Z`,
+      `SUMMARY:${summary}`,
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ])
+  }
+
+  const contact = (name: string, email: string, phone: string, org = '') =>
+    putObject(people, `c/${name}`, [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      `FN:${name}`,
+      `EMAIL:${email}`,
+      `TEL:${phone}`,
+      ...(org ? [`ORG:${org}`] : []),
+      'END:VCARD',
+    ])
+  contact('Ada Lovelace', 'ada@example.test', '+44 20 7946 0000', 'Analytical Engines Ltd')
+  contact('Grace Hopper', 'grace@example.test', '+1 202 555 0100', 'US Navy')
+  contact('Margaret Hamilton', 'margaret@example.test', '+1 617 555 0199', 'MIT')
+  contact('Alan Turing', 'alan@example.test', '+44 161 496 0000')
+  contact('Linus Torvalds', 'linus@example.test', '+1 503 555 0123')
+  contact('Barbara Liskov', 'barbara@example.test', '+1 617 555 0144', 'MIT')
+  return ids
+}
+
+async function open(page: Page, path: string) {
+  await page.goto(base + path, { waitUntil: 'load' })
+  await page.waitForTimeout(1500)
+}
+async function spotlight(page: Page, query?: string) {
+  await open(page, '/mail/inbox')
+  await page.click('.nav-search')
+  await page.waitForTimeout(900)
+  if (query) {
+    await page.keyboard.type(query)
+    await page.waitForTimeout(1800)
+  }
+}
+
+const shots: Shot[] = [
+  { page: 'mail', run: (page, ctx) => open(page, `/mail/${ctx.mailId}`) },
+  { page: 'mail-list', run: page => open(page, '/mail/inbox') },
+  { page: 'calendar', run: page => open(page, '/calendar') },
+  { page: 'contacts', run: page => open(page, '/contacts') },
+  { page: 'settings', run: page => open(page, '/settings?section=appearance') },
+  { page: 'connect', run: page => open(page, '/connect') },
+  { page: 'activity', run: page => open(page, '/activity') },
+  {
+    page: 'spotlight-empty',
+    run: async page => {
+      await open(page, '/mail/inbox')
+      await page.evaluate(() =>
+        localStorage.setItem('postroom.recent-searches', JSON.stringify(['launch checklist', 'invoice'])),
+      )
+      await spotlight(page)
+    },
+  },
+  { page: 'spotlight-results', run: page => spotlight(page, 'review') },
+]
+
+const account = registerAccount({
+  host: '127.0.0.1',
+  port: 1,
+  user: `postroom-shots-${randomUUID()}@example.test`,
+  password: '',
+})
+const token = randomUUID()
+authDb()
+  .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
+  .run(digest(token), account.id, account.email, Date.now() + 15 * 60_000)
+
+try {
+  const ctx = withAccount(account.id, seed)
+  mkdirSync(outDir, { recursive: true })
+  const browser = await chromium.launch({ executablePath: chromiumExecutable() })
+  try {
+    for (const scheme of ['dark', 'light'] as Scheme[]) {
+      if (schemeFilter && schemeFilter !== scheme) continue
+      for (const [viewport, size] of Object.entries(viewports)) {
+        if (viewportFilter && viewportFilter !== viewport) continue
+        for (const shot of shots) {
+          if (pageFilter && !pageFilter.includes(shot.page)) continue
+          const context = await browser.newContext({
+            viewport: size,
+            colorScheme: scheme,
+            hasTouch: viewport === 'phone',
+          })
+          await context.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
+          const page = await context.newPage()
+          const name = `${viewport}-${shot.page}-${scheme}`
+          page.on('pageerror', error => console.log('pageerror', name, error.message))
+          await shot.run(page, ctx)
+          await page.screenshot({ path: join(outDir, `${name}.png`) })
+          await context.close()
+          console.log(name)
+        }
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+} finally {
+  withAccount(account.id, () => db().close())
+  authDb().prepare('DELETE FROM sessions WHERE account_id=?').run(account.id)
+  authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+  for (const suffix of ['', '-wal', '-shm']) rmSync(account.database_path + suffix, { force: true })
+  console.log('cleaned up', account.id)
+}

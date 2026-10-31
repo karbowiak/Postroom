@@ -214,7 +214,7 @@ const families: SchemeFamily[] = [
         surface: '#eff1f5',
         overlay: '#ccd0da',
         ink: '#4c4f69',
-        muted: '#6c6f85',
+        muted: '#65687d', // WCAG: was #6c6f85 (4.06:1), lightness nudged to 4.51:1
         accent: '#8839ef',
         palette: {
           red: '#d20f39',
@@ -312,8 +312,8 @@ const families: SchemeFamily[] = [
         canvas: '#d0d5e3',
         surface: '#e1e2e7',
         overlay: '#c4c8da',
-        ink: '#3760bf',
-        muted: '#6172b0',
+        ink: '#3258af', // WCAG: was #3760bf (3.99:1), lightness nudged to 4.54:1
+        muted: '#4a5993', // WCAG: was #6172b0 (3.15:1), lightness nudged to 4.55:1
         accent: '#2e7de9',
         palette: {
           red: '#f52a65',
@@ -419,7 +419,7 @@ const families: SchemeFamily[] = [
         surface: '#2a273f',
         overlay: '#393552',
         ink: '#e0def4',
-        muted: '#908caa',
+        muted: '#918dab', // WCAG: was #908caa (4.46:1), lightness nudged to 4.52:1
         accent: '#ea9a97',
         palette: {
           red: '#eb6f92',
@@ -442,8 +442,8 @@ const families: SchemeFamily[] = [
         surface: '#fffaf3',
         overlay: '#dfdad9',
         ink: '#575279',
-        muted: '#797593',
-        accent: '#d7827e',
+        muted: '#6a6683', // WCAG: was #797593 (3.67:1), lightness nudged to 4.56:1
+        accent: '#d47873', // WCAG: was #d7827e (2.74:1), lightness nudged to 3.00:1
         palette: {
           red: '#b4637a',
           orange: '#d7827e',
@@ -601,7 +601,7 @@ const families: SchemeFamily[] = [
         surface: '#fdf6e3',
         overlay: '#ddd6c1',
         ink: '#073642',
-        muted: '#586e75',
+        muted: '#566c73', // WCAG: was #586e75 (4.39:1), lightness nudged to 4.52:1
         accent: '#268bd2',
         palette: {
           red: '#dc322f',
@@ -654,8 +654,8 @@ const families: SchemeFamily[] = [
         surface: '#fdf6e3',
         overlay: '#e0dcc7',
         ink: '#5c6a72',
-        muted: '#829181',
-        accent: '#8da101',
+        muted: '#606d5f', // WCAG: was #829181 (2.77:1), lightness nudged to 4.55:1
+        accent: '#859801', // WCAG: was #8da101 (2.69:1), lightness nudged to 3.00:1
         palette: {
           red: '#f85552',
           orange: '#f57d26',
@@ -707,7 +707,7 @@ const families: SchemeFamily[] = [
         surface: '#f2ecbc',
         overlay: '#dcd5ac',
         ink: '#545464',
-        muted: '#716e61',
+        muted: '#636055', // WCAG: was #716e61 (3.66:1), lightness nudged to 4.51:1
         accent: '#4d699b',
         palette: {
           red: '#c84053',
