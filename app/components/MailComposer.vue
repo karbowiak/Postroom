@@ -584,6 +584,7 @@ onBeforeUnmount(() => {
   gap: 14px;
   min-height: 72px;
   padding: 16px 24px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
 }
 
 .composer-heading-wrap {
@@ -600,9 +601,14 @@ onBeforeUnmount(() => {
 }
 
 .composer-heading > .iconify {
+  box-sizing: content-box;
   width: 19px;
   height: 19px;
-  color: var(--muted);
+  padding: 7px;
+  color: var(--on-accent);
+  background: var(--grad);
+  border-radius: 9px;
+  box-shadow: 0 6px 16px -8px var(--glow);
 }
 
 .composer-heading-status {
@@ -666,8 +672,11 @@ onBeforeUnmount(() => {
 .composer-field > label,
 .composer-field-label {
   flex: 0 0 64px;
-  font-size: 13px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .composer-copy-actions {
@@ -828,18 +837,6 @@ onBeforeUnmount(() => {
 }
 
 /* Colour: an accent wash on the header, a gradient tile for the icon, and a state-coloured status. */
-.mail-compose-header {
-  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
-}
-
-.composer-heading > .iconify {
-  box-sizing: content-box;
-  padding: 7px;
-  color: var(--on-accent);
-  background: var(--grad);
-  border-radius: 9px;
-  box-shadow: 0 6px 16px -8px var(--glow);
-}
 
 .composer-heading-status[data-state='saved'] .iconify {
   color: var(--c-green, #10b981);
@@ -855,14 +852,6 @@ onBeforeUnmount(() => {
 
 .composer-header-actions .iconify[class*='send'] {
   filter: drop-shadow(0 0 6px var(--glow));
-}
-
-.composer-field > label,
-.composer-field-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .composer-recipient-dot {

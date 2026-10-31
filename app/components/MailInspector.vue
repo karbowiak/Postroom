@@ -39,11 +39,13 @@ const source = computed(() =>
 )
 </script>
 <template>
-  <UModal
+  <PostroomModal
     v-model:open="open"
     title="Inspect message"
     description="Original source and the sanitized view. Source is shown as text."
-    :ui="{ content: 'mail-inspect-panel' }"
+    :ui="{ content: 'mail-inspect-panel', header: 'mail-inspect-header' }"
+    ><template #title
+      ><span class="mail-inspect-heading"><UIcon name="i-lucide-code-xml" />Inspect message</span></template
     ><template #body
       ><div class="mail-inspect-tools">
         <USelect v-model="tab" :items="tabs" aria-label="Source view" /><UButton
@@ -58,7 +60,7 @@ const source = computed(() =>
       <p v-if="loading" class="muted" role="status">Loading original message…</p>
       <UAlert v-else-if="error" color="error" :description="error" />
       <pre v-else class="mail-source-code" tabindex="0">{{ source }}</pre>
-    </template></UModal
+    </template></PostroomModal
   >
 </template>
 <style>
@@ -87,5 +89,28 @@ const source = computed(() =>
   white-space: pre-wrap;
   background: var(--subtle);
   border-radius: var(--radius-row);
+}
+
+.mail-inspect-header {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
+}
+
+.mail-inspect-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.mail-inspect-heading > .iconify {
+  box-sizing: content-box;
+  width: 19px;
+  height: 19px;
+  padding: 7px;
+  color: var(--on-accent);
+  background: var(--grad);
+  border-radius: 9px;
+  box-shadow: 0 6px 16px -8px var(--glow);
 }
 </style>
