@@ -67,7 +67,7 @@
     "@pinia/colada": "^1.4.9",
     "@pinia/colada-nuxt": "^1.2.1",
     "@pinia/nuxt": "^1.0.3",
-    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^13.3.3",
     "css-tree": "^3.2.1",
     "dotenv": "^17.2.3",
