@@ -1,4 +1,4 @@
-import { runAccountTask } from '../../lib/account-tasks'
+import { queueAccountJob } from '../../lib/background-jobs'
 import { groupwareSchema, resolveGroupware, saveGroupware, testGroupware } from '../../lib/connections'
 import { guardDav } from '../../lib/dav-write'
 import { rateLimit } from '../../lib/auth'
@@ -10,6 +10,6 @@ export default defineEventHandler(async event => {
   await guardDav(async () => await testGroupware(connection))
   await assertGroupwareCurrent(fingerprint)
   const result = await saveGroupware(connection)
-  event.waitUntil(runAccountTask('sync:dav'))
+  await queueAccountJob('dav:sync')
   return result
 })

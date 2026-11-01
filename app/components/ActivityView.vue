@@ -226,6 +226,7 @@ function runTone(run: SyncRun) {
       </div>
 
       <div class="queue-stack">
+        <QueueFeed />
         <section v-for="item in queues" :key="item.title" class="card" :aria-label="`${item.title} queue`">
           <h2 class="card-title"><UIcon :name="item.icon" />{{ item.title }}</h2>
           <div class="queue-bar" aria-hidden="true">

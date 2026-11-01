@@ -1,6 +1,7 @@
 import type { ImapFlow } from 'imapflow'
 import { db, safeError, withLease, hash } from './db'
-import { imapClient, syncMail } from './mail'
+import { imapClient } from './mail'
+import { queueFolderSync } from './background-jobs'
 import { listAccounts, getAccount, credentials } from './accounts'
 import { withAccount } from './account-context'
 import { publishEvent } from './events'
@@ -52,10 +53,10 @@ function scheduleSync(w: Watcher) {
   if (w.stopped || w.syncTimer) return
   w.syncTimer = setTimeout(async () => {
     w.syncTimer = undefined
-    void withAccount(w.accountId, async () => {
-      const result = await syncMail([w.folder])
-      if ('skipped' in result && result.skipped) scheduleSync(w)
-    }).catch(async error => await persist(w, 'error', safeError(error)))
+    // The queue retries while a full sync holds the mail lease, so nothing is dropped.
+    void queueFolderSync(w.accountId, [w.folder]).catch(
+      async error => await persist(w, 'error', safeError(error)),
+    )
   }, 300)
   w.syncTimer.unref()
 }

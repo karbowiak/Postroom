@@ -96,7 +96,9 @@ async function authorizedClients(accountId: string) {
 async function snapshotsFor(accountId: string, batch: LiveBatch, events: LiveEvent[], targets: Client[]) {
   const visible = targets.filter(client => client.visible)
   const snapshots: LiveSnapshots = {}
-  if (visible.length && (batch.resync || batch.status || events.some(event => event.topic !== 'ai-usage'))) {
+  // Usage and queue events refresh their own panels; they do not change the workspace status.
+  const statusEvent = events.some(event => event.topic !== 'ai-usage' && event.topic !== 'queue')
+  if (visible.length && (batch.resync || batch.status || statusEvent)) {
     snapshots.status = await status()
     if (
       snapshots.status.runs.some(run => run.status === 'running') ||

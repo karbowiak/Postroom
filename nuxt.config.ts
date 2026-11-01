@@ -44,8 +44,8 @@ export default defineNuxtConfig({
       process.env.POSTROOM_BACKGROUND_TASKS === 'false'
         ? {}
         : {
-            '*/5 * * * *': ['sync:mail'],
-            '* * * * *': ['sync:dav', 'embeddings:process', 'ai:classify', 'mail:keywords', 'mail:outbox'],
+            // The scheduler only queues due work; queue workers started in server/plugins/startup.ts run it.
+            '* * * * *': ['queue:schedule'],
             '17 * * * *': ['maintenance'],
           },
     externals: { external: ['bun'] },

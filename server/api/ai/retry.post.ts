@@ -1,8 +1,8 @@
-import { runAccountTask } from '../../lib/account-tasks'
+import { queueAccountJob } from '../../lib/background-jobs'
 import { db } from '../../lib/db'
 import { aiSettings, classifierRevision } from '../../lib/ai'
 import { publishEvent } from '../../lib/events'
-export default defineEventHandler(async event => {
+export default defineEventHandler(async () => {
   if (!(await aiSettings()).enabled) {
     throw createError({ statusCode: 409, message: 'Enable AI classification in Settings first.' })
   }
@@ -14,6 +14,6 @@ export default defineEventHandler(async event => {
       .run(Date.now(), await classifierRevision())
   ).changes
   if (retried) await publishEvent('classification', { state: 'queued', count: retried })
-  event.waitUntil(runAccountTask('ai:classify'))
+  await queueAccountJob('ai:classify')
   return { retried }
 })

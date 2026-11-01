@@ -12,7 +12,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright-core'
 import { authDb, credentials, registerAccount, digest, saveCredentials } from '../server/lib/accounts'
-import { withAccount } from '../server/lib/account-context'
+import { accountContext, withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { listTags, recordAnnotation, saveTag } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
@@ -332,6 +332,61 @@ async function seedActivity(messageId: number) {
     const payload = JSON.stringify({ action: kind, messageIds: Array(count).fill(messageId), folder })
     await action.run(randomUUID(), randomUUID(), kind, 'done', payload, at, at)
   }
+  await seedQueue()
+}
+
+/** Background jobs for Activity and Settings → System: one running, two waiting, a day of history. */
+async function seedQueue() {
+  const accountId = accountContext().accountId!
+  const job = authDb().prepare(
+    `INSERT INTO queue.jobs(name,account_id,singleton_key,state,attempts,max_attempts,run_at,created_at,started_at,finished_at,locked_until,error,result)
+    VALUES(?,?,?,?,?,3,?,?,?,?,?,?,?::jsonb)`,
+  )
+  const now = Date.now()
+  const minutes = (value: number) => now - value * 60_000
+  const rows: [string, string, number, number, number | null, string | null, number | null][] = [
+    // name, state, attempts, minutes ago started, duration ms, error, processed
+    ['embeddings:process', 'running', 1, 0.4, null, null, null],
+    ['mail:sync', 'done', 1, 2, 4_200, null, 3],
+    ['mail:folders', 'done', 1, 6, 380, null, 1],
+    ['dav:sync', 'done', 1, 9, 2_900, null, 14],
+    ['ai:classify', 'done', 1, 11, 7_600, null, 3],
+    ['mail:keywords', 'failed', 3, 34, 1_100, 'Mail server rejected the keyword: too many flags', null],
+    ['mail:sync', 'done', 2, 62, 5_100, null, 40],
+    ['embeddings:process', 'done', 1, 70, 44_000, null, 320],
+  ]
+  for (const [name, state, attempts, ago, duration, error, processed] of rows) {
+    const started = minutes(ago)
+    await job.run(
+      name,
+      accountId,
+      null,
+      state,
+      attempts,
+      started,
+      started,
+      started,
+      state === 'running' ? null : started + (duration || 0),
+      state === 'running' ? now + 300_000 : null,
+      error,
+      processed === null ? null : JSON.stringify({ processed }),
+    )
+  }
+  await job.run('mail:outbox', accountId, null, 'queued', 0, now + 40_000, now, null, null, null, null, null)
+  await job.run(
+    'dav:sync',
+    accountId,
+    null,
+    'queued',
+    0,
+    now + 23 * 60_000,
+    now,
+    null,
+    null,
+    null,
+    null,
+    null,
+  )
 }
 
 /** One applied tag and two AI suggestions on the opened message, as the reader header shows them. */
@@ -461,6 +516,14 @@ const shots: Shot[] = [
   {
     page: 'system',
     run: page => open(page, '/settings?section=general').then(() => page.waitForTimeout(1500)),
+  },
+  {
+    page: 'system-queue',
+    run: async page => {
+      await open(page, '/settings?section=general')
+      await page.locator('#system-queue').scrollIntoViewIfNeeded()
+      await page.waitForTimeout(400)
+    },
   },
   {
     page: 'system-database',

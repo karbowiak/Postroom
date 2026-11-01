@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { runAccountTask } from '../../lib/account-tasks'
+import { queueAccountJob } from '../../lib/background-jobs'
 import { embeddingSettingsSchema, saveEmbeddingSettings } from '../../lib/embedding-config'
 import { embed } from '../../lib/embeddings'
 export default defineEventHandler(async event => {
@@ -13,7 +13,7 @@ export default defineEventHandler(async event => {
   }
   try {
     const result = await saveEmbeddingSettings(input.settings, input.rebuild)
-    event.waitUntil(runAccountTask('embeddings:process'))
+    await queueAccountJob('embeddings:process')
     return result
   } catch (error) {
     throw createError({

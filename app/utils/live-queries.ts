@@ -24,7 +24,8 @@ const affected: Record<string, string[]> = {
   dav: groupware,
   settings,
   'ai-usage': ['ai-usage'],
-  resync: [...new Set(['status', ...settings, ...mail, 'system-info', 'ai-usage'])],
+  queue: ['queue'],
+  resync: [...new Set(['status', ...settings, ...mail, 'system-info', 'ai-usage', 'queue'])],
 }
 export function affectedLiveQueries(topics: Set<string>) {
   return new Set([...topics].flatMap(topic => affected[topic] || []))

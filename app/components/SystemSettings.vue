@@ -242,28 +242,7 @@ const storage = computed(() => {
         </section>
       </div>
 
-      <section class="setting-group" aria-labelledby="system-schedules">
-        <h3 id="system-schedules" class="setting-group-title">Background work</h3>
-        <ul class="schedule-list">
-          <li>
-            <UIcon name="i-lucide-mail" class="tone-emerald" /><strong>Mail sync</strong
-            ><span>{{ status?.schedules?.mail }}</span>
-          </li>
-          <li>
-            <UIcon name="i-lucide-calendar-days" class="tone-sky" /><strong>Groupware sync</strong
-            ><span>{{ status?.schedules?.groupware }}</span>
-          </li>
-          <li>
-            <UIcon name="i-lucide-brain-circuit" class="tone-blue" /><strong>Embedding worker</strong
-            ><span
-              >{{ status?.schedules?.embeddings
-              }}<template v-if="info?.counts.waiting">
-                · {{ number(info.counts.waiting) }} chunks waiting</template
-              ></span
-            >
-          </li>
-        </ul>
-      </section>
+      <QueueHealth :groupware-schedule="status?.schedules?.groupware" />
 
       <section class="setting-group" aria-labelledby="system-runtime">
         <h3 id="system-runtime" class="setting-group-title">Server</h3>
@@ -397,35 +376,6 @@ const storage = computed(() => {
   align-items: start;
 }
 
-.schedule-list {
-  display: grid;
-  padding: 0;
-  margin: 0 0 6px;
-  list-style: none;
-}
-
-.schedule-list li {
-  display: grid;
-  grid-template-columns: auto 150px minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-  min-height: 42px;
-  font-size: 13px;
-  border-top: 1px solid var(--line);
-}
-
-.schedule-list li:first-child {
-  border-top: 0;
-}
-
-.schedule-list .iconify {
-  color: var(--tone);
-}
-
-.schedule-list span {
-  color: var(--muted);
-}
-
 .system-feedback {
   display: flex;
   flex-wrap: wrap;
@@ -500,16 +450,5 @@ const storage = computed(() => {
 code {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
-}
-
-@media (width <= 640px) {
-  .schedule-list li {
-    grid-template-columns: auto minmax(0, 1fr);
-    padding-block: 6px;
-  }
-
-  .schedule-list span {
-    grid-column: 2;
-  }
 }
 </style>

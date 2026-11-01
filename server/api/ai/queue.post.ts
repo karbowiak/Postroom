@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { runAccountTask } from '../../lib/account-tasks'
+import { queueAccountJob } from '../../lib/background-jobs'
 import { enqueueClassification, queueRecentMail } from '../../lib/ai'
 export default defineEventHandler(async event => {
   const input = validateInput(
@@ -13,6 +13,6 @@ export default defineEventHandler(async event => {
     'messageIds' in input
       ? await enqueueClassification(input.messageIds)
       : await queueRecentMail(input.recent)
-  event.waitUntil(runAccountTask('ai:classify'))
+  await queueAccountJob('ai:classify')
   return result
 })

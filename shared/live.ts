@@ -11,6 +11,7 @@ export const eventTopics = [
   'settings',
   'connection',
   'ai-usage',
+  'queue',
 ] as const
 export type EventTopic = (typeof eventTopics)[number]
 export const liveSubscriptions = ['system', 'ai-usage'] as const

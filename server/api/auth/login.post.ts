@@ -3,9 +3,8 @@ import { verifyMailLogin } from '../../lib/mail'
 import { createSession, rateLimit } from '../../lib/auth'
 import { registerAccount } from '../../lib/accounts'
 import { parseMailServer } from '../../lib/server-identity'
-import { withAccount } from '../../lib/account-context'
 import { startAccountLive } from '../../lib/live-mail'
-import { runAccountTask } from '../../lib/account-tasks'
+import { queueAccountJob } from '../../lib/background-jobs'
 export default defineEventHandler(async event => {
   await rateLimit(event, 'login', 10)
   const body = validateInput(
@@ -39,16 +38,8 @@ export default defineEventHandler(async event => {
   })
   await createSession(event, account, body.remember)
   await startAccountLive(account.id)
-  event.waitUntil(
-    withAccount(
-      account.id,
-      async () =>
-        await Promise.allSettled(
-          ['sync:mail', 'sync:dav', 'embeddings:process', 'ai:classify'].map(
-            async task => await runAccountTask(task),
-          ),
-        ),
-    ),
-  )
+  for (const job of ['mail:sync', 'dav:sync', 'embeddings:process', 'ai:classify'] as const) {
+    await queueAccountJob(job, { id: account.id })
+  }
   return { email: account.email }
 })

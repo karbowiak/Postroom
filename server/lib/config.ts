@@ -17,6 +17,7 @@ const schema = z.object({
   POSTROOM_PRIVATE_SERVERS: z.string().default(''),
   SYNC_ON_START: z.string().default('true'),
   POSTROOM_BACKGROUND_TASKS: z.enum(['true', 'false']).default('true'),
+  POSTROOM_QUEUE_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
   MCP_API_TOKEN: z.string().default(''),
   TRUST_PROXY: z.string().default('false'),
   WEB_PUSH_SUBJECT: z

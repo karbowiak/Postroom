@@ -1,24 +1,15 @@
 import { z } from 'zod'
-import { runAccountTask } from '../lib/account-tasks'
-import { safeError } from '../lib/db'
+import { queueAccountJob, type AccountJobName } from '../lib/background-jobs'
 export default defineEventHandler(async event => {
   const { source } = validateInput(
     z.object({ source: z.enum(['all', 'mail', 'groupware', 'nextcloud', 'embeddings']).default('all') }),
     (await readBody(event)) || {},
   )
-  const tasks =
+  const jobs: AccountJobName[] =
     source === 'all'
-      ? ['sync:mail', 'sync:dav', 'embeddings:process']
-      : [
-          source === 'mail'
-            ? 'sync:mail'
-            : ['groupware', 'nextcloud'].includes(source)
-              ? 'sync:dav'
-              : 'embeddings:process',
-        ]
-  for (const task of tasks) {
-    event.waitUntil(runAccountTask(task).catch(error => console.error(`[${task}] ${safeError(error)}`)))
-  }
+      ? ['mail:sync', 'dav:sync', 'embeddings:process']
+      : [source === 'mail' ? 'mail:sync' : source === 'embeddings' ? 'embeddings:process' : 'dav:sync']
+  for (const job of jobs) await queueAccountJob(job)
   setResponseStatus(event, 202)
-  return { accepted: tasks }
+  return { accepted: jobs }
 })

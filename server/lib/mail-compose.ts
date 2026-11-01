@@ -5,8 +5,8 @@ import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { db, withLease, safeError } from './db'
-import { credentials, currentAccount, getAccount } from './accounts'
-import { withAccount } from './account-context'
+import { credentials, currentAccount } from './accounts'
+import { accountJobKey, enqueue } from './job-queue'
 import { mailPreferences, mailFolder } from './mail-preferences'
 import { smtpCredentials } from './connections'
 import { resolvedServerAddresses } from './outbound-servers'
@@ -51,13 +51,10 @@ type DraftRow = {
   created_at: number
   updated_at: number
 }
-const timers = new Map<string, ReturnType<typeof setTimeout>>()
 const activeTransports = new Set<{
   close: () => void
 }>()
 export function stopMailWorkers() {
-  for (const timer of timers.values()) clearTimeout(timer)
-  timers.clear()
   for (const transport of activeTransports) transport.close()
   activeTransports.clear()
 }
@@ -573,10 +570,10 @@ async function fileSent(id: string) {
     await client.logout().catch(() => client.close())
   }
 }
+/** Queues the outbox for the next send time or pending draft upload; the job queue runs it on time. */
 export async function wakeOutbox() {
   const accountId = (await currentAccount())!.id
   if (!(await credentials()).mail.password) return
-  clearTimeout(timers.get(accountId))
   const next = (await db()
     .prepare(
       "SELECT min(at) AS at FROM (SELECT send_at AS at FROM mail_drafts WHERE state='queued' UNION ALL SELECT updated_at+3000 FROM mail_drafts WHERE state='draft' AND revision>remote_revision AND error IS NULL)",
@@ -584,18 +581,13 @@ export async function wakeOutbox() {
     .get()) as {
     at: number | null
   }
-  const delay = next.at === null ? 60000 : Math.max(250, next.at - Date.now())
-  const timer = setTimeout(
-    async () => {
-      timers.delete(accountId)
-      if (await getAccount(accountId)) {
-        void withAccount(accountId, async () => await processOutbox()).catch(() => {})
-      }
-    },
-    Math.min(delay, 60000),
-  )
-  timer.unref()
-  timers.set(accountId, timer)
+  if (next.at === null) return
+  await enqueue('mail:outbox', {
+    accountId,
+    singletonKey: accountJobKey('mail:outbox', accountId),
+    runAt: Math.max(Date.now() + 250, next.at),
+    priority: 10,
+  })
 }
 export async function processOutbox(
   send?: (id: string) => Promise<void>,
