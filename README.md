@@ -6,6 +6,8 @@ Mail opens Inbox by default in three panes: expandable folders, compact message 
 
 ## Run locally
 
+Prebuilt AMD64/ARM64 images are published to `ghcr.io/karbowiak/postroom`. See [CI, dependency updates and container releases](docs/ci.md) for image tags, private-registry access and Git hooks.
+
 ```sh
 bun install --frozen-lockfile
 cp .env.example .env # Only for a fresh installation; preserve an existing .env.

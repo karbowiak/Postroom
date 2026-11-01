@@ -1,0 +1,9 @@
+# Disposable database storage for CI and local pipeline checks.
+services:
+  postgres:
+    restart: 'no'
+    volumes:
+      - ci-postgres:/var/lib/postgresql
+
+volumes:
+  ci-postgres:

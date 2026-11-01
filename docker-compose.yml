@@ -2,7 +2,7 @@ name: postroom
 
 services:
   postroom:
-    image: postroom:local
+    image: ${POSTROOM_IMAGE:-postroom:local}
     build:
       context: .
       dockerfile: .docker/Dockerfile
