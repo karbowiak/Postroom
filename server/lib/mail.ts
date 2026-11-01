@@ -9,6 +9,7 @@ import { indexChunks } from './queue'
 import { aiSettings, enqueueClassification } from './ai'
 import { instanceConnections } from './accounts'
 import {
+  inMessageScope,
   listMailAccounts,
   mailboxScope,
   mailCredentials,
@@ -370,6 +371,9 @@ async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
   )
 }
 export async function fetchAttachment(messageId: number, index: number) {
+  return await inMessageScope(messageId, async () => await fetchAttachmentInScope(messageId, index))
+}
+async function fetchAttachmentInScope(messageId: number, index: number) {
   const message = (await db()
     .prepare(
       'SELECT m.uid,b.path,b.uid_validity FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?',
