@@ -31,6 +31,7 @@ async function message() {
   return id
 }
 describe('Ollama embeddings', () => {
+  // Includes a 70k-row fixture and two backfills; allow for the two-core CI runner.
   it('backfills a large corpus with a compact database summary rather than materializing every job ID', async () => {
     const id = await message()
     await db().prepare('DELETE FROM jobs').run()
@@ -43,7 +44,7 @@ describe('Ollama embeddings', () => {
     expect(await backfillEmbeddings()).toEqual({ queued: 70001 })
     expect(await backfillEmbeddings()).toEqual({ queued: 0 })
     expect((await db().prepare('SELECT count(*) AS n FROM jobs').one<{ n: number }>()).n).toBe(70001)
-  })
+  }, 30000)
   it('backfills bounded, idempotent batches and skips writes when durable work already exists', async () => {
     await message()
     await db().prepare('DELETE FROM jobs').run()
