@@ -1,6 +1,15 @@
 import { z } from 'zod'
 import { createError } from 'h3'
 import { credentials, currentAccount, saveCredentials } from './accounts'
+import {
+  asConnection,
+  createGroupwareAccount,
+  deleteGroupwareAccount,
+  getGroupwareAccount,
+  listGroupwareAccounts,
+  updateGroupwareAccount,
+  type GroupwareAccount,
+} from './groupware-accounts'
 import { clearDavCache, davClient } from './dav'
 import { davCredentials, groupwareConnection } from './groupware-config'
 import { publishEvent } from './events'
@@ -8,7 +17,6 @@ import { db, transaction, safeError } from './db'
 import { providerUrl, assertServerHost } from './outbound-servers'
 import { mailPreferences } from './mail-preferences'
 import type { DavConnection, GroupwareConnection } from '../../shared/connections'
-import { clearGroupwareDefault } from './groupware-preferences'
 const davSchema = z.object({
   url: z.string().url().max(2048),
   user: z.string().trim().min(1).max(254),
@@ -65,6 +73,7 @@ function summary(value: DavConnection | null) {
 export async function groupwareSettings() {
   const saved = await groupwareConnection()
   return {
+    accounts: await groupwareAccountSummaries(),
     provider: saved?.provider || 'generic',
     configured: !!saved,
     user: (await currentAccount())!.email,
@@ -88,6 +97,7 @@ function resolveDav(input: z.infer<typeof davSchema>, prior: DavConnection | nul
   }
   return { url, user: input.user, password }
 }
+/** The legacy single-connection form, resolved against the saved accounts (blank password keeps it). */
 export async function resolveGroupware(input: z.infer<typeof groupwareSchema>): Promise<GroupwareConnection> {
   const prior = await groupwareConnection()
   if (input.provider === 'nextcloud') {
@@ -103,6 +113,7 @@ export async function resolveGroupware(input: z.infer<typeof groupwareSchema>): 
     carddav: input.carddav ? resolveDav(input.carddav, saved?.carddav || null) : null,
   }
 }
+/** Lists what each service of a connection can reach, proving the login works. */
 export async function testGroupware(connection: GroupwareConnection) {
   let results: number[]
   try {
@@ -124,22 +135,116 @@ export async function testGroupware(connection: GroupwareConnection) {
   }
   return { calendars: results[0]!, addressBooks: results[1]! }
 }
+
+// ---- Groupware accounts -------------------------------------------------------------------------
+
+export const groupwareAccountSchema = z.object({
+  kind: z.enum(['nextcloud', 'caldav', 'carddav']),
+  label: z.string().trim().max(80).default(''),
+  url: z.string().url().max(2048),
+  user: z.string().trim().min(1).max(254),
+  password: z.string().max(1024).optional(),
+  syncMinutes: z.number().int().min(0).max(1440).nullable().default(null),
+})
+type AccountInput = z.infer<typeof groupwareAccountSchema>
+const kindLabels = { nextcloud: 'Nextcloud', caldav: 'CalDAV', carddav: 'CardDAV' } as const
+
+/** Accounts for Settings, with what each provides; passwords never leave the server. */
+export async function groupwareAccountSummaries() {
+  const counts = await db()
+    .prepare(
+      'SELECT connection_id AS id,kind,count(*)::int AS n FROM dav_collections GROUP BY connection_id,kind',
+    )
+    .all<{ id: number | null; kind: 'calendar' | 'contacts'; n: number }>()
+  return (await listGroupwareAccounts()).map(account => ({
+    id: account.id,
+    kind: account.kind,
+    label: account.label || kindLabels[account.kind],
+    url: account.url,
+    user: account.user,
+    syncMinutes: account.syncMinutes,
+    syncedAt: account.syncedAt,
+    error: account.error,
+    calendars: counts.find(row => row.id === account.id && row.kind === 'calendar')?.n || 0,
+    addressBooks: counts.find(row => row.id === account.id && row.kind === 'contacts')?.n || 0,
+  }))
+}
+/** Checks an account form without saving; a blank password reuses the saved one for the same login. */
+export async function testGroupwareAccount(input: AccountInput, existingId?: number) {
+  const prior = existingId ? await getGroupwareAccount(existingId) : null
+  if (prior && prior.kind !== input.kind) {
+    throw createError({ statusCode: 400, message: 'The account type cannot change.' })
+  }
+  const dav = resolveDav(input, prior)
+  const account = { ...(prior || { id: 0, syncMinutes: null }), kind: input.kind, ...dav } as GroupwareAccount
+  return { dav, result: await testGroupware(asConnection(account)) }
+}
+export async function saveGroupwareAccount(input: AccountInput, existingId?: number) {
+  const { dav } = await testGroupwareAccount(input, existingId)
+  const label = input.label || kindLabels[input.kind]
+  const account = existingId
+    ? await updateGroupwareAccount(await getGroupwareAccount(existingId), {
+        label,
+        url: dav.url,
+        user: dav.user,
+        password: dav.password,
+        syncMinutes: input.syncMinutes,
+      })
+    : await createGroupwareAccount({ kind: input.kind, label, ...dav, syncMinutes: input.syncMinutes })
+  clearDavCache()
+  await publishEvent('settings', { section: 'groupware' })
+  return account
+}
+export async function removeGroupwareAccount(id: number) {
+  if (!(await deleteGroupwareAccount(id))) {
+    throw createError({ statusCode: 404, message: 'Groupware account not found.' })
+  }
+  clearDavCache()
+  await publishEvent('settings', { section: 'groupware' })
+  await publishEvent('sync', { source: 'groupware', state: 'success' })
+}
+
+/**
+ * Makes the accounts match a single legacy connection: Nextcloud, or CalDAV and/or CardDAV. Accounts
+ * whose server or login differ are replaced, which removes their collections. Used by the startup
+ * migration from encrypted credentials, and by tests written against the single-connection model.
+ */
 export async function saveGroupware(connection: GroupwareConnection | null) {
-  const saved = await credentials()
-  const prior = await groupwareConnection(saved)
+  const desired: { kind: GroupwareAccount['kind']; dav: DavConnection }[] = !connection
+    ? []
+    : connection.provider === 'nextcloud'
+      ? [{ kind: 'nextcloud', dav: connection.nextcloud }]
+      : [
+          ...(connection.caldav ? [{ kind: 'caldav' as const, dav: connection.caldav }] : []),
+          ...(connection.carddav ? [{ kind: 'carddav' as const, dav: connection.carddav }] : []),
+        ]
   await transaction(async () => {
-    for (const [kind, service] of [
-      ['calendar', 'caldav'],
-      ['contacts', 'carddav'],
-    ] as const) {
-      const old = await davCredentials(service, prior)
-      const next = await davCredentials(service, connection)
-      if (prior?.provider !== connection?.provider || old?.url !== next?.url || old?.user !== next?.user) {
-        await db().prepare('DELETE FROM dav_collections WHERE kind=?').run(kind)
-        await clearGroupwareDefault(kind)
+    for (const account of await listGroupwareAccounts()) {
+      const wanted = desired.find(
+        item => item.kind === account.kind && item.dav.url === account.url && item.dav.user === account.user,
+      )
+      if (!wanted) {
+        await deleteGroupwareAccount(account.id)
+      } else if (wanted.dav.password !== account.password) {
+        await updateGroupwareAccount(account, { ...account, password: wanted.dav.password })
       }
     }
-    await saveCredentials((await currentAccount())!.id, { ...saved, nextcloud: null, groupware: connection })
+    const kept = await listGroupwareAccounts()
+    for (const item of desired) {
+      if (
+        !kept.some(
+          account =>
+            account.kind === item.kind && account.url === item.dav.url && account.user === item.dav.user,
+        )
+      ) {
+        await createGroupwareAccount({
+          kind: item.kind,
+          label: kindLabels[item.kind],
+          ...item.dav,
+          syncMinutes: null,
+        })
+      }
+    }
   })
   clearDavCache()
   await publishEvent('settings', { section: 'groupware' })

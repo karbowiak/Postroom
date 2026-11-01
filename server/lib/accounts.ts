@@ -34,6 +34,8 @@ export type Credentials = {
   mail: MailCredentials
   nextcloud: CloudCredentials | null
   groupware?: GroupwareConnection | null
+  /** The pre-accounts groupware connection, kept unread after its move to groupware accounts. */
+  legacyGroupware?: GroupwareConnection | null
   smtp?: SmtpConnection | null
   ai?: AICredentials | null
 }

@@ -15,12 +15,19 @@ type Match = {
   meta: string
   /** Name hashed into an avatar colour (mail and people) or calendar colour (events). */
   hue: string
+  /** An event's calendar colour, matching the calendar views. */
+  hueValue?: number
   /** Event date tile: day and month. */
   day?: [string, string]
   target: SearchTarget
 }
 
-const props = defineProps<{ view: string }>()
+const props = defineProps<{
+  view: string
+  /** Event colours matching the calendar views; search falls back to name-based hues without it. */
+  hueOf?: (event: { calendar: string; calendarId?: number }) => number
+}>()
+const hueOf = (event: { calendar: string; calendarId?: number }) => props.hueOf?.(event)
 const emit = defineEmits<{ navigate: [target: SearchTarget]; help: [] }>()
 const open = ref(false)
 const query = ref('')
@@ -227,6 +234,7 @@ async function run() {
             .join(' · '),
           meta: row.calendar,
           hue: row.calendar,
+          hueValue: hueOf(row),
           day: shortDay(start.day).split(' ') as [string, string],
           target: { view: 'calendar', id: row.id, date: row.start },
         })
@@ -279,6 +287,7 @@ async function loadUpcoming() {
         detail: row.allDay ? 'All day' : start.clock,
         meta: row.calendar,
         hue: row.calendar,
+        hueValue: hueOf(row),
         day: shortDay(start.day).split(' ') as [string, string],
         target: { view: 'calendar', id: row.id, date: row.start },
       } satisfies Match
@@ -507,7 +516,7 @@ function highlight(text: string) {
                 class="spotlight-upcoming"
                 @click="go(item.target)"
               >
-                <span class="spotlight-date" :style="{ '--cal-h': calendarHue(item.hue) }">
+                <span class="spotlight-date" :style="{ '--cal-h': item.hueValue ?? calendarHue(item.hue) }">
                   <strong>{{ item.day![0] }}</strong
                   ><small>{{ item.day![1] }}</small>
                 </span>
@@ -542,7 +551,11 @@ function highlight(text: string) {
               @pointermove="active = index"
               @click="choose(index)"
             >
-              <span v-if="match.day" class="spotlight-date" :style="{ '--cal-h': calendarHue(match.hue) }">
+              <span
+                v-if="match.day"
+                class="spotlight-date"
+                :style="{ '--cal-h': match.hueValue ?? calendarHue(match.hue) }"
+              >
                 <strong>{{ match.day[0] }}</strong
                 ><small>{{ match.day[1] }}</small>
               </span>

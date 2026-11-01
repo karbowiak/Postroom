@@ -7,6 +7,7 @@ import { liveNotificationsMigration } from './0004-live-notifications'
 import { jobQueueMigration } from './0005-job-queue'
 import { usersMigration } from './0006-users'
 import { accountManagementMigration } from './0007-account-management'
+import { groupwareAccountsMigration } from './0008-groupware-accounts'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -25,6 +26,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   jobQueueMigration,
   usersMigration,
   accountManagementMigration,
+  groupwareAccountsMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

@@ -6,7 +6,8 @@ import { embeddingState } from './embeddings'
 import { aiSettings, classificationStatus } from './ai'
 import { liveMailStatus } from './live-mail'
 import { currentAccount } from './accounts'
-import { davCredentials, groupwareConnection } from './groupware-config'
+import { groupwareConnection } from './groupware-config'
+import { listGroupwareAccounts, servesCalendar, servesContacts } from './groupware-accounts'
 import { mailRoleGroups } from './mail-collections'
 import { queueCount } from './mail-queue'
 import { groupwarePreferences } from './groupware-preferences'
@@ -34,6 +35,7 @@ export async function status() {
     groupwareConnection(),
     groupwarePreferences(),
   ])
+  const groupwareAccounts = await listGroupwareAccounts()
   const mailboxes = (await db()
     .prepare(
       `SELECT b.id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path`,
@@ -64,15 +66,18 @@ export async function status() {
     },
     groupware: {
       preferences,
-      configured: !!connection,
+      configured: groupwareAccounts.length > 0,
       provider: connection?.provider || null,
-      label: connection?.provider === 'nextcloud' ? 'Nextcloud' : 'Groupware',
-      calendar: !!(await davCredentials('caldav', connection)),
-      contacts: !!(await davCredentials('carddav', connection)),
+      // One account is named by its label; several are just "Groupware".
+      label: groupwareAccounts.length === 1 ? groupwareAccounts[0]!.label || 'Groupware' : 'Groupware',
+      accounts: groupwareAccounts.length,
+      // Calendar and Contacts appear only once an account provides them.
+      calendar: groupwareAccounts.some(account => servesCalendar(account.kind)),
+      contacts: groupwareAccounts.some(account => servesContacts(account.kind)),
       features: {
-        trash: connection?.provider === 'nextcloud',
-        sharing: connection?.provider === 'nextcloud',
-        publishing: connection?.provider === 'nextcloud',
+        trash: groupwareAccounts.some(account => account.kind === 'nextcloud'),
+        sharing: groupwareAccounts.some(account => account.kind === 'nextcloud'),
+        publishing: groupwareAccounts.some(account => account.kind === 'nextcloud'),
       },
       live: false,
       collections: await db()

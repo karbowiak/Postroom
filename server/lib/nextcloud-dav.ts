@@ -3,13 +3,22 @@ import ICAL from 'ical.js'
 import { davCredentials, groupwareConnection, requireNextcloud, scopedDavUrl } from './groupware-config'
 import { providerFetch } from './outbound-servers'
 import { davClient, syncDav } from './dav'
-import { davCollection, davObject, guardDav, type DavKind } from './dav-write'
+import { davCollection, davCreate, davDelete, davObject, guardDav, type DavKind } from './dav-write'
+import {
+  accountForCollection,
+  accountForObject,
+  inAccountScope,
+  inCollectionScope,
+  inObjectScope,
+} from './groupware-accounts'
 export const xml = (value: string) =>
   value.replace(
     /[<>&"']/g,
     char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char]!,
   )
 export type DavTarget = {
+  /** For endpoints when several groupware accounts fit; collections and objects imply their account. */
+  accountId?: number
   collectionId?: number
   objectId?: number
   endpoint?: 'home' | 'principal' | 'principals' | 'inbox' | 'outbox' | 'trash'
@@ -209,7 +218,7 @@ export async function nextcloudRequest(
   })
 }
 const propertyRequest = `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="urn:ietf:params:xml:ns:carddav" xmlns:s="http://calendarserver.org/ns/"><d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/><d:supported-report-set/><d:sync-token/><d:owner/><c:supported-calendar-component-set/><c:calendar-timezone/><c:calendar-description/><c:schedule-inbox-URL/><c:schedule-outbox-URL/><c:calendar-user-address-set/><a:supported-address-data/><s:invite/></d:prop></d:propfind>`
-export async function davCapabilities(kind: DavKind, collectionId?: number) {
+async function davCapabilitiesInScope(kind: DavKind, collectionId?: number) {
   const url = await davTarget(kind, collectionId ? { collectionId } : { endpoint: 'home' })
   const [options, properties] = await Promise.all([
     nextcloudRequest(url, 'OPTIONS', '', {}, kind),
@@ -249,7 +258,7 @@ function assertFreeBusy(data: string) {
     })
   }
 }
-export async function advancedDavRead(
+async function advancedDavReadInScope(
   kind: DavKind,
   input: DavTarget & {
     method: 'GET' | 'OPTIONS' | 'PROPFIND' | 'REPORT' | 'FREEBUSY'
@@ -305,7 +314,7 @@ function writeHeaders(input: { method: string; etag?: string; lockToken?: string
   }
   return headers
 }
-export async function advancedDavWrite(
+async function advancedDavWriteInScope(
   kind: DavKind,
   input: DavTarget & {
     method: 'MKCALENDAR' | 'MKCOL' | 'PROPPATCH' | 'POST' | 'DELETE' | 'ACL' | 'LOCK' | 'UNLOCK'
@@ -382,7 +391,7 @@ export async function advancedDavWrite(
       'Inspect every status in a DAV multistatus response. Reauthorize/approve sharing recipients explicitly. Do not blindly retry non-idempotent operations.',
   }
 }
-export async function calendarFreeBusy(collectionId: number, start: string, end: string) {
+async function calendarFreeBusyInScope(collectionId: number, start: string, end: string) {
   if (+new Date(end) <= +new Date(start) || +new Date(end) - +new Date(start) > 366 * 86400000) {
     throw createError({ statusCode: 400, message: 'Use a range of at most 366 days with end after start.' })
   }
@@ -394,7 +403,7 @@ export async function calendarFreeBusy(collectionId: number, start: string, end:
     { Depth: '1' },
   )
 }
-export async function listCalendarTrash() {
+async function listCalendarTrashInScope() {
   await requireNextcloud()
   return await advancedDavRead('calendar', {
     endpoint: 'trash',
@@ -404,7 +413,7 @@ export async function listCalendarTrash() {
     body: `<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:" xmlns:n="http://nextcloud.com/ns"><d:prop><d:getetag/><d:displayname/><n:deleted-at/><n:calendar-uri/></d:prop><c:filter><c:comp-filter name="VCALENDAR"/></c:filter></c:calendar-query>`,
   })
 }
-export async function restoreCalendarTrash(item: string, etag: string) {
+async function restoreCalendarTrashInScope(item: string, etag: string) {
   await requireNextcloud()
   if (!/^\d+\.ics$/.test(item)) {
     throw createError({
@@ -421,7 +430,7 @@ export async function restoreCalendarTrash(item: string, etag: string) {
   })
   return { restored: true, ...result, synchronization: await syncDav() }
 }
-export async function transferDavObject(
+async function transferDavObjectInScope(
   kind: DavKind,
   id: number,
   etag: string,
@@ -458,5 +467,117 @@ export async function transferDavObject(
       warning: 'Transfer completed remotely; local synchronization failed. Do not repeat the transfer.',
     }
   }
-  return { transferred: true, copied: copy, destinationId, ...result, synchronization }
+  return {
+    transferred: true,
+    copied: copy,
+    destinationId,
+    destinationUrl: target,
+    ...result,
+    synchronization,
+  }
+}
+
+/** Runs against the account that owns the target collection or object, or the one chosen for an endpoint. */
+function inTargetScope<T>(kind: DavKind, target: DavTarget, work: () => Promise<T>) {
+  if (target.collectionId) return inCollectionScope(target.collectionId, work)
+  if (target.objectId) return inObjectScope(target.objectId, work)
+  return inAccountScope(target.accountId, target.endpoint === 'trash' ? 'nextcloud' : kind, work)
+}
+export async function davCapabilities(kind: DavKind, collectionId?: number, accountId?: number) {
+  return await inTargetScope(
+    kind,
+    collectionId ? { collectionId } : { accountId },
+    async () => await davCapabilitiesInScope(kind, collectionId),
+  )
+}
+export async function advancedDavRead(kind: DavKind, input: Parameters<typeof advancedDavReadInScope>[1]) {
+  return await inTargetScope(kind, input, async () => await advancedDavReadInScope(kind, input))
+}
+export async function advancedDavWrite(kind: DavKind, input: Parameters<typeof advancedDavWriteInScope>[1]) {
+  return await inTargetScope(kind, input, async () => await advancedDavWriteInScope(kind, input))
+}
+export async function calendarFreeBusy(collectionId: number, start: string, end: string) {
+  return await inCollectionScope(
+    collectionId,
+    async () => await calendarFreeBusyInScope(collectionId, start, end),
+  )
+}
+export async function listCalendarTrash(accountId?: number) {
+  return await inAccountScope(accountId, 'nextcloud', async () => await listCalendarTrashInScope())
+}
+export async function restoreCalendarTrash(item: string, etag: string, accountId?: number) {
+  return await inAccountScope(
+    accountId,
+    'nextcloud',
+    async () => await restoreCalendarTrashInScope(item, etag),
+  )
+}
+/**
+ * Moves or copies an event or contact. Within one account the server does it (MOVE/COPY). Across
+ * accounts, which are different logins and often different servers, the item is created in the
+ * destination, read back from that server to confirm it exists, and only then removed from the source.
+ */
+export async function transferDavObject(
+  kind: DavKind,
+  id: number,
+  etag: string,
+  destinationId: number,
+  copy: boolean,
+) {
+  const [source, destination] = await Promise.all([accountForObject(id), accountForCollection(destinationId)])
+  if (source?.id !== destination?.id) return await transferAcrossAccounts(kind, id, etag, destinationId, copy)
+  return await inObjectScope(
+    id,
+    async () => await transferDavObjectInScope(kind, id, etag, destinationId, copy),
+  )
+}
+async function transferAcrossAccounts(
+  kind: DavKind,
+  id: number,
+  etag: string,
+  destinationId: number,
+  copy: boolean,
+) {
+  const row = await davObject(id, kind)
+  if (!row.etag || row.etag !== etag) {
+    throw createError({ statusCode: 409, message: 'Read the current object ETag before moving/copying.' })
+  }
+  await davCollection(destinationId, kind)
+  const filename = decodeURIComponent(new URL(row.url).pathname.split('/').filter(Boolean).at(-1)!)
+  const objectId = await davCreate(kind, destinationId, filename, row.data)
+  const created = await davObject(objectId, kind)
+  const confirmed = await inCollectionScope(destinationId, async () => {
+    const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
+    const [remote] =
+      kind === 'calendar'
+        ? await client.fetchCalendarObjects({
+            calendar: { url: created.collection_url },
+            objectUrls: [created.url],
+          })
+        : await client.fetchVCards({
+            addressBook: { url: created.collection_url },
+            objectUrls: [created.url],
+          })
+    return typeof remote?.data === 'string' && remote.data.length > 0
+  }).catch(() => false)
+  if (!confirmed) {
+    throw createError({
+      statusCode: 502,
+      message: 'The destination did not confirm the new copy, so the original was left where it was.',
+    })
+  }
+  if (copy) return { transferred: true, copied: true, destinationId, objectId, acrossAccounts: true }
+  try {
+    await davDelete(kind, row)
+  } catch {
+    return {
+      transferred: true,
+      copied: true,
+      destinationId,
+      objectId,
+      acrossAccounts: true,
+      warning: 'The copy exists in the destination, but the original could not be removed. Delete it there.',
+    }
+  }
+  return { transferred: true, copied: false, destinationId, objectId, acrossAccounts: true }
 }

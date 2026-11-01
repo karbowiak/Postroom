@@ -5,8 +5,8 @@ import { db, safeError } from './db'
 import { accountJobKey, defineJob, enqueue, isPending, lastFinished, RetryLater } from './job-queue'
 import { syncMail } from './mail'
 import { syncDav } from './dav'
-import { groupwareConnection } from './groupware-config'
-import { groupwareSyncDue } from './groupware-preferences'
+import { listGroupwareAccounts, syncDue } from './groupware-accounts'
+import { groupwarePreferences } from './groupware-preferences'
 import { processEmbeddings } from './embeddings'
 import { embeddingIndex, embeddingSettings } from './embedding-config'
 import { aiSettings, classifierRevision, processClassifications } from './ai'
@@ -43,9 +43,13 @@ const jobs = {
     },
     timeoutMs: 10 * 60_000,
   },
+  // Runs whichever groupware accounts are due: requested, new, or past their interval.
   'dav:sync': {
-    run: async () => await syncDav(),
-    due: async () => !!(await groupwareConnection()) && (await groupwareSyncDue()),
+    run: async () => await syncDav({ scheduled: true }),
+    due: async () => {
+      const minutes = (await groupwarePreferences()).syncIntervalMinutes
+      return (await listGroupwareAccounts()).some(account => syncDue(account, minutes))
+    },
     timeoutMs: 10 * 60_000,
   },
   'embeddings:process': {

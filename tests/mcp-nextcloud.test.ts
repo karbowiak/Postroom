@@ -10,16 +10,11 @@ import {
   listCalendarTrash,
   restoreCalendarTrash,
 } from '../server/lib/nextcloud-dav'
+import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 const fixtures = vi.hoisted(() => ({ fetch: vi.fn(), sync: vi.fn(), account: vi.fn() }))
 vi.mock('../server/lib/outbound-servers', async original => ({
   ...(await original<typeof import('../server/lib/outbound-servers')>()),
   providerFetch: () => fixtures.fetch,
-}))
-vi.mock('../server/lib/accounts', async original => ({
-  ...(await original<typeof import('../server/lib/accounts')>()),
-  credentials: () => ({
-    nextcloud: { url: 'https://cloud.test', user: 'alice', password: 'fixture-password' },
-  }),
 }))
 vi.mock('../server/lib/dav', () => ({
   davClient: async () => ({ createAccount: fixtures.account }),
@@ -27,12 +22,21 @@ vi.mock('../server/lib/dav', () => ({
 }))
 let calendar: number
 beforeEach(async () => {
+  await db().prepare('DELETE FROM groupware_accounts').run()
   await db().prepare('DELETE FROM dav_collections').run()
+  const cloud = await createGroupwareAccount({
+    kind: 'nextcloud',
+    label: 'Nextcloud',
+    url: 'https://cloud.test',
+    user: 'alice',
+    password: 'fixture-password',
+    syncMinutes: null,
+  })
   calendar = Number(
     (
       await db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work')
+        .prepare('INSERT INTO dav_collections(kind,url,name,connection_id) VALUES(?,?,?,?)')
+        .run('calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work', cloud.id)
     ).lastInsertRowid,
   )
   fixtures.account.mockResolvedValue({

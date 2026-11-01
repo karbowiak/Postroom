@@ -3,6 +3,7 @@ import { db, safeError, transaction } from './db'
 import { davClient, invalidateDavObject } from './dav'
 import { publishEvent } from './events'
 import { groupwareFingerprint, assertGroupwareCurrent } from './groupware-config'
+import { inCollectionScope } from './groupware-accounts'
 export type DavKind = 'calendar' | 'contacts'
 export type DavObjectRow = {
   id: number
@@ -107,6 +108,9 @@ async function afterWrite(collectionId: number, url: string, data: string, etag:
 }
 /** PUT a new object with If-None-Match: * and cache it locally. Returns the local object id. */
 export async function davCreate(kind: DavKind, collectionId: number, filename: string, data: string) {
+  return await inCollectionScope(collectionId, async () => await create(kind, collectionId, filename, data))
+}
+async function create(kind: DavKind, collectionId: number, filename: string, data: string) {
   const fingerprint = await groupwareFingerprint()
   const collection = await davCollection(collectionId, kind)
   const url = `${collection.url.replace(/\/+$/, '')}/${encodeURIComponent(filename).replaceAll('%40', '@')}`
@@ -125,6 +129,9 @@ export async function davCreate(kind: DavKind, collectionId: number, filename: s
 }
 /** PUT replacement data with If-Match: <cached etag> and refresh the local row. */
 export async function davUpdate(kind: DavKind, row: DavObjectRow, data: string) {
+  return await inCollectionScope(row.collection_id, async () => await update(kind, row, data))
+}
+async function update(kind: DavKind, row: DavObjectRow, data: string) {
   const fingerprint = await groupwareFingerprint()
   return await guardDav(async () => {
     const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
@@ -142,6 +149,9 @@ export async function davUpdate(kind: DavKind, row: DavObjectRow, data: string) 
 }
 /** DELETE with If-Match and drop the local row. */
 export async function davDelete(kind: DavKind, row: DavObjectRow) {
+  return await inCollectionScope(row.collection_id, async () => await remove(kind, row))
+}
+async function remove(kind: DavKind, row: DavObjectRow) {
   const fingerprint = await groupwareFingerprint()
   return await guardDav(async () => {
     const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')

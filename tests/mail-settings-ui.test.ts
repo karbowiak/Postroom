@@ -88,6 +88,7 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
   }))
   vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture-settings' } }) }))
   vi.stubGlobal('$fetch', request)
+  vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('useFetch', async (url: string) => ({
     data: ref(
       url === '/api/settings/mail'
@@ -96,12 +97,20 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
           ? { mail: { mailboxes: [{ path: 'Archive', selectable: true }] } }
           : url === '/api/settings/groupware'
             ? {
-                provider: 'generic',
-                user: 'reader@example.test',
-                configured: false,
-                caldav: null,
-                carddav: null,
-                nextcloud: null,
+                accounts: [
+                  {
+                    id: 1,
+                    kind: 'caldav',
+                    label: 'Work calendars',
+                    url: 'https://dav.example.test',
+                    user: 'reader',
+                    syncMinutes: null,
+                    syncedAt: null,
+                    error: null,
+                    calendars: 2,
+                    addressBooks: 0,
+                  },
+                ],
               }
             : {
                 mail: { user: 'reader@example.test' },
@@ -205,18 +214,25 @@ describe('Mail settings', () => {
     })
     expect(app.errors).toEqual([])
   })
-  it('opens Mail and then Groupware repeatedly with real provider and folder selects', async () => {
+  it('opens Mail and then Groupware repeatedly, listing accounts and adding one by type', async () => {
     const app = await settings()
     for (let i = 0; i < 3; i++) {
       await app.section('Mail')
       expect(wrapper!.text()).toContain('Reading')
       expect(wrapper!.text()).toContain('Outgoing mail')
       await app.section('Groupware')
-      expect(wrapper!.text()).toContain('Standard calendar and contact features')
-      const provider = wrapper!.getComponent(GroupwareSettings).getComponent(SelectRoot)
-      provider.vm.$emit('update:modelValue', 'nextcloud')
-      await flushPromises()
-      expect(wrapper!.text()).toContain('Nextcloud account')
+      const groupware = wrapper!.getComponent(GroupwareSettings)
+      expect(groupware.text()).toContain('Work calendars')
+      expect(groupware.text()).toContain('2 calendars')
+      await groupware.get('.gw-add').trigger('click')
+      expect(groupware.findAll('.gw-kind').map(tile => tile.find('strong').text())).toEqual([
+        'Nextcloud',
+        'CalDAV',
+        'CardDAV',
+      ])
+      await groupware.findAll('.gw-kind')[0]!.trigger('click')
+      expect(groupware.text()).toContain('Connect Nextcloud')
+      expect(groupware.text()).toContain('Create an app password in Nextcloud')
     }
     expect(app.errors).toEqual([])
   })

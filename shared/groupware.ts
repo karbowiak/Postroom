@@ -21,3 +21,35 @@ export const defaultGroupwarePreferences: GroupwarePreferences = {
 export function groupwareScheduleLabel(minutes: number) {
   return groupwareSyncIntervals.find(item => item.value === minutes)?.label || `Every ${minutes} minutes`
 }
+
+/** What each kind of groupware account provides. The kind is fixed once the account exists. */
+export type GroupwareAccountKind = 'nextcloud' | 'caldav' | 'carddav'
+export const groupwareAccountKinds: {
+  kind: GroupwareAccountKind
+  label: string
+  icon: string
+  provides: string
+  urlHint: string
+}[] = [
+  {
+    kind: 'nextcloud',
+    label: 'Nextcloud',
+    icon: 'i-lucide-cloud',
+    provides: 'Calendars and contacts, plus sharing, publishing and the calendar trash.',
+    urlHint: 'Your Nextcloud address, e.g. https://cloud.example.com',
+  },
+  {
+    kind: 'caldav',
+    label: 'CalDAV',
+    icon: 'i-lucide-calendar-days',
+    provides: 'Calendars from iCloud, Fastmail, Radicale, Baïkal or any CalDAV server.',
+    urlHint: 'The CalDAV server address, e.g. https://caldav.fastmail.com',
+  },
+  {
+    kind: 'carddav',
+    label: 'CardDAV',
+    icon: 'i-lucide-contact-round',
+    provides: 'Address books from any CardDAV server.',
+    urlHint: 'The CardDAV server address, e.g. https://carddav.fastmail.com',
+  },
+]

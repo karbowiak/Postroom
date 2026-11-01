@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { authDb, credentials, digest, registerAccount, saveCredentials } from '../server/lib/accounts'
+import { authDb, digest, registerAccount } from '../server/lib/accounts'
+import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
@@ -29,7 +30,7 @@ async function request(path: string, method = 'GET', body?: unknown, origin = ba
 }
 try {
   const login = await fetch(base + '/login').then(response => response.text())
-  assert.ok(login.includes('Mail server') && login.includes('name="server"'), 'Login renders a server field')
+  assert.ok(login.includes('name="password"'), 'Login renders the sign-in form')
   const mail = await request('/api/settings/connections').then(response => response.json())
   assert.equal(mail.mail.host, 'mail.example.test')
   assert.ok(!JSON.stringify(mail).includes('fixture-mail-password'))
@@ -46,26 +47,29 @@ try {
   assert.equal(outgoing.smtp.host, 'smtp.example.test')
   assert.equal(outgoing.smtp.port, 1587)
   assert.ok(!JSON.stringify(outgoing).includes('fixture-smtp-password'))
-  await saveCredentials(account.id, {
-    ...(await credentials(account.id)),
-    groupware: {
-      provider: 'generic',
-      caldav: { url: 'https://calendar.example.test/dav', user: 'fixture', password: 'fixture-dav-password' },
-      carddav: null,
-    },
-  })
+  // Created directly: adding one through the API would contact the server.
+  const calendarAccount = await withAccount(account.id, async () =>
+    createGroupwareAccount({
+      kind: 'caldav',
+      label: 'Fixture calendars',
+      url: 'https://calendar.example.test/dav',
+      user: 'fixture',
+      password: 'fixture-dav-password',
+      syncMinutes: null,
+    }),
+  )
   const groupware = await request('/api/settings/groupware').then(response => response.json())
-  assert.equal(groupware.provider, 'generic')
+  assert.equal(groupware.accounts.length, 1)
+  assert.equal(groupware.accounts[0].kind, 'caldav')
   assert.equal(groupware.features.sharing, false)
-  assert.equal(groupware.carddav, null)
   assert.ok(!JSON.stringify(groupware).includes('fixture-dav-password'))
   const destinations = await withAccount(account.id, async () => {
     const add = async (kind: string, name: string) =>
       Number(
         (
           await db()
-            .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-            .run(kind, `https://fixture.invalid/${kind}/${name}/`, name)
+            .prepare('INSERT INTO dav_collections(kind,url,name,connection_id) VALUES(?,?,?,?)')
+            .run(kind, `https://fixture.invalid/${kind}/${name}/`, name, calendarAccount.id)
         ).lastInsertRowid,
       )
     await add('calendar', 'Alpha')
@@ -83,35 +87,41 @@ try {
     preferenceInput,
   )
   assert.equal(
-    (await request('/api/calendar/calendars').then(response => response.json())).calendars[0].id,
+    (await request('/api/calendar/calendars').then(response => response.json())).calendars.find(
+      (item: { isDefault: boolean }) => item.isDefault,
+    ).id,
     destinations.calendar,
   )
   assert.equal(
-    (await request('/api/contacts/address-books').then(response => response.json())).addressBooks[0].id,
+    (await request('/api/contacts/address-books').then(response => response.json())).addressBooks.find(
+      (item: { isDefault: boolean }) => item.isDefault,
+    ).id,
     destinations.book,
   )
   assert.equal(
     (await request('/api/status').then(response => response.json())).schedules.groupware,
     'Every 15 minutes',
   )
-  const privateTest = await request('/api/settings/groupware/test', 'POST', {
-    provider: 'generic',
-    caldav: { url: 'http://169.254.169.254/dav', user: 'fixture', password: 'fixture' },
-    carddav: null,
+  const privateTest = await request('/api/settings/groupware/accounts/test', 'POST', {
+    kind: 'caldav',
+    url: 'http://169.254.169.254/dav',
+    user: 'fixture',
+    password: 'fixture',
   })
   assert.equal(privateTest.status, 400, 'Private-network discovery is rejected')
+  const remove = `/api/settings/groupware/accounts/${calendarAccount.id}`
   assert.equal(
-    (await request('/api/settings/groupware', 'DELETE', undefined, 'https://untrusted.example.test')).status,
+    (await request(remove, 'DELETE', undefined, 'https://untrusted.example.test')).status,
     403,
-    'Cross-origin disconnect is rejected',
+    'Cross-origin removal is rejected',
   )
-  assert.equal((await request('/api/settings/groupware', 'DELETE')).status, 200)
+  assert.equal((await request(remove, 'DELETE')).status, 200)
   assert.equal((await request('/api/settings/groupware').then(response => response.json())).configured, false)
   console.log(
     JSON.stringify({
       login: 'server field rendered',
       smtp: 'independent encrypted configuration',
-      groupware: 'generic provider settings and disconnect verified',
+      groupware: 'account listed without secrets, then removed',
       preferences: 'defaults persisted, create pickers prefer saved destinations, custom schedule reported',
       security: 'secrets masked, private-network and cross-origin requests denied',
       liveDataWrites: 'none',

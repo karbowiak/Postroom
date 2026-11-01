@@ -11,8 +11,11 @@ export async function davCollections(kind: DavKind) {
     defaultCollectionId: await preferredCollectionId(kind),
     collections: await db()
       .prepare(
-        `SELECT c.id,c.name,c.synced_at,COUNT(o.id) AS "objectCount" FROM dav_collections c
-     LEFT JOIN dav_objects o ON o.account_id=c.account_id AND o.collection_id=c.id WHERE c.kind=? GROUP BY c.account_id,c.id ORDER BY c.name,c.id`,
+        `SELECT c.id,c.name,c.synced_at,COUNT(o.id) AS "objectCount",c.connection_id AS "accountId",
+       g.label AS "accountLabel",g.kind AS "accountKind" FROM dav_collections c
+     LEFT JOIN groupware_accounts g ON g.account_id=c.account_id AND g.id=c.connection_id
+     LEFT JOIN dav_objects o ON o.account_id=c.account_id AND o.collection_id=c.id
+     WHERE c.kind=? GROUP BY c.account_id,c.id,g.label,g.kind ORDER BY g.label,c.name,c.id`,
       )
       .all(kind),
   }

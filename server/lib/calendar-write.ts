@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { calendarEvents } from './dav'
 import { davCreate, davDelete, davObject, davUpdate, type DavObjectRow } from './dav-write'
 import { creationCollectionId } from './groupware-preferences'
+import { transferDavObject } from './nextcloud-dav'
+import { db } from './db'
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
 export type EventFields = {
@@ -58,6 +60,7 @@ export const eventPatchSchema = z
     allDay: z.boolean(),
     start: z.string().max(40),
     end: z.string().max(40),
+    calendarId: z.number().int().positive().describe('Move the event to this calendar, in any account.'),
   })
   .partial()
   .refine(value => Object.keys(value).length > 0, { message: 'Provide at least one field to change.' })
@@ -208,10 +211,36 @@ export async function createEvent(input: z.infer<typeof eventCreateSchema>) {
   )
   return await eventForObject(objectId)
 }
-export async function updateEvent(objectId: number, patch: EventPatch) {
-  const row = await davObject(objectId, 'calendar')
-  await davUpdate('calendar', row, patchEventIcs(row.data, patch))
-  return await eventForObject(objectId)
+export async function updateEvent(objectId: number, patch: EventPatch & { calendarId?: number }) {
+  const { calendarId, ...changes } = patch
+  let row = await davObject(objectId, 'calendar')
+  if (Object.keys(changes).length) {
+    await davUpdate('calendar', row, patchEventIcs(row.data, changes))
+    row = await davObject(objectId, 'calendar')
+  }
+  const id = calendarId && calendarId !== row.collection_id ? await moveEvent(row, calendarId) : objectId
+  return await eventForObject(id)
+}
+/** Moves the whole event (every occurrence) to another calendar, possibly in another account. */
+async function moveEvent(row: DavObjectRow, calendarId: number) {
+  if (!row.etag) {
+    throw createError({
+      statusCode: 409,
+      message: 'Synchronize before moving this event; it has no version yet.',
+    })
+  }
+  const result = await transferDavObject('calendar', row.id, row.etag, calendarId, false)
+  if ('objectId' in result && typeof result.objectId === 'number') return result.objectId
+  const moved = await db()
+    .prepare('SELECT id FROM dav_objects WHERE url=?')
+    .get<{ id: number }>('destinationUrl' in result ? String(result.destinationUrl) : '')
+  if (!moved) {
+    throw createError({
+      statusCode: 502,
+      message: 'The event moved, but has not appeared in its new calendar yet. Refresh in a moment.',
+    })
+  }
+  return moved.id
 }
 export async function deleteEvent(objectId: number, occurrence?: string) {
   const row: DavObjectRow = await davObject(objectId, 'calendar')

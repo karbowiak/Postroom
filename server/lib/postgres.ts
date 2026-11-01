@@ -53,6 +53,7 @@ const identities = new Set([
   'chunks',
   'jobs',
   'dav_collections',
+  'groupware_accounts',
   'dav_objects',
   'mail_tags',
   'annotation_events',

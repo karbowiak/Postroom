@@ -21,6 +21,8 @@ import {
   restoreCalendarTrash,
 } from '../server/lib/nextcloud-dav'
 import { parseMailServer } from '../server/lib/server-identity'
+import { listGroupwareAccounts } from '../server/lib/groupware-accounts'
+import { migrateLegacyGroupware } from '../server/lib/groupware-migration'
 const network = vi.hoisted(() => ({
   create: vi.fn(),
   calendars: vi.fn(),
@@ -61,14 +63,21 @@ beforeEach(async () => {
   network.objects.mockReset().mockResolvedValue([])
   network.cards.mockReset().mockResolvedValue([])
 })
-async function calendar() {
+/** A synchronized collection, owned by the account that provides its kind. */
+async function collection(kind: 'calendar' | 'contacts', url: string, name: string) {
+  const owner = (await listGroupwareAccounts()).find(item =>
+    kind === 'calendar' ? item.kind !== 'carddav' : item.kind !== 'caldav',
+  )
   return Number(
     (
       await db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('calendar', `${caldav.url}/work/`, 'Work')
+        .prepare('INSERT INTO dav_collections(kind,url,name,connection_id) VALUES(?,?,?,?)')
+        .run(kind, url, name, owner?.id ?? null)
     ).lastInsertRowid,
   )
+}
+async function calendar() {
+  return await collection('calendar', `${caldav.url}/work/`, 'Work')
 }
 describe('Mail server account identities', () => {
   it('isolates identical logins on different servers, ports and case-sensitive accounts', async () => {
@@ -100,8 +109,20 @@ describe('Mail server account identities', () => {
 describe('Per-account groupware', () => {
   it('keeps legacy Nextcloud credentials working and never returns secrets in settings', async () =>
     await withAccount(account.id, async () => {
+      // A connection stored the old way moves into a groupware account, keeping its collections.
+      await db().exec('DELETE FROM groupware_accounts')
       await saveCredentials(account.id, { mail, nextcloud: cloud })
+      const cached = await collection('calendar', `${cloud.url}/remote.php/dav/calendars/alice/work/`, 'Work')
+      await migrateLegacyGroupware()
       expect(await davCredentials('caldav')).toEqual(cloud)
+      expect(
+        await db()
+          .prepare('SELECT connection_id FROM dav_collections WHERE id=?')
+          .one<{ connection_id: number }>(cached),
+      ).toEqual({ connection_id: (await listGroupwareAccounts())[0]!.id })
+      expect((await credentials(account.id)).nextcloud).toBeNull()
+      await migrateLegacyGroupware()
+      expect(await listGroupwareAccounts()).toHaveLength(1)
       expect(await groupwareSettings()).toMatchObject({
         provider: 'nextcloud',
         configured: true,
@@ -157,9 +178,7 @@ describe('Per-account groupware', () => {
     await withAccount(account.id, async () => {
       await saveGroupware({ provider: 'generic', caldav, carddav })
       await calendar()
-      await db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('contacts', `${carddav.url}/people/`, 'People')
+      await collection('contacts', `${carddav.url}/people/`, 'People')
       await saveGroupware({ provider: 'generic', caldav: { ...caldav, password: 'rotated' }, carddav })
       expect(await db().prepare('SELECT COUNT(*) n FROM dav_collections').get()).toEqual({ n: 2 })
       await saveGroupware({

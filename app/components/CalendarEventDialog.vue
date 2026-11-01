@@ -2,13 +2,13 @@
 import {
   type CalendarEvent,
   addDays,
-  calendarHue,
   dayLabel,
   eventDuration,
   eventMoment,
   zonedToIso,
 } from '~/utils/calendar'
 import type { EventDraft } from '~/composables/useCalendarEditing'
+import { useCalendarHues } from '../composables/useCalendarHues'
 
 /** `allDay` and `time` only shape a new event: an all-day event, or one starting at that HH:MM. */
 const props = defineProps<{ event: CalendarEvent | null; day: string; allDay?: boolean; time?: string }>()
@@ -39,7 +39,19 @@ const editable = computed(() =>
 )
 /** A repeating event is edited as a series; moving its dates from one occurrence would shift them all. */
 const datesLocked = computed(() => !!props.event?.recurring)
-const calendarHueName = computed(() => props.event?.calendar || calendar.value?.name || 'Calendar')
+/** With several accounts, same-named calendars are told apart by their account. */
+const calendarChoices = computed(() => {
+  const several = new Set(writableCalendars.value.map(item => item.accountId)).size > 1
+  return writableCalendars.value.map(item => ({
+    label: several && item.accountLabel ? `${item.name} · ${item.accountLabel}` : item.name,
+    value: item.id,
+  }))
+})
+const calendarName = computed(() => props.event?.calendar || calendar.value?.name || 'Calendar')
+const { hueOf } = useCalendarHues()
+const calendarHueValue = computed(() =>
+  props.event ? hueOf(props.event) : hueOf(calendar.value?.id ?? form.value.calendarId),
+)
 
 function blank(): Form {
   return {
@@ -168,7 +180,7 @@ async function destroy(occurrence: boolean) {
     }"
   >
     <template #title>
-      <span class="cal-dialog-heading" :style="{ '--cal-h': calendarHue(calendarHueName) }">
+      <span class="cal-dialog-heading" :style="{ '--cal-h': calendarHueValue }">
         <UIcon :name="isNew ? 'i-lucide-calendar-plus' : 'i-lucide-calendar-days'" />
         {{ isNew ? 'New event' : editable ? 'Edit event' : 'Event' }}
       </span>
@@ -222,11 +234,7 @@ async function destroy(occurrence: boolean) {
         :disabled="busy"
     /></template>
     <template #body>
-      <form
-        class="cal-dialog-grid"
-        :style="{ '--cal-h': calendarHue(calendarHueName) }"
-        @submit.prevent="submit"
-      >
+      <form class="cal-dialog-grid" :style="{ '--cal-h': calendarHueValue }" @submit.prevent="submit">
         <section class="cal-dialog-main">
           <input
             v-model="form.summary"
@@ -291,9 +299,9 @@ async function destroy(occurrence: boolean) {
           <div class="cal-dialog-row">
             <UIcon name="i-lucide-calendar" />
             <USelect
-              v-if="isNew"
+              v-if="isNew || editable"
               v-model="form.calendarId"
-              :items="writableCalendars.map(item => ({ label: item.name, value: item.id }))"
+              :items="calendarChoices"
               aria-label="Calendar"
               class="w-64"
             />
@@ -315,7 +323,7 @@ async function destroy(occurrence: boolean) {
           <h3>Details</h3>
           <dl>
             <dt>Calendar</dt>
-            <dd><span class="cal-dot" />{{ calendarHueName }}</dd>
+            <dd><span class="cal-dot" />{{ calendarName }}</dd>
             <dt>When</dt>
             <dd>
               {{ dayLabel(form.startDay) }}

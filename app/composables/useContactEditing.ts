@@ -16,7 +16,12 @@ export type Contact = {
 }
 /** One contact with every property the editor understands. */
 export type ContactCard = Contact & { displayName: string; fields: ContactField[] }
-export type AddressBook = { id: number; name: string }
+export type AddressBook = {
+  id: number
+  name: string
+  accountId?: number | null
+  accountLabel?: string | null
+}
 /**
  * What the editor sends. `displayName` '' composes one from the name; `fields` replaces the editable
  * properties; `photo` is a data URL, null to remove it, or absent to leave it alone.

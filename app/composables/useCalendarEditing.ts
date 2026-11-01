@@ -2,7 +2,14 @@ import { useQuery, useQueryCache } from '@pinia/colada'
 import type { CalendarEvent } from '~/utils/calendar'
 import { requestErrorMessage } from '~/utils/request-error'
 
-export type CalendarSummary = { id: number; name: string; color: string | null; writable: boolean }
+export type CalendarSummary = {
+  id: number
+  name: string
+  color: string | null
+  writable: boolean
+  accountId?: number | null
+  accountLabel?: string | null
+}
 /** What the event form edits. All-day dates are YYYY-MM-DD with an exclusive end; timed ones are ISO. */
 export type EventDraft = {
   calendarId: number

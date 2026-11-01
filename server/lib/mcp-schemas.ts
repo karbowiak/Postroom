@@ -10,6 +10,11 @@ export const pagination = {
   offset: z.number().int().min(0).default(0),
 }
 export const davTargetSchema = {
+  accountId: objectId
+    .optional()
+    .describe(
+      'Groupware account for endpoint targets when several fit; collections and objects imply their account.',
+    ),
   collectionId: objectId.optional(),
   objectId: objectId.optional(),
   endpoint: z.enum(['home', 'principal', 'principals', 'inbox', 'outbox', 'trash']).optional(),

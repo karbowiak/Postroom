@@ -8,7 +8,13 @@ export default defineMcpTool({
   description:
     'Read live server DAV extensions, allowed methods, per-collection privileges, supported reports/components and sharing properties. Server ACLs govern shared/system collections. Missing DAV properties are disclosed in XML multistatus.',
   ...toolHints('calendar.read', false, true, false),
-  inputSchema: { collectionId: objectId.optional() },
+  inputSchema: {
+    collectionId: objectId.optional(),
+    accountId: objectId.optional().describe('The groupware account, when several are connected.'),
+  },
   handler: async p =>
-    await scopedResult('calendar.read', async () => await davCapabilities('calendar', p.collectionId)),
+    await scopedResult(
+      'calendar.read',
+      async () => await davCapabilities('calendar', p.collectionId, p.accountId),
+    ),
 })

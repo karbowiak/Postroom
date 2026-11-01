@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { createError } from 'h3'
 import { digest } from './accounts'
 import { davClient } from './dav'
+import { inCollectionScope } from './groupware-accounts'
 import { davDelete, davObject, davUpdate, type DavObjectRow } from './dav-write'
 import { readDavObject } from './mcp-dav'
 import { parseVcard, serializeVcard, decodeValue, setProperty, type VcardLine } from './vcard'
@@ -112,12 +113,14 @@ export async function previewContactMerge(input: z.infer<typeof mergeSchema>) {
   }
 }
 async function checkRemote(rows: DavObjectRow[]) {
-  const client = await davClient('carddav')
   for (const row of rows) {
-    const [remote] = await client.fetchVCards({
-      addressBook: { url: row.collection_url },
-      objectUrls: [row.url],
-    })
+    // Contacts may come from different accounts; each is checked with its own.
+    const [remote] = await inCollectionScope(row.collection_id, async () =>
+      (await davClient('carddav')).fetchVCards({
+        addressBook: { url: row.collection_url },
+        objectUrls: [row.url],
+      }),
+    )
     if (!remote || remote.etag !== row.etag) {
       throw createError({
         statusCode: 409,

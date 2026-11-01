@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { collectionSections } from '~/utils/calendar-colors'
 import { useQuery } from '@pinia/colada'
 import { personHue, personInitials } from '~/utils/people'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
@@ -16,7 +17,8 @@ const toast = useToast()
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const accountId = session.value?.user?.accountId || ''
 const filter = ref(props.search || '')
-const book = ref('')
+/** The address book being browsed, by id: two accounts can each have one called "Contacts". */
+const book = ref<number | null>(null)
 watch(
   () => props.search,
   value => {
@@ -42,22 +44,28 @@ const contactsQuery = useQuery({
 
 const all = computed(() => contactsQuery.data.value || [])
 const books = computed(() => {
-  const counts = new Map<string, number>()
-  for (const contact of all.value) counts.set(contact.addressBook, (counts.get(contact.addressBook) || 0) + 1)
-  return [...counts.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, count]) => ({ name, count }))
+  const counts = new Map<number, number>()
+  for (const contact of all.value) {
+    counts.set(contact.addressBookId, (counts.get(contact.addressBookId) || 0) + 1)
+  }
+  return (addressBooks.value || []).map(item => ({ ...item, count: counts.get(item.id) || 0 }))
 })
+/** Address books in account sections; no headings with a single account. */
+const bookSections = computed(() => collectionSections(books.value))
 // Select items cannot use an empty value, so "all" gets its own sentinel.
 const allBooks = '__all__'
 const bookChoices = computed(() => [
   { label: 'All contacts', value: allBooks },
-  ...books.value.map(item => ({ label: item.name, value: item.name })),
+  ...books.value.map(item => ({
+    label:
+      item.accountLabel && bookSections.value.length > 1 ? `${item.name} · ${item.accountLabel}` : item.name,
+    value: String(item.id),
+  })),
 ])
 const bookChoice = computed({
-  get: () => book.value || allBooks,
+  get: () => (book.value === null ? allBooks : String(book.value)),
   set: value => {
-    book.value = value === allBooks ? '' : value
+    book.value = value === allBooks ? null : Number(value)
   },
 })
 
@@ -78,7 +86,7 @@ function letterOf(contact: Contact) {
 const filtered = computed(() => {
   const terms = filter.value.toLowerCase().split(/\s+/).filter(Boolean)
   return all.value
-    .filter(contact => !book.value || contact.addressBook === book.value)
+    .filter(contact => book.value === null || contact.addressBookId === book.value)
     .filter(contact => {
       const haystack = [contact.name, contact.organization, ...contact.emails, ...contact.phones]
         .join(' ')
@@ -140,7 +148,7 @@ watch(
   },
 )
 /** New contacts land in the address book being browsed, when there is one. */
-const browsingBookId = computed(() => addressBooks.value?.find(item => item.name === book.value)?.id)
+const browsingBookId = computed(() => book.value ?? undefined)
 function edit(contact: Contact | null) {
   editing.value = contact?.id ?? null
   editorOpen.value = true
@@ -218,22 +226,22 @@ watch(
         <span>{{ all.length.toLocaleString('en-GB') }} people</span>
       </div>
       <button
-        :class="['side-nav-item', 'tone-emerald', { active: !book }]"
-        :aria-current="!book ? 'page' : undefined"
-        @click="book = ''"
+        :class="['side-nav-item', 'tone-emerald', { active: book === null }]"
+        :aria-current="book === null ? 'page' : undefined"
+        @click="book = null"
       >
         <UIcon name="i-lucide-users-round" />
         <span class="side-nav-name">All contacts</span>
         <span class="side-nav-count">{{ all.length.toLocaleString('en-GB') }}</span>
       </button>
-      <template v-if="books.length">
-        <p class="side-nav-section">Address books</p>
+      <template v-for="section in bookSections" :key="section.label">
+        <p class="side-nav-section">{{ section.label || 'Address books' }}</p>
         <button
-          v-for="item in books"
-          :key="item.name"
-          :class="['side-nav-item', 'tone-sky', { active: book === item.name }]"
-          :aria-current="book === item.name ? 'page' : undefined"
-          @click="book = book === item.name ? '' : item.name"
+          v-for="item in section.items"
+          :key="item.id"
+          :class="['side-nav-item', 'tone-sky', { active: book === item.id }]"
+          :aria-current="book === item.id ? 'page' : undefined"
+          @click="book = book === item.id ? null : item.id"
         >
           <UIcon name="i-lucide-book-user" />
           <span class="side-nav-name">{{ item.name }}</span>

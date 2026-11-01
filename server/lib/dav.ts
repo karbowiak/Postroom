@@ -4,14 +4,19 @@ import { randomUUID } from 'node:crypto'
 import { db, safeError, transaction, withLease } from './db'
 import { publishEvent } from './events'
 import { decodeValue, parseVcard, readFields, unescapeText, type VcardLine } from './vcard'
+import { assertGroupwareCurrent, davCredentials, groupwareFingerprint } from './groupware-config'
 import {
-  assertGroupwareCurrent,
-  davCredentials,
-  groupwareConnection,
-  groupwareFingerprint,
-} from './groupware-config'
+  listGroupwareAccounts,
+  markGroupwareSynced,
+  scopedGroupwareAccount,
+  servesCalendar,
+  servesContacts,
+  syncDue,
+  withGroupwareAccount,
+  type GroupwareAccount,
+} from './groupware-accounts'
 import { providerFetch } from './outbound-servers'
-import { groupwareSyncDue } from './groupware-preferences'
+import { groupwarePreferences } from './groupware-preferences'
 import { expandCalendar } from './calendar-expansion'
 import type { CalendarEvent } from '../../shared/calendar'
 import { parsedDavRows, type DavRow } from './dav-cache'
@@ -32,36 +37,104 @@ export async function davClient(
     fetch: providerFetch(cloud.url),
   })
 }
-async function connectedDavServices() {
-  const connection = await groupwareConnection()
+/** What an account provides: Nextcloud both, CalDAV calendars, CardDAV contacts. */
+function accountServices(account: GroupwareAccount) {
   return (
     [
       ['calendar', 'caldav'],
       ['contacts', 'carddav'],
     ] as const
-  ).filter(([, service]) => connection?.provider === 'nextcloud' || !!connection?.[service])
+  ).filter(([kind]) => (kind === 'calendar' ? servesCalendar(account.kind) : servesContacts(account.kind)))
 }
-export async function syncDav(
-  options: {
-    scheduled?: boolean
-  } = {},
+/**
+ * Synchronizes groupware accounts: the scoped one, the one asked for, the due ones (scheduled runs)
+ * or all of them. Each account syncs under its own lease and records its own run.
+ */
+export async function syncDav(options: { scheduled?: boolean; accountId?: number } = {}) {
+  const scoped = scopedGroupwareAccount()
+  const all = await listGroupwareAccounts()
+  if (!all.length) return { configured: false }
+  const defaultMinutes = (await groupwarePreferences()).syncIntervalMinutes
+  const accounts = scoped
+    ? [scoped]
+    : options.accountId
+      ? all.filter(account => account.id === options.accountId)
+      : options.scheduled
+        ? all.filter(account => syncDue(account, defaultMinutes))
+        : all
+  const results = []
+  for (const account of accounts) {
+    results.push({
+      accountId: account.id,
+      ...(await withGroupwareAccount(account, async () => await syncAccount(account))),
+    })
+  }
+  return {
+    processed: results.reduce((sum, result) => sum + ('processed' in result ? result.processed : 0), 0),
+    errors: results.flatMap(result => ('errors' in result ? result.errors : [])),
+    accounts: results,
+  }
+}
+type DavSyncClient = Awaited<ReturnType<typeof davClient>>
+/** Replaces one collection's cached objects with the server's, once a complete REPORT succeeded. */
+async function storeCollection(
+  client: DavSyncClient,
+  kind: 'calendar' | 'contacts',
+  collection: Parameters<DavSyncClient['fetchCalendarObjects']>[0]['calendar'],
+  collectionId: number,
+  fingerprint: string,
 ) {
-  if (!(await groupwareConnection())) return { configured: false }
+  const objects =
+    kind === 'calendar'
+      ? await client.fetchCalendarObjects({ calendar: collection })
+      : await client.fetchVCards({ addressBook: collection })
+  await assertGroupwareCurrent(fingerprint)
+  return await transaction(async () => {
+    const seen = new Set<string>()
+    for (const object of objects) {
+      if (typeof object.data !== 'string') throw new Error('DAV response did not include object content')
+      seen.add(object.url)
+      await db()
+        .prepare(
+          `INSERT INTO dav_objects(collection_id,url,etag,data,search_text,synced_at) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(account_id,url) DO UPDATE SET etag=excluded.etag,data=excluded.data,search_text=excluded.search_text,synced_at=excluded.synced_at`,
+        )
+        .run(
+          collectionId,
+          object.url,
+          object.etag || null,
+          object.data,
+          object.data.toLowerCase(),
+          new Date().toISOString(),
+        )
+    }
+    const cached = await db()
+      .prepare('SELECT id,url FROM dav_objects WHERE collection_id=?')
+      .all<{ id: number; url: string }>(collectionId)
+    for (const row of cached) {
+      if (!seen.has(row.url)) await db().prepare('DELETE FROM dav_objects WHERE id=?').run(row.id)
+    }
+    await db()
+      .prepare('UPDATE dav_collections SET synced_at=? WHERE id=?')
+      .run(new Date().toISOString(), collectionId)
+    return objects.length
+  })
+}
+async function syncAccount(account: GroupwareAccount) {
   const id = randomUUID()
   return await withLease(
-    'sync:dav',
+    `sync:dav:${account.id}`,
     async () => {
-      if (options.scheduled && !(await groupwareSyncDue())) {
-        return { skipped: true, reason: 'Not due for scheduled synchronization.' }
-      }
       const fingerprint = await groupwareFingerprint()
       await db()
-        .prepare(`INSERT INTO sync_runs(id,source,status,started_at) VALUES(?,'groupware','running',?)`)
-        .run(id, new Date().toISOString())
+        .prepare(
+          `INSERT INTO sync_runs(id,source,status,started_at,detail) VALUES(?,'groupware','running',?,?)`,
+        )
+        .run(id, new Date().toISOString(), account.label)
       await publishEvent('sync', { source: 'groupware', state: 'running' })
       let processed = 0
       const failures: string[] = []
-      const services = await connectedDavServices()
+      const services = accountServices(account)
       for (const [kind, service] of services) {
         try {
           const client = await davClient(service)
@@ -72,65 +145,37 @@ export async function syncDav(
           for (const collection of collections) {
             await assertGroupwareCurrent(fingerprint)
             const name = typeof collection.displayName === 'string' ? collection.displayName : kind
+            // The server's calendar colour (#RRGGBB, sometimes with alpha); the interface keeps colours distinct.
+            const color =
+              /^#[0-9a-f]{6}/i.exec(
+                String(('calendarColor' in collection && collection.calendarColor) || ''),
+              )?.[0] || null
             await db()
               .prepare(
-                `INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?) ON CONFLICT(account_id,url) DO UPDATE SET name=excluded.name`,
+                `INSERT INTO dav_collections(kind,url,name,connection_id,color) VALUES(?,?,?,?,?)
+              ON CONFLICT(account_id,url) DO UPDATE SET name=excluded.name,color=excluded.color
+              WHERE dav_collections.connection_id=excluded.connection_id`,
               )
-              .run(kind, collection.url, name)
+              .run(kind, collection.url, name, account.id, color)
             const local = (await db()
-              .prepare('SELECT id FROM dav_collections WHERE url=?')
-              .get(collection.url)) as {
+              .prepare('SELECT id FROM dav_collections WHERE url=? AND connection_id=?')
+              .get(collection.url, account.id)) as {
               id: number
+            } | null
+            // Two accounts that reach the same collection: the one that found it first keeps it.
+            if (!local) {
+              failures.push(`${name}: already synchronized through another groupware account`)
+              continue
             }
             try {
-              const objects =
-                kind === 'calendar'
-                  ? await client.fetchCalendarObjects({ calendar: collection })
-                  : await client.fetchVCards({ addressBook: collection })
-              await assertGroupwareCurrent(fingerprint)
-              // Only remove absent objects after a complete successful REPORT for this collection.
-              await transaction(async () => {
-                const seen = new Set<string>()
-                for (const object of objects) {
-                  if (typeof object.data !== 'string') {
-                    throw new Error('DAV response did not include object content')
-                  }
-                  seen.add(object.url)
-                  await db()
-                    .prepare(
-                      `INSERT INTO dav_objects(collection_id,url,etag,data,search_text,synced_at) VALUES(?,?,?,?,?,?)
-                  ON CONFLICT(account_id,url) DO UPDATE SET etag=excluded.etag,data=excluded.data,search_text=excluded.search_text,synced_at=excluded.synced_at`,
-                    )
-                    .run(
-                      local.id,
-                      object.url,
-                      object.etag || null,
-                      object.data,
-                      object.data.toLowerCase(),
-                      new Date().toISOString(),
-                    )
-                  processed++
-                }
-                const cached = (await db()
-                  .prepare('SELECT id,url FROM dav_objects WHERE collection_id=?')
-                  .all(local.id)) as {
-                  id: number
-                  url: string
-                }[]
-                for (const row of cached) {
-                  if (!seen.has(row.url)) await db().prepare('DELETE FROM dav_objects WHERE id=?').run(row.id)
-                }
-                await db()
-                  .prepare('UPDATE dav_collections SET synced_at=? WHERE id=?')
-                  .run(new Date().toISOString(), local.id)
-              })
+              processed += await storeCollection(client, kind, collection, local.id, fingerprint)
             } catch (error) {
               failures.push(`${name}: ${safeError(error)}`)
             }
           }
           const cached = (await db()
-            .prepare('SELECT id,url FROM dav_collections WHERE kind=?')
-            .all(kind)) as {
+            .prepare('SELECT id,url FROM dav_collections WHERE kind=? AND connection_id=?')
+            .all(kind, account.id)) as {
             id: number
             url: string
           }[]
@@ -153,8 +198,10 @@ export async function syncDav(
           failures.join('; ') || null,
           id,
         )
+      await markGroupwareSynced(account.id, failures.join('; ') || null)
       await publishEvent('sync', { source: 'groupware', state: failures.length ? 'error' : 'success' })
       return { processed, errors: failures }
+      // The run id owns the lease, so an interrupted run can be recognised and closed later.
     },
     id,
   )

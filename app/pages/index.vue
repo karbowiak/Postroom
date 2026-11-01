@@ -2,6 +2,7 @@
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
 import { mailActionFeedback } from '~/utils/mail-action-feedback'
+import { useCalendarHues } from '../composables/useCalendarHues'
 import type { FolderSource } from '~/utils/folders'
 import type { FolderDialogMode } from '~/components/FolderDialog.vue'
 import '~/assets/responsive.css'
@@ -497,17 +498,24 @@ function adjacentMessage(direction: number) {
   if (row) void read(row.id)
 }
 
+const { hueOf } = useCalendarHues()
 const searchPanel = useTemplateRef<{ show: () => void }>('searchPanel')
 const navigationPanel = useTemplateRef<{ show: () => void }>('navigationPanel')
 const workspaceStore = useWorkspaceStore()
 const currentRoute = useRoute()
 const mailPanes = useTemplateRef<HTMLElement>('mailPanes')
 useViewportSegments(mailPanes)
+// Calendar and Contacts appear once a groupware account provides them (kept while status loads).
 const primaryDestinations = computed(() =>
-  primaryNav.map(item => ({
-    ...item,
-    to: item.id === 'mail' ? workspaceStore.lastMailPath : workspacePath(item.id),
-  })),
+  primaryNav
+    .filter(
+      item =>
+        !status.value || item.id === 'mail' || status.value.groupware?.[item.id as 'calendar' | 'contacts'],
+    )
+    .map(item => ({
+      ...item,
+      to: item.id === 'mail' ? workspaceStore.lastMailPath : workspacePath(item.id),
+    })),
 )
 const secondaryDestinations = computed(() =>
   secondaryNav.map(item => ({ ...item, to: workspacePath(item.id) })),
@@ -572,7 +580,12 @@ function onMailShortcut(key: MailShortcutKey) {
       @sign-out="logout"
     >
       <template #search
-        ><ArchiveSearch ref="searchPanel" :view="view" @navigate="navigateSearch" @help="helpOpen = true"
+        ><ArchiveSearch
+          ref="searchPanel"
+          :view="view"
+          :hue-of="hueOf"
+          @navigate="navigateSearch"
+          @help="helpOpen = true"
       /></template>
       <template #mobile-actions>
         <template v-if="message">

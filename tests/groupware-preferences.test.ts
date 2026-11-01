@@ -8,7 +8,6 @@ import {
   groupwarePreferenceSettings,
   groupwarePreferences,
   groupwarePreferencesSchema,
-  groupwareSyncDue,
   preferredCollectionId,
   saveGroupwarePreferences,
 } from '../server/lib/groupware-preferences'
@@ -18,12 +17,14 @@ import { createMcpEvent } from '../server/lib/mcp-calendar'
 import { putDavObject } from '../server/lib/mcp-dav'
 import { syncDav } from '../server/lib/dav'
 import { syncRunHistory } from '../server/lib/sync-runs'
+import { listGroupwareAccounts, markGroupwareSynced, syncDue } from '../server/lib/groupware-accounts'
 const remote = vi.hoisted(() => ({ create: vi.fn(), put: vi.fn(), calendars: vi.fn(), books: vi.fn() }))
 vi.mock('tsdav', () => ({ createDAVClient: remote.create }))
 const mail = { host: 'mail.example.test', port: 993, user: 'defaults@example.test', password: 'fixture' }
 const alice = await registerAccount(mail)
 const bob = await registerAccount({ ...mail, user: 'other-defaults@example.test' })
 const dav = { url: 'https://dav.example.test', user: 'fixture', password: 'fixture' }
+let add: (kind: string, name: string) => Promise<number>
 let work = 0
 let personal = 0
 let people = 0
@@ -33,13 +34,21 @@ beforeEach(
       await db().exec(
         "DELETE FROM dav_collections; DELETE FROM sync_runs; DELETE FROM app_settings WHERE key='groupware.preferences'",
       )
+      await db().exec('DELETE FROM groupware_accounts')
       await saveGroupware({ provider: 'generic', caldav: dav, carddav: dav })
-      const add = async (kind: string, name: string) =>
+      add = async (kind: string, name: string) =>
         Number(
           (
             await db()
-              .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-              .run(kind, `${dav.url}/${name}/`, name)
+              .prepare('INSERT INTO dav_collections(kind,url,name,connection_id) VALUES(?,?,?,?)')
+              .run(
+                kind,
+                `${dav.url}/${name}/`,
+                name,
+                (await listGroupwareAccounts()).find(
+                  account => account.kind === (kind === 'calendar' ? 'caldav' : 'carddav'),
+                )!.id,
+              )
           ).lastInsertRowid,
         )
       work = await add('calendar', 'Work')
@@ -71,7 +80,7 @@ describe('Groupware defaults', () => {
       remote.calendars.mockImplementationOnce(async () => {
         const runs = await syncRunHistory()
         const lease = await db()
-          .prepare("SELECT owner FROM leases WHERE name='sync:dav'")
+          .prepare("SELECT owner FROM leases WHERE name LIKE 'sync:dav:%'")
           .one<{ owner: string }>()
         expect(runs.find(run => run.status === 'running')?.id).toBe(lease.owner)
         return []
@@ -105,13 +114,7 @@ describe('Groupware defaults', () => {
       await saveGroupwarePreferences(defaults())
       await db().prepare('DELETE FROM dav_collections WHERE id=?').run(work)
       expect(await preferredCollectionId('calendar')).toBeNull()
-      const restored = Number(
-        (
-          await db()
-            .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-            .run('calendar', `${dav.url}/Work/`, 'Work')
-        ).lastInsertRowid,
-      )
+      const restored = await add('calendar', 'Work')
       expect(await preferredCollectionId('calendar')).toBe(restored)
       await saveGroupware({ provider: 'generic', caldav: { ...dav, user: 'other' }, carddav: dav })
       expect(await groupwarePreferences()).toEqual({ ...defaults(), defaultCalendarId: null })
@@ -150,29 +153,27 @@ describe('Groupware defaults', () => {
     }))
 })
 describe('Per-account groupware schedule', () => {
-  it('honors the interval, including legacy sync history, without changing other accounts', async () =>
-    await withAccount(alice.id, async () => {
-      const now = Date.parse('2026-11-01T12:00:00Z')
-      await saveGroupwarePreferences(defaults(15))
-      expect(await groupwareSyncDue(now)).toBe(true)
-      await run('2026-11-01T11:50:00Z', 'nextcloud')
-      expect(await groupwareSyncDue(now)).toBe(false)
-      expect(await groupwareSyncDue(now + 5 * 60000)).toBe(true)
-      await saveGroupwarePreferences(defaults(1))
-      expect(await groupwareSyncDue(now)).toBe(true)
-      await saveGroupwarePreferences(defaults(0))
-      expect(await groupwareSyncDue(now + 86400000)).toBe(false)
-      expect((await withAccount(bob.id, groupwarePreferences)).syncIntervalMinutes).toBe(5)
-    }))
+  it('syncs an account when requested, new, or past its own or the default interval', () => {
+    const now = Date.parse('2026-11-01T12:00:00Z')
+    const account = { syncedAt: now - 10 * 60000, syncRequestedAt: null, syncMinutes: null } as never
+    expect(syncDue({ ...(account as object), syncedAt: null } as never, 15, now)).toBe(true)
+    expect(syncDue(account, 15, now)).toBe(false)
+    expect(syncDue(account, 5, now)).toBe(true)
+    expect(syncDue({ ...(account as object), syncMinutes: 60 } as never, 5, now)).toBe(false)
+    expect(syncDue({ ...(account as object), syncMinutes: 0 } as never, 5, now + 86400000)).toBe(false)
+    expect(syncDue({ ...(account as object), syncRequestedAt: now - 60000 } as never, 60, now)).toBe(true)
+  })
   it('skips network and sync history when not due, while manual refresh bypasses the timer', async () =>
     await withAccount(alice.id, async () => {
       await saveGroupwarePreferences(defaults(60))
       await run(new Date().toISOString())
-      expect(await syncDav({ scheduled: true })).toMatchObject({ skipped: true })
+      for (const account of await listGroupwareAccounts()) await markGroupwareSynced(account.id, null)
+      expect(await syncDav({ scheduled: true })).toMatchObject({ processed: 0, accounts: [] })
       expect(remote.create).not.toHaveBeenCalled()
       expect(await db().prepare('SELECT COUNT(*) n FROM sync_runs').get()).toEqual({ n: 1 })
       expect(await syncDav()).toMatchObject({ processed: 0, errors: [] })
+      // One run per account: the CalDAV and the CardDAV account each record their own.
       expect(remote.create).toHaveBeenCalledTimes(2)
-      expect(await db().prepare('SELECT COUNT(*) n FROM sync_runs').get()).toEqual({ n: 2 })
+      expect(await db().prepare('SELECT COUNT(*) n FROM sync_runs').get()).toEqual({ n: 3 })
     }))
 })

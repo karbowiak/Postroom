@@ -114,21 +114,3 @@ export async function clearGroupwareDefault(kind: DavKind) {
     [kind === 'calendar' ? 'defaultCalendarUrl' : 'defaultAddressBookUrl']: null,
   })
 }
-export async function groupwareSyncDue(now = Date.now()) {
-  const minutes = (await stored()).syncIntervalMinutes
-  if (!minutes) return false
-  const row = (await db()
-    .prepare(
-      "SELECT started_at FROM sync_runs WHERE source IN ('groupware','nextcloud') ORDER BY started_at DESC LIMIT 1",
-    )
-    .get()) as
-    | {
-        started_at: string
-      }
-    | undefined
-  return (
-    !row ||
-    !Number.isFinite(Date.parse(row.started_at)) ||
-    now - Date.parse(row.started_at) >= minutes * 60000
-  )
-}

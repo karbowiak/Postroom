@@ -17,6 +17,7 @@ import { listTags, recordAnnotation, saveTag } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
 import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
 import { chromiumExecutable } from './lib/chromium'
+import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 
 await initializeScriptDatabase()
 
@@ -141,16 +142,41 @@ async function seed() {
     }
   }
 
-  const collection = async (kind: string, name: string) =>
+  // Two groupware accounts, marked as just synced so a running queue leaves the fake servers alone.
+  const cloud = await createGroupwareAccount({
+    kind: 'nextcloud',
+    label: 'Home cloud',
+    url: 'https://dav.example.test',
+    user: 'ada',
+    password: 'fixture',
+    syncMinutes: null,
+  })
+  const office = await createGroupwareAccount({
+    kind: 'caldav',
+    label: 'Office calendars',
+    url: 'https://calendar.example.test/dav',
+    user: 'ada.lovelace',
+    password: 'fixture',
+    syncMinutes: 15,
+  })
+  await db()
+    .prepare('UPDATE groupware_accounts SET synced_at=?,sync_requested_at=NULL')
+    .run(Date.now() - 4 * 60_000)
+  await db()
+    .prepare('UPDATE groupware_accounts SET error=? WHERE id=?')
+    .run('Rota: HTTP 403 Forbidden', office.id)
+  const collection = async (kind: string, name: string, owner = cloud.id) =>
     Number(
       (
         await db()
-          .prepare('INSERT INTO dav_collections(kind,url,name,synced_at) VALUES(?,?,?,?)')
-          .run(kind, `https://dav.example.test/${kind}/${name}`, name, ago(0))
+          .prepare('INSERT INTO dav_collections(kind,url,name,synced_at,connection_id) VALUES(?,?,?,?,?)')
+          .run(kind, `https://dav.example.test/${owner}/${kind}/${name}`, name, ago(0), owner)
       ).lastInsertRowid,
     )
   const personal = await collection('calendar', 'Personal')
-  const work = await collection('calendar', 'Work')
+  // A second account with a same-named calendar: the sidebar separates them by account.
+  const work = await collection('calendar', 'Work', office.id)
+  await collection('calendar', 'Personal', office.id)
   const people = await collection('contacts', 'Contacts')
   const putObject = async (collectionId: number, uid: string, lines: string[]) =>
     await db()
@@ -489,6 +515,24 @@ const shots: Shot[] = [
     run: page => open(page, '/settings?section=general').then(() => page.waitForTimeout(1500)),
   },
   { page: 'account', run: async page => await open(page, '/settings?section=account') },
+  { page: 'groupware', run: async page => await open(page, '/settings?section=groupware') },
+  {
+    page: 'groupware-add',
+    run: async page => {
+      await open(page, '/settings?section=groupware')
+      await page.locator('.gw-add').click()
+      await page.waitForTimeout(300)
+    },
+  },
+  {
+    page: 'groupware-form',
+    run: async page => {
+      await open(page, '/settings?section=groupware')
+      await page.locator('.gw-add').click()
+      await page.locator('.gw-kind', { hasText: 'CardDAV' }).click()
+      await page.waitForTimeout(300)
+    },
+  },
   { page: 'admin', run: async page => await open(page, '/settings?section=admin') },
   {
     page: 'login',

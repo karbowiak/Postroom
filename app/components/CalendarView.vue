@@ -12,10 +12,11 @@ import {
   shortDay,
   weekdayOf,
   eventDays,
-  calendarHue,
   isoWeek,
 } from '~/utils/calendar'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
+import { collectionSections } from '~/utils/calendar-colors'
+import { useCalendarHues } from '../composables/useCalendarHues'
 
 type Placed = { event: CalendarEvent; clock: string; continues: boolean }
 type EventPage = { events: CalendarEvent[]; warnings?: string[]; nextOffset: number | null }
@@ -28,7 +29,8 @@ const router = useRouter()
 const request = useRequestFetch()
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const accountId = session.value?.user?.accountId || ''
-const { calendars: calendarList, remove, save } = useCalendarEditing()
+const { remove, save } = useCalendarEditing()
+const { calendars: calendarList, hueOf } = useCalendarHues()
 const toast = useToast()
 const today = todayKey()
 const weekNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -41,7 +43,10 @@ const initialDay = /^\d{4}-\d{2}-\d{2}$/.test(queryStart)
     : today
 const month = ref(initialDay.slice(0, 7))
 const selectedDay = ref(initialDay)
-const hidden = ref<string[]>([])
+/** Hidden calendars, by id: two accounts can each have a calendar called "Personal". */
+const hidden = ref<number[]>([])
+const isHidden = (event: CalendarEvent) =>
+  event.calendarId !== undefined && hidden.value.includes(event.calendarId)
 const grid = computed(() => monthGrid(month.value))
 const range = computed(() => ({
   start: new Date(`${addDays(grid.value[0]!, -1)}T00:00:00Z`).toISOString(),
@@ -84,18 +89,17 @@ const upcomingQuery = useQuery({
 })
 
 const allEvents = computed(() => eventsQuery.data.value?.events || [])
-const visible = computed(() => allEvents.value.filter(event => !hidden.value.includes(event.calendar)))
+const visible = computed(() => allEvents.value.filter(event => !isHidden(event)))
+/** Calendars with this month's event counts, in account sections like Apple Calendar. */
 const calendars = computed(() => {
-  const counts = new Map<string, number>()
-  for (const item of calendarList.value || []) counts.set(item.name, 0)
+  const counts = new Map<number, number>()
   for (const event of allEvents.value) {
-    const inMonth = eventDays(event).some(day => day.startsWith(month.value))
-    counts.set(event.calendar, (counts.get(event.calendar) || 0) + (inMonth ? 1 : 0))
+    if (event.calendarId === undefined || !eventDays(event).some(day => day.startsWith(month.value))) continue
+    counts.set(event.calendarId, (counts.get(event.calendarId) || 0) + 1)
   }
-  return [...counts.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, count]) => ({ name, count }))
+  return (calendarList.value || []).map(item => ({ ...item, count: counts.get(item.id) || 0 }))
 })
+const sections = computed(() => collectionSections(calendars.value))
 const byDay = computed(() => {
   const map = new Map<string, Placed[]>()
   for (const event of visible.value) {
@@ -182,7 +186,7 @@ const selectedEvents = computed(() => byDay.value.get(selectedDay.value) || [])
 const comingUp = computed(() => {
   const groups = new Map<string, Placed[]>()
   for (const event of upcomingQuery.data.value || []) {
-    if (hidden.value.includes(event.calendar)) continue
+    if (isHidden(event)) continue
     const start = eventMoment(event.start)
     if (start.day <= today) continue
     if (!groups.has(start.day)) groups.set(start.day, [])
@@ -357,8 +361,8 @@ const contextItems = computed(() => {
   return target?.day ? dayItems(target.day) : []
 })
 
-function hue(name: string) {
-  return { '--cal-h': calendarHue(name) }
+function hue(target: CalendarEvent | number) {
+  return { '--cal-h': hueOf(target) }
 }
 // ── Day, week and month views ───────────────────────────────────────────
 type CalendarMode = 'day' | 'week' | 'month'
@@ -395,10 +399,8 @@ function selectDay(day: string) {
   selectedDay.value = day
   if (!day.startsWith(month.value)) month.value = day.slice(0, 7)
 }
-function toggleCalendar(name: string) {
-  hidden.value = hidden.value.includes(name)
-    ? hidden.value.filter(item => item !== name)
-    : [...hidden.value, name]
+function toggleCalendar(id: number) {
+  hidden.value = hidden.value.includes(id) ? hidden.value.filter(item => item !== id) : [...hidden.value, id]
 }
 function clearSearch() {
   void router.replace({ path: route.path, query: { ...route.query, q: undefined } })
@@ -430,19 +432,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <h2>Calendars</h2>
         <span>{{ monthLabel(month) }}</span>
       </div>
-      <button
-        v-for="calendar in calendars"
-        :key="calendar.name"
-        :class="['side-nav-item', 'cal-toggle', { off: hidden.includes(calendar.name) }]"
-        :style="hue(calendar.name)"
-        :aria-pressed="!hidden.includes(calendar.name)"
-        :title="hidden.includes(calendar.name) ? `Show ${calendar.name}` : `Hide ${calendar.name}`"
-        @click="toggleCalendar(calendar.name)"
-      >
-        <span class="cal-swatch" aria-hidden="true" />
-        <span class="side-nav-name">{{ calendar.name }}</span>
-        <span class="side-nav-count">{{ calendar.count }}</span>
-      </button>
+      <template v-for="section in sections" :key="section.label">
+        <p v-if="section.label" class="side-nav-section cal-account">{{ section.label }}</p>
+        <button
+          v-for="calendar in section.items"
+          :key="calendar.id"
+          :class="['side-nav-item', 'cal-toggle', { off: hidden.includes(calendar.id) }]"
+          :style="hue(calendar.id)"
+          :aria-pressed="!hidden.includes(calendar.id)"
+          :title="hidden.includes(calendar.id) ? `Show ${calendar.name}` : `Hide ${calendar.name}`"
+          @click="toggleCalendar(calendar.id)"
+        >
+          <span class="cal-swatch" aria-hidden="true" />
+          <span class="side-nav-name">{{ calendar.name }}</span>
+          <span class="side-nav-count">{{ calendar.count }}</span>
+        </button>
+      </template>
       <p v-if="!calendars.length && !eventsQuery.isPending.value" class="side-nav-section">
         No calendars yet
       </p>
@@ -474,19 +479,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   >
                   <template #content>
                     <div class="calendar-filter-list" aria-label="Visible calendars">
-                      <button
-                        v-for="calendar in calendars"
-                        :key="calendar.name"
-                        :class="['side-nav-item', 'cal-toggle', { off: hidden.includes(calendar.name) }]"
-                        :style="hue(calendar.name)"
-                        :aria-pressed="!hidden.includes(calendar.name)"
-                        @click="toggleCalendar(calendar.name)"
-                      >
-                        <span class="cal-swatch" aria-hidden="true" /><span class="side-nav-name">{{
-                          calendar.name
-                        }}</span
-                        ><UIcon v-if="!hidden.includes(calendar.name)" name="i-lucide-check" />
-                      </button>
+                      <template v-for="section in sections" :key="section.label">
+                        <p v-if="section.label" class="side-nav-section cal-account">{{ section.label }}</p>
+                        <button
+                          v-for="calendar in section.items"
+                          :key="calendar.id"
+                          :class="['side-nav-item', 'cal-toggle', { off: hidden.includes(calendar.id) }]"
+                          :style="hue(calendar.id)"
+                          :aria-pressed="!hidden.includes(calendar.id)"
+                          @click="toggleCalendar(calendar.id)"
+                        >
+                          <span class="cal-swatch" aria-hidden="true" /><span class="side-nav-name">{{
+                            calendar.name
+                          }}</span
+                          ><UIcon v-if="!hidden.includes(calendar.id)" name="i-lucide-check" />
+                        </button>
+                      </template>
                       <p v-if="!calendars.length" class="side-nav-section">No calendars yet</p>
                     </div>
                   </template>
@@ -584,6 +592,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             :events="visible"
             :today="today"
             :active-id="peek?.event.id"
+            :hue-of="hueOf"
             @peek="peekAt"
             @open="expand"
             @create="(day, time) => create(day, !time, time)"
@@ -644,7 +653,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         peek?.event.id === item.event.id || (dialogOpen && dialogEvent?.id === item.event.id),
                     },
                   ]"
-                  :style="hue(item.event.calendar)"
+                  :style="hue(item.event)"
                   :title="`${item.event.summary || 'Untitled event'} · ${timeRange(item.event)}`"
                   :data-event-id="item.event.id"
                   @click="peekAt(item.event, $event)"
@@ -661,7 +670,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     v-for="item in (byDay.get(day) || []).slice(0, 4)"
                     :key="item.event.id"
                     class="cal-dot"
-                    :style="hue(item.event.calendar)"
+                    :style="hue(item.event)"
                   />
                 </span>
               </div>
@@ -677,7 +686,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   },
                 ]"
                 :style="{
-                  ...hue(bar.event.calendar),
+                  ...hue(bar.event),
                   gridRow: bar.week + 1,
                   gridColumn: `${bar.column + 1} / span ${bar.span}`,
                   marginTop: `${32 + bar.lane * 21}px`,
@@ -718,7 +727,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <li v-for="item in selectedEvents" :key="item.event.id">
                 <button
                   class="list-row cal-agenda-item"
-                  :style="hue(item.event.calendar)"
+                  :style="hue(item.event)"
                   :data-event-id="item.event.id"
                   @click="peekAt(item.event, $event)"
                 >
@@ -756,7 +765,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   v-for="item in items"
                   :key="item.event.id"
                   class="list-row cal-agenda-item"
-                  :style="hue(item.event.calendar)"
+                  :style="hue(item.event)"
                   :data-event-id="item.event.id"
                   @click="peekAt(item.event, $event)"
                 >
@@ -789,6 +798,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           :event="peek.event"
           :range="timeRange(peek.event)"
           :editable="writable(peek.event)"
+          :hue-of="hueOf"
           @expand="expand(peek.event)"
           @close="peek = null"
           @delete="deleteFromPeek"

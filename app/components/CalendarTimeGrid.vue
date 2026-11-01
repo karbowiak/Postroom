@@ -16,7 +16,10 @@ const props = defineProps<{
   events: CalendarEvent[]
   today: string
   activeId?: string | null
+  /** Each event's calendar colour; without it, a hue derived from the calendar name. */
+  hueOf?: (event: CalendarEvent) => number
 }>()
+const hueOf = (event: CalendarEvent) => props.hueOf?.(event) ?? calendarHue(event.calendar)
 const emit = defineEmits<{
   peek: [event: CalendarEvent, origin: MouseEvent]
   open: [event: CalendarEvent]
@@ -115,7 +118,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
           class="tg-bar"
           :class="{ active: bar.event.id === activeId, 'clip-start': bar.clipStart, 'clip-end': bar.clipEnd }"
           :style="{
-            '--cal-h': calendarHue(bar.event.calendar),
+            '--cal-h': hueOf(bar.event),
             gridColumn: `${bar.from + 1} / span ${bar.span}`,
             gridRow: bar.lane + 1,
           }"
@@ -158,7 +161,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
               type="button"
               class="tg-event"
               :class="{ active: segment.event.id === activeId }"
-              :style="segmentStyle(segment, calendarHue(segment.event.calendar))"
+              :style="segmentStyle(segment, hueOf(segment.event))"
               :data-event-id="segment.event.id"
               :aria-label="label(segment.event, timeRange(segment))"
               @click.stop="emit('peek', segment.event, $event)"

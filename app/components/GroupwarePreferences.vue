@@ -86,8 +86,8 @@ async function save() {
         Connect a provider and let its first sync finish to choose destinations.
       </p>
       <UFormField
-        label="Synchronize calendars and contacts"
-        help="Background checks follow this schedule, even when your browser is closed. Refresh now and initial connection syncs are always available."
+        label="Default sync interval"
+        help="Accounts set to the default interval sync on this schedule, even when your browser is closed. Each account can choose its own."
         ><USelect v-model="form.syncIntervalMinutes" :items="groupwareSyncIntervals" class="w-full"
       /></UFormField>
       <p class="settings-note muted">

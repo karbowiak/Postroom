@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { type CalendarEvent, calendarHue, dayLabel, eventDuration, eventMoment } from '~/utils/calendar'
 
-const props = defineProps<{ event: CalendarEvent; range: string; editable: boolean }>()
+const props = defineProps<{
+  event: CalendarEvent
+  range: string
+  editable: boolean
+  /** Each event's calendar colour; without it, a hue derived from the calendar name. */
+  hueOf?: (event: CalendarEvent) => number
+}>()
 const emit = defineEmits<{ expand: []; close: []; delete: [occurrence: boolean] }>()
+const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event.calendar))
 const confirming = ref(false)
 watch(
   () => props.event.id,
@@ -16,7 +23,7 @@ const mapLink = computed(
 </script>
 
 <template>
-  <article class="cal-card" :style="{ '--cal-h': calendarHue(event.calendar) }" aria-label="Event">
+  <article class="cal-card" :style="{ '--cal-h': hue }" aria-label="Event">
     <header class="cal-card-head">
       <h2>{{ event.summary || 'Untitled event' }}</h2>
       <UButton
