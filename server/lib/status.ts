@@ -38,7 +38,7 @@ export async function status() {
   const groupwareAccounts = await listGroupwareAccounts()
   const mailboxes = (await db()
     .prepare(
-      `SELECT b.id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path`,
+      `SELECT b.id,b.mail_account_id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path`,
     )
     .all<MailboxStatus>()) as MailboxStatus[]
   const embeddingQueue = await queueStatus(embedding)

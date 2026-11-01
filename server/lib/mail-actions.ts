@@ -7,6 +7,8 @@ import { imapClient } from './mail'
 import { db, transaction, withLease, hash, safeError } from './db'
 import { publishEvent } from './events'
 import { mailFolder } from './mail-preferences'
+import { accountForMessage, inMailAccountScope, mailboxScope } from './mail-accounts'
+import { folderLeaseName } from './mail-leases'
 import type { MailActionChange, MailActionResult } from '../../shared/mail'
 export const mailActionSchema = z
   .object({
@@ -39,7 +41,7 @@ export async function folderLease<T>(paths: string[], work: () => Promise<T>): P
   const unique = [...new Set(paths)].sort()
   async function next(index: number): Promise<T> {
     if (index === unique.length) return await work()
-    const result = await withLease(`sync:folder:${hash(unique[index]!)}`, async () => await next(index + 1))
+    const result = await withLease(await folderLeaseName(unique[index]!), async () => await next(index + 1))
     if (result && typeof result === 'object' && 'skipped' in result) {
       throw createError({
         statusCode: 409,
@@ -87,22 +89,8 @@ function assertSamePayload(stored: string, requested: string) {
     throw createError({ statusCode: 409, message: 'This request ID belongs to a different action.' })
   }
 }
-export async function executeMailAction(
-  raw: MailActionInput,
-  makeClient: () => ImapFlow | Promise<ImapFlow> = imapClient,
-  expected?: MailActionChange['after'],
-): Promise<MailActionResult> {
-  const input = mailActionSchema.parse(raw)
-  const ids = [...new Set(input.messageIds)]
-  const payload = JSON.stringify({ ...input, messageIds: ids })
-  const prior = (await db()
-    .prepare('SELECT * FROM mail_actions WHERE request_key=?')
-    .get(input.requestId)) as any
-  if (prior) {
-    assertSamePayload(prior.payload, payload)
-    return decodeAction(prior)
-  }
-  for (const id of ids) await mailLocation(id)
+/** Where an action sends mail in the current account: a chosen folder, or its Archive, Trash or Junk. */
+async function actionTarget(input: MailActionInput) {
   const destination =
     input.action === 'move'
       ? input.folder
@@ -119,8 +107,43 @@ export async function executeMailAction(
     destination && ['archive', 'trash', 'junk'].includes(input.action)
       ? await mailFolder(destination as 'archive' | 'trash' | 'junk')
       : destination
-  if (target && !(await db().prepare('SELECT 1 FROM mailboxes WHERE path=? AND selectable=1').get(target))) {
+  const scope = await mailboxScope()
+  if (
+    target &&
+    !(await db()
+      .prepare(`SELECT 1 FROM mailboxes WHERE path=? AND selectable=1 AND ${scope.sql}`)
+      .get(target, ...scope.params))
+  ) {
     throw createError({ statusCode: 400, message: 'Choose an existing selectable destination.' })
+  }
+  return target
+}
+export async function executeMailAction(
+  raw: MailActionInput,
+  makeClient: () => ImapFlow | Promise<ImapFlow> = imapClient,
+  expected?: MailActionChange['after'],
+): Promise<MailActionResult> {
+  const input = mailActionSchema.parse(raw)
+  const ids = [...new Set(input.messageIds)]
+  const payload = JSON.stringify({ ...input, messageIds: ids })
+  const prior = (await db()
+    .prepare('SELECT * FROM mail_actions WHERE request_key=?')
+    .get(input.requestId)) as any
+  if (prior) {
+    assertSamePayload(prior.payload, payload)
+    return decodeAction(prior)
+  }
+  for (const id of ids) await mailLocation(id)
+  // Messages can come from several mail accounts (a unified inbox); each group uses its own account's
+  // connection and its own Archive, Trash and Junk.
+  const groups = new Map<number | null, number[]>()
+  for (const messageId of ids) {
+    const owner = (await accountForMessage(messageId))?.id ?? null
+    groups.set(owner, [...(groups.get(owner) || []), messageId])
+  }
+  const targets = new Map<number | null, string | undefined>()
+  for (const owner of groups.keys()) {
+    targets.set(owner, await inMailAccountScope(owner ?? undefined, async () => await actionTarget(input)))
   }
   const id = randomUUID()
   const changes: MailActionChange[] = []
@@ -133,117 +156,126 @@ export async function executeMailAction(
       "INSERT INTO mail_actions(id,request_key,kind,state,payload,created_at) VALUES(?,?,?,'running',?,?)",
     )
     .run(id, input.requestId, input.action, payload, Date.now())
-  const client = await makeClient()
   let ambiguous = false
-  try {
-    await client.connect()
-    for (const messageId of ids) {
+  for (const [owner, groupIds] of groups) {
+    await inMailAccountScope(owner ?? undefined, async () => {
+      const target = targets.get(owner)
+      const scope = await mailboxScope()
+      const client = await makeClient()
       try {
-        let remoteAttempt = false
-        const current = await mailLocation(messageId)
-        await folderLease([current.path, ...(target ? [target] : [])], async () => {
-          const row = await mailLocation(messageId)
-          const lock = await client.getMailboxLock(row.path, { readOnly: false })
+        await client.connect()
+        for (const messageId of groupIds) {
           try {
-            verifyMailbox(client, row)
-            const item = await client.fetchOne(row.uid, { uid: true, flags: true }, { uid: true })
-            if (!item) throw new Error('The message was removed from the server.')
-            const before = { folder: row.path, flags: [...(item.flags || [])].sort() }
-            const after = { ...before, flags: [...before.flags] }
-            if (
-              expected &&
-              (before.folder !== expected.folder ||
-                JSON.stringify(before.flags) !== JSON.stringify([...expected.flags].sort()))
-            ) {
-              throw createError({
-                statusCode: 409,
-                message: 'This message changed on the server since the action. Refresh before undoing it.',
-              })
-            }
-            if (target && target !== row.path) {
-              if (!client.capabilities.has('MOVE') && !client.capabilities.has('IMAP4rev2')) {
-                throw new Error('This server does not support safe IMAP MOVE.')
-              }
-              if (!client.capabilities.has('UIDPLUS') && !client.capabilities.has('IMAP4rev2')) {
-                throw new Error('This server cannot return destination UIDs for a safe move.')
-              }
-              const targetBox = (await db()
-                .prepare('SELECT uid_validity FROM mailboxes WHERE path=?')
-                .get(target)) as {
-                uid_validity: string
-              }
-              const remoteTarget = await client.status(target, { uidValidity: true })
-              if (
-                targetBox.uid_validity &&
-                targetBox.uid_validity !== (remoteTarget && remoteTarget.uidValidity?.toString())
-              ) {
-                throw new Error('The destination folder changed. Synchronize before moving mail.')
-              }
-              remoteAttempt = true
-              const moved = await client.messageMove(row.uid, target, { uid: true })
-              const uid = moved && moved.uidMap?.get(row.uid)
-              if (!moved || !uid || !moved.uidValidity) {
-                throw new Error('The move result is uncertain. Synchronize before trying again.')
-              }
-              const box = (await db().prepare('SELECT id FROM mailboxes WHERE path=?').get(target)) as {
-                id: number
-              }
-              await transaction(async () => {
+            let remoteAttempt = false
+            const current = await mailLocation(messageId)
+            await folderLease([current.path, ...(target ? [target] : [])], async () => {
+              const row = await mailLocation(messageId)
+              const lock = await client.getMailboxLock(row.path, { readOnly: false })
+              try {
+                verifyMailbox(client, row)
+                const item = await client.fetchOne(row.uid, { uid: true, flags: true }, { uid: true })
+                if (!item) throw new Error('The message was removed from the server.')
+                const before = { folder: row.path, flags: [...(item.flags || [])].sort() }
+                const after = { ...before, flags: [...before.flags] }
+                if (
+                  expected &&
+                  (before.folder !== expected.folder ||
+                    JSON.stringify(before.flags) !== JSON.stringify([...expected.flags].sort()))
+                ) {
+                  throw createError({
+                    statusCode: 409,
+                    message:
+                      'This message changed on the server since the action. Refresh before undoing it.',
+                  })
+                }
+                if (target && target !== row.path) {
+                  if (!client.capabilities.has('MOVE') && !client.capabilities.has('IMAP4rev2')) {
+                    throw new Error('This server does not support safe IMAP MOVE.')
+                  }
+                  if (!client.capabilities.has('UIDPLUS') && !client.capabilities.has('IMAP4rev2')) {
+                    throw new Error('This server cannot return destination UIDs for a safe move.')
+                  }
+                  const targetBox = (await db()
+                    .prepare(`SELECT uid_validity FROM mailboxes WHERE path=? AND ${scope.sql}`)
+                    .get(target, ...scope.params)) as {
+                    uid_validity: string
+                  }
+                  const remoteTarget = await client.status(target, { uidValidity: true })
+                  if (
+                    targetBox.uid_validity &&
+                    targetBox.uid_validity !== (remoteTarget && remoteTarget.uidValidity?.toString())
+                  ) {
+                    throw new Error('The destination folder changed. Synchronize before moving mail.')
+                  }
+                  remoteAttempt = true
+                  const moved = await client.messageMove(row.uid, target, { uid: true })
+                  const uid = moved && moved.uidMap?.get(row.uid)
+                  if (!moved || !uid || !moved.uidValidity) {
+                    throw new Error('The move result is uncertain. Synchronize before trying again.')
+                  }
+                  const box = (await db()
+                    .prepare(`SELECT id FROM mailboxes WHERE path=? AND ${scope.sql}`)
+                    .get(target, ...scope.params)) as {
+                    id: number
+                  }
+                  await transaction(async () => {
+                    await db()
+                      .prepare('UPDATE messages SET mailbox_id=?,uid=?,flags=? WHERE id=?')
+                      .run(box.id, uid, JSON.stringify(before.flags), messageId)
+                    await db()
+                      .prepare(
+                        'UPDATE mailboxes SET uid_validity=?,last_uid=GREATEST(last_uid,?),remote_count=remote_count+1 WHERE id=?',
+                      )
+                      .run(moved.uidValidity!.toString(), uid, box.id)
+                    await db()
+                      .prepare('UPDATE mailboxes SET remote_count=GREATEST(0,remote_count-1) WHERE id=?')
+                      .run(row.mailbox_id)
+                  })
+                  after.folder = target
+                } else if (!target) {
+                  const flag = ['read', 'unread'].includes(input.action) ? '\\Seen' : '\\Flagged'
+                  const add = ['read', 'flag'].includes(input.action)
+                  if (before.flags.includes(flag) !== add) {
+                    remoteAttempt = true
+                    const done = add
+                      ? await client.messageFlagsAdd(row.uid, [flag], { uid: true })
+                      : await client.messageFlagsRemove(row.uid, [flag], { uid: true })
+                    if (!done) throw new Error('The server did not accept the flag change.')
+                  }
+                  after.flags = add
+                    ? [...new Set([...before.flags, flag])].sort()
+                    : before.flags.filter(f => f !== flag)
+                  await db()
+                    .prepare('UPDATE messages SET flags=? WHERE id=?')
+                    .run(JSON.stringify(after.flags), messageId)
+                }
+                changes.push({ id: messageId, before, after })
                 await db()
-                  .prepare('UPDATE messages SET mailbox_id=?,uid=?,flags=? WHERE id=?')
-                  .run(box.id, uid, JSON.stringify(before.flags), messageId)
-                await db()
-                  .prepare(
-                    'UPDATE mailboxes SET uid_validity=?,last_uid=GREATEST(last_uid,?),remote_count=remote_count+1 WHERE id=?',
-                  )
-                  .run(moved.uidValidity!.toString(), uid, box.id)
-                await db()
-                  .prepare('UPDATE mailboxes SET remote_count=GREATEST(0,remote_count-1) WHERE id=?')
-                  .run(row.mailbox_id)
-              })
-              after.folder = target
-            } else if (!target) {
-              const flag = ['read', 'unread'].includes(input.action) ? '\\Seen' : '\\Flagged'
-              const add = ['read', 'flag'].includes(input.action)
-              if (before.flags.includes(flag) !== add) {
-                remoteAttempt = true
-                const done = add
-                  ? await client.messageFlagsAdd(row.uid, [flag], { uid: true })
-                  : await client.messageFlagsRemove(row.uid, [flag], { uid: true })
-                if (!done) throw new Error('The server did not accept the flag change.')
+                  .prepare('UPDATE mail_actions SET changes=? WHERE id=?')
+                  .run(JSON.stringify(changes), id)
+                remoteAttempt = false
+                await publishEvent('mail', { kind: 'action', ids: [messageId], folder: after.folder })
+              } catch (error) {
+                if (remoteAttempt) ambiguous = true
+                throw error
+              } finally {
+                lock.release()
               }
-              after.flags = add
-                ? [...new Set([...before.flags, flag])].sort()
-                : before.flags.filter(f => f !== flag)
-              await db()
-                .prepare('UPDATE messages SET flags=? WHERE id=?')
-                .run(JSON.stringify(after.flags), messageId)
-            }
-            changes.push({ id: messageId, before, after })
-            await db()
-              .prepare('UPDATE mail_actions SET changes=? WHERE id=?')
-              .run(JSON.stringify(changes), id)
-            remoteAttempt = false
-            await publishEvent('mail', { kind: 'action', ids: [messageId], folder: after.folder })
+            })
           } catch (error) {
-            if (remoteAttempt) ambiguous = true
-            throw error
-          } finally {
-            lock.release()
+            failures.push({ id: messageId, error: safeError(error) })
           }
-        })
+        }
       } catch (error) {
-        failures.push({ id: messageId, error: safeError(error) })
+        for (const messageId of groupIds) {
+          if (!changes.some(change => change.id === messageId) && !failures.some(f => f.id === messageId)) {
+            failures.push({ id: messageId, error: safeError(error) })
+          }
+        }
+      } finally {
+        await client.logout().catch(() => client.close())
       }
-    }
-  } catch (error) {
-    for (const messageId of ids) {
-      if (!changes.some(change => change.id === messageId) && !failures.some(f => f.id === messageId)) {
-        failures.push({ id: messageId, error: safeError(error) })
-      }
-    }
-  } finally {
-    await client.logout().catch(() => client.close())
+    })
   }
   const state = ambiguous ? 'uncertain' : failures.length ? (changes.length ? 'partial' : 'failed') : 'done'
   await db()

@@ -5,8 +5,16 @@ import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { db, withLease, safeError } from './db'
-import { credentials, currentAccount, mailAddress } from './accounts'
+import { currentAccount, mailAddress } from './accounts'
 import { accountJobKey, enqueue } from './job-queue'
+import {
+  accountForMessage,
+  currentMailAccount,
+  getMailAccount,
+  listMailAccounts,
+  mailboxScope,
+  withMailAccount,
+} from './mail-accounts'
 import { mailPreferences, mailFolder } from './mail-preferences'
 import { smtpCredentials } from './connections'
 import { resolvedServerAddresses } from './outbound-servers'
@@ -57,6 +65,15 @@ const activeTransports = new Set<{
 export function stopMailWorkers() {
   for (const transport of activeTransports) transport.close()
   activeTransports.clear()
+}
+/** Runs in the mail account a draft is sent from. */
+async function inDraftScope<T>(id: string, work: () => Promise<T>) {
+  const row = await db()
+    .prepare('SELECT mail_account_id FROM mail_drafts WHERE id=?')
+    .get<{ mail_account_id: number | null }>(id)
+  return row?.mail_account_id
+    ? await withMailAccount(await getMailAccount(row.mail_account_id), work)
+    : await work()
 }
 export async function draftRow(id: string) {
   const row = (await db().prepare('SELECT * FROM mail_drafts WHERE id=?').get(id)) as DraftRow | null
@@ -197,6 +214,18 @@ export async function createDraft(
   if (creationId && (await db().prepare('SELECT 1 FROM mail_drafts WHERE id=?').get(id))) {
     return await getDraft(id)
   }
+  // Replies and forwards go out from the account the message arrived in; new mail from the default.
+  const owner = (messageId && (await accountForMessage(messageId))) || (await currentMailAccount())
+  return owner
+    ? await withMailAccount(owner, async () => await insertDraft(id, mode, messageId, owner.id))
+    : await insertDraft(id, mode, messageId, null)
+}
+async function insertDraft(
+  id: string,
+  mode: 'new' | 'reply' | 'reply-all' | 'forward',
+  messageId: number | undefined,
+  mailAccountId: number | null,
+) {
   const self = await mailAddress()
   let fields: Partial<DraftInput> = {}
   let parsed: ParsedMail | undefined
@@ -221,10 +250,11 @@ export async function createDraft(
   })
   await db()
     .prepare(
-      'INSERT INTO mail_drafts(id,revision,data,message_id,source_message_id,created_at,updated_at) VALUES(?,1,?,?,?,?,?)',
+      'INSERT INTO mail_drafts(id,mail_account_id,revision,data,message_id,source_message_id,created_at,updated_at) VALUES(?,?,1,?,?,?,?,?)',
     )
     .run(
       id,
+      mailAccountId,
       JSON.stringify(input),
       `<postroom.${id}@${self.split('@')[1]}>`,
       messageId || null,
@@ -307,6 +337,9 @@ export async function addDraftAttachment(draftId: string, name: string, contentT
   return { id, filename, contentType: type, size: data.length }
 }
 export async function buildDraftMail(id: string, keepBcc = false) {
+  return await inDraftScope(id, async () => await buildDraftMailInScope(id, keepBcc))
+}
+async function buildDraftMailInScope(id: string, keepBcc: boolean) {
   const row = await draftRow(id)
   const data = draftSchema.parse({ ...JSON.parse(row.data), revision: row.revision })
   const files = data.attachmentIds.length
@@ -345,6 +378,9 @@ export async function buildDraftMail(id: string, keepBcc = false) {
   return await node.build()
 }
 export async function syncDraft(id: string) {
+  return await inDraftScope(id, async () => await syncDraftInScope(id))
+}
+async function syncDraftInScope(id: string) {
   return await withLease(`mail:draft:${id}`, async () => {
     const row = await draftRow(id)
     if (row.state !== 'draft') return await getDraft(id)
@@ -413,6 +449,9 @@ export async function testSmtp() {
   }
 }
 export async function queueSend(id: string, revision: number) {
+  return await inDraftScope(id, async () => await queueSendInScope(id, revision))
+}
+async function queueSendInScope(id: string, revision: number) {
   const row = await draftRow(id)
   if (row.state !== 'draft') return await getDraft(id)
   if (row.revision !== revision) {
@@ -457,6 +496,9 @@ export async function cancelSend(id: string) {
   return await getDraft(id)
 }
 export async function discardDraft(id: string) {
+  return await inDraftScope(id, async () => await discardDraftInScope(id))
+}
+async function discardDraftInScope(id: string) {
   const row = await draftRow(id)
   if (row.state !== 'draft') {
     throw createError({ statusCode: 409, message: 'Only an editable draft can be discarded.' })
@@ -477,11 +519,12 @@ export async function discardDraft(id: string) {
           if (!(await client.messageDelete(row.remote_uid!, { uid: true }))) {
             throw new Error('The server did not discard this draft. Try again.')
           }
+          const scope = await mailboxScope()
           await db()
             .prepare(
-              'DELETE FROM messages WHERE uid=? AND mailbox_id IN (SELECT id FROM mailboxes WHERE path=? AND uid_validity=?)',
+              `DELETE FROM messages WHERE uid=? AND mailbox_id IN (SELECT id FROM mailboxes WHERE path=? AND uid_validity=? AND ${scope.sql})`,
             )
-            .run(row.remote_uid, row.remote_folder, row.remote_validity)
+            .run(row.remote_uid, row.remote_folder, row.remote_validity, ...scope.params)
         } finally {
           lock.release()
         }
@@ -506,6 +549,9 @@ export async function discardDraft(id: string) {
   return { discarded: true }
 }
 async function fileSent(id: string) {
+  return await inDraftScope(id, async () => await fileSentInScope(id))
+}
+async function fileSentInScope(id: string) {
   const row = await draftRow(id)
   const folder = await mailFolder('sent')
   const client = await imapClient()
@@ -573,7 +619,7 @@ async function fileSent(id: string) {
 /** Queues the outbox for the next send time or pending draft upload; the job queue runs it on time. */
 export async function wakeOutbox() {
   const accountId = (await currentAccount())!.id
-  if (!(await credentials()).mail.password) return
+  if (!(await listMailAccounts()).length) return
   const next = (await db()
     .prepare(
       "SELECT min(at) AS at FROM (SELECT send_at AS at FROM mail_drafts WHERE state='queued' UNION ALL SELECT updated_at+3000 FROM mail_drafts WHERE state='draft' AND revision>remote_revision AND error IS NULL)",
@@ -650,7 +696,8 @@ export async function processOutbox(
       }
       await publishEvent('mail', { kind: 'outbox', draftId: id })
       try {
-        await send(id)
+        // Each message goes out through its own account's server.
+        await inDraftScope(id, async () => await send!(id))
         await db()
           .prepare("UPDATE mail_drafts SET state='sent-unfiled',updated_at=?,error=NULL WHERE id=?")
           .run(Date.now(), id)

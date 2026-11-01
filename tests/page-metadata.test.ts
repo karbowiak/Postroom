@@ -15,6 +15,9 @@ import { pageMetadata } from '../app/utils/page-metadata'
 import { settingsSections } from '../app/utils/settings-sections'
 import { defaultPageMetadata, privateRobots } from '../shared/page-metadata'
 import security from '../server/middleware/security'
+import { databaseIsReady } from '../server/lib/database-ready'
+// No plugins run here, so nothing migrates: the middleware may proceed at once.
+databaseIsReady()
 
 vi.mock('../server/lib/auth', () => ({
   requireOrigin: vi.fn(),

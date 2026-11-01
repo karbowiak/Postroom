@@ -1,4 +1,5 @@
 import { defineTask } from 'nitropack/runtime'
+import { databaseReady } from '../lib/database-ready'
 import { db } from '../lib/db'
 import { authDb, forTaskAccounts } from '../lib/accounts'
 import { recoverSyncRuns } from '../lib/sync-runs'
@@ -8,6 +9,7 @@ import { expireChallenges } from '../lib/users'
 export default defineTask({
   meta: { name: 'maintenance', description: 'Expire auth records and remove orphaned vectors' },
   async run() {
+    await databaseReady
     const now = Date.now()
     for (const table of ['sessions', 'oauth_codes', 'oauth_tokens']) {
       await authDb().prepare(`DELETE FROM ${table} WHERE expires_at<?`).run(now)

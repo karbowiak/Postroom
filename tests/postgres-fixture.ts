@@ -46,6 +46,8 @@ try {
   const { withAccount } = await import('../server/lib/account-context')
   const { transaction } = await import('../server/lib/db')
   await withAccount(accountId, () => transaction(seedAccount))
+  const { migrateLegacyMailFor } = await import('../server/lib/mail-migration')
+  await migrateLegacyMailFor(accountId)
   const { setDefaultAccount } = await import('../server/lib/postgres')
   setDefaultAccount(accountId)
 } finally {

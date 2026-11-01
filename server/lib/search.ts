@@ -10,6 +10,8 @@ export interface MailQuery {
   mode?: 'keyword' | 'semantic' | 'hybrid'
   folder?: string
   folders?: string[]
+  /** One mail account only; folder paths are then that account's. */
+  mailAccountId?: number
   sender?: string
   after?: string
   before?: string
@@ -65,22 +67,31 @@ async function decodeRows(rows: any[]) {
     }
   })
 }
+/**
+ * Which mailboxes a query covers: one mail account, one folder or a set of folders. Several accounts
+ * can share a path (each has an INBOX), so folders match as sets.
+ */
+function mailboxWhere(input: Pick<MailQuery, 'folder' | 'folders' | 'mailAccountId'>) {
+  const paths = input.folder ? [input.folder] : input.folders
+  const conditions: string[] = []
+  const params: (string | number)[] = []
+  if (input.mailAccountId) {
+    conditions.push('mail_account_id=?')
+    params.push(input.mailAccountId)
+  }
+  if (paths) {
+    conditions.push(paths.length ? `path IN (${paths.map(() => '?').join(',')})` : 'false')
+    params.push(...paths)
+  }
+  return { conditions, params }
+}
 async function filters(input: MailQuery) {
   const clauses: string[] = []
   const params: any[] = []
-  if (input.folder) {
-    clauses.push('m.mailbox_id=(SELECT id FROM mailboxes WHERE path=?)')
-    params.push(input.folder)
-  }
-  if (input.folders) {
-    clauses.push(
-      input.folders.length
-        ? 'm.mailbox_id IN (SELECT id FROM mailboxes WHERE path IN (' +
-            input.folders.map(() => '?').join(',') +
-            '))'
-        : 'false',
-    )
-    params.push(...input.folders)
+  const where = mailboxWhere(input)
+  if (where.conditions.length) {
+    clauses.push(`m.mailbox_id IN (SELECT id FROM mailboxes WHERE ${where.conditions.join(' AND ')})`)
+    params.push(...where.params)
   }
   if (input.sender) {
     clauses.push("m.sender ILIKE ? ESCAPE '\\'")
@@ -133,23 +144,19 @@ async function eligibleMailCount(input: MailQuery, filter: MailFilter, total: nu
     !input.serverKeyword &&
     input.review === undefined
   ) {
-    const paths = input.folder ? [input.folder] : input.folders
     const value =
       input.unread === undefined
         ? 'indexed_count'
         : input.unread
           ? 'unread_count'
           : 'indexed_count-unread_count'
-    const where = paths
-      ? paths.length
-        ? 'WHERE path IN (' + paths.map(() => '?').join(',') + ')'
-        : 'WHERE false'
-      : ''
+    const scope = mailboxWhere(input)
+    const where = scope.conditions.length ? `WHERE ${scope.conditions.join(' AND ')}` : ''
     return Number(
       (
         await db()
           .prepare(`SELECT coalesce(sum(${value}),0)::bigint AS n FROM mailboxes ${where}`)
-          .one<{ n: number }>(...(paths || []))
+          .one<{ n: number }>(...scope.params)
       ).n,
     )
   }

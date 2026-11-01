@@ -120,11 +120,6 @@
       "count": 1
     }
   },
-  "server/lib/accounts.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "server/lib/ai.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
@@ -135,7 +130,7 @@
       "count": 2
     },
     "sonarjs/cognitive-complexity": {
-      "count": 3
+      "count": 2
     }
   },
   "server/lib/mail-recovery.ts": {
@@ -171,7 +166,7 @@
       "count": 6
     },
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     }
   },
   "server/lib/tags.ts": {

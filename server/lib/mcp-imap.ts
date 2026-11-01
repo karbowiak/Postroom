@@ -5,6 +5,7 @@ import { imapClient } from './mail'
 import { folderLease, mailLocation, verifyMailbox } from './mail-actions'
 import { publishEvent } from './events'
 import { mailFolder, mailPreferences } from './mail-preferences'
+import { accountForMessage, inMailAccountScope, mailboxScope } from './mail-accounts'
 export function validUserFlag(flag: string) {
   if (flag.startsWith('\\')) return ['\\Seen', '\\Flagged', '\\Answered', '\\Draft'].includes(flag)
   return (
@@ -64,25 +65,29 @@ export async function changeMailFlags(ids: number[], flags: string[], add: boole
         'Use Seen, Flagged, Answered, Draft or ordinary IMAP keywords. Deleted/Recent and Postroom-managed label keywords are not accepted.',
     })
   }
-  return await connected(async client => {
-    const changes: {
-      id: number
-      flags: string[]
-    }[] = []
-    const failures: {
-      id: number
-      error: string
-    }[] = []
-    for (const id of new Set(ids)) {
-      try {
-        changes.push(await flagsForMessage(client, id, flags, add))
-      } catch (error) {
-        failures.push({ id, error: safeError(error) })
-      }
-    }
-    await publishEvent('mail', { kind: 'flags' })
-    return { changes, failures }
-  }, makeClient)
+  const changes: { id: number; flags: string[] }[] = []
+  const failures: { id: number; error: string }[] = []
+  // One connection per mail account the messages belong to.
+  const groups = new Map<number | null, number[]>()
+  for (const id of new Set(ids)) {
+    const owner = (await accountForMessage(id))?.id ?? null
+    groups.set(owner, [...(groups.get(owner) || []), id])
+  }
+  for (const [owner, group] of groups) {
+    await inMailAccountScope(owner ?? undefined, async () =>
+      connected(async client => {
+        for (const id of group) {
+          try {
+            changes.push(await flagsForMessage(client, id, flags, add))
+          } catch (error) {
+            failures.push({ id, error: safeError(error) })
+          }
+        }
+      }, makeClient),
+    )
+  }
+  await publishEvent('mail', { kind: 'flags' })
+  return { changes, failures }
 }
 /** Deletes a folder and its subfolders, deepest first, after moving their mail to Trash. */
 async function deleteFolderTree(
@@ -119,16 +124,29 @@ async function deleteFolderTree(
   }
   // Cached messages go with their mailbox rows; the moved copies arrive with the next Trash sync.
   await db()
-    .prepare('DELETE FROM mailboxes WHERE path=? OR substr(path,1,?)=?')
-    .run(path, prefix.length, prefix)
+    .prepare(`DELETE FROM mailboxes WHERE (path=? OR substr(path,1,?)=?) AND ${(await mailboxScope()).sql}`)
+    .run(path, prefix.length, prefix, ...(await mailboxScope()).params)
   await publishEvent('mail', { kind: 'folder', path })
   return { applied: true, action: 'delete' as const, path, deleted: doomed.length, moved }
 }
+/** Creates, renames or deletes a folder in a mail account (the current one unless `mailAccountId` says). */
 export async function manageMailFolder(
   action: 'create' | 'rename' | 'delete',
   path: string,
   destination?: string,
   makeClient = imapClient,
+  mailAccountId?: number,
+) {
+  return await inMailAccountScope(
+    mailAccountId,
+    async () => await manageFolder(action, path, destination, makeClient),
+  )
+}
+async function manageFolder(
+  action: 'create' | 'rename' | 'delete',
+  path: string,
+  destination: string | undefined,
+  makeClient: typeof imapClient,
 ) {
   if (
     /^INBOX$/i.test(path) ||
@@ -144,7 +162,10 @@ export async function manageMailFolder(
   if (action === 'rename' && (!destination?.trim() || /^INBOX$/i.test(destination))) {
     throw createError({ statusCode: 400, message: 'Provide a valid destination path.' })
   }
-  const existing = (await db().prepare('SELECT special_use FROM mailboxes WHERE path=?').get(path)) as {
+  const scope = await mailboxScope()
+  const existing = (await db()
+    .prepare(`SELECT special_use FROM mailboxes WHERE path=? AND ${scope.sql}`)
+    .get(path, ...scope.params)) as {
     special_use: string | null
   } | null
   if (action !== 'create' && existing?.special_use) {
@@ -167,8 +188,10 @@ export async function manageMailFolder(
           }
           const delimiter = remote.find(item => item.delimiter)?.delimiter || '/'
           await db()
-            .prepare('INSERT INTO mailboxes(path,name,delimiter) VALUES(?,?,?) ON CONFLICT DO NOTHING')
-            .run(path, path.split(delimiter).at(-1)!, delimiter)
+            .prepare(
+              'INSERT INTO mailboxes(mail_account_id,path,name,delimiter) VALUES(?,?,?,?) ON CONFLICT DO NOTHING',
+            )
+            .run(scope.params[0] ?? null, path, path.split(delimiter).at(-1)!, delimiter)
         } else {
           if (!folder) throw createError({ statusCode: 404, message: 'Folder not found on the server.' })
           const prefix = path + folder.delimiter
@@ -190,8 +213,8 @@ export async function manageMailFolder(
             throw createError({ statusCode: 502, message: 'Server did not confirm folder rename.' })
           }
           const rows = (await db()
-            .prepare('SELECT id,path FROM mailboxes WHERE path=? OR substr(path,1,?)=?')
-            .all(path, prefix.length, prefix)) as {
+            .prepare(`SELECT id,path FROM mailboxes WHERE (path=? OR substr(path,1,?)=?) AND ${scope.sql}`)
+            .all(path, prefix.length, prefix, ...scope.params)) as {
             id: number
             path: string
           }[]

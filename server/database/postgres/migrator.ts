@@ -8,6 +8,8 @@ import { jobQueueMigration } from './0005-job-queue'
 import { usersMigration } from './0006-users'
 import { accountManagementMigration } from './0007-account-management'
 import { groupwareAccountsMigration } from './0008-groupware-accounts'
+import { mailAccountsMigration } from './0009-mail-accounts'
+import { userKeysMigration } from './0010-user-keys'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -27,6 +29,8 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   usersMigration,
   accountManagementMigration,
   groupwareAccountsMigration,
+  mailAccountsMigration,
+  userKeysMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

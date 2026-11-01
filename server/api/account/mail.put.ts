@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { verifyMailLogin } from '../../lib/mail'
-import { authDb, credentials, currentAccount, saveCredentials } from '../../lib/accounts'
+import { authDb, currentAccount } from '../../lib/accounts'
+import { createMailAccount, currentMailAccount, updateMailAccount } from '../../lib/mail-accounts'
 import { rateLimit } from '../../lib/auth'
 import { mailServerKey, parseMailServer, serverHost } from '../../lib/server-identity'
 import { startAccountLive } from '../../lib/live-mail'
@@ -27,26 +28,38 @@ export default defineEventHandler(async event => {
   }
   if (!valid) throw createError({ statusCode: 400, message: 'The mail server did not accept this login.' })
   const account = (await currentAccount())!
-  const saved = await credentials(account.id)
   const mail = {
     ...server,
     host: serverHost(server.host),
-    security: server.security || 'tls',
+    security: server.security || ('tls' as const),
     user: body.user,
     password: body.password,
   }
-  // One mailbox per user until multiple mail accounts exist; swapping would mix two indexes.
+  const existing = await currentMailAccount()
+  // One mailbox here until adding more accounts arrives; reconnecting updates its password.
   if (
-    saved.mail.host &&
-    (mailServerKey(saved.mail) !== mailServerKey(mail) ||
-      saved.mail.user.toLowerCase() !== mail.user.toLowerCase())
+    existing &&
+    (mailServerKey(existing) !== mailServerKey(mail) ||
+      existing.user.toLowerCase() !== mail.user.toLowerCase())
   ) {
     throw createError({
       statusCode: 409,
       message: 'This account already has a mailbox. Reconnect that same mailbox.',
     })
   }
-  await saveCredentials(account.id, { ...saved, mail })
+  if (existing) {
+    await updateMailAccount(existing, { password: mail.password })
+  } else {
+    await createMailAccount({
+      label: '',
+      email: mail.user.includes('@') ? mail.user : '',
+      host: mail.host,
+      port: mail.port,
+      security: mail.security,
+      user: mail.user,
+      password: mail.password,
+    })
+  }
   await authDb().prepare('UPDATE accounts SET server_key=? WHERE id=?').run(mailServerKey(mail), account.id)
   await startAccountLive(account.id)
   await queueAccountJob('mail:sync', { id: account.id })

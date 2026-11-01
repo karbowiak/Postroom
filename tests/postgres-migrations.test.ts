@@ -73,7 +73,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     const [tables] = await sql`
       SELECT count(*)::integer AS count FROM pg_tables WHERE schemaname IN ('auth','app') AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=(quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass AND c.relispartition)
     `
-    expect(tables.count).toBe(45)
+    expect(tables.count).toBe(46)
   })
   it('rejects modified applied migrations', async () => {
     await expect(
@@ -100,7 +100,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
       ON c.oid=(quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass
       WHERE t.schemaname='app' AND c.relrowsecurity AND c.relforcerowsecurity AND NOT c.relispartition
     `
-    expect(tables.count).toBe(29)
+    expect(tables.count).toBe(30)
   })
   it('isolates simultaneous accounts even when their message IDs overlap', async () => {
     const reads = await Promise.all(
@@ -199,5 +199,15 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
       expect(row.draft).toEqual({ subject: 'Hej 👋', to: ['fixture@example.test'] })
       expect(Buffer.from(row.attachment)).toEqual(bytes)
     })
+  })
+})
+
+describe('Migration data changes', () => {
+  it('never edit account rows with plain DELETE or UPDATE, which row security hides from the migrating role', () => {
+    for (const migration of postgresMigrations) {
+      // Function bodies ($$ … $$) run later with an account in context, so only top-level statements count.
+      const statements = migration.sql.replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, '')
+      expect(statements, migration.id).not.toMatch(/\b(?:DELETE\s+FROM|UPDATE)\s+app\./i)
+    }
   })
 })

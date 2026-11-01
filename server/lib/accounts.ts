@@ -1,19 +1,11 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createHmac,
-  randomBytes,
-  randomUUID,
-} from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
-import { config, dataDirectory } from './config'
+import { config } from './config'
 import { accountContext, withAccount } from './account-context'
 import { registryDatabase, setDefaultAccount } from './postgres'
 import { seedAccount } from './seed-account'
 import { rememberSecrets } from './secret-redaction'
+import { createUserKey, masterKey, openSecret, sealSecret } from './secret-box'
 import type { MailServer, GroupwareConnection, SmtpConnection } from '../../shared/connections'
 import { mailServerKey, serverHost } from './server-identity'
 export type MailCredentials = MailServer & {
@@ -36,6 +28,8 @@ export type Credentials = {
   groupware?: GroupwareConnection | null
   /** The pre-accounts groupware connection, kept unread after its move to groupware accounts. */
   legacyGroupware?: GroupwareConnection | null
+  /** The pre-accounts mailbox, kept unread after its move to a mail account. */
+  legacyMail?: { mail: MailCredentials; smtp: SmtpConnection | null } | null
   smtp?: SmtpConnection | null
   ai?: AICredentials | null
 }
@@ -44,85 +38,23 @@ export interface Account {
   email: string
   created_at: number
 }
-const directory = dataDirectory
-let key: Buffer | undefined
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex')
-function credentialKey() {
-  if (key) return key
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
-  if (process.env.POSTROOM_MASTER_KEY) {
-    if (!/^[0-9a-f]{64}$/i.test(process.env.POSTROOM_MASTER_KEY)) {
-      throw new Error('POSTROOM_MASTER_KEY must be 32 bytes encoded as hex')
-    }
-    return (key = Buffer.from(process.env.POSTROOM_MASTER_KEY, 'hex'))
-  }
-  const path = join(directory, 'credentials.key')
-  if (!existsSync(path)) {
-    try {
-      writeFileSync(path, randomBytes(32), { mode: 0o600, flag: 'wx' })
-    } catch (error: any) {
-      if (error.code !== 'EEXIST') throw error
-    }
-  }
-  chmodSync(path, 0o600)
-  key = readFileSync(path)
-  if (key.length !== 32) throw new Error('The credential encryption key has an invalid length')
-  return key
-}
 export function browserSessionToken(sessionHash: string, rotatedAt: number) {
   // Domain separation keeps browser tokens distinct from encrypted credentials.
   // Reconstructing the current token lets concurrent tabs recover a lost renewal
   // response without ever storing a usable browser credential in the database.
-  return createHmac('sha256', credentialKey())
+  return createHmac('sha256', masterKey())
     .update(`postroom:browser-token:v1:${sessionHash}:${rotatedAt}`)
     .digest('base64url')
 }
-export function encryptCredentials(accountId: string, value: Credentials) {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', credentialKey(), iv)
-  cipher.setAAD(Buffer.from(`postroom:credentials:v1:${accountId}`))
-  const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()])
-  return JSON.stringify({
-    v: 1,
-    iv: iv.toString('base64'),
-    tag: cipher.getAuthTag().toString('base64'),
-    data: encrypted.toString('base64'),
-  })
+/** Seals a user's credentials envelope with their own key, bound to their account. */
+export async function encryptCredentials(accountId: string, value: Credentials) {
+  return await sealSecret(accountId, 'credentials', JSON.stringify(value))
 }
-export function decryptCredentials(accountId: string, value: string): Credentials {
-  const payload = JSON.parse(value)
-  if (payload.v !== 1) throw new Error('Unsupported credential format')
-  const decipher = createDecipheriv('aes-256-gcm', credentialKey(), Buffer.from(payload.iv, 'base64'))
-  decipher.setAAD(Buffer.from(`postroom:credentials:v1:${accountId}`))
-  decipher.setAuthTag(Buffer.from(payload.tag, 'base64'))
-  const result = JSON.parse(
-    Buffer.concat([decipher.update(Buffer.from(payload.data, 'base64')), decipher.final()]).toString('utf8'),
-  ) as Credentials
+export async function decryptCredentials(accountId: string, value: string): Promise<Credentials> {
+  const result = JSON.parse(await openSecret(accountId, 'credentials', value)) as Credentials
   rememberSecrets(result)
   return result
-}
-/** Encrypts a small secret (e.g. a TOTP seed) bound to its account and purpose. */
-export function sealSecret(accountId: string, purpose: string, value: string) {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', credentialKey(), iv)
-  cipher.setAAD(Buffer.from(`postroom:${purpose}:v1:${accountId}`))
-  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
-  return JSON.stringify({
-    v: 1,
-    iv: iv.toString('base64'),
-    tag: cipher.getAuthTag().toString('base64'),
-    data: encrypted.toString('base64'),
-  })
-}
-export function openSecret(accountId: string, purpose: string, sealed: string) {
-  const payload = JSON.parse(sealed)
-  if (payload.v !== 1) throw new Error('Unsupported secret format')
-  const decipher = createDecipheriv('aes-256-gcm', credentialKey(), Buffer.from(payload.iv, 'base64'))
-  decipher.setAAD(Buffer.from(`postroom:${purpose}:v1:${accountId}`))
-  decipher.setAuthTag(Buffer.from(payload.tag, 'base64'))
-  return Buffer.concat([decipher.update(Buffer.from(payload.data, 'base64')), decipher.final()]).toString(
-    'utf8',
-  )
 }
 export function authDb() {
   return registryDatabase
@@ -179,10 +111,11 @@ export async function getAccount(id: string): Promise<Account | undefined> {
       .get<Account>(id)) ?? undefined
   )
 }
-/** The address mail is sent from: the connected mailbox, else the sign-in email. */
+/** The address mail is sent from: the current mail account's, else the sign-in email. */
 export async function mailAddress() {
-  const account = (await currentAccount())!
-  return (await credentials(account.id)).mail.user || account.email
+  const { currentMailAccount } = await import('./mail-accounts')
+  const mailbox = await currentMailAccount()
+  return mailbox?.email || mailbox?.user || (await currentAccount())!.email
 }
 /** Credentials for a user who has not connected mail yet. */
 export function emptyCredentials(): Credentials {
@@ -212,13 +145,13 @@ export async function credentials(id?: string): Promise<Credentials> {
       }
     | undefined
   if (!row) throw new Error('Account not found')
-  return decryptCredentials(id, row.credentials)
+  return await decryptCredentials(id, row.credentials)
 }
 export async function saveCredentials(id: string, value: Credentials) {
   rememberSecrets(value)
   await authDb()
     .prepare('UPDATE accounts SET credentials=? WHERE id=?')
-    .run(encryptCredentials(id, value), id)
+    .run(await encryptCredentials(id, value), id)
 }
 export async function registerAccount(mail: MailCredentials): Promise<Account> {
   mail = { ...mail, host: serverHost(mail.host), security: mail.security || 'tls' }
@@ -228,6 +161,7 @@ export async function registerAccount(mail: MailCredentials): Promise<Account> {
     .get<Account>(serverKey, mail.user)) as Account | undefined
   if (existing) {
     await saveCredentials(existing.id, { ...(await credentials(existing.id)), mail })
+    await (await import('./mail-migration')).migrateLegacyMailFor(existing.id)
     return existing
   }
   const id = randomUUID()
@@ -235,11 +169,22 @@ export async function registerAccount(mail: MailCredentials): Promise<Account> {
   await authDb()
     .transaction(async () => {
       await authDb()
-        .prepare('INSERT INTO accounts(id,email,credentials,created_at,server_key) VALUES(?,?,?,?,?)')
-        .run(id, mail.user, encryptCredentials(id, { mail, nextcloud: null }), createdAt, serverKey)
+        .prepare(
+          'INSERT INTO accounts(id,email,data_key,credentials,created_at,server_key) VALUES(?,?,?,?,?,?)',
+        )
+        .run(
+          id,
+          mail.user,
+          createUserKey(id),
+          await encryptCredentials(id, { mail, nextcloud: null }),
+          createdAt,
+          serverKey,
+        )
       await withAccount(id, async () => await seedAccount())
     })
     .immediate()
+  // The mailbox becomes the account's first mail account.
+  await (await import('./mail-migration')).migrateLegacyMailFor(id)
   setDefaultAccount((await listAccounts())[0]?.id)
   return { id, email: mail.user, created_at: createdAt }
 }

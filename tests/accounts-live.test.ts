@@ -99,11 +99,15 @@ describe('Account isolation', () => {
       .immediate()
   })
   it('encrypts credentials and binds ciphertext to its account', async () => {
-    const plain = await credentials(alice.id)
-    const encrypted = encryptCredentials(alice.id, plain)
-    expect(encrypted).not.toContain(plain.mail.password)
-    expect(decryptCredentials(alice.id, encrypted)).toEqual(plain)
-    expect(() => decryptCredentials(bob.id, encrypted)).toThrow()
+    // The mailbox itself now lives in a mail account; any secret in the envelope must stay sealed.
+    const plain = {
+      ...(await credentials(alice.id)),
+      ai: { baseUrl: 'https://ai.example.test', apiKey: 'alice-secret' },
+    }
+    const encrypted = await encryptCredentials(alice.id, plain)
+    expect(encrypted).not.toContain('alice-secret')
+    expect(await decryptCredentials(alice.id, encrypted)).toEqual(plain)
+    await expect(decryptCredentials(bob.id, encrypted)).rejects.toThrow()
   })
   it('keeps overlapping numeric IDs, settings and asynchronous workers in separate databases', async () => {
     const results = await Promise.all(

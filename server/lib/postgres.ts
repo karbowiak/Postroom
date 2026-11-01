@@ -54,6 +54,7 @@ const identities = new Set([
   'jobs',
   'dav_collections',
   'groupware_accounts',
+  'mail_accounts',
   'dav_objects',
   'mail_tags',
   'annotation_events',

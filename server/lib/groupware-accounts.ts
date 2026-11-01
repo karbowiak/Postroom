@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createError } from 'h3'
-import { accountContext } from './account-context'
-import { digest, openSecret, sealSecret } from './accounts'
+import { databaseAccountId } from './postgres'
+import { digest } from './accounts'
+import { openSecret, sealSecret } from './secret-box'
 import { db } from './db'
 import { rememberSecret } from './secret-redaction'
 import type { GroupwareConnection } from '../../shared/connections'
@@ -56,9 +57,10 @@ export function withGroupwareAccount<T>(account: GroupwareAccount, work: () => P
   return current ? work() : scope.run(account, work)
 }
 
-const accountId = () => accountContext().accountId!
-function decode(row: Row): GroupwareAccount {
-  const password = openSecret(accountId(), 'groupware', row.secret)
+// The database's account (request, worker or default), which the secrets are sealed for.
+const accountId = () => databaseAccountId()!
+async function decode(row: Row): Promise<GroupwareAccount> {
+  const password = await openSecret(accountId(), `groupware:${row.id}`, row.secret)
   rememberSecret(password)
   return {
     id: row.id,
@@ -79,14 +81,15 @@ const columns =
   'id,kind,label,url,username,secret,sync_minutes,created_at,updated_at,sync_requested_at,synced_at,error'
 
 export async function listGroupwareAccounts() {
-  return (
-    await db().prepare(`SELECT ${columns} FROM groupware_accounts ORDER BY created_at,id`).all<Row>()
-  ).map(decode)
+  const rows = await db()
+    .prepare(`SELECT ${columns} FROM groupware_accounts ORDER BY created_at,id`)
+    .all<Row>()
+  return await Promise.all(rows.map(decode))
 }
 export async function getGroupwareAccount(id: number) {
   const row = await db().prepare(`SELECT ${columns} FROM groupware_accounts WHERE id=?`).get<Row>(id)
   if (!row) throw createError({ statusCode: 404, message: 'Groupware account not found.' })
-  return decode(row)
+  return await decode(row)
 }
 /**
  * The account that provides a synchronized collection. Null for unknown collections and for those
@@ -186,18 +189,13 @@ export async function createGroupwareAccount(input: {
       `INSERT INTO groupware_accounts(kind,label,url,username,secret,sync_minutes,created_at,updated_at,sync_requested_at)
     VALUES(?,?,?,?,?,?,?,?,?)`,
     )
-    .run(
-      input.kind,
-      input.label,
-      input.url,
-      input.user,
-      sealSecret(accountId(), 'groupware', input.password),
-      input.syncMinutes,
-      now,
-      now,
-      now,
-    )
-  return await getGroupwareAccount(result.lastInsertRowid)
+    .run(input.kind, input.label, input.url, input.user, '', input.syncMinutes, now, now, now)
+  // The password is bound to the row, so it is sealed once the row has its id.
+  const id = result.lastInsertRowid
+  await db()
+    .prepare('UPDATE groupware_accounts SET secret=? WHERE id=?')
+    .run(await sealSecret(accountId(), `groupware:${id}`, input.password), id)
+  return await getGroupwareAccount(id)
 }
 /**
  * Saves changes. A different server or login means different collections, so the old ones (and
@@ -218,7 +216,7 @@ export async function updateGroupwareAccount(
       change.label,
       change.url,
       change.user,
-      sealSecret(accountId(), 'groupware', change.password),
+      await sealSecret(accountId(), `groupware:${account.id}`, change.password),
       change.syncMinutes,
       Date.now(),
       moved || change.password !== account.password,

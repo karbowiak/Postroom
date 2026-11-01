@@ -2,16 +2,9 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { z } from 'zod'
 import { withAccount } from './account-context'
-import {
-  authDb,
-  digest,
-  emptyCredentials,
-  encryptCredentials,
-  openSecret,
-  sealSecret,
-  type Account,
-} from './accounts'
+import { authDb, digest, emptyCredentials, encryptCredentials, type Account } from './accounts'
 import { setDefaultAccount } from './postgres'
+import { createUserKey, openSecret, sealSecret } from './secret-box'
 import { seedAccount } from './seed-account'
 import { newTotpSecret, totpUri, verifyTotp } from './totp'
 
@@ -118,14 +111,15 @@ export async function registerUser(input: {
       const createdAt = now()
       await authDb()
         .prepare(
-          `INSERT INTO accounts(id,email,name,credentials,created_at,server_key,password_hash,password_changed_at,role)
-        VALUES(?,?,?,?,?,'',?,?,?)`,
+          `INSERT INTO accounts(id,email,name,data_key,credentials,created_at,server_key,password_hash,password_changed_at,role)
+        VALUES(?,?,?,?,?,?,'',?,?,?)`,
         )
         .run(
           id,
           email,
           input.name.trim(),
-          encryptCredentials(id, emptyCredentials()),
+          createUserKey(id),
+          await encryptCredentials(id, emptyCredentials()),
           createdAt,
           passwordHash,
           createdAt,
@@ -261,7 +255,7 @@ export async function checkSecondFactor(accountId: string, code: string) {
   if (!row) return false
   const clean = code.replace(/\s/g, '')
   if (/^\d{6}$/.test(clean)) {
-    const step = verifyTotp(openSecret(accountId, 'totp', row.totp_secret), clean, row.totp_last_step)
+    const step = verifyTotp(await openSecret(accountId, 'totp', row.totp_secret), clean, row.totp_last_step)
     if (step === null) return false
     // The conditional update makes a code single-use even when two requests race.
     return !!(
@@ -419,7 +413,7 @@ export async function beginTotp(accountId: string, email: string) {
     .prepare(
       'UPDATE accounts SET totp_secret=?,totp_enabled_at=NULL,totp_last_step=NULL WHERE id=? AND totp_enabled_at IS NULL',
     )
-    .run(sealSecret(accountId, 'totp', secret), accountId)
+    .run(await sealSecret(accountId, 'totp', secret), accountId)
   return { secret, uri: totpUri(secret, email) }
 }
 /** Enables the pending secret once the app proves it has it; returns fresh recovery codes, shown once. */
@@ -430,7 +424,7 @@ export async function enableTotp(accountId: string, code: string) {
     )
     .get<{ totp_secret: string }>(accountId)
   if (!row) throw createError({ statusCode: 409, message: 'Start authenticator setup again.' })
-  const step = verifyTotp(openSecret(accountId, 'totp', row.totp_secret), code)
+  const step = verifyTotp(await openSecret(accountId, 'totp', row.totp_secret), code)
   if (step === null) {
     throw createError({ statusCode: 400, message: 'That code did not match. Check the time on your phone.' })
   }

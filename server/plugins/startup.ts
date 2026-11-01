@@ -9,6 +9,7 @@ import { startLiveMail, stopLiveMail } from '../lib/live-mail'
 import { startSocketHub, stopSocketHub } from '../lib/live-socket'
 import { startNotificationWorker, stopNotificationWorker } from '../lib/notifications'
 import { startQueueWorker, type QueueWorker } from '../lib/job-queue'
+import { databaseReady } from '../lib/database-ready'
 import { scheduleDueJobs } from '../lib/background-jobs'
 export default defineNitroPlugin(async nitro => {
   const queue: { worker?: QueueWorker } = {}
@@ -21,6 +22,8 @@ export default defineNitroPlugin(async nitro => {
     await stopNotificationWorker()
     await closePostgres()
   })
+  // Nothing touches the database before it is migrated and upgraded.
+  await databaseReady
   await startSocketHub()
   if (config.POSTROOM_BACKGROUND_TASKS === 'false') return
   nitro.hooks.hook('close', await startStartupMaintenance())

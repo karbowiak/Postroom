@@ -23,6 +23,7 @@ import {
 import { parseMailServer } from '../server/lib/server-identity'
 import { listGroupwareAccounts } from '../server/lib/groupware-accounts'
 import { migrateLegacyGroupware } from '../server/lib/groupware-migration'
+import { currentMailAccount, updateMailAccount } from '../server/lib/mail-accounts'
 const network = vi.hoisted(() => ({
   create: vi.fn(),
   calendars: vi.fn(),
@@ -271,10 +272,8 @@ describe('Per-account SMTP configuration', () => {
         user: '',
         useMailCredentials: true,
       })
-      await saveCredentials(account.id, {
-        ...(await credentials()),
-        mail: { ...mail, password: 'new-mail-password' },
-      })
+      // A new mailbox password reaches SMTP when it shares the mail login.
+      await updateMailAccount((await currentMailAccount())!, { password: 'new-mail-password' })
       expect((await smtpCredentials()).password).toBe('new-mail-password')
     }))
 })

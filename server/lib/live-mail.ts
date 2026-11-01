@@ -2,12 +2,14 @@ import type { ImapFlow } from 'imapflow'
 import { db, safeError, withLease, hash } from './db'
 import { imapClient } from './mail'
 import { queueFolderSync } from './background-jobs'
-import { listAccounts, getAccount, credentials } from './accounts'
+import { listAccounts, getAccount } from './accounts'
+import { inMailAccountScope, listMailAccounts } from './mail-accounts'
 import { withAccount } from './account-context'
 import { publishEvent } from './events'
 import { startPolling } from './polling'
 type Watcher = {
   accountId: string
+  mailAccountId: number
   folder: string
   client?: ImapFlow
   stopped: boolean
@@ -24,6 +26,7 @@ const interests = new Map<
   string,
   {
     accountId: string
+    mailAccountId: number
     folder: string
   }
 >()
@@ -34,13 +37,13 @@ async function persist(w: Watcher, state: string, error: string | null = null) {
     await withAccount(w.accountId, async () => {
       await db()
         .prepare(
-          `INSERT INTO connection_state(folder,state,connected_at,last_event_at,error,updated_at) VALUES(?,?,?,?,?,?)
-      ON CONFLICT(account_id,folder) DO UPDATE SET state=excluded.state,connected_at=excluded.connected_at,last_event_at=excluded.last_event_at,error=excluded.error,updated_at=excluded.updated_at`,
+          `INSERT INTO connection_state(mail_account_id,folder,state,connected_at,last_event_at,error,updated_at) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(account_id,mail_account_id,folder) DO UPDATE SET state=excluded.state,connected_at=excluded.connected_at,last_event_at=excluded.last_event_at,error=excluded.error,updated_at=excluded.updated_at`,
         )
-        .run(w.folder, state, w.connectedAt, w.lastEvent, error, Date.now())
+        .run(w.mailAccountId, w.folder, state, w.connectedAt, w.lastEvent, error, Date.now())
       const signature = JSON.stringify([state, error, w.connectedAt])
       if (signature !== w.notified) {
-        await publishEvent('connection', { folder: w.folder, state })
+        await publishEvent('connection', { folder: w.folder, mailAccountId: w.mailAccountId, state })
         w.notified = signature
       }
     })
@@ -54,7 +57,7 @@ function scheduleSync(w: Watcher) {
   w.syncTimer = setTimeout(async () => {
     w.syncTimer = undefined
     // The queue retries while a full sync holds the mail lease, so nothing is dropped.
-    void queueFolderSync(w.accountId, [w.folder]).catch(
+    void queueFolderSync(w.accountId, [w.folder], w.mailAccountId).catch(
       async error => await persist(w, 'error', safeError(error)),
     )
   }, 300)
@@ -66,64 +69,68 @@ async function connect(w: Watcher) {
     await withAccount(
       w.accountId,
       async () =>
-        await withLease(`imap:live:${hash(w.folder)}`, async () => {
-          if (w.stopped || stopping) return
-          const client = (w.client = await imapClient(undefined, undefined, true))
-          let close!: () => void
-          const closed = new Promise<void>(resolve => {
-            close = resolve
-          })
-          client.on('close', close)
-          client.on('error', async error => {
-            if (!w.stopped) await persist(w, 'reconnecting', safeError(error))
-          })
-          for (const type of ['exists', 'expunge', 'flags'] as const) {
-            client.on(type, async () => {
-              if (w.stopped) return
-              w.lastEvent = new Date().toISOString()
-              scheduleSync(w)
-              await persist(w, 'live')
-            })
-          }
-          const stopHealth = startPolling(
-            async () => {
-              if (client.usable) await persist(w, client.idling ? 'live' : 'connected')
-            },
-            15000,
-            error => console.error('[IMAP health]', safeError(error)),
-          )
-          try {
-            await persist(w, 'connecting')
-            if (w.stopped || stopping) return
-            await client.connect()
-            if (w.stopped || stopping) return
-            if (!client.capabilities.has('IDLE')) {
-              await persist(w, 'polling')
-              await client.logout()
-              return
-            }
-            await client.mailboxOpen(w.folder, { readOnly: true })
-            w.connectedAt = new Date().toISOString()
-            w.attempt = 0
-            await persist(w, 'connected')
-            scheduleSync(w)
-            // ImapFlow renews IDLE automatically. Sync uses another connection so EXISTS callbacks never deadlock FETCH.
-            void client.idle().catch(async error => {
-              if (!w.stopped) {
-                await persist(w, 'reconnecting', safeError(error))
-                client.close()
+        await inMailAccountScope(
+          w.mailAccountId,
+          async () =>
+            await withLease(`imap:live:${w.mailAccountId}:${hash(w.folder)}`, async () => {
+              if (w.stopped || stopping) return
+              const client = (w.client = await imapClient(undefined, undefined, true))
+              let close!: () => void
+              const closed = new Promise<void>(resolve => {
+                close = resolve
+              })
+              client.on('close', close)
+              client.on('error', async error => {
+                if (!w.stopped) await persist(w, 'reconnecting', safeError(error))
+              })
+              for (const type of ['exists', 'expunge', 'flags'] as const) {
+                client.on(type, async () => {
+                  if (w.stopped) return
+                  w.lastEvent = new Date().toISOString()
+                  scheduleSync(w)
+                  await persist(w, 'live')
+                })
               }
-            })
-            setTimeout(async () => {
-              if (!w.stopped && client.usable) await persist(w, client.idling ? 'live' : 'connected')
-            }, 500).unref()
-            await closed
-          } finally {
-            await stopHealth()
-            client.close()
-            w.client = undefined
-          }
-        }),
+              const stopHealth = startPolling(
+                async () => {
+                  if (client.usable) await persist(w, client.idling ? 'live' : 'connected')
+                },
+                15000,
+                error => console.error('[IMAP health]', safeError(error)),
+              )
+              try {
+                await persist(w, 'connecting')
+                if (w.stopped || stopping) return
+                await client.connect()
+                if (w.stopped || stopping) return
+                if (!client.capabilities.has('IDLE')) {
+                  await persist(w, 'polling')
+                  await client.logout()
+                  return
+                }
+                await client.mailboxOpen(w.folder, { readOnly: true })
+                w.connectedAt = new Date().toISOString()
+                w.attempt = 0
+                await persist(w, 'connected')
+                scheduleSync(w)
+                // ImapFlow renews IDLE automatically. Sync uses another connection so EXISTS callbacks never deadlock FETCH.
+                void client.idle().catch(async error => {
+                  if (!w.stopped) {
+                    await persist(w, 'reconnecting', safeError(error))
+                    client.close()
+                  }
+                })
+                setTimeout(async () => {
+                  if (!w.stopped && client.usable) await persist(w, client.idling ? 'live' : 'connected')
+                }, 500).unref()
+                await closed
+              } finally {
+                await stopHealth()
+                client.close()
+                w.client = undefined
+              }
+            }),
+        ),
     )
   } catch (error) {
     if (!w.stopped) await persist(w, 'reconnecting', safeError(error))
@@ -147,41 +154,62 @@ async function stop(w: Watcher) {
   await w.connection
   await persist(w, 'disconnected')
 }
+/** Keeps one IDLE watcher per mail account on its Inbox, plus folders someone is looking at. */
 export async function startAccountLive(accountId: string) {
   if (stopping || !(await getAccount(accountId))) return
-  const desired = new Set([
-    'INBOX',
-    ...[...interests.values()].filter(row => row.accountId === accountId).map(row => row.folder),
-  ])
+  const mailboxes = await withAccount(accountId, async () => await listMailAccounts())
+  const desired = new Set<string>()
+  for (const mailbox of mailboxes) {
+    desired.add(`${mailbox.id}:INBOX`)
+    for (const row of interests.values()) {
+      if (row.accountId === accountId && row.mailAccountId === mailbox.id) {
+        desired.add(`${mailbox.id}:${row.folder}`)
+      }
+    }
+  }
   for (const [key, w] of watchers) {
-    if (w.accountId === accountId && !desired.has(w.folder)) {
+    if (w.accountId === accountId && !desired.has(`${w.mailAccountId}:${w.folder}`)) {
       await stop(w)
       watchers.delete(key)
     }
   }
-  for (const folder of desired) {
-    const key = `${accountId}:${folder}`
+  for (const target of desired) {
+    const key = `${accountId}:${target}`
     if (watchers.has(key)) continue
-    const mail = await withAccount(accountId, async () => (await credentials()).mail)
-    if (!mail.host || !mail.password) continue
-    const w: Watcher = { accountId, folder, stopped: false, attempt: 0, lastEvent: null, connectedAt: null }
+    const separator = target.indexOf(':')
+    const w: Watcher = {
+      accountId,
+      mailAccountId: Number(target.slice(0, separator)),
+      folder: target.slice(separator + 1),
+      stopped: false,
+      attempt: 0,
+      lastEvent: null,
+      connectedAt: null,
+    }
     watchers.set(key, w)
     w.connection = connect(w)
   }
 }
-export async function watchFolder(peerId: string, accountId: string, folder: string) {
-  const valid = await withAccount(
+/** Watches a folder someone has open; without a mail account, the first account that has the folder. */
+export async function watchFolder(peerId: string, accountId: string, folder: string, mailAccountId?: number) {
+  const box = await withAccount(
     accountId,
-    async () => await db().prepare('SELECT 1 FROM mailboxes WHERE path=? AND selectable=1').get(folder),
+    async () =>
+      await db()
+        .prepare(
+          `SELECT mail_account_id FROM mailboxes WHERE path=? AND selectable=1 AND mail_account_id IS NOT NULL
+        ${mailAccountId ? 'AND mail_account_id=?' : ''} ORDER BY mail_account_id LIMIT 1`,
+        )
+        .get<{ mail_account_id: number }>(folder, ...(mailAccountId ? [mailAccountId] : [])),
   )
-  if (!valid) return false
+  if (!box) return false
   const others = new Set(
     [...interests.entries()]
       .filter(([id, row]) => id !== peerId && row.accountId === accountId)
-      .map(([, row]) => row.folder),
+      .map(([, row]) => `${row.mailAccountId}:${row.folder}`),
   )
-  if (!others.has(folder) && others.size >= 3) return false
-  interests.set(peerId, { accountId, folder })
+  if (!others.has(`${box.mail_account_id}:${folder}`) && others.size >= 3) return false
+  interests.set(peerId, { accountId, mailAccountId: box.mail_account_id, folder })
   await startAccountLive(accountId)
   return true
 }
@@ -214,9 +242,10 @@ export async function stopLiveMail() {
 export async function liveMailStatus() {
   const rows = (await db()
     .prepare(
-      'SELECT folder,state,connected_at,last_event_at,error,updated_at FROM connection_state ORDER BY folder',
+      'SELECT mail_account_id,folder,state,connected_at,last_event_at,error,updated_at FROM connection_state ORDER BY mail_account_id,folder',
     )
     .all()) as {
+    mail_account_id: number
     folder: string
     state: string
     connected_at: string | null

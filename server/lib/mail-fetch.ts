@@ -2,9 +2,13 @@ import { createError } from 'h3'
 import { db } from './db'
 import { imapClient } from './mail'
 import { mailLocation, verifyMailbox } from './mail-actions'
+import { inMessageScope } from './mail-accounts'
 
-/** Shared read-only MIME fetch for rendering, inspection, attachments and MCP. */
+/** Shared read-only MIME fetch for rendering, inspection, attachments and MCP, from the message's own account. */
 export async function mailSource(id: number) {
+  return await inMessageScope(id, async () => await fetchSource(id))
+}
+async function fetchSource(id: number) {
   const row = await mailLocation(id)
   const metadata = await db().prepare('SELECT size FROM messages WHERE id=?').one<{ size: number }>(id)
   const maxBytes = 50 * 1024 * 1024

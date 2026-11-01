@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { accountContext, withAccount } from './account-context'
-import { credentials, currentAccount, listAccounts } from './accounts'
+import { currentAccount, listAccounts } from './accounts'
 import { db, safeError } from './db'
 import { accountJobKey, defineJob, enqueue, isPending, lastFinished, RetryLater } from './job-queue'
 import { syncMail } from './mail'
+import { inMailAccountScope, listMailAccounts } from './mail-accounts'
 import { syncDav } from './dav'
 import { listGroupwareAccounts, syncDue } from './groupware-accounts'
 import { groupwarePreferences } from './groupware-preferences'
@@ -37,7 +38,7 @@ const jobs = {
   'mail:sync': {
     run: async () => await syncMail(),
     due: async () => {
-      if (!(await credentials()).mail.password) return false
+      if (!(await listMailAccounts()).length) return false
       const last = await lastFinished(accountJobKey('mail:sync', accountId()))
       return !last || Date.now() - last >= MAIL_RECONCILE_MS
     },
@@ -112,11 +113,11 @@ for (const [name, job] of Object.entries(accountJobs) as [AccountJobName, Accoun
   })
 }
 
-/** Targeted sync of the folders a live IDLE watcher saw change. Waits if a full sync holds the lease. */
-defineJob<{ folders: string[] }>('mail:folders', {
+/** Targeted sync of the folders a live IDLE watcher saw change. Waits if a full sync holds the mail lease. */
+defineJob<{ folders: string[]; mailAccountId?: number }>('mail:folders', {
   maxAttempts: 5,
-  run: async ({ folders }) => {
-    const result = await syncMail(folders)
+  run: async ({ folders, mailAccountId }) => {
+    const result = await inMailAccountScope(mailAccountId, async () => await syncMail(folders))
     if (result && typeof result === 'object' && 'skipped' in result && result.skipped) {
       throw new RetryLater(2_000)
     }
@@ -136,11 +137,14 @@ export async function queueAccountJob(name: AccountJobName, options: { runAt?: n
   })
 }
 
-export async function queueFolderSync(accountId: string, folders: string[]) {
-  const detail = createHash('sha256').update(folders.join('\n')).digest('hex').slice(0, 16)
+export async function queueFolderSync(accountId: string, folders: string[], mailAccountId?: number) {
+  const detail = createHash('sha256')
+    .update(`${mailAccountId ?? ''}\n${folders.join('\n')}`)
+    .digest('hex')
+    .slice(0, 16)
   return await enqueue('mail:folders', {
     accountId,
-    payload: { folders },
+    payload: { folders, mailAccountId },
     singletonKey: accountJobKey('mail:folders', accountId, detail),
     priority: 20,
   })

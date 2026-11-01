@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { createError } from 'h3'
-import { credentials, currentAccount, saveCredentials } from './accounts'
+import { currentAccount } from './accounts'
+import { currentMailAccount, mailCredentials, updateMailAccount } from './mail-accounts'
 import {
   asConnection,
   createGroupwareAccount,
@@ -36,26 +37,27 @@ export const smtpSchema = z.object({
   user: z.string().trim().max(254).default(''),
   password: z.string().max(1024).optional(),
 })
+/** The current mail account's outgoing server; by default its IMAP host and login. */
 export async function smtpCredentials() {
-  const saved = await credentials()
+  const mail = await mailCredentials()
   const port = (await mailPreferences()).smtpPort
-  const smtp = saved.smtp || {
-    ...saved.mail,
+  const smtp = (await currentMailAccount())?.smtp || {
+    ...mail,
     port,
     security: port === 465 ? ('tls' as const) : ('starttls' as const),
     useMailCredentials: true,
   }
-  return smtp.useMailCredentials ? { ...smtp, user: saved.mail.user, password: saved.mail.password } : smtp
+  return smtp.useMailCredentials ? { ...smtp, user: mail.user, password: mail.password } : smtp
 }
 export async function connectionSettings() {
-  const saved = await credentials()
+  const mail = await mailCredentials()
   const smtp = await smtpCredentials()
   return {
     mail: {
-      host: saved.mail.host,
-      port: saved.mail.port,
-      security: saved.mail.security || 'tls',
-      user: saved.mail.user,
+      host: mail.host,
+      port: mail.port,
+      security: mail.security || 'tls',
+      user: mail.user,
     },
     smtp: {
       host: smtp.host,
@@ -252,16 +254,17 @@ export async function saveGroupware(connection: GroupwareConnection | null) {
   return await groupwareSettings()
 }
 export async function saveSmtp(input: z.infer<typeof smtpSchema>) {
-  const saved = await credentials()
+  const account = await currentMailAccount()
+  if (!account) throw createError({ statusCode: 409, message: 'Connect a mailbox first.' })
   const host = assertServerHost(input.host)
-  const prior = saved.smtp
+  const prior = account.smtp
   const password = input.useMailCredentials
     ? ''
     : input.password || (prior?.host === host && prior.user === input.user ? prior.password : '')
   if (!input.useMailCredentials && (!input.user || !password)) {
     throw createError({ statusCode: 400, message: 'Enter an SMTP username and password.' })
   }
-  await saveCredentials((await currentAccount())!.id, { ...saved, smtp: { ...input, host, password } })
+  await updateMailAccount(account, { smtp: { ...input, host, password } })
   await publishEvent('settings', { section: 'mail' })
   return await connectionSettings()
 }

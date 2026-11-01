@@ -4,6 +4,7 @@ import { rateLimit } from '../../lib/auth'
 import { authDb, credentials, saveCredentials, type Account } from '../../lib/accounts'
 import { mailServerKey, parseMailServer, serverHost } from '../../lib/server-identity'
 import { signedIn } from '../../lib/sign-in'
+import { migrateLegacyMailFor } from '../../lib/mail-migration'
 /**
  * Signing in with a mailbox, for accounts created before passwords existed. It never creates an
  * account, and stops working for an account once it has a password (which may also have 2FA).
@@ -59,5 +60,7 @@ export default defineEventHandler(async event => {
       password: body.password,
     },
   })
+  // The mailbox's (possibly new) password reaches its mail account.
+  await migrateLegacyMailFor(account.id)
   return await signedIn(event, account, body.remember)
 })

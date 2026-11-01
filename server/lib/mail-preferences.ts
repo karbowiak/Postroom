@@ -3,6 +3,7 @@ import { createError } from 'h3'
 import { db } from './db'
 import { publishEvent } from './events'
 import { readSetting, writeSetting } from './settings'
+import { currentMailAccount, mailboxScope, updateMailAccount } from './mail-accounts'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
 export const mailPreferencesSchema = z
   .object({
@@ -24,22 +25,35 @@ export const mailPreferencesSchema = z
   .strict()
 export async function mailPreferences(): Promise<MailPreferences> {
   const raw = await readSetting('mail.preferences')
+  let value: MailPreferences
   try {
-    return raw === null
-      ? structuredClone(defaultMailPreferences)
-      : mailPreferencesSchema.parse(JSON.parse(raw))
+    value =
+      raw === null ? structuredClone(defaultMailPreferences) : mailPreferencesSchema.parse(JSON.parse(raw))
   } catch {
-    return structuredClone(defaultMailPreferences)
+    value = structuredClone(defaultMailPreferences)
   }
+  // Special folders are per mail account: show the current one's.
+  const account = await currentMailAccount()
+  if (account) value.folders = { ...defaultMailPreferences.folders, ...account.folders }
+  return value
 }
 export async function saveMailPreferences(input: unknown) {
   const value = mailPreferencesSchema.parse(input)
+  const scope = await mailboxScope()
   for (const path of Object.values(value.folders)) {
-    if (path && !(await db().prepare('SELECT 1 FROM mailboxes WHERE path=? AND selectable=1').get(path))) {
+    if (
+      path &&
+      !(await db()
+        .prepare(`SELECT 1 FROM mailboxes WHERE path=? AND selectable=1 AND ${scope.sql}`)
+        .get(path, ...scope.params))
+    ) {
       throw createError({ statusCode: 400, message: 'Choose an existing selectable mail folder.' })
     }
   }
   await writeSetting('mail.preferences', value)
+  // Special folders belong to a mail account; these settings edit the current (default) one.
+  const account = await currentMailAccount()
+  if (account) await updateMailAccount(account, { folders: value.folders })
   if (value.mirrorLabels) {
     await db()
       .prepare(
@@ -50,14 +64,21 @@ export async function saveMailPreferences(input: unknown) {
   await publishEvent('settings', { section: 'mail' })
   return value
 }
+/** The current mail account's folder for a role: its saved choice, else the server's special-use folder. */
 export async function mailFolder(role: keyof MailPreferences['folders']) {
-  const configured = (await mailPreferences()).folders[role]
+  const account = await currentMailAccount()
+  const configured = account?.folders[role]
+  const scope = await mailboxScope()
   const row = (
     configured
-      ? await db().prepare('SELECT path FROM mailboxes WHERE path=? AND selectable=1').get(configured)
+      ? await db()
+          .prepare(`SELECT path FROM mailboxes WHERE path=? AND selectable=1 AND ${scope.sql}`)
+          .get(configured, ...scope.params)
       : await db()
-          .prepare('SELECT path FROM mailboxes WHERE special_use=? AND selectable=1 ORDER BY id LIMIT 1')
-          .get('\\' + role[0]!.toUpperCase() + role.slice(1))
+          .prepare(
+            `SELECT path FROM mailboxes WHERE special_use=? AND selectable=1 AND ${scope.sql} ORDER BY id LIMIT 1`,
+          )
+          .get('\\' + role[0]!.toUpperCase() + role.slice(1), ...scope.params)
   ) as {
     path: string
   } | null

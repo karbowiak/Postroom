@@ -1,0 +1,145 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import type { ImapFlow } from 'imapflow'
+import { credentials, registerAccount } from '../server/lib/accounts'
+import { withAccount } from '../server/lib/account-context'
+import { db, hash } from '../server/lib/db'
+import {
+  createMailAccount,
+  deleteMailAccount,
+  listMailAccounts,
+  mailCredentials,
+  withMailAccount,
+  type MailAccount,
+} from '../server/lib/mail-accounts'
+import { migrateLegacyMailFor } from '../server/lib/mail-migration'
+import { mailFolder } from '../server/lib/mail-preferences'
+import { mailRoleGroups } from '../server/lib/mail-collections'
+import { executeMailAction } from '../server/lib/mail-actions'
+
+const user = await registerAccount({
+  host: 'mail.example.test',
+  port: 993,
+  user: 'two-mailboxes@example.test',
+  password: 'first-password',
+})
+const asUser = <T>(work: () => Promise<T>) => withAccount(user.id, work)
+let work: MailAccount
+let home: MailAccount
+const inbox: Record<number, number> = {}
+const archive: Record<number, number> = {}
+const messages: Record<number, number> = {}
+
+beforeAll(async () =>
+  asUser(async () => {
+    ;[work] = await listMailAccounts()
+    home = await createMailAccount({
+      label: 'Home',
+      email: 'me@home.test',
+      host: 'imap.home.test',
+      port: 993,
+      security: 'tls',
+      user: 'me@home.test',
+      password: 'second-password',
+      folders: { archive: 'Saved' },
+    })
+    // Both accounts have an INBOX; their archives differ: a special-use flag, and a chosen folder.
+    for (const [account, archivePath, special] of [
+      [work, 'Archive', '\\Archive'],
+      [home, 'Saved', null],
+    ] as const) {
+      const insert = async (path: string, flag: string | null) =>
+        Number(
+          (
+            await db()
+              .prepare(
+                'INSERT INTO mailboxes(mail_account_id,path,name,uid_validity,special_use) VALUES(?,?,?,?,?)',
+              )
+              .run(account!.id, path, path, '7', flag)
+          ).lastInsertRowid,
+        )
+      inbox[account!.id] = await insert('INBOX', null)
+      archive[account!.id] = await insert(archivePath, special)
+      messages[account!.id] = Number(
+        (
+          await db()
+            .prepare(
+              "INSERT INTO messages(mailbox_id,uid,subject,date,flags,content_hash,indexed_at) VALUES(?,1,'Hello','2026-11-01','[]',?,'now')",
+            )
+            .run(inbox[account!.id]!, hash(`message-${account!.id}`))
+        ).lastInsertRowid,
+      )
+    }
+  }),
+)
+
+describe('several mail accounts', () => {
+  it('moves the stored mailbox into the first account and keeps the old copy unread', async () =>
+    asUser(async () => {
+      expect(work).toMatchObject({ host: 'mail.example.test', user: 'two-mailboxes@example.test' })
+      expect(work.password).toBe('first-password')
+      const saved = await credentials(user.id)
+      expect(saved.mail.host).toBe('')
+      expect(saved.legacyMail?.mail.user).toBe('two-mailboxes@example.test')
+      await migrateLegacyMailFor(user.id)
+      expect(await listMailAccounts()).toHaveLength(2)
+    }))
+
+  it('resolves logins and special folders within each account', async () =>
+    asUser(async () => {
+      expect((await withMailAccount(work, mailCredentials)).user).toBe('two-mailboxes@example.test')
+      expect((await withMailAccount(home, mailCredentials)).password).toBe('second-password')
+      expect(await withMailAccount(work, async () => await mailFolder('archive'))).toBe('Archive')
+      expect(await withMailAccount(home, async () => await mailFolder('archive'))).toBe('Saved')
+      const unified = (await mailRoleGroups()).find(group => group.role === 'archive')!
+      expect(unified.paths.sort()).toEqual(['Archive', 'Saved'])
+    }))
+
+  it('archives a mixed selection through each account, into each account’s own archive', async () =>
+    asUser(async () => {
+      const connections: string[] = []
+      const makeClient = async () => {
+        connections.push((await mailCredentials()).user)
+        const client = {
+          capabilities: new Set(['MOVE', 'UIDPLUS']),
+          mailbox: null as unknown,
+          connect: vi.fn(async () => {}),
+          logout: vi.fn(async () => {}),
+          close: vi.fn(),
+          status: vi.fn(async () => ({ uidValidity: 7n })),
+          getMailboxLock: vi.fn(async () => {
+            client.mailbox = { uidValidity: 7n, permanentFlags: new Set() }
+            return { release: vi.fn() }
+          }),
+          fetchOne: vi.fn(async (uid: number) => ({ uid, flags: new Set() })),
+          messageMove: vi.fn(async (uid: number) => ({ uidMap: new Map([[uid, 40]]), uidValidity: 7n })),
+        }
+        return client as unknown as ImapFlow
+      }
+      const result = await executeMailAction(
+        {
+          action: 'archive',
+          messageIds: [messages[work.id]!, messages[home.id]!],
+          requestId: crypto.randomUUID(),
+        },
+        makeClient,
+      )
+      expect(result.state).toBe('done')
+      expect(connections.sort()).toEqual(['me@home.test', 'two-mailboxes@example.test'])
+      const location = async (id: number) =>
+        (await db().prepare('SELECT mailbox_id FROM messages WHERE id=?').one<{ mailbox_id: number }>(id))
+          .mailbox_id
+      expect(await location(messages[work.id]!)).toBe(archive[work.id])
+      expect(await location(messages[home.id]!)).toBe(archive[home.id])
+    }))
+
+  it('removes an account with its mailboxes, and a restart does not bring it back', async () =>
+    asUser(async () => {
+      await deleteMailAccount(home.id)
+      expect(
+        await db().prepare('SELECT 1 AS found FROM mailboxes WHERE id=?').get(inbox[home.id]!),
+      ).toBeNull()
+      await deleteMailAccount(work.id)
+      await migrateLegacyMailFor(user.id)
+      expect(await listMailAccounts()).toEqual([])
+    }))
+})

@@ -7,7 +7,16 @@ import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './m
 import { db, hash, safeError, transaction, withLease } from './db'
 import { indexChunks } from './queue'
 import { aiSettings, enqueueClassification } from './ai'
-import { credentials, instanceConnections } from './accounts'
+import { instanceConnections } from './accounts'
+import {
+  listMailAccounts,
+  mailboxScope,
+  mailCredentials,
+  scopedMailAccount,
+  withMailAccount,
+  type MailAccount,
+} from './mail-accounts'
+import { folderLeaseName } from './mail-leases'
 import { cacheParsedMail } from './mail-render/cache'
 import { reconcileRemoteLabels } from './mail-keywords'
 import { serverLookup, assertServerHost } from './outbound-servers'
@@ -15,7 +24,7 @@ import type { MailCredentials } from './accounts'
 export async function imapClient(user?: string, password?: string, live = false) {
   const saved = user
     ? { ...(await instanceConnections()).mail, user, password: password || '' }
-    : (await credentials()).mail
+    : await mailCredentials()
   return mailClient(saved, live)
 }
 export function mailClient(saved: MailCredentials, live = false) {
@@ -97,10 +106,11 @@ async function reconcileMailboxFlags(
   return updated
 }
 export async function syncMailbox(client: ImapFlow, path: string) {
-  return await withLease(`sync:folder:${hash(path)}`, async () => {
+  const scope = await mailboxScope()
+  return await withLease(await folderLeaseName(path), async () => {
     let local = (await db()
-      .prepare('SELECT id,uid_validity,last_uid FROM mailboxes WHERE path=?')
-      .get(path)) as MailboxRow | undefined
+      .prepare(`SELECT id,uid_validity,last_uid FROM mailboxes WHERE path=? AND ${scope.sql}`)
+      .get(path, ...scope.params)) as MailboxRow | undefined
     if (!local) throw new Error('Mailbox has not been discovered')
     const lock = await client.getMailboxLock(path, { readOnly: true })
     let processed = 0
@@ -245,12 +255,32 @@ export async function syncMailbox(client: ImapFlow, path: string) {
     }
   })
 }
+/**
+ * Synchronizes mail accounts: the scoped one (a live folder change, an explicit account), or all of
+ * them. Each account syncs under its own lease with its own connection.
+ */
 export async function syncMail(onlyFolders?: string[]) {
-  const saved = (await credentials()).mail
-  if (!saved.host || !saved.user || !saved.password) return { configured: false }
+  const scoped = scopedMailAccount()
+  const accounts = scoped ? [scoped] : await listMailAccounts()
+  if (!accounts.length) return { configured: false }
+  // Typed loosely: each run reports processed/failures/skipped, or configured/error.
+  const results: Record<string, unknown>[] = []
+  for (const account of accounts) {
+    results.push(await withMailAccount(account, async () => await syncAccountMail(account, onlyFolders)))
+  }
+  if (results.length === 1) return results[0]!
+  const sum = (key: 'processed' | 'failures') =>
+    results.reduce((total, result) => total + (Number(result[key]) || 0), 0)
+  return {
+    processed: sum('processed'),
+    failures: sum('failures'),
+    skipped: results.some(result => !!result.skipped),
+  }
+}
+async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
   const runId = randomUUID()
   return await withLease(
-    onlyFolders ? `sync:target:${hash(onlyFolders.join('\n'))}` : 'sync:mail',
+    onlyFolders ? `sync:target:${account.id}:${hash(onlyFolders.join('\n'))}` : `sync:mail:${account.id}`,
     async () => {
       const client = await imapClient()
       let processed = 0
@@ -269,10 +299,11 @@ export async function syncMail(onlyFolders?: string[]) {
             !onlyFolders && selectable ? await client.status(folder.path, { messages: true }) : false
           await db()
             .prepare(
-              `INSERT INTO mailboxes(path,name,delimiter,selectable,special_use,remote_count) VALUES(?,?,?,?,?,?)
-          ON CONFLICT(account_id,path) DO UPDATE SET name=excluded.name,delimiter=excluded.delimiter,selectable=excluded.selectable,special_use=excluded.special_use`,
+              `INSERT INTO mailboxes(mail_account_id,path,name,delimiter,selectable,special_use,remote_count) VALUES(?,?,?,?,?,?,?)
+          ON CONFLICT(account_id,mail_account_id,path) DO UPDATE SET name=excluded.name,delimiter=excluded.delimiter,selectable=excluded.selectable,special_use=excluded.special_use`,
             )
             .run(
+              account.id,
               folder.path,
               folder.name,
               folder.delimiter || '/',
@@ -282,12 +313,14 @@ export async function syncMail(onlyFolders?: string[]) {
             )
           if (remote) {
             await db()
-              .prepare('UPDATE mailboxes SET remote_count=? WHERE path=?')
-              .run(remote.messages || 0, folder.path)
+              .prepare('UPDATE mailboxes SET remote_count=? WHERE path=? AND mail_account_id=?')
+              .run(remote.messages || 0, folder.path, account.id)
           }
         }
         const paths = new Set(all.map(folder => folder.path))
-        for (const row of (await db().prepare('SELECT id,path FROM mailboxes').all()) as {
+        for (const row of (await db()
+          .prepare('SELECT id,path FROM mailboxes WHERE mail_account_id=?')
+          .all(account.id)) as {
           id: number
           path: string
         }[]) {
@@ -306,7 +339,9 @@ export async function syncMail(onlyFolders?: string[]) {
             else processed += result.processed
           } catch (error) {
             failures++
-            await db().prepare('UPDATE mailboxes SET error=? WHERE path=?').run(safeError(error), folder.path)
+            await db()
+              .prepare('UPDATE mailboxes SET error=? WHERE path=? AND mail_account_id=?')
+              .run(safeError(error), folder.path, account.id)
             if (!client.usable) throw error
           }
           await db().prepare('UPDATE sync_runs SET processed=? WHERE id=?').run(processed, runId)

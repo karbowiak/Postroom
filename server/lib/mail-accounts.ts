@@ -1,0 +1,229 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createError } from 'h3'
+import { databaseAccountId } from './postgres'
+import type { MailCredentials } from './accounts'
+import { openSecret, sealSecret } from './secret-box'
+import { db } from './db'
+import { rememberSecret } from './secret-redaction'
+import type { ConnectionSecurity, SmtpConnection } from '../../shared/connections'
+import type { MailPreferences } from '../../shared/mail'
+
+/**
+ * A user's mail accounts. Each has its own IMAP login, outgoing server and special folders; mailboxes
+ * and drafts belong to one. Like groupware, mail code runs inside one account's scope
+ * (`withMailAccount`), resolved from the mailbox or message it touches, so the IMAP and SMTP helpers
+ * keep asking for "the" connection and get the right one.
+ */
+export type MailFolders = Partial<MailPreferences['folders']>
+export type MailAccount = {
+  id: number
+  label: string
+  email: string
+  host: string
+  port: number
+  security: ConnectionSecurity
+  user: string
+  password: string
+  smtp: SmtpConnection | null
+  folders: MailFolders
+  position: number
+  createdAt: number
+}
+type Row = {
+  id: number
+  label: string
+  email: string
+  host: string
+  port: number
+  security: ConnectionSecurity
+  username: string
+  secret: string
+  smtp: string | null
+  folders: string
+  position: number
+  created_at: number
+}
+
+const scope = new AsyncLocalStorage<MailAccount>()
+export const scopedMailAccount = () => scope.getStore()
+export function withMailAccount<T>(account: MailAccount, work: () => Promise<T>) {
+  const current = scope.getStore()
+  if (current && current.id !== account.id) {
+    throw createError({ statusCode: 400, message: 'This works within one mail account at a time.' })
+  }
+  return current ? work() : scope.run(account, work)
+}
+
+// The database's account (request, worker or default), which the secrets are sealed for.
+const userId = () => databaseAccountId()!
+async function decode(row: Row): Promise<MailAccount> {
+  const password = await openSecret(userId(), `mail:${row.id}`, row.secret)
+  rememberSecret(password)
+  const smtp = row.smtp
+    ? (JSON.parse(await openSecret(userId(), `smtp:${row.id}`, row.smtp)) as SmtpConnection)
+    : null
+  rememberSecret(smtp?.password)
+  return {
+    id: row.id,
+    label: row.label,
+    email: row.email,
+    host: row.host,
+    port: row.port,
+    security: row.security,
+    user: row.username,
+    password,
+    smtp,
+    folders: JSON.parse(row.folders || '{}') as MailFolders,
+    position: row.position,
+    createdAt: row.created_at,
+  }
+}
+const columns = 'id,label,email,host,port,security,username,secret,smtp,folders,position,created_at'
+
+export async function listMailAccounts() {
+  const rows = await db().prepare(`SELECT ${columns} FROM mail_accounts ORDER BY position,id`).all<Row>()
+  return await Promise.all(rows.map(decode))
+}
+export async function getMailAccount(id: number) {
+  const row = await db().prepare(`SELECT ${columns} FROM mail_accounts WHERE id=?`).get<Row>(id)
+  if (!row) throw createError({ statusCode: 404, message: 'Mail account not found.' })
+  return await decode(row)
+}
+/**
+ * The account mail code works with: the scoped one, else the first (the default for new mail).
+ * Undefined when no mailbox is connected yet.
+ */
+export async function currentMailAccount() {
+  return scopedMailAccount() ?? (await listMailAccounts())[0]
+}
+/** IMAP credentials in the shape the IMAP client takes; empty when no mailbox is connected. */
+export async function mailCredentials(): Promise<MailCredentials> {
+  const account = await currentMailAccount()
+  return account
+    ? {
+        host: account.host,
+        port: account.port,
+        security: account.security,
+        user: account.user,
+        password: account.password,
+      }
+    : { host: '', port: 993, security: 'tls', user: '', password: '' }
+}
+
+export async function accountForMailbox(mailboxId: number) {
+  const row = await db()
+    .prepare('SELECT mail_account_id FROM mailboxes WHERE id=?')
+    .get<{ mail_account_id: number | null }>(mailboxId)
+  return row?.mail_account_id ? await getMailAccount(row.mail_account_id) : null
+}
+export async function accountForMessage(messageId: number) {
+  const row = await db()
+    .prepare('SELECT b.mail_account_id FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?')
+    .get<{ mail_account_id: number | null }>(messageId)
+  return row?.mail_account_id ? await getMailAccount(row.mail_account_id) : null
+}
+/** Runs in the account that owns the message; unknown messages fall through for the caller to report. */
+export async function inMessageScope<T>(messageId: number, work: () => Promise<T>) {
+  const account = await accountForMessage(messageId)
+  return account ? await withMailAccount(account, work) : await work()
+}
+export async function inMailboxScope<T>(mailboxId: number, work: () => Promise<T>) {
+  const account = await accountForMailbox(mailboxId)
+  return account ? await withMailAccount(account, work) : await work()
+}
+/** Runs in the given account, or the current one. */
+export async function inMailAccountScope<T>(id: number | undefined, work: () => Promise<T>) {
+  if (id) return await withMailAccount(await getMailAccount(id), work)
+  const account = await currentMailAccount()
+  return account ? await withMailAccount(account, work) : await work()
+}
+/**
+ * The current account's mailboxes, so folder paths resolve within it. Mailboxes not yet attached to
+ * an account (cached before mail accounts existed, until the startup move) count as its own.
+ */
+export async function mailboxScope() {
+  const account = await currentMailAccount()
+  return {
+    sql: '(mail_account_id IS NULL OR mail_account_id IS NOT DISTINCT FROM ?)',
+    params: [account?.id ?? null] as (number | null)[],
+  }
+}
+
+type AccountInput = {
+  label: string
+  email: string
+  host: string
+  port: number
+  security: ConnectionSecurity
+  user: string
+  password: string
+  smtp?: SmtpConnection | null
+  folders?: MailFolders
+}
+const sealSmtp = async (id: number, smtp?: SmtpConnection | null) =>
+  smtp ? await sealSecret(userId(), `smtp:${id}`, JSON.stringify(smtp)) : null
+
+export async function createMailAccount(input: AccountInput) {
+  const now = Date.now()
+  if (
+    await db()
+      .prepare('SELECT 1 AS found FROM mail_accounts WHERE host=? AND port=? AND username=?')
+      .get(input.host, input.port, input.user)
+  ) {
+    throw createError({ statusCode: 409, message: 'This mailbox is already connected.' })
+  }
+  const { position } = await db()
+    .prepare('SELECT coalesce(max(position)+1,0)::int AS position FROM mail_accounts')
+    .one<{ position: number }>()
+  const result = await db()
+    .prepare(
+      `INSERT INTO mail_accounts(label,email,host,port,security,username,secret,smtp,folders,position,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+    )
+    .run(
+      input.label,
+      input.email,
+      input.host,
+      input.port,
+      input.security,
+      input.user,
+      '',
+      null,
+      JSON.stringify(input.folders || {}),
+      position,
+      now,
+      now,
+    )
+  // Secrets are bound to the row, so they are sealed once the row has its id.
+  const id = result.lastInsertRowid
+  await db()
+    .prepare('UPDATE mail_accounts SET secret=?,smtp=? WHERE id=?')
+    .run(await sealSecret(userId(), `mail:${id}`, input.password), await sealSmtp(id, input.smtp), id)
+  return await getMailAccount(id)
+}
+export async function updateMailAccount(account: MailAccount, change: Partial<AccountInput>) {
+  const next = { ...account, ...change }
+  await db()
+    .prepare(
+      `UPDATE mail_accounts SET label=?,email=?,host=?,port=?,security=?,username=?,secret=?,smtp=?,folders=?,updated_at=?
+    WHERE id=?`,
+    )
+    .run(
+      next.label,
+      next.email,
+      next.host,
+      next.port,
+      next.security,
+      next.user,
+      await sealSecret(userId(), `mail:${account.id}`, next.password),
+      await sealSmtp(account.id, next.smtp),
+      JSON.stringify(next.folders || {}),
+      Date.now(),
+      account.id,
+    )
+  return await getMailAccount(account.id)
+}
+/** Removes the account and what Postroom stored for it (mailboxes, messages, drafts); the server keeps everything. */
+export async function deleteMailAccount(id: number) {
+  return (await db().prepare('DELETE FROM mail_accounts WHERE id=?').run(id)).changes
+}
