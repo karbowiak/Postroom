@@ -7,6 +7,8 @@ import {
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { requestErrorMessage } from '~/utils/request-error'
 import { formatDateTime } from '~/utils/dates'
+import { describeUserAgent } from '~/utils/user-agent'
+import { relativeTime } from '~/utils/background-jobs'
 
 type Profile = {
   id: string
@@ -47,6 +49,60 @@ const saveName = () =>
       toast.add({ title: 'Name saved' })
     },
     'Could not save your name.',
+  )
+
+// Email
+const emailChange = reactive({ open: false, email: '', password: '' })
+const saveEmail = () =>
+  act(
+    'email',
+    async () => {
+      await $fetch('/api/account/email', {
+        method: 'PUT',
+        body: { email: emailChange.email, password: emailChange.password },
+      })
+      Object.assign(emailChange, { open: false, email: '', password: '' })
+      await refreshNuxtData('auth-session')
+      toast.add({ title: 'Email changed', description: 'Sign in with the new address from now on.' })
+    },
+    'Could not change your email.',
+  )
+
+// Sessions
+type Session = {
+  id: string
+  current: boolean
+  userAgent: string
+  createdAt: number | null
+  lastSeenAt: number | null
+  expiresAt: number
+  remembered: boolean
+}
+const sessionsQuery = useAccountQuery(
+  'account-sessions',
+  request => request<Session[]>('/api/account/sessions'),
+  0,
+)
+const sessions = sessionsQuery.data
+const clock = ref(Date.now())
+const endSession = (id: string) =>
+  act(
+    `session:${id}`,
+    async () => {
+      await $fetch(`/api/account/sessions/${id}`, { method: 'DELETE' })
+      await sessionsQuery.refetch()
+    },
+    'Could not sign out that session.',
+  )
+const endOthers = () =>
+  act(
+    'sessions',
+    async () => {
+      const { ended } = await $fetch<{ ended: number }>('/api/account/sessions/others', { method: 'POST' })
+      await sessionsQuery.refetch()
+      toast.add({ title: ended === 1 ? 'Signed out 1 other session' : `Signed out ${ended} other sessions` })
+    },
+    'Could not sign out the other sessions.',
   )
 
 // Password
@@ -200,7 +256,17 @@ const removePasskey = (id: string) =>
       <h3 id="account-profile" class="setting-group-title">Profile</h3>
       <dl class="setting-facts">
         <dt>Email</dt>
-        <dd>{{ profile?.email }}</dd>
+        <dd>
+          {{ profile?.email }}
+          <UButton
+            v-if="profile?.hasPassword && !emailChange.open"
+            size="xs"
+            variant="link"
+            color="neutral"
+            @click="Object.assign(emailChange, { open: true, email: profile.email, password: '' })"
+            >Change</UButton
+          >
+        </dd>
         <dt>Role</dt>
         <dd>
           <UBadge :color="profile?.role === 'admin' ? 'primary' : 'neutral'" variant="subtle">{{
@@ -208,6 +274,28 @@ const removePasskey = (id: string) =>
           }}</UBadge>
         </dd>
       </dl>
+      <form v-if="emailChange.open" class="settings-form account-email" @submit.prevent="saveEmail">
+        <div class="account-inline">
+          <UFormField label="New email" class="grow"
+            ><UInput v-model="emailChange.email" type="email" autocomplete="email" class="w-full" required
+          /></UFormField>
+          <UFormField label="Your password" class="grow"
+            ><UInput
+              v-model="emailChange.password"
+              type="password"
+              autocomplete="current-password"
+              class="w-full"
+              required
+          /></UFormField>
+        </div>
+        <p class="settings-note muted">
+          This is the email you sign in with. Your mailbox and the address mail is sent from stay the same.
+        </p>
+        <div class="settings-actions">
+          <UButton type="submit" :loading="busy === 'email'">Change email</UButton>
+          <UButton variant="ghost" color="neutral" @click="emailChange.open = false">Cancel</UButton>
+        </div>
+      </form>
       <form class="account-inline" @submit.prevent="saveName">
         <UFormField label="Name" class="grow"
           ><UInput v-model="name" maxlength="120" autocomplete="name" class="w-full"
@@ -434,6 +522,50 @@ const removePasskey = (id: string) =>
       </form>
       <p v-if="!passkeysSupported" class="settings-note muted">This browser does not support passkeys.</p>
     </section>
+
+    <section class="setting-group" aria-labelledby="account-sessions">
+      <h3 id="account-sessions" class="setting-group-title">Signed-in browsers</h3>
+      <ul class="session-list">
+        <li v-for="item in sessions" :key="item.id">
+          <UIcon :name="describeUserAgent(item.userAgent).icon" />
+          <div class="passkey-copy">
+            <strong
+              >{{ describeUserAgent(item.userAgent).label
+              }}<UBadge v-if="item.current" size="sm" variant="subtle" class="session-current"
+                >This browser</UBadge
+              ></strong
+            >
+            <span
+              ><template v-if="item.lastSeenAt">Active {{ relativeTime(item.lastSeenAt, clock) }}</template
+              ><template v-else>Activity not recorded</template
+              ><template v-if="item.createdAt">
+                · signed in {{ relativeTime(item.createdAt, clock) }}</template
+              >
+              · {{ item.remembered ? 'remembered' : 'expires' }}
+              {{ relativeTime(item.expiresAt, clock) }}</span
+            >
+          </div>
+          <UButton
+            v-if="!item.current"
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            :loading="busy === `session:${item.id}`"
+            @click="endSession(item.id)"
+            >Sign out</UButton
+          >
+        </li>
+      </ul>
+      <UButton
+        v-if="(sessions?.length || 0) > 1"
+        variant="soft"
+        color="neutral"
+        icon="i-lucide-log-out"
+        :loading="busy === 'sessions'"
+        @click="endOthers"
+        >Sign out everywhere else</UButton
+      >
+    </section>
   </div>
 </template>
 
@@ -498,6 +630,38 @@ const removePasskey = (id: string) =>
 
 .account-confirm {
   margin-top: 12px;
+}
+
+.account-email {
+  margin-bottom: 12px;
+}
+
+.session-list {
+  display: grid;
+  padding: 0;
+  margin: 8px 0 12px;
+  list-style: none;
+}
+
+.session-list li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 52px;
+  border-top: 1px solid var(--line);
+}
+
+.session-list li:first-child {
+  border-top: 0;
+}
+
+.session-list > li > .iconify {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.session-current {
+  margin-left: 8px;
 }
 
 .passkey-list {

@@ -47,7 +47,31 @@ const invitesQuery = useAccountQuery('admin-invites', request => request<Invite[
 const overview = overviewQuery.data
 const users = usersQuery.data
 const invites = invitesQuery.data
-const refresh = () => Promise.all([overviewQuery.refetch(), usersQuery.refetch(), invitesQuery.refetch()])
+type AuditEntry = {
+  id: number
+  actor_email: string
+  action: string
+  target_email: string
+  detail: string
+  created_at: number
+}
+const auditQuery = useAccountQuery('admin-audit', request => request<AuditEntry[]>('/api/admin/audit'), 0)
+const audit = auditQuery.data
+const refresh = () =>
+  Promise.all([overviewQuery.refetch(), usersQuery.refetch(), invitesQuery.refetch(), auditQuery.refetch()])
+const auditLabels: Record<string, string> = {
+  'user.role': 'changed the role of',
+  'user.disable': 'disabled',
+  'user.enable': 'enabled',
+  'user.delete': 'deleted',
+  'user.reset-link': 'created a password reset link for',
+  'invite.create': 'created an invite',
+  'invite.revoke': 'revoked an invite',
+  'signup.change': 'changed sign-up',
+  'account.email': 'changed their sign-in email',
+  'account.password-reset': 'reset their password',
+}
+const showAllAudit = ref(false)
 
 const toast = useToast()
 const busy = ref('')
@@ -114,6 +138,15 @@ function userMenu(user: User) {
                 onSelect: () => update(user, { disabled: true }),
               },
           {
+            label: 'Create reset link…',
+            icon: 'i-lucide-key-round',
+            onSelect: () => {
+              resetting.value = user
+              resetClearsTwoStep.value = false
+              resetLink.value = null
+            },
+          },
+          {
             label: 'Delete…',
             icon: 'i-lucide-trash-2',
             color: 'error' as const,
@@ -125,6 +158,22 @@ function userMenu(user: User) {
         ],
   ].filter(group => group.length)
 }
+
+// Password reset links
+const resetting = ref<User | null>(null)
+const resetClearsTwoStep = ref(false)
+const resetLink = ref<{ url: string; expiresAt: number } | null>(null)
+const createReset = () =>
+  act(
+    'reset',
+    async () => {
+      resetLink.value = await $fetch(`/api/admin/users/${resetting.value!.id}/reset`, {
+        method: 'POST',
+        body: { clearTwoStep: resetClearsTwoStep.value },
+      })
+    },
+    'Could not create the reset link.',
+  )
 
 // Invites
 const inviteDraft = reactive({ email: '', role: 'user' as Role, days: 7, note: '' })
@@ -138,10 +187,10 @@ const createInvite = () =>
     },
     'Could not create the invite.',
   )
-async function copyLink() {
+async function copyLink(url: string) {
   try {
-    await navigator.clipboard.writeText(createdLink.value!.url)
-    toast.add({ title: 'Invite link copied' })
+    await navigator.clipboard.writeText(url)
+    toast.add({ title: 'Link copied' })
   } catch {
     toast.add({ title: 'Copy the link from the box instead', color: 'warning' })
   }
@@ -262,6 +311,31 @@ const tiles = computed(() => {
           </UDropdownMenu>
         </li>
       </ul>
+      <form v-if="resetting" class="settings-form admin-delete" @submit.prevent="createReset">
+        <p class="settings-note">
+          A reset link lets <strong>{{ resetting.email }}</strong> choose a new password. It works once, for
+          24 hours, and signs them out everywhere. Send it to them yourself; Postroom does not email it.
+        </p>
+        <UCheckbox
+          v-if="resetting.has_totp"
+          v-model="resetClearsTwoStep"
+          label="Also turn off two-step sign-in (they lost their phone too)"
+        />
+        <div v-if="resetLink" class="admin-link" role="status">
+          <div class="admin-link-row">
+            <code>{{ resetLink.url }}</code>
+            <UButton icon="i-lucide-copy" variant="soft" @click="copyLink(resetLink.url)">Copy</UButton>
+          </div>
+        </div>
+        <div class="settings-actions">
+          <UButton v-if="!resetLink" type="submit" icon="i-lucide-link" :loading="busy === 'reset'"
+            >Create reset link</UButton
+          >
+          <UButton variant="ghost" color="neutral" @click="resetting = null">{{
+            resetLink ? 'Done' : 'Cancel'
+          }}</UButton>
+        </div>
+      </form>
       <form v-if="deleting" class="settings-form admin-delete" @submit.prevent="deleteUser">
         <UAlert
           color="error"
@@ -344,7 +418,7 @@ const tiles = computed(() => {
         </p>
         <div class="admin-link-row">
           <code>{{ createdLink.url }}</code>
-          <UButton icon="i-lucide-copy" variant="soft" @click="copyLink">Copy</UButton>
+          <UButton icon="i-lucide-copy" variant="soft" @click="copyLink(createdLink.url)">Copy</UButton>
           <UButton
             icon="i-lucide-x"
             variant="ghost"
@@ -385,6 +459,35 @@ const tiles = computed(() => {
           >
         </li>
       </ul>
+    </section>
+
+    <section class="setting-group" aria-labelledby="admin-audit">
+      <h3 id="admin-audit" class="setting-group-title">Audit log</h3>
+      <p class="settings-note muted">Changes to users, invites and sign-up, newest first.</p>
+      <ol v-if="audit?.length" class="admin-audit">
+        <li v-for="entry in showAllAudit ? audit : audit.slice(0, 8)" :key="entry.id">
+          <span
+            ><strong>{{ entry.actor_email || 'A deleted account' }}</strong>
+            {{ auditLabels[entry.action] || entry.action }}
+            <strong v-if="entry.target_email && !entry.action.startsWith('account.')">{{
+              entry.target_email
+            }}</strong
+            ><span v-if="entry.detail" class="muted"> · {{ entry.detail }}</span></span
+          >
+          <time :datetime="new Date(entry.created_at).toISOString()" :title="date(entry.created_at)">{{
+            relativeTime(entry.created_at, now)
+          }}</time>
+        </li>
+      </ol>
+      <p v-else class="settings-note muted">Nothing recorded yet.</p>
+      <UButton
+        v-if="(audit?.length || 0) > 8"
+        variant="link"
+        color="neutral"
+        size="sm"
+        @click="showAllAudit = !showAllAudit"
+        >{{ showAllAudit ? 'Show fewer' : `Show all ${audit!.length}` }}</UButton
+      >
     </section>
   </div>
 </template>
@@ -529,6 +632,33 @@ const tiles = computed(() => {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.admin-audit {
+  display: grid;
+  padding: 0;
+  margin: 8px 0;
+  font-size: 13px;
+  list-style: none;
+}
+
+.admin-audit li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.admin-audit li:first-child {
+  border-top: 0;
+}
+
+.admin-audit time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 @media (width <= 640px) {

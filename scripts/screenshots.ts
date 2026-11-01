@@ -7,8 +7,7 @@
 // session, photographs each page with playwright-core, then deletes the tenant. It never touches real
 // accounts. Chromium comes from PLAYWRIGHT_CHROMIUM or the newest cached chromium-* in ms-playwright.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright-core'
 import { authDb, credentials, registerAccount, digest, saveCredentials } from '../server/lib/accounts'
@@ -17,6 +16,7 @@ import { db, hash } from '../server/lib/db'
 import { listTags, recordAnnotation, saveTag } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
 import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+import { chromiumExecutable } from './lib/chromium'
 
 await initializeScriptDatabase()
 
@@ -41,35 +41,6 @@ const base = flag('base') || 'http://localhost:3010'
 const pageFilter = flag('page')?.split(',')
 const viewportFilter = flag('viewport')
 const schemeFilter = flag('scheme')
-
-function chromiumExecutable() {
-  const fromEnv = process.env.PLAYWRIGHT_CHROMIUM
-  if (fromEnv) return fromEnv
-  const cache =
-    process.env.PLAYWRIGHT_BROWSERS_PATH ||
-    join(homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright')
-  const versions = existsSync(cache)
-    ? readdirSync(cache)
-        .filter(name => /^chromium-\d+$/.test(name))
-        .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
-    : []
-  const candidates = [
-    'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-    'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-    'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
-    'chrome-linux64/chrome',
-    'chrome-linux/chrome',
-  ]
-  for (const version of versions) {
-    for (const candidate of candidates) {
-      const path = join(cache, version, candidate)
-      if (existsSync(path)) return path
-    }
-  }
-  throw new Error(
-    `No Chromium found in ${cache}. Set PLAYWRIGHT_CHROMIUM or run: bunx playwright-core install chromium`,
-  )
-}
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
 
@@ -646,6 +617,28 @@ const shots: Shot[] = [
       await page.getByText('New subfolder…', { exact: true }).click()
       await page.keyboard.type('Invoices')
       await page.waitForTimeout(400)
+    },
+  },
+  {
+    // Phones: a long press on a folder in the navigation drawer opens the folder menu.
+    page: 'folder-press',
+    run: async page => {
+      await open(page, '/mail/inbox')
+      await page.getByRole('button', { name: 'Open navigation and folders' }).click()
+      await page.waitForTimeout(500)
+      const target = page
+        .locator('.drawer [data-folder-path="Projects"], [role="dialog"] [data-folder-path="Projects"]')
+        .first()
+      const box = (await target.boundingBox())!
+      const point = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }
+      const touch = { pointerType: 'touch', isPrimary: true, pointerId: 7, button: 0, ...point }
+      await target.dispatchEvent('pointerdown', touch)
+      await page.waitForTimeout(1000)
+      await target.dispatchEvent('pointerup', touch)
+      await page.waitForTimeout(400)
+      if (!(await page.getByText('Rename…', { exact: true }).count())) {
+        throw new Error('Long press did not open the folder menu')
+      }
     },
   },
   {

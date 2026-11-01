@@ -356,27 +356,60 @@ export async function changePassword(
   input: { current?: string; password: string },
 ) {
   const row = await authDb()
-    .prepare('SELECT email,password_hash FROM accounts WHERE id=?')
-    .one<{ email: string; password_hash: string | null }>(accountId)
+    .prepare('SELECT password_hash FROM accounts WHERE id=?')
+    .one<{ password_hash: string | null }>(accountId)
   if (row.password_hash && !(await Bun.password.verify(input.current || '', row.password_hash))) {
     throw createError({ statusCode: 403, message: 'Your current password is not correct.' })
   }
+  await setPassword(accountId, input.password)
+  await authDb()
+    .prepare('DELETE FROM sessions WHERE account_id=? AND token_hash<>?')
+    .run(accountId, sessionHash)
+}
+
+/** Stores a new password. Sign-in emails are unique among accounts that have a password. */
+export async function setPassword(accountId: string, password: string) {
+  const row = await authDb()
+    .prepare('SELECT email FROM accounts WHERE id=?')
+    .one<{ email: string }>(accountId)
   if (
-    !row.password_hash &&
-    (await authDb()
+    await authDb()
       .prepare(
         'SELECT 1 AS found FROM accounts WHERE lower(email)=lower(?) AND id<>? AND password_hash IS NOT NULL',
       )
-      .get(row.email, accountId))
+      .get(row.email, accountId)
   ) {
     throw createError({ statusCode: 409, message: 'Another account already signs in with this email.' })
   }
   await authDb()
     .prepare('UPDATE accounts SET password_hash=?,password_changed_at=? WHERE id=?')
-    .run(await hashPassword(input.password), now(), accountId)
-  await authDb()
-    .prepare('DELETE FROM sessions WHERE account_id=? AND token_hash<>?')
-    .run(accountId, sessionHash)
+    .run(await hashPassword(password), now(), accountId)
+}
+
+/**
+ * Changes the sign-in email after confirming the password. Accounts still signing in through their
+ * mailbox cannot: that sign-in matches on this email, so they set a password first.
+ */
+export async function changeEmail(accountId: string, password: string, email: string) {
+  const row = await authDb()
+    .prepare('SELECT password_hash FROM accounts WHERE id=?')
+    .one<{ password_hash: string | null }>(accountId)
+  if (!row.password_hash) {
+    throw createError({ statusCode: 409, message: 'Set a password before changing your email.' })
+  }
+  if (!(await Bun.password.verify(password, row.password_hash))) {
+    throw createError({ statusCode: 403, message: 'Your password is not correct.' })
+  }
+  const next = email.trim()
+  if (
+    await authDb()
+      .prepare('SELECT 1 AS found FROM accounts WHERE lower(email)=lower(?) AND id<>?')
+      .get(next, accountId)
+  ) {
+    throw createError({ statusCode: 409, message: 'Another account already uses this email.' })
+  }
+  await authDb().prepare('UPDATE accounts SET email=? WHERE id=?').run(next, accountId)
+  await authDb().prepare('UPDATE sessions SET email=? WHERE account_id=?').run(next, accountId)
 }
 
 /** Starts authenticator setup: a fresh secret, stored sealed but not yet enabled. */

@@ -6,6 +6,7 @@ import { referenceIndexesMigration } from './0003-reference-indexes'
 import { liveNotificationsMigration } from './0004-live-notifications'
 import { jobQueueMigration } from './0005-job-queue'
 import { usersMigration } from './0006-users'
+import { accountManagementMigration } from './0007-account-management'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -23,6 +24,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   liveNotificationsMigration,
   jobQueueMigration,
   usersMigration,
+  accountManagementMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

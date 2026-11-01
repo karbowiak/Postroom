@@ -37,6 +37,7 @@
     "inspect": "bun scripts/inspect.ts",
     "smoke": "bun scripts/smoke.ts",
     "profile": "bun scripts/profile.ts",
+    "verify:first-run": "bun scripts/verify-first-run.ts",
     "db:status": "bun scripts/database.ts status",
     "db:migrate": "bun scripts/database.ts migrate",
     "db:provision": "bun scripts/database.ts provision",

@@ -872,6 +872,12 @@
   display: contents;
 }
 
+/* A long press opens the folder menu, so the system's own callout and text selection stay out of the way. */
+.mail-sidebar-touch :is([data-folder-path], [data-folder-role]) {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 /* Select-all and the selection menu sit left of the All / Unread / Starred filters. */
 .list-select {
   display: flex;

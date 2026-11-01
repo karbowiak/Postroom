@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { createError, deleteCookie, getCookie, setCookie, type H3Event } from 'h3'
+import { createError, deleteCookie, getCookie, getHeader, setCookie, type H3Event } from 'h3'
 import { authDb, browserSessionToken, digest, type Account } from './accounts'
 import { publicUrl } from './config'
 const cookieName = 'imapmcp_session'
@@ -18,6 +18,7 @@ type SessionRow = {
   role: 'admin' | 'user'
   has_password: boolean
   mail_connected: boolean
+  last_seen_at: number | null
 }
 // The stable database identity never leaves the server. Cookies are separately
 // hashed credentials, so rotation doesn't disconnect sockets or orphan devices.
@@ -44,7 +45,7 @@ export async function sessionById(hash: string) {
     .prepare(
       `SELECT s.token_hash AS session_hash,s.account_id,a.email,s.expires_at,
         COALESCE(b.remembered,0) AS remembered,a.name,a.role,a.password_hash IS NOT NULL AS has_password,
-        a.server_key<>'' AS mail_connected
+        a.server_key<>'' AS mail_connected,s.last_seen_at
        FROM sessions s JOIN accounts a ON a.id=s.account_id AND a.disabled_at IS NULL
        LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
        WHERE s.token_hash=? AND s.expires_at>?`,
@@ -73,6 +74,13 @@ export async function session(event: H3Event) {
   event.context.accountId = row.account_id
   event.context.sessionHash = row.session_hash
   event.context.role = row.role
+  // "Last active" for the sessions list, written at most every five minutes per session.
+  if (!row.last_seen_at || Date.now() - row.last_seen_at > 5 * 60_000) {
+    void authDb()
+      .prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=?')
+      .run(Date.now(), row.session_hash)
+      .catch(() => {})
+  }
   return {
     accountId: row.account_id,
     email: row.email,
@@ -121,8 +129,18 @@ export async function createSession(event: H3Event, account: Account, remember =
     .transaction(async () => {
       await revokeSession(event)
       await authDb()
-        .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-        .run(hash, account.id, account.email, expiresAt)
+        .prepare(
+          'INSERT INTO sessions(token_hash,account_id,email,expires_at,created_at,last_seen_at,user_agent) VALUES(?,?,?,?,?,?,?)',
+        )
+        .run(
+          hash,
+          account.id,
+          account.email,
+          expiresAt,
+          now,
+          now,
+          (getHeader(event, 'user-agent') || '').slice(0, 400),
+        )
       await authDb()
         .prepare(
           'INSERT INTO browser_sessions(session_hash,current_hash,rotated_at,remembered) VALUES(?,?,?,?)',
@@ -167,4 +185,46 @@ export async function renewSession(event: H3Event) {
       return user
     })
     .immediate()
+}
+
+/** The account's signed-in browsers. Ids are derived, so the stored session identity never leaves the server. */
+export const publicSessionId = (hash: string) => digest(`postroom:session-id:${hash}`).slice(0, 24)
+export async function listSessions(accountId: string, currentHash?: string) {
+  const rows = await authDb()
+    .prepare(
+      `SELECT s.token_hash,s.created_at,s.last_seen_at,s.expires_at,s.user_agent,COALESCE(b.remembered,0) AS remembered
+    FROM sessions s LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
+    WHERE s.account_id=? AND s.expires_at>? ORDER BY coalesce(s.last_seen_at,s.created_at,0) DESC`,
+    )
+    .all<{
+      token_hash: string
+      created_at: number | null
+      last_seen_at: number | null
+      expires_at: number
+      user_agent: string
+      remembered: number
+    }>(accountId, Date.now())
+  return rows.map(row => ({
+    id: publicSessionId(row.token_hash),
+    current: row.token_hash === currentHash,
+    userAgent: row.user_agent,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    expiresAt: row.expires_at,
+    remembered: !!row.remembered,
+  }))
+}
+/** Signs out one of the account's sessions, or all but `keepHash`. Live sockets close with them. */
+export async function endSessions(accountId: string, which: { id?: string; keepHash?: string }) {
+  const rows = await authDb()
+    .prepare('SELECT token_hash FROM sessions WHERE account_id=?')
+    .all<{ token_hash: string }>(accountId)
+  const doomed = rows
+    .map(row => row.token_hash)
+    .filter(hash => (which.id ? publicSessionId(hash) === which.id : hash !== which.keepHash))
+  for (const hash of doomed) {
+    await authDb().prepare('DELETE FROM push_subscriptions WHERE session_hash=?').run(hash)
+    await authDb().prepare('DELETE FROM sessions WHERE token_hash=?').run(hash)
+  }
+  return doomed.length
 }

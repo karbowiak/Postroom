@@ -73,7 +73,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     const [tables] = await sql`
       SELECT count(*)::integer AS count FROM pg_tables WHERE schemaname IN ('auth','app') AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=(quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass AND c.relispartition)
     `
-    expect(tables.count).toBe(42)
+    expect(tables.count).toBe(44)
   })
   it('rejects modified applied migrations', async () => {
     await expect(

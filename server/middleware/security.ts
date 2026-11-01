@@ -7,6 +7,7 @@ const publicAuthPaths = [
   '/api/auth/mail-login',
   '/api/auth/second-factor',
   '/api/auth/register',
+  '/api/auth/reset',
   '/api/auth/invite',
   '/api/auth/passkey/options',
   '/api/auth/passkey/verify',

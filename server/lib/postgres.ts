@@ -44,6 +44,8 @@ const authTables = [
   'recovery_codes',
   'passkeys',
   'auth_challenges',
+  'password_resets',
+  'audit_log',
 ]
 const identities = new Set([
   'mailboxes',

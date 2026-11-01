@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { currentAccount } from '../../../lib/accounts'
 import { publicUrl } from '../../../lib/config'
 import { createInvite } from '../../../lib/users'
+import { recordAudit } from '../../../lib/audit'
 /** The link is shown once; only its hash is stored. */
 export default defineEventHandler(async event => {
   const input = validateInput(
@@ -13,6 +14,13 @@ export default defineEventHandler(async event => {
     }),
     await readBody(event),
   )
-  const { token, expiresAt } = await createInvite((await currentAccount())!.id, input)
+  const actor = (await currentAccount())!.id
+  const { token, expiresAt } = await createInvite(actor, input)
+  await recordAudit(
+    actor,
+    'invite.create',
+    null,
+    `${input.email || 'Anyone with the link'} · ${input.role === 'admin' ? 'Administrator' : 'Member'}`,
+  )
   return { url: `${publicUrl}/login?invite=${encodeURIComponent(token)}`, expiresAt }
 })

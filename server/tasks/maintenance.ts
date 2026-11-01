@@ -17,6 +17,9 @@ export default defineTask({
     await pruneJobs(now)
     await expireChallenges()
     await authDb()
+      .prepare('DELETE FROM password_resets WHERE expires_at<?')
+      .run(now - 30 * 86400000)
+    await authDb()
       .prepare('DELETE FROM invites WHERE used_at IS NULL AND expires_at<?')
       .run(now - 30 * 86400000)
     await forTaskAccounts(async () => {

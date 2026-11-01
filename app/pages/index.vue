@@ -337,6 +337,24 @@ function pickFolder(event: MouseEvent) {
     element,
   }
 }
+/**
+ * Touch has no right-click: a long press opens the same folder menu (the context menu handles the
+ * timing). The press picks its folder up front; presses elsewhere never start the timer.
+ */
+function pressFolder(event: PointerEvent) {
+  if (event.pointerType !== 'mouse') pickFolder(event)
+}
+// Lifting the finger after a long press must not also open the folder underneath it.
+let folderMenuOpenedAt = 0
+function folderMenuOpen(open: boolean) {
+  if (open) folderMenuOpenedAt = Date.now()
+}
+function swallowPressClick(event: MouseEvent) {
+  if (Date.now() - folderMenuOpenedAt < 800) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+}
 const folderContextItems = computed(() => {
   const target = contextFolder.value
   if (!target) return []
@@ -585,20 +603,31 @@ function onMailShortcut(key: MailShortcutKey) {
         />
       </template>
       <template v-if="view === 'mail'" #folders>
-        <MailSidebar
-          :boxes="status?.mail.mailboxes || []"
-          :groups="status?.mail.collections"
-          :total="status?.mail.messages || 0"
-          :folder="folder"
-          :collection="queue ? undefined : collection"
-          :queue="queue"
-          :filtered="!!(keywordFilter || mailTab === 'review')"
-          @folder="chooseFolder"
-          @collection="chooseCollection"
-          @queue="chooseQueue"
-          @drop="dropMail"
-          @new-folder="editFolder('create')"
-        />
+        <div
+          class="mail-sidebar-context mail-sidebar-touch"
+          @contextmenu.capture="pickFolder"
+          @pointerdown.capture="pressFolder"
+          @click.capture="swallowPressClick"
+        >
+          <UContextMenu :items="folderContextItems" @update:open="folderMenuOpen">
+            <div class="mail-sidebar-body">
+              <MailSidebar
+                :boxes="status?.mail.mailboxes || []"
+                :groups="status?.mail.collections"
+                :total="status?.mail.messages || 0"
+                :folder="folder"
+                :collection="queue ? undefined : collection"
+                :queue="queue"
+                :filtered="!!(keywordFilter || mailTab === 'review')"
+                @folder="chooseFolder"
+                @collection="chooseCollection"
+                @queue="chooseQueue"
+                @drop="dropMail"
+                @new-folder="editFolder('create')"
+              />
+            </div>
+          </UContextMenu>
+        </div>
         <details v-if="tagData?.serverKeywords.length" class="server-keyword-nav">
           <summary>Server keywords</summary>
           <button

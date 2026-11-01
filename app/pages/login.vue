@@ -18,19 +18,27 @@ type Options = {
   port: number
   security: 'tls'
 }
-type Mode = 'signin' | 'second-factor' | 'register' | 'mail'
+type Mode = 'signin' | 'second-factor' | 'register' | 'mail' | 'reset'
 
 const route = useRoute()
 const inviteToken = typeof route.query.invite === 'string' ? route.query.invite : ''
+const resetToken = typeof route.query.reset === 'string' ? route.query.reset : ''
 const { data: options } = await useFetch<Options>('/api/auth/options')
 const { data: invite } = await useFetch<{ valid: boolean; email?: string | null; role?: string }>(
   '/api/auth/invite',
   { query: { token: inviteToken }, immediate: !!inviteToken },
 )
 
-const mode = ref<Mode>(options.value?.setup || inviteToken ? 'register' : 'signin')
+const { data: reset } = await useFetch<{ valid: boolean; email?: string; clearsTwoStep?: boolean }>(
+  '/api/auth/reset',
+  { query: { token: resetToken }, immediate: !!resetToken },
+)
+
+const mode = ref<Mode>(resetToken ? 'reset' : options.value?.setup || inviteToken ? 'register' : 'signin')
+const notice = ref('')
+const confirmPassword = ref('')
 const name = ref('')
-const email = ref(invite.value?.email || '')
+const email = ref(invite.value?.email || reset.value?.email || '')
 const password = ref('')
 const code = ref('')
 const server = ref(options.value?.server || '')
@@ -44,12 +52,19 @@ onMounted(() => (passkeys.value = browserSupportsWebAuthn()))
 const heading = computed(() => {
   if (mode.value === 'second-factor') return 'One more step.'
   if (mode.value === 'mail') return 'Sign in with your mailbox.'
+  if (mode.value === 'reset') return 'Choose a new password.'
   if (mode.value === 'register') return options.value?.setup ? 'Welcome to Postroom.' : 'Create your account.'
   return 'Welcome back.'
 })
 const subtitle = computed(() => {
   if (mode.value === 'second-factor') return 'Enter the code from your authenticator app, or a recovery code.'
   if (mode.value === 'mail') return 'For accounts made before Postroom had passwords. You will set one next.'
+  if (mode.value === 'reset') {
+    if (!reset.value?.valid) return 'This reset link is no longer valid. Ask an administrator for a new one.'
+    return reset.value.clearsTwoStep
+      ? 'This also turns off two-step sign-in, so you can set it up again with a new phone.'
+      : 'Every browser signed in to this account is signed out.'
+  }
   if (mode.value === 'register') {
     if (options.value?.setup) return 'Create the first account. It administers this Postroom.'
     if (inviteToken && !invite.value?.valid) return 'This invite link is no longer valid. Ask for a new one.'
@@ -57,6 +72,12 @@ const subtitle = computed(() => {
   }
   return 'Sign in to your Postroom.'
 })
+const submitLabel = computed(
+  () =>
+    ({ register: 'Create account', 'second-factor': 'Verify', reset: 'Set password' })[
+      mode.value as 'register'
+    ] || 'Sign in',
+)
 const canRegister = computed(() => !!options.value?.setup || !!options.value?.signup || !!invite.value?.valid)
 
 async function done() {
@@ -112,6 +133,15 @@ const register = () =>
     })
     await done()
   }, 'Could not create the account.')
+const resetPassword = () =>
+  run(async () => {
+    if (password.value !== confirmPassword.value) throw new Error('The passwords differ.')
+    await $fetch('/api/auth/reset', { method: 'POST', body: { token: resetToken, password: password.value } })
+    password.value = confirmPassword.value = ''
+    notice.value = 'Password set. Sign in with it now.'
+    mode.value = 'signin'
+    await navigateTo({ path: '/login', query: {} }, { replace: true })
+  }, 'Could not set the password.')
 const mailSignIn = () =>
   run(async () => {
     await $fetch('/api/auth/mail-login', {
@@ -143,7 +173,9 @@ function show(next: Mode) {
   error.value = ''
 }
 const submit = () =>
-  ({ signin: signIn, 'second-factor': verifyCode, register, mail: mailSignIn })[mode.value]()
+  ({ signin: signIn, 'second-factor': verifyCode, register, mail: mailSignIn, reset: resetPassword })[
+    mode.value
+  ]()
 </script>
 
 <template>
@@ -195,24 +227,38 @@ const submit = () =>
             placeholder="you@example.com"
             size="xl"
             class="w-full"
-            :disabled="mode === 'register' && !!invite?.email"
+            :disabled="(mode === 'register' && !!invite?.email) || mode === 'reset'"
             required
         /></UFormField>
         <UFormField
           label="Password"
           name="password"
-          :help="mode === 'register' ? 'At least 10 characters. A passphrase works well.' : undefined"
+          :help="
+            mode === 'register' || mode === 'reset'
+              ? 'At least 10 characters. A passphrase works well.'
+              : undefined
+          "
           ><UInput
             v-model="password"
             type="password"
-            :autocomplete="mode === 'register' ? 'new-password' : 'current-password'"
+            :autocomplete="mode === 'register' || mode === 'reset' ? 'new-password' : 'current-password'"
+            size="xl"
+            class="w-full"
+            required
+        /></UFormField>
+        <UFormField v-if="mode === 'reset'" label="Repeat new password" name="confirm"
+          ><UInput
+            v-model="confirmPassword"
+            type="password"
+            autocomplete="new-password"
             size="xl"
             class="w-full"
             required
         /></UFormField>
       </template>
 
-      <UCheckbox v-model="remember" label="Remember this browser for 30 days" />
+      <UCheckbox v-if="mode !== 'reset'" v-model="remember" label="Remember this browser for 30 days" />
+      <UAlert v-if="notice && !error" color="success" variant="soft" :description="notice" />
       <UAlert v-if="error" color="error" variant="soft" :description="error" />
       <p v-if="mode === 'signin' && error && options?.mailLogin" class="login-note">
         Used your mailbox to sign in before? Accounts without a Postroom password sign in with the mailbox
@@ -223,9 +269,8 @@ const submit = () =>
         size="xl"
         block
         :loading="pending"
-        :disabled="mode === 'register' && !canRegister"
-        >{{ mode === 'register' ? 'Create account' : mode === 'second-factor' ? 'Verify' : 'Sign in' }}
-        <UIcon name="i-lucide-arrow-right"
+        :disabled="(mode === 'register' && !canRegister) || (mode === 'reset' && !reset?.valid)"
+        >{{ submitLabel }} <UIcon name="i-lucide-arrow-right"
       /></UButton>
 
       <div class="login-alternatives">
@@ -240,6 +285,9 @@ const submit = () =>
           @click="passkeySignIn"
           >Sign in with a passkey</UButton
         >
+        <p v-if="mode === 'signin'" class="login-note">
+          Forgot your password? An administrator can send you a reset link.
+        </p>
         <UButton
           v-if="mode === 'signin' && options?.signup"
           variant="link"
