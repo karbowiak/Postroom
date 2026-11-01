@@ -517,6 +517,15 @@ const shots: Shot[] = [
     page: 'system',
     run: page => open(page, '/settings?section=general').then(() => page.waitForTimeout(1500)),
   },
+  { page: 'account', run: async page => await open(page, '/settings?section=account') },
+  { page: 'admin', run: async page => await open(page, '/settings?section=admin') },
+  {
+    page: 'login',
+    run: async page => {
+      await page.context().clearCookies()
+      await open(page, '/login')
+    },
+  },
   {
     page: 'system-queue',
     run: async page => {
@@ -715,6 +724,29 @@ const account = await registerAccount({
   user: `postroom-shots-${randomUUID()}@example.test`,
   password: '',
 })
+// An administrator, so Administration renders; two invites give it something to list.
+await authDb().prepare("UPDATE accounts SET role='admin',name='Ada Lovelace' WHERE id=?").run(account.id)
+const invite = authDb().prepare(
+  'INSERT INTO invites(token_hash,email,role,note,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)',
+)
+await invite.run(
+  digest(randomUUID()),
+  'grace@example.test',
+  'user',
+  'Compiler team',
+  account.id,
+  Date.now(),
+  Date.now() + 6 * 86_400_000,
+)
+await invite.run(
+  digest(randomUUID()),
+  null,
+  'admin',
+  '',
+  account.id,
+  Date.now() - 86_400_000,
+  Date.now() + 86_400_000,
+)
 const token = randomUUID()
 await authDb()
   .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
@@ -757,6 +789,7 @@ try {
   }
 } finally {
   await authDb().prepare('DELETE FROM sessions WHERE account_id=?').run(account.id)
+  await authDb().prepare('DELETE FROM invites WHERE created_by=?').run(account.id)
   await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
 
   console.log('cleaned up', account.id)

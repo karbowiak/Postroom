@@ -1,45 +1,21 @@
 import { z } from 'zod'
-import { verifyMailLogin } from '../../lib/mail'
-import { createSession, rateLimit } from '../../lib/auth'
-import { registerAccount } from '../../lib/accounts'
-import { parseMailServer } from '../../lib/server-identity'
-import { startAccountLive } from '../../lib/live-mail'
-import { queueAccountJob } from '../../lib/background-jobs'
+import { rateLimit } from '../../lib/auth'
+import { signedIn } from '../../lib/sign-in'
+import { startSecondFactor, verifyPasswordLogin } from '../../lib/users'
 export default defineEventHandler(async event => {
   await rateLimit(event, 'login', 10)
   const body = validateInput(
     z.object({
-      email: z.email(),
-      server: z.string().trim().min(1).max(512),
-      port: z.number().int().min(1).max(65535).optional(),
-      security: z.enum(['tls', 'starttls']).optional(),
+      email: z.string().trim().min(1).max(320),
       password: z.string().min(1).max(1024),
       remember: z.boolean().default(false),
     }),
     await readBody(event),
   )
-  const server = parseMailServer(body.server, body.port, body.security)
-  let valid = false
-  try {
-    valid = await verifyMailLogin(body.email, body.password, server)
-  } catch {
-    /* generic response avoids leaking account details */
+  const account = await verifyPasswordLogin(body.email, body.password)
+  if (!account) throw createError({ statusCode: 401, message: 'Email or password is not correct.' })
+  if (account.totp_enabled_at) {
+    return { secondFactor: await startSecondFactor(account.id, body.remember) }
   }
-  if (!valid) {
-    throw createError({
-      statusCode: 401,
-      message: 'Mail login failed. Check your server, email and password.',
-    })
-  }
-  const account = await registerAccount({
-    ...server,
-    user: body.email,
-    password: body.password,
-  })
-  await createSession(event, account, body.remember)
-  await startAccountLive(account.id)
-  for (const job of ['mail:sync', 'dav:sync', 'embeddings:process', 'ai:classify'] as const) {
-    await queueAccountJob(job, { id: account.id })
-  }
-  return { email: account.email }
+  return await signedIn(event, account, body.remember)
 })

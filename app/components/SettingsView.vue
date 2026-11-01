@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { settingsSections as sections, settingsSection } from '../utils/settings-sections'
+import { settingsSections, settingsSection } from '../utils/settings-sections'
 type SettingsStatus = {
   account?: { email?: string }
   embeddings?: { model?: string; dimensions?: number; provider?: string; error?: string | null }
@@ -12,8 +12,17 @@ const emit = defineEmits<{ signOut: []; tagsChanged: [] }>()
 const route = useRoute()
 const router = useRouter()
 
+const { data: session } = useNuxtData<{ user?: { role?: string } }>('auth-session')
+const isAdmin = computed(() => session.value?.user?.role === 'admin')
+// Administration is listed (and reachable) only for administrators; the API enforces it regardless.
+const sections = computed(() =>
+  settingsSections.filter(section => !('adminOnly' in section) || isAdmin.value),
+)
 const active = computed({
-  get: () => settingsSection(route.query.section),
+  get: () => {
+    const section = settingsSection(route.query.section)
+    return sections.value.includes(section) ? section : sections.value[0]!
+  },
   set: section => {
     void router.replace({ query: { ...route.query, section: section.value } })
   },
@@ -60,7 +69,8 @@ const active = computed({
           <Suspense>
             <template #default>
               <div class="settings-body">
-                <AppearanceSettings v-if="active.value === 'appearance'" />
+                <AccountSettings v-if="active.value === 'account'" />
+                <AppearanceSettings v-else-if="active.value === 'appearance'" />
                 <GroupwareSettings v-else-if="active.value === 'groupware'" />
                 <div v-else-if="active.value === 'mail'" class="settings-stack">
                   <ConnectionSettings /><MailSettings />
@@ -75,6 +85,7 @@ const active = computed({
                 <div v-else-if="active.value === 'tags'" class="setting-group">
                   <TagSettings @changed="emit('tagsChanged')" />
                 </div>
+                <AdminSettings v-else-if="active.value === 'admin'" />
                 <AboutSettings v-else-if="active.value === 'about'" />
                 <SystemSettings v-else :status="status" @sign-out="emit('signOut')" />
               </div>

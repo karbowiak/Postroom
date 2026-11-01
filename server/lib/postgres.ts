@@ -40,6 +40,10 @@ const authTables = [
   'oauth_codes',
   'oauth_tokens',
   'push_subscriptions',
+  'invites',
+  'recovery_codes',
+  'passkeys',
+  'auth_challenges',
 ]
 const identities = new Set([
   'mailboxes',

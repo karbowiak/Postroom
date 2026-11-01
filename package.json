@@ -66,6 +66,8 @@
     "@pinia/colada": "^1.4.9",
     "@pinia/colada-nuxt": "^1.2.1",
     "@pinia/nuxt": "^1.0.3",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "css-tree": "^3.2.1",
     "dotenv": "^17.2.3",
     "htmlparser2": "^12.0.0",
@@ -79,6 +81,7 @@
     "sanitize-html": "^2.18.1",
     "tailwindcss": "^4.1.17",
     "tsdav": "^2.5.0",
+    "uqr": "^0.1.2",
     "web-push": "^3.6.7",
     "zod": "^4.1.12"
   },

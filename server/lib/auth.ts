@@ -40,12 +40,14 @@ export async function bearerIdentity(event: H3Event) {
   const header = getHeader(event, 'authorization') || ''
   if (!header.startsWith('Bearer ') || header.length > 4096) return false
   const tokenHash = digest(header.slice(7))
+  // Disabled accounts lose API and OAuth access along with their sessions.
+  const active = 'AND EXISTS(SELECT 1 FROM accounts a WHERE a.id=account_id AND a.disabled_at IS NULL)'
   const row = ((await authDb()
-    .prepare('SELECT account_id,scopes FROM api_tokens WHERE token_hash=?')
+    .prepare(`SELECT account_id,scopes FROM api_tokens WHERE token_hash=? ${active}`)
     .get(tokenHash)) ||
     (await authDb()
       .prepare(
-        "SELECT account_id,scopes FROM oauth_tokens WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>?",
+        `SELECT account_id,scopes FROM oauth_tokens WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>? ${active}`,
       )
       .get(tokenHash, `${publicUrl}/mcp`, Date.now()))) as
     | {

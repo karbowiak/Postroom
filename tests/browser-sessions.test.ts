@@ -68,6 +68,10 @@ describe('Browser session lifetime and rotation', () => {
     expect(await session(event(token))).toEqual({
       accountId: account.id,
       email: account.email,
+      name: '',
+      role: 'user',
+      hasPassword: false,
+      mailConnected: true,
       expires_at: now + 12 * hour,
       remembered: false,
     })

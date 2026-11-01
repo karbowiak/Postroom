@@ -14,6 +14,10 @@ type SessionRow = {
   email: string
   expires_at: number
   remembered: number
+  name: string
+  role: 'admin' | 'user'
+  has_password: boolean
+  mail_connected: boolean
 }
 // The stable database identity never leaves the server. Cookies are separately
 // hashed credentials, so rotation doesn't disconnect sockets or orphan devices.
@@ -38,9 +42,11 @@ async function sessionHash(token: string) {
 export async function sessionById(hash: string) {
   const row = (await authDb()
     .prepare(
-      `SELECT s.token_hash AS session_hash,s.account_id,s.email,s.expires_at,
-        COALESCE(b.remembered,0) AS remembered
-       FROM sessions s LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
+      `SELECT s.token_hash AS session_hash,s.account_id,a.email,s.expires_at,
+        COALESCE(b.remembered,0) AS remembered,a.name,a.role,a.password_hash IS NOT NULL AS has_password,
+        a.server_key<>'' AS mail_connected
+       FROM sessions s JOIN accounts a ON a.id=s.account_id AND a.disabled_at IS NULL
+       LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
        WHERE s.token_hash=? AND s.expires_at>?`,
     )
     .get(hash, Date.now())) as SessionRow | null
@@ -66,9 +72,14 @@ export async function session(event: H3Event) {
   if (!row) return null
   event.context.accountId = row.account_id
   event.context.sessionHash = row.session_hash
+  event.context.role = row.role
   return {
     accountId: row.account_id,
     email: row.email,
+    name: row.name,
+    role: row.role,
+    hasPassword: !!row.has_password,
+    mailConnected: !!row.mail_connected,
     expires_at: row.expires_at,
     remembered: !!row.remembered,
   }

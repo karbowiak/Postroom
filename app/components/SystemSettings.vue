@@ -275,7 +275,7 @@ const storage = computed(() => {
       <div class="setting-row">
         <div class="setting-copy">
           <strong>{{ status?.account?.email }}</strong>
-          <span>Signed in with your mail account.</span>
+          <span>Signed in to Postroom on this browser.</span>
         </div>
         <UButton variant="soft" color="neutral" icon="i-lucide-log-out" @click="emit('signOut')"
           >Sign out</UButton

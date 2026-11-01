@@ -1,6 +1,19 @@
 import { defineEventHandler, setHeaders, createError } from 'h3'
 import { requireSession, requireOrigin } from '../lib/auth'
 import { privateRobots } from '../../shared/page-metadata'
+/** Sign-in steps reachable without a session. */
+const publicAuthPaths = [
+  '/api/auth/login',
+  '/api/auth/mail-login',
+  '/api/auth/second-factor',
+  '/api/auth/register',
+  '/api/auth/invite',
+  '/api/auth/passkey/options',
+  '/api/auth/passkey/verify',
+  '/api/auth/logout',
+  '/api/auth/session',
+  '/api/auth/options',
+]
 export default defineEventHandler(async event => {
   setHeaders(event, {
     'X-Content-Type-Options': 'nosniff',
@@ -16,11 +29,10 @@ export default defineEventHandler(async event => {
   // Nuxt Icon's public static collection route contains no account data.
   if (event.method === 'GET' && event.path.startsWith('/api/_nuxt_icon/')) return
   if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method)) requireOrigin(event)
-  if (
-    !['/api/auth/login', '/api/auth/logout', '/api/auth/session', '/api/auth/options'].includes(
-      event.path.split('?')[0]!,
-    )
-  ) {
-    await requireSession(event)
+  const path = event.path.split('?')[0]!
+  if (!publicAuthPaths.includes(path)) await requireSession(event)
+  // Administration needs an active admin; the session lookup already refused disabled accounts.
+  if (path.startsWith('/api/admin/') && event.context.role !== 'admin') {
+    throw createError({ statusCode: 403, message: 'Administrators only.' })
   }
 })

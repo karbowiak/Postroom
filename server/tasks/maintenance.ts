@@ -4,6 +4,7 @@ import { authDb, forTaskAccounts } from '../lib/accounts'
 import { recoverSyncRuns } from '../lib/sync-runs'
 import { expireAIRequests } from '../lib/ai-usage'
 import { pruneJobs, recoverExpiredJobs } from '../lib/job-queue'
+import { expireChallenges } from '../lib/users'
 export default defineTask({
   meta: { name: 'maintenance', description: 'Expire auth records and remove orphaned vectors' },
   async run() {
@@ -14,6 +15,10 @@ export default defineTask({
     await authDb().prepare('DELETE FROM login_attempts WHERE resets_at<?').run(now)
     await recoverExpiredJobs(now)
     await pruneJobs(now)
+    await expireChallenges()
+    await authDb()
+      .prepare('DELETE FROM invites WHERE used_at IS NULL AND expires_at<?')
+      .run(now - 30 * 86400000)
     await forTaskAccounts(async () => {
       await recoverSyncRuns()
       await expireAIRequests(now)

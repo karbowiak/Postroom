@@ -1,5 +1,12 @@
 export const settingsSections = [
   {
+    value: 'account',
+    label: 'Account',
+    icon: 'i-lucide-circle-user-round',
+    tone: 'emerald',
+    description: 'Your name, password, two-step sign-in and passkeys.',
+  },
+  {
     value: 'appearance',
     label: 'Appearance',
     icon: 'i-lucide-palette',
@@ -69,6 +76,14 @@ export const settingsSections = [
     icon: 'i-lucide-hard-drive',
     tone: 'neutral',
     description: 'Storage, the local index, background work, the server and your session.',
+  },
+  {
+    value: 'admin',
+    label: 'Administration',
+    icon: 'i-lucide-shield',
+    tone: 'rose',
+    description: 'Users, invites and sign-up for this Postroom. Visible to administrators only.',
+    adminOnly: true,
   },
   {
     value: 'about',

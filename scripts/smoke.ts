@@ -29,10 +29,15 @@ try {
     body: JSON.stringify({ email: 'invalid', password: '' }),
   })
   assert.equal(badInput.status, 400)
-  const login = await fetch(`${base}/api/auth/login`, {
+  // Mailbox sign-in works only for accounts that have not set a Postroom password yet.
+  const login = await fetch(`${base}/api/auth/mail-login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: base },
-    body: JSON.stringify({ email: saved.mail.user, password: saved.mail.password }),
+    body: JSON.stringify({
+      email: saved.mail.user,
+      password: saved.mail.password,
+      server: `${saved.mail.security === 'starttls' ? 'imap://' : ''}${saved.mail.host}:${saved.mail.port}`,
+    }),
   })
   assert.equal(login.status, 200, `Login failed: ${login.status}`)
   cookie = login.headers.get('set-cookie')!.split(';')[0]!

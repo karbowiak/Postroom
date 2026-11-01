@@ -635,6 +635,7 @@ function onMailShortcut(key: MailShortcutKey) {
     <MailInspector v-model:open="inspectorOpen" :message-id="message?.id || null" />
     <ShortcutHelp v-model:open="helpOpen" />
 
+    <AccountNotices :view="view" />
     <div v-if="view === 'mail'" class="page-toolbar">
       <span v-if="selected.length" class="toolbar-label">{{ selected.length }} selected</span>
       <UButton v-if="selected.length === 1" variant="ghost" color="neutral" @click="read(selected[0]!)"

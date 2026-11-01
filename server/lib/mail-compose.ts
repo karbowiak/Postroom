@@ -5,7 +5,7 @@ import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { db, withLease, safeError } from './db'
-import { credentials, currentAccount } from './accounts'
+import { credentials, currentAccount, mailAddress } from './accounts'
 import { accountJobKey, enqueue } from './job-queue'
 import { mailPreferences, mailFolder } from './mail-preferences'
 import { smtpCredentials } from './connections'
@@ -197,7 +197,7 @@ export async function createDraft(
   if (creationId && (await db().prepare('SELECT 1 FROM mail_drafts WHERE id=?').get(id))) {
     return await getDraft(id)
   }
-  const self = (await currentAccount())!.email
+  const self = await mailAddress()
   let fields: Partial<DraftInput> = {}
   let parsed: ParsedMail | undefined
   if (mode !== 'new') {
@@ -327,7 +327,7 @@ export async function buildDraftMail(id: string, keepBcc = false) {
     return { filename: file.filename, contentType: file.content_type, content: Buffer.from(file.data) }
   })
   const node = new MailComposer({
-    from: (await currentAccount())!.email,
+    from: await mailAddress(),
     to: data.to,
     cc: data.cc,
     bcc: data.bcc,
@@ -610,7 +610,7 @@ export async function processOutbox(
       const result = await transport.sendMail({
         raw,
         envelope: {
-          from: (await currentAccount())!.email,
+          from: await mailAddress(),
           to: [...new Set([...data.to, ...data.cc, ...data.bcc])],
         },
         disableFileAccess: true,

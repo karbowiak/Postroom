@@ -99,6 +99,29 @@ export function decryptCredentials(accountId: string, value: string): Credential
   rememberSecrets(result)
   return result
 }
+/** Encrypts a small secret (e.g. a TOTP seed) bound to its account and purpose. */
+export function sealSecret(accountId: string, purpose: string, value: string) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', credentialKey(), iv)
+  cipher.setAAD(Buffer.from(`postroom:${purpose}:v1:${accountId}`))
+  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
+  return JSON.stringify({
+    v: 1,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64'),
+  })
+}
+export function openSecret(accountId: string, purpose: string, sealed: string) {
+  const payload = JSON.parse(sealed)
+  if (payload.v !== 1) throw new Error('Unsupported secret format')
+  const decipher = createDecipheriv('aes-256-gcm', credentialKey(), Buffer.from(payload.iv, 'base64'))
+  decipher.setAAD(Buffer.from(`postroom:${purpose}:v1:${accountId}`))
+  decipher.setAuthTag(Buffer.from(payload.tag, 'base64'))
+  return Buffer.concat([decipher.update(Buffer.from(payload.data, 'base64')), decipher.final()]).toString(
+    'utf8',
+  )
+}
 export function authDb() {
   return registryDatabase
 }
@@ -141,14 +164,27 @@ export async function instanceConnections() {
       : (JSON.parse(values.ollama_origins || '[]') as string[]),
   }
 }
+/** Active accounts; disabled ones get no background work, live mail or sessions. */
 export async function listAccounts(): Promise<Account[]> {
-  return await authDb().prepare('SELECT id,email,created_at FROM accounts ORDER BY created_at').all<Account>()
+  return await authDb()
+    .prepare('SELECT id,email,created_at FROM accounts WHERE disabled_at IS NULL ORDER BY created_at')
+    .all<Account>()
 }
 export async function getAccount(id: string): Promise<Account | undefined> {
   return (
-    (await authDb().prepare('SELECT id,email,created_at FROM accounts WHERE id=?').get<Account>(id)) ??
-    undefined
+    (await authDb()
+      .prepare('SELECT id,email,created_at FROM accounts WHERE id=? AND disabled_at IS NULL')
+      .get<Account>(id)) ?? undefined
   )
+}
+/** The address mail is sent from: the connected mailbox, else the sign-in email. */
+export async function mailAddress() {
+  const account = (await currentAccount())!
+  return (await credentials(account.id)).mail.user || account.email
+}
+/** Credentials for a user who has not connected mail yet. */
+export function emptyCredentials(): Credentials {
+  return { mail: { host: '', port: 993, security: 'tls', user: '', password: '' }, nextcloud: null }
 }
 export async function defaultAccount() {
   return (await listAccounts())[0]

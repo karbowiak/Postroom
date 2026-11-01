@@ -44,19 +44,31 @@ async function save(test = false) {
       description="Connections could not be loaded. Refresh before editing."
     />
     <template v-else>
-      <dl class="setting-facts">
-        <dt>Incoming mail</dt>
-        <dd>
-          {{ data?.mail.host }}:{{ data?.mail.port }} ·
-          {{ data?.mail.security === 'starttls' ? 'STARTTLS' : 'TLS' }}
-        </dd>
-        <dt>Login</dt>
-        <dd>{{ data?.mail.user }}</dd>
-      </dl>
-      <p class="muted">
-        Signing in verifies your mail password and updates the encrypted credentials used for background sync.
-        Sign out to connect a different incoming account.
-      </p>
+      <template v-if="!data?.mail.host">
+        <h4>Connect your mailbox</h4>
+        <p class="muted">Postroom indexes and syncs one IMAP mailbox per account.</p>
+        <MailConnect @connected="refresh()" />
+      </template>
+      <template v-else-if="data">
+        <dl class="setting-facts">
+          <dt>Incoming mail</dt>
+          <dd>
+            {{ data?.mail.host }}:{{ data?.mail.port }} ·
+            {{ data?.mail.security === 'starttls' ? 'STARTTLS' : 'TLS' }}
+          </dd>
+          <dt>Login</dt>
+          <dd>{{ data?.mail.user }}</dd>
+        </dl>
+        <details class="mail-reconnect">
+          <summary>Changed your mail password? Reconnect</summary>
+          <MailConnect
+            reconnect
+            :server="`${data?.mail.security === 'starttls' ? 'imap://' : ''}${data?.mail.host}:${data?.mail.port}`"
+            :user="data?.mail.user"
+            @connected="refresh()"
+          />
+        </details>
+      </template>
       <form class="settings-form" @submit.prevent="save()">
         <h4>Outgoing mail · SMTP</h4>
         <div class="settings-form-grid">
@@ -116,3 +128,16 @@ async function save(test = false) {
     </template>
   </section>
 </template>
+
+<style scoped>
+.mail-reconnect {
+  margin-bottom: 16px;
+}
+
+.mail-reconnect > summary {
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+</style>

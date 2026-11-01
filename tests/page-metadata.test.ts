@@ -79,7 +79,7 @@ describe('Private page metadata', () => {
       pageMetadata('/settings', { section: 'mail' }),
     )
     for (const section of [undefined, 'not-a-section', ['mail', 'privacy']]) {
-      expect(pageMetadata('/settings', { section }).title).toBe('Appearance · Settings')
+      expect(pageMetadata('/settings', { section }).title).toBe('Account · Settings')
     }
   })
 

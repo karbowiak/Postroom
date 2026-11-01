@@ -1,0 +1,186 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { authDb, getAccount, listAccounts } from '../server/lib/accounts'
+import { base32Encode, totpCode, totpStep, verifyTotp } from '../server/lib/totp'
+import {
+  authOptions,
+  beginTotp,
+  changePassword,
+  checkSecondFactor,
+  completeSecondFactor,
+  createInvite,
+  deleteUser,
+  enableTotp,
+  instanceOverview,
+  registerUser,
+  setSignupMode,
+  startSecondFactor,
+  updateUser,
+  verifyPasswordLogin,
+} from '../server/lib/users'
+
+let fixture: string
+const password = 'correct horse battery'
+beforeEach(async () => {
+  fixture = (await listAccounts())[0]!.id
+  await authDb().prepare('DELETE FROM accounts WHERE id<>?').run(fixture)
+  await authDb().prepare('DELETE FROM invites').run()
+  await setSignupMode('invite')
+})
+const invite = async (role: 'admin' | 'user' = 'user', email?: string) =>
+  (await createInvite(fixture, { role, days: 7, email })).token
+
+describe('TOTP', () => {
+  it('matches the RFC 6238 reference vector', () => {
+    const secret = base32Encode(Buffer.from('12345678901234567890'))
+    expect(totpCode(secret, 1)).toBe('287082')
+    expect(totpCode(secret, 37037036)).toBe('081804')
+  })
+  it('accepts one step of drift and refuses reuse', () => {
+    const secret = base32Encode(Buffer.from('12345678901234567890'))
+    const now = Date.now()
+    const step = totpStep(now)
+    expect(verifyTotp(secret, totpCode(secret, step - 1), null, now)).toBe(step - 1)
+    expect(verifyTotp(secret, totpCode(secret, step - 2), null, now)).toBeNull()
+    expect(verifyTotp(secret, totpCode(secret, step), step, now)).toBeNull()
+  })
+})
+
+describe('registration', () => {
+  it('offers mail sign-in while an account has no password', async () => {
+    expect(await authOptions()).toEqual({ setup: false, signup: false, mailLogin: true })
+  })
+  it('needs an invite unless sign-up is open', async () => {
+    await expect(registerUser({ email: 'a@example.test', password, name: 'A' })).rejects.toThrow(/invitation/)
+    await setSignupMode('open')
+    const account = await registerUser({ email: 'a@example.test', password, name: 'A' })
+    expect(await getAccount(account.id)).toBeTruthy()
+    await expect(registerUser({ email: 'A@Example.test', password, name: '' })).rejects.toThrow(
+      /already exists/,
+    )
+  })
+  it('uses an invite once, for its email, with its role', async () => {
+    const token = await invite('admin', 'boss@example.test')
+    await expect(
+      registerUser({ email: 'other@example.test', password, name: '', invite: token }),
+    ).rejects.toThrow(/different email/)
+    const account = await registerUser({ email: 'boss@example.test', password, name: '', invite: token })
+    expect(
+      (await authDb().prepare('SELECT role FROM accounts WHERE id=?').one<{ role: string }>(account.id)).role,
+    ).toBe('admin')
+    await expect(
+      registerUser({ email: 'x@example.test', password, name: '', invite: token }),
+    ).rejects.toThrow(/no longer valid/)
+  })
+  it('refuses expired invites', async () => {
+    const token = await invite()
+    await authDb().prepare('UPDATE invites SET expires_at=1').run()
+    await expect(
+      registerUser({ email: 'late@example.test', password, name: '', invite: token }),
+    ).rejects.toThrow(/no longer valid/)
+  })
+})
+
+describe('signing in', () => {
+  it('checks the password and refuses disabled accounts', async () => {
+    const admin = await registerUser({
+      email: 'admin@example.test',
+      password,
+      name: '',
+      invite: await invite('admin'),
+    })
+    const user = await registerUser({
+      email: 'user@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    expect((await verifyPasswordLogin('USER@example.test', password))?.id).toBe(user.id)
+    expect(await verifyPasswordLogin('user@example.test', 'wrong password!')).toBeNull()
+    expect(await verifyPasswordLogin('nobody@example.test', password)).toBeNull()
+    await authDb()
+      .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
+      .run('h'.repeat(64), user.id, user.email, Date.now() + 60_000)
+    await updateUser(admin.id, user.id, { disabled: true })
+    await expect(verifyPasswordLogin('user@example.test', password)).rejects.toThrow(/disabled/)
+    expect(await getAccount(user.id)).toBeUndefined()
+    expect(
+      await authDb().prepare('SELECT 1 AS found FROM sessions WHERE account_id=?').get(user.id),
+    ).toBeNull()
+  })
+  it('keeps at least one active administrator', async () => {
+    const admin = await registerUser({
+      email: 'admin@example.test',
+      password,
+      name: '',
+      invite: await invite('admin'),
+    })
+    await expect(updateUser(admin.id, admin.id, { role: 'user' })).rejects.toThrow(/at least one/)
+    await expect(updateUser(admin.id, admin.id, { disabled: true })).rejects.toThrow(/your own/)
+  })
+  it('requires the current password to change it', async () => {
+    const user = await registerUser({
+      email: 'user@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    await expect(
+      changePassword(user.id, 'none', { current: 'nope', password: 'another long one' }),
+    ).rejects.toThrow(/current password/)
+    await changePassword(user.id, 'none', { current: password, password: 'another long one' })
+    expect(await verifyPasswordLogin('user@example.test', 'another long one')).toBeTruthy()
+  })
+})
+
+describe('second factor', () => {
+  it('enables TOTP, then accepts each code once and each recovery code once', async () => {
+    const user = await registerUser({ email: 'mfa@example.test', password, name: '', invite: await invite() })
+    const { secret } = await beginTotp(user.id, user.email)
+    const step = totpStep()
+    const codes = await enableTotp(user.id, totpCode(secret, step))
+    expect(codes).toHaveLength(10)
+    // The enabling code is spent; the next step's code works once.
+    expect(await checkSecondFactor(user.id, totpCode(secret, step))).toBe(false)
+    expect(await checkSecondFactor(user.id, totpCode(secret, step + 1))).toBe(true)
+    expect(await checkSecondFactor(user.id, totpCode(secret, step + 1))).toBe(false)
+    expect(await checkSecondFactor(user.id, codes[0]!.toUpperCase())).toBe(true)
+    expect(await checkSecondFactor(user.id, codes[0]!)).toBe(false)
+  })
+  it('signs in through a pending challenge with limited attempts', async () => {
+    const user = await registerUser({ email: 'mfa@example.test', password, name: '', invite: await invite() })
+    const { secret } = await beginTotp(user.id, user.email)
+    const codes = await enableTotp(user.id, totpCode(secret, totpStep()))
+    const challenge = await startSecondFactor(user.id, true)
+    await expect(completeSecondFactor(challenge, '000000')).rejects.toThrow(/did not match/)
+    const done = await completeSecondFactor(challenge, codes[1]!)
+    expect(done).toMatchObject({ account: { id: user.id }, remember: true })
+    await expect(completeSecondFactor(challenge, codes[2]!)).rejects.toThrow(/expired/)
+    const capped = await startSecondFactor(user.id, false)
+    for (let i = 0; i < 5; i++) await completeSecondFactor(capped, '000000').catch(() => {})
+    await expect(completeSecondFactor(capped, codes[3]!)).rejects.toThrow(/expired/)
+  })
+})
+
+describe('administration', () => {
+  it('summarizes the instance and deletes other users with their data', async () => {
+    const admin = await registerUser({
+      email: 'admin@example.test',
+      password,
+      name: '',
+      invite: await invite('admin'),
+    })
+    const user = await registerUser({
+      email: 'user@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    await invite()
+    const overview = await instanceOverview()
+    expect(overview.users).toMatchObject({ total: 3, active: 3, admins: 1, without_password: 1 })
+    expect(overview.invites).toBe(1)
+    await expect(deleteUser(admin.id, admin.id)).rejects.toThrow(/your own/)
+    await deleteUser(admin.id, user.id)
+    expect(await authDb().prepare('SELECT 1 AS found FROM accounts WHERE id=?').get(user.id)).toBeNull()
+  })
+})
