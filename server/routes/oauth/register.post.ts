@@ -1,9 +1,8 @@
 import { z } from 'zod'
 import { authDb as db } from '../../lib/accounts'
 import { randomToken, rateLimit } from '../../lib/auth'
-
 export default defineEventHandler(async event => {
-  rateLimit(event, 'oauth-register', 30, 3600_000)
+  await rateLimit(event, 'oauth-register', 30, 3600000)
   const body = validateInput(
     z.object({
       client_name: z.string().min(1).max(100).default('MCP client'),
@@ -23,8 +22,8 @@ export default defineEventHandler(async event => {
     }
   }
   const id = randomToken()
-  db()
-    .prepare('INSERT INTO oauth_clients VALUES(?,?,?,?)')
+  await db()
+    .prepare('INSERT INTO oauth_clients(id,name,redirects,created_at) VALUES(?,?,?,?)')
     .run(id, body.client_name, JSON.stringify(body.redirect_uris), Date.now())
   setResponseStatus(event, 201)
   return {

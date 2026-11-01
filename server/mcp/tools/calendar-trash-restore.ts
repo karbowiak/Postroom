@@ -6,11 +6,12 @@ import { restoreCalendarTrash } from '../../lib/nextcloud-dav'
 import { groupwareConnection } from '../../lib/groupware-config'
 export default defineMcpTool({
   name: 'calendar_trash_restore',
-  enabled: () => groupwareConnection()?.provider === 'nextcloud',
+  enabled: async () => (await groupwareConnection())?.provider === 'nextcloud',
   title: 'Restore a deleted calendar item',
   description:
     "Restore an exact trashed calendar object to its original calendar using Nextcloud's restore endpoint and current ETag. item must be the numeric .ics filename returned by calendar_trash. Restoration can fail if retention expired or rights changed.",
   ...toolHints('calendar.write', false, false, true),
   inputSchema: { item: z.string().regex(/^\d+\.ics$/), etag },
-  handler: p => scopedResult('calendar.write', () => restoreCalendarTrash(p.item, p.etag)),
+  handler: async p =>
+    await scopedResult('calendar.write', async () => await restoreCalendarTrash(p.item, p.etag)),
 })

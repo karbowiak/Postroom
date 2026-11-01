@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "app/assets/main.css"
+        ],
+        "createdAt": "2026-10-31T16:22:30.962Z",
+        "reason": "Existing login heading retained under the user request to preserve the current visual design. The login page is outside the five screens in this responsive pass."
+      }
+    ]
+  }
+}

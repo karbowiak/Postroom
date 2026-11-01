@@ -6,8 +6,7 @@ import { randomToken } from './auth'
 import { publicUrl } from './config'
 import { normalizeScopes, supportedScopes } from './mcp-scopes'
 export { supportedScopes }
-const transaction = <T>(fn: () => T): T => db().transaction(fn).immediate()
-
+const transaction = async <T>(fn: () => T): Promise<T> => await db().transaction(fn).immediate()
 export const readScope = 'mail.read calendar.read contacts.read'
 export const resourceUrl = `${publicUrl}/mcp`
 export const authorizeSchema = z.object({
@@ -20,7 +19,7 @@ export const authorizeSchema = z.object({
   scope: z.string().optional(),
   resource: z.string().optional(),
 })
-export function validateAuthorization(input: unknown) {
+export async function validateAuthorization(input: unknown) {
   const parsed = authorizeSchema.safeParse(input)
   if (!parsed.success) {
     throw createError({
@@ -29,8 +28,13 @@ export function validateAuthorization(input: unknown) {
     })
   }
   const p = parsed.data
-  const client = db().prepare('SELECT * FROM oauth_clients WHERE id=?').get(p.client_id) as
-    { id: string; name: string; redirects: string } | undefined
+  const client = (await db().prepare('SELECT * FROM oauth_clients WHERE id=?').get(p.client_id)) as
+    | {
+        id: string
+        name: string
+        redirects: string
+      }
+    | undefined
   if (!client || !(JSON.parse(client.redirects) as string[]).includes(p.redirect_uri)) {
     throw createError({ statusCode: 400, message: 'Unknown OAuth client or redirect URI' })
   }
@@ -39,10 +43,11 @@ export function validateAuthorization(input: unknown) {
   }
   return { ...p, scope: normalizeScopes(p.scope), clientName: client.name }
 }
-export function issueCode(p: ReturnType<typeof validateAuthorization>, accountId = currentAccount()?.id) {
+export async function issueCode(p: Awaited<ReturnType<typeof validateAuthorization>>, accountId?: string) {
+  accountId ??= (await currentAccount())?.id
   if (!accountId) throw createError({ statusCode: 401, message: 'Sign in to authorize MCP' })
   const code = randomToken()
-  db()
+  await db()
     .prepare(
       'INSERT INTO oauth_codes(code_hash,client_id,redirect_uri,challenge,resource,expires_at,account_id,scopes) VALUES(?,?,?,?,?,?,?,?)',
     )
@@ -52,7 +57,7 @@ export function issueCode(p: ReturnType<typeof validateAuthorization>, accountId
       p.redirect_uri,
       p.code_challenge,
       resourceUrl,
-      Date.now() + 120_000,
+      Date.now() + 120000,
       accountId,
       p.scope,
     )
@@ -62,21 +67,21 @@ export function issueCode(p: ReturnType<typeof validateAuthorization>, accountId
   if (p.state !== undefined) redirect.searchParams.set('state', p.state)
   return redirect.toString()
 }
-function issueTokens(clientId: string, grantId: string, accountId: string, scopes: string) {
+async function issueTokens(clientId: string, grantId: string, accountId: string, scopes: string) {
   const access = randomToken()
   const refresh = randomToken()
   const now = Date.now()
   const insert = db().prepare(
     'INSERT INTO oauth_tokens(token_hash,kind,client_id,resource,grant_id,expires_at,account_id,scopes) VALUES(?,?,?,?,?,?,?,?)',
   )
-  insert.run(hash(access), 'access', clientId, resourceUrl, grantId, now + 3600_000, accountId, scopes)
-  insert.run(
+  await insert.run(hash(access), 'access', clientId, resourceUrl, grantId, now + 3600000, accountId, scopes)
+  await insert.run(
     hash(refresh),
     'refresh',
     clientId,
     resourceUrl,
     grantId,
-    now + 30 * 86400_000,
+    now + 30 * 86400000,
     accountId,
     scopes,
   )
@@ -88,8 +93,8 @@ function issueTokens(clientId: string, grantId: string, accountId: string, scope
     scope: scopes,
   }
 }
-export function exchangeTokens(body: Record<string, unknown>) {
-  return transaction(() => {
+export async function exchangeTokens(body: Record<string, unknown>) {
+  return await transaction(async () => {
     if (typeof body.client_id !== 'string') throw createError({ statusCode: 400, message: 'invalid_client' })
     if (body.resource && body.resource !== resourceUrl) {
       throw createError({ statusCode: 400, message: 'invalid_target' })
@@ -102,9 +107,9 @@ export function exchangeTokens(body: Record<string, unknown>) {
       ) {
         throw createError({ statusCode: 400, message: 'invalid_grant' })
       }
-      const row = db()
+      const row = (await db()
         .prepare('SELECT * FROM oauth_codes WHERE code_hash=? AND expires_at>?')
-        .get(hash(body.code), Date.now()) as any
+        .get(hash(body.code), Date.now())) as any
       const challenge = createHash('sha256').update(body.code_verifier).digest('base64url')
       if (
         !row ||
@@ -114,13 +119,13 @@ export function exchangeTokens(body: Record<string, unknown>) {
       ) {
         throw createError({ statusCode: 400, message: 'invalid_grant' })
       }
-      db().prepare('DELETE FROM oauth_codes WHERE code_hash=?').run(hash(body.code))
-      return issueTokens(body.client_id, randomUUID(), row.account_id, row.scopes)
+      await db().prepare('DELETE FROM oauth_codes WHERE code_hash=?').run(hash(body.code))
+      return await issueTokens(body.client_id, randomUUID(), row.account_id, row.scopes)
     }
     if (body.grant_type === 'refresh_token' && typeof body.refresh_token === 'string') {
-      const row = db()
+      const row = (await db()
         .prepare(`SELECT * FROM oauth_tokens WHERE token_hash=? AND kind='refresh' AND expires_at>?`)
-        .get(hash(body.refresh_token), Date.now()) as any
+        .get(hash(body.refresh_token), Date.now())) as any
       if (!row || row.client_id !== body.client_id) {
         throw createError({ statusCode: 400, message: 'invalid_grant' })
       }
@@ -128,8 +133,8 @@ export function exchangeTokens(body: Record<string, unknown>) {
       if (scope.split(' ').some((value: string) => !row.scopes.split(' ').includes(value))) {
         throw createError({ statusCode: 400, message: 'invalid_scope' })
       }
-      db().prepare('DELETE FROM oauth_tokens WHERE grant_id=?').run(row.grant_id)
-      return issueTokens(body.client_id, row.grant_id, row.account_id, scope)
+      await db().prepare('DELETE FROM oauth_tokens WHERE grant_id=?').run(row.grant_id)
+      return await issueTokens(body.client_id, row.grant_id, row.account_id, scope)
     }
     throw createError({ statusCode: 400, message: 'unsupported_grant_type' })
   })

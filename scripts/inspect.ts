@@ -1,8 +1,11 @@
 import { imapClient } from '../server/lib/mail'
 import { davClient } from '../server/lib/dav'
 import { safeError } from '../server/lib/db'
+import { initializeScriptDatabase } from './lib/database-runtime'
 
-const client = imapClient()
+await initializeScriptDatabase()
+
+const client = await imapClient()
 try {
   await client.connect()
   const folders = await client.list()

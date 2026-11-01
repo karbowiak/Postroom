@@ -7,14 +7,18 @@
 // session, photographs each page with playwright-core, then deletes the tenant. It never touches real
 // accounts. Chromium comes from PLAYWRIGHT_CHROMIUM or the newest cached chromium-* in ms-playwright.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright-core'
 import { authDb, credentials, registerAccount, digest, saveCredentials } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
-import { listTags, mailIdentity, recordAnnotation, saveTag } from '../server/lib/tags'
+import { listTags, recordAnnotation, saveTag } from '../server/lib/tags'
+import { mailIdentity } from '../server/lib/mail-identity'
+import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+
+await initializeScriptDatabase()
 
 type Scheme = 'dark' | 'light'
 type Context = { mailId: number }
@@ -23,6 +27,9 @@ type Shot = { page: string; run: (page: Page, ctx: Context) => Promise<void> }
 const viewports = {
   desktop: { width: 1440, height: 900 },
   laptop: { width: 1180, height: 820 },
+  tablet: { width: 1024, height: 768 },
+  // Galaxy Z Fold, unfolded in book posture.
+  foldable: { width: 744, height: 860 },
   phone: { width: 390, height: 844 },
 } as const
 
@@ -66,21 +73,25 @@ function chromiumExecutable() {
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
 
-function seed() {
+async function seed() {
   const ids: Context = { mailId: 0 }
-  const box = (path: string, name: string) =>
+  const box = async (path: string, name: string) =>
     Number(
-      db()
-        .prepare('INSERT INTO mailboxes(path,name,remote_count,synced_at) VALUES(?,?,?,?)')
-        .run(path, name, 6, ago(0)).lastInsertRowid,
+      (
+        await db()
+          .prepare('INSERT INTO mailboxes(path,name,remote_count,synced_at) VALUES(?,?,?,?)')
+          .run(path, name, 6, ago(0))
+      ).lastInsertRowid,
     )
-  const inbox = box('INBOX', 'Inbox')
+  const inbox = await box('INBOX', 'Inbox')
   for (const [path, name] of [
     ['Archive', 'Archive'],
     ['Sent', 'Sent'],
     ['Drafts', 'Drafts'],
+    ['Projects', 'Projects'],
+    ['Projects/Clients', 'Clients'],
   ]) {
-    box(path!, name!)
+    await box(path!, name!)
   }
   const mails = [
     [
@@ -120,46 +131,64 @@ function seed() {
       true,
     ],
   ] as const
-  mails.forEach(([sender, subject, snippet, seen], index) => {
+  for (const [index, [sender, subject, snippet, seen]] of mails.entries()) {
     const id = Number(
-      db()
+      (
+        await db()
+          .prepare(
+            'INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,text,snippet,flags,content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+          )
+          .run(
+            inbox,
+            index + 1,
+            subject,
+            sender,
+            'you@example.test',
+            ago(index * 5),
+            `${snippet}\n\nBest regards`,
+            snippet,
+            JSON.stringify(seen ? ['\\Seen'] : []),
+            hash(subject),
+            ago(0),
+          )
+      ).lastInsertRowid,
+    )
+    if (index === 1) {
+      ids.mailId = id
+      // Keep the reader fixture entirely local: visual checks never need an IMAP connection.
+      await db()
         .prepare(
-          'INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,text,snippet,flags,content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+          `INSERT INTO mail_render_cache(message_id,html,sender_address,inline_images,cached_at)
+           VALUES(?,?,?,'{}',?)`,
         )
         .run(
-          inbox,
-          index + 1,
-          subject,
-          sender,
-          'you@example.test',
-          ago(index * 5),
-          `${snippet}\n\nBest regards`,
-          snippet,
-          JSON.stringify(seen ? ['\\Seen'] : []),
-          hash(subject),
-          ago(0),
-        ).lastInsertRowid,
-    )
-    if (index === 1) ids.mailId = id
-  })
+          id,
+          '<article style="font-family:system-ui;line-height:1.6;padding:24px;max-width:700px"><p>Hi Ada,</p><p>Can we move the review to Thursday afternoon? I would like to walk through the linker changes together.</p><p>Best regards,<br>Grace</p></article>',
+          'grace@example.test',
+          Date.now(),
+        )
+    }
+  }
 
-  const collection = (kind: string, name: string) =>
+  const collection = async (kind: string, name: string) =>
     Number(
-      db()
-        .prepare('INSERT INTO dav_collections(kind,url,name,synced_at) VALUES(?,?,?,?)')
-        .run(kind, `https://dav.example.test/${kind}/${name}`, name, ago(0)).lastInsertRowid,
+      (
+        await db()
+          .prepare('INSERT INTO dav_collections(kind,url,name,synced_at) VALUES(?,?,?,?)')
+          .run(kind, `https://dav.example.test/${kind}/${name}`, name, ago(0))
+      ).lastInsertRowid,
     )
-  const personal = collection('calendar', 'Personal')
-  const work = collection('calendar', 'Work')
-  const people = collection('contacts', 'Contacts')
-  const putObject = (collectionId: number, uid: string, lines: string[]) =>
-    db()
+  const personal = await collection('calendar', 'Personal')
+  const work = await collection('calendar', 'Work')
+  const people = await collection('contacts', 'Contacts')
+  const putObject = async (collectionId: number, uid: string, lines: string[]) =>
+    await db()
       .prepare('INSERT INTO dav_objects(collection_id,url,data,synced_at) VALUES(?,?,?,?)')
       .run(collectionId, `https://dav.example.test/${uid}`, lines.join('\r\n'), ago(0))
 
   const now = new Date()
   const month = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`
-  const event = (
+  const event = async (
     cal: number,
     uid: string,
     day: string,
@@ -167,7 +196,7 @@ function seed() {
     timed?: [string, string],
     location = '',
   ) =>
-    putObject(
+    await putObject(
       cal,
       `e/${uid}`,
       [
@@ -187,12 +216,12 @@ function seed() {
         'END:VCALENDAR',
       ].filter(Boolean),
     )
-  event(work, 'a', '03', 'Design review', ['0900', '1000'], 'Room 4')
-  event(work, 'b', '03', 'Lunch with Grace', ['1100', '1200'])
-  event(personal, 'c', '08', 'Climbing', ['1600', '1800'], 'Boulders')
-  event(work, 'd', '12', 'Quarterly planning')
+  await event(work, 'a', '03', 'Design review', ['0900', '1000'], 'Room 4')
+  await event(work, 'b', '03', 'Lunch with Grace', ['1100', '1200'])
+  await event(personal, 'c', '08', 'Climbing', ['1600', '1800'], 'Boulders')
+  await event(work, 'd', '12', 'Quarterly planning')
   // A multi-day event crossing a week boundary, drawn as a spanning bar.
-  putObject(work, 'e/conference', [
+  await putObject(work, 'e/conference', [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'BEGIN:VEVENT',
@@ -203,15 +232,15 @@ function seed() {
     'END:VEVENT',
     'END:VCALENDAR',
   ])
-  event(personal, 'e', '15', 'Dinner at Ada’s', ['1730', '2100'], 'Nørrebro')
-  event(work, 'f', '21', 'Launch', ['0800', '0900'])
-  event(personal, 'g', '27', 'Train to Stockholm', ['0612', '1130'])
+  await event(personal, 'e', '15', 'Dinner at Ada’s', ['1730', '2100'], 'Nørrebro')
+  await event(work, 'f', '21', 'Launch', ['0800', '0900'])
+  await event(personal, 'g', '27', 'Train to Stockholm', ['0612', '1130'])
   for (const [uid, days, summary, hour] of [
     ['soon1', 1, 'Dentist', '09'],
     ['soon2', 3, 'Team offsite', '13'],
   ] as const) {
     const day = new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10).replaceAll('-', '')
-    putObject(personal, `e/${uid}`, [
+    await putObject(personal, `e/${uid}`, [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'BEGIN:VEVENT',
@@ -224,8 +253,8 @@ function seed() {
     ])
   }
 
-  const contact = (name: string, email: string, phone: string, org = '', extra: string[] = []) =>
-    putObject(people, `c/${name}`, [
+  const contact = async (name: string, email: string, phone: string, org = '', extra: string[] = []) =>
+    await putObject(people, `c/${name}`, [
       'BEGIN:VCARD',
       'VERSION:3.0',
       `FN:${name}`,
@@ -237,7 +266,7 @@ function seed() {
     ])
   // One fully filled card, to show every section of the contact view and editor.
   const soon = new Date(Date.now() + 9 * 86_400_000)
-  contact('Ada Lovelace', 'ada@example.test', '+44 20 7946 0000', 'Analytical Engines Ltd;Research', [
+  await contact('Ada Lovelace', 'ada@example.test', '+44 20 7946 0000', 'Analytical Engines Ltd;Research', [
     'N:Lovelace;Ada;King;Countess;',
     'NICKNAME:Ada',
     'TITLE:Lead mathematician',
@@ -256,19 +285,19 @@ function seed() {
     'item1.X-ABLabel:Favourite machine',
     'NOTE:Met at the Babbage salon.\\nPrefers letters to telegrams.',
   ])
-  contact('Grace Hopper', 'grace@example.test', '+1 202 555 0100', 'US Navy')
-  contact('Margaret Hamilton', 'margaret@example.test', '+1 617 555 0199', 'MIT')
-  contact('Alan Turing', 'alan@example.test', '+44 161 496 0000')
-  contact('Linus Torvalds', 'linus@example.test', '+1 503 555 0123')
-  contact('Barbara Liskov', 'barbara@example.test', '+1 617 555 0144', 'MIT')
-  seedAIRequests()
-  seedTags(ids.mailId)
-  seedActivity(ids.mailId)
+  await contact('Grace Hopper', 'grace@example.test', '+1 202 555 0100', 'US Navy')
+  await contact('Margaret Hamilton', 'margaret@example.test', '+1 617 555 0199', 'MIT')
+  await contact('Alan Turing', 'alan@example.test', '+44 161 496 0000')
+  await contact('Linus Torvalds', 'linus@example.test', '+1 503 555 0123')
+  await contact('Barbara Liskov', 'barbara@example.test', '+1 617 555 0144', 'MIT')
+  await seedAIRequests()
+  await seedTags(ids.mailId)
+  await seedActivity(ids.mailId)
   return ids
 }
 
 /** A busy morning: repeated syncs and actions that the Activity page folds into single lines. */
-function seedActivity(messageId: number) {
+async function seedActivity(messageId: number) {
   const run = db().prepare(
     'INSERT INTO sync_runs(id,source,status,started_at,finished_at,processed,detail,error) VALUES(?,?,?,?,?,?,?,?)',
   )
@@ -283,7 +312,7 @@ function seedActivity(messageId: number) {
     [5, 'mail', 'success', 40, 'Full pass', null],
   ]
   for (const [hours, ...row] of runs) {
-    run.run(randomUUID(), row[0], row[1], ago(hours), ago(hours), row[2], row[3], row[4])
+    await run.run(randomUUID(), row[0], row[1], ago(hours), ago(hours), row[2], row[3], row[4])
   }
   const action = db().prepare(
     'INSERT INTO mail_actions(id,request_key,kind,state,payload,created_at,finished_at) VALUES(?,?,?,?,?,?,?)',
@@ -301,25 +330,25 @@ function seedActivity(messageId: number) {
   for (const [hours, kind, count, folder] of actions) {
     const at = Date.now() - hours * 3600_000
     const payload = JSON.stringify({ action: kind, messageIds: Array(count).fill(messageId), folder })
-    action.run(randomUUID(), randomUUID(), kind, 'done', payload, at, at)
+    await action.run(randomUUID(), randomUUID(), kind, 'done', payload, at, at)
   }
 }
 
 /** One applied tag and two AI suggestions on the opened message, as the reader header shows them. */
-function seedTags(messageId: number) {
-  const identity = mailIdentity(messageId)
-  const tag = (name: string, color: 'sky' | 'amber' | 'violet') => ({
+async function seedTags(messageId: number) {
+  const identity = await mailIdentity(messageId)
+  const tag = async (name: string, color: 'sky' | 'amber' | 'violet') => ({
     name,
     id:
-      listTags().find(item => item.name === name)?.id ??
-      saveTag({ name, color, description: '', bundle: true }).id,
+      (await listTags()).find(item => item.name === name)?.id ??
+      (await saveTag({ name, color, description: '', bundle: true })).id,
   })
   const reason = (name: string) => `Decision model matched the definition of ${name}.`
   // mirror=false: the disposable tenant has no real IMAP server to copy keywords to.
-  recordAnnotation(identity, tag('Work', 'sky'), 'manual', 'accepted', null, null, null, false)
-  recordAnnotation(
+  await recordAnnotation(identity, await tag('Work', 'sky'), 'manual', 'accepted', null, null, null, false)
+  await recordAnnotation(
     identity,
-    tag('Finance', 'amber'),
+    await tag('Finance', 'amber'),
     'ai',
     'suggested',
     'cloudflare/clef-flash',
@@ -327,9 +356,9 @@ function seedTags(messageId: number) {
     reason('Finance'),
     false,
   )
-  recordAnnotation(
+  await recordAnnotation(
     identity,
-    tag('Travel', 'violet'),
+    await tag('Travel', 'violet'),
     'ai',
     'suggested',
     'cloudflare/clef-flash',
@@ -340,7 +369,7 @@ function seedTags(messageId: number) {
 }
 
 /** A day of model requests for the AI provider page, plus a real connection when a key file is given. */
-function seedAIRequests() {
+async function seedAIRequests() {
   const insert = db().prepare(
     `INSERT INTO ai_requests(created_at,purpose,provider,model,items,input_tokens,output_tokens,cost,duration_ms,ok,error)
     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
@@ -378,14 +407,14 @@ function seedAIRequests() {
     ],
     [5, 'classify', 'ollama', 'postroom-d3:4k', 1, 0, 0, 0, 3400, 1, null],
   ]
-  for (const [hours, ...row] of rows) insert.run(Date.now() - hours * 3600_000, ...row)
+  for (const [hours, ...row] of rows) await insert.run(Date.now() - hours * 3600_000, ...row)
   const keyFile = process.env.POSTROOM_SHOTS_AI_KEY_FILE
   if (keyFile) {
-    const account = authDb()
+    const account = (await authDb()
       .prepare('SELECT id FROM accounts WHERE email LIKE ? ORDER BY created_at DESC')
-      .get('postroom-shots-%') as { id: string }
-    saveCredentials(account.id, {
-      ...credentials(account.id),
+      .get('postroom-shots-%')) as { id: string }
+    await saveCredentials(account.id, {
+      ...(await credentials(account.id)),
       ai: { baseUrl: 'https://router.requesty.ai/v1', apiKey: readFileSync(keyFile, 'utf8').trim() },
     })
   }
@@ -406,10 +435,10 @@ async function spotlight(page: Page, query?: string) {
 }
 
 const shots: Shot[] = [
-  { page: 'mail', run: (page, ctx) => open(page, `/mail/${ctx.mailId}`) },
-  { page: 'mail-list', run: page => open(page, '/mail/inbox') },
-  { page: 'calendar', run: page => open(page, '/calendar') },
-  { page: 'contacts', run: page => open(page, '/contacts') },
+  { page: 'mail', run: async (page, ctx) => await open(page, `/mail/${ctx.mailId}`) },
+  { page: 'mail-list', run: async page => await open(page, '/mail/inbox') },
+  { page: 'calendar', run: async page => await open(page, '/calendar') },
+  { page: 'contacts', run: async page => await open(page, '/contacts') },
   {
     page: 'contact',
     run: async page => {
@@ -428,8 +457,25 @@ const shots: Shot[] = [
       await page.waitForTimeout(1200)
     },
   },
-  { page: 'settings', run: page => open(page, '/settings?section=appearance') },
-  { page: 'ai-provider', run: page => open(page, '/settings?section=ai-provider') },
+  { page: 'settings', run: async page => await open(page, '/settings?section=appearance') },
+  {
+    page: 'system',
+    run: page => open(page, '/settings?section=general').then(() => page.waitForTimeout(1500)),
+  },
+  {
+    page: 'system-database',
+    run: async page => {
+      await open(page, '/settings?section=general')
+      const panel = page.locator('[aria-labelledby="system-postgres"]')
+      await panel.waitFor({ state: 'visible' })
+      await panel.locator('summary').click()
+      await panel.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+    },
+  },
+  { page: 'about', run: page => open(page, '/settings?section=about').then(() => page.waitForTimeout(1500)) },
+  { page: 'tags', run: async page => await open(page, '/settings?section=tags') },
+  { page: 'ai-provider', run: async page => await open(page, '/settings?section=ai-provider') },
   {
     page: 'ai-tagging',
     run: async page => {
@@ -455,13 +501,21 @@ const shots: Shot[] = [
       await page.locator('.rebuild-warning').scrollIntoViewIfNeeded()
     },
   },
-  { page: 'connect', run: page => open(page, '/connect') },
+  { page: 'connect', run: async page => await open(page, '/connect') },
   {
     page: 'activity',
     run: async page => {
       await open(page, '/activity')
       // Mail actions and AI spend load after the page renders.
       await page.waitForTimeout(2000)
+    },
+  },
+  {
+    page: 'activity-feed',
+    run: async page => {
+      await open(page, '/activity')
+      await page.waitForTimeout(2000)
+      await page.locator('.run-list').first().scrollIntoViewIfNeeded()
     },
   },
   {
@@ -474,7 +528,7 @@ const shots: Shot[] = [
       await spotlight(page)
     },
   },
-  { page: 'spotlight-results', run: page => spotlight(page, 'review') },
+  { page: 'spotlight-results', run: async page => await spotlight(page, 'review') },
   {
     page: 'mail-select',
     run: async page => {
@@ -497,6 +551,38 @@ const shots: Shot[] = [
       await page.waitForTimeout(500)
       await page.getByText('Move to', { exact: true }).hover()
       await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'folder-context',
+    run: async page => {
+      await open(page, '/mail/inbox')
+      // A right-click on empty list space must not open the (empty) mail menu.
+      await page.locator('.mail-list-pane .pane-header').click({ button: 'right' })
+      await page.waitForTimeout(300)
+      if (await page.locator('[role="menu"]').count()) throw new Error('Mail menu opened outside a message')
+      await page.keyboard.press('Escape')
+      await page.locator('[data-folder-path="Projects"]').click({ button: 'right' })
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'folder-new',
+    run: async page => {
+      await open(page, '/mail/inbox')
+      await page.locator('[data-folder-path="Projects"]').click({ button: 'right' })
+      await page.getByText('New subfolder…', { exact: true }).click()
+      await page.keyboard.type('Invoices')
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    page: 'folder-delete',
+    run: async page => {
+      await open(page, '/mail/inbox')
+      await page.locator('[data-folder-path="Projects"]').click({ button: 'right' })
+      await page.getByText('Delete…', { exact: true }).click()
+      await page.waitForTimeout(400)
     },
   },
   {
@@ -560,19 +646,19 @@ const shots: Shot[] = [
   },
 ]
 
-const account = registerAccount({
+const account = await registerAccount({
   host: '127.0.0.1',
   port: 1,
   user: `postroom-shots-${randomUUID()}@example.test`,
   password: '',
 })
 const token = randomUUID()
-authDb()
+await authDb()
   .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
   .run(digest(token), account.id, account.email, Date.now() + 15 * 60_000)
 
 try {
-  const ctx = withAccount(account.id, seed)
+  const ctx = await withAccount(account.id, seed)
   mkdirSync(outDir, { recursive: true })
   const browser = await chromium.launch({ executablePath: chromiumExecutable() })
   try {
@@ -585,7 +671,7 @@ try {
           const context = await browser.newContext({
             viewport: size,
             colorScheme: scheme,
-            hasTouch: viewport === 'phone',
+            hasTouch: ['phone', 'foldable', 'tablet'].includes(viewport),
           })
           await context.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
           const page = await context.newPage()
@@ -607,9 +693,9 @@ try {
     await browser.close()
   }
 } finally {
-  withAccount(account.id, () => db().close())
-  authDb().prepare('DELETE FROM sessions WHERE account_id=?').run(account.id)
-  authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  for (const suffix of ['', '-wal', '-shm']) rmSync(account.database_path + suffix, { force: true })
+  await authDb().prepare('DELETE FROM sessions WHERE account_id=?').run(account.id)
+  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+
   console.log('cleaned up', account.id)
+  await closePostgres()
 }

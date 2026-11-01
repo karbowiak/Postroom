@@ -5,7 +5,7 @@ import * as vue from 'vue'
 import MailComposer from '../app/components/MailComposer.vue'
 
 const Modal = vue.defineComponent({
-  props: ['open'],
+  props: ['open', 'content'],
   emits: ['update:open'],
   setup(props, { slots, emit }) {
     return () =>
@@ -78,6 +78,7 @@ function composer(fetcher: ReturnType<typeof vi.fn>, props: Record<string, unkno
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('$fetch', fetcher)
   wrapper = mount(MailComposer, {
+    attachTo: document.body,
     props: { open: true, draftId: '11111111-1111-4111-a111-111111111111', ...props },
     global: {
       stubs: {
@@ -116,6 +117,25 @@ function button(label: string) {
   return wrapper!.findAll('button').find(node => node.text() === label)!
 }
 describe('Composer editing', () => {
+  it('keeps focus inside while a slow draft loads, then focuses its writing surface', async () => {
+    let release!: (value: typeof draft) => void
+    const fetcher = vi.fn(
+      () =>
+        new Promise<typeof draft>(resolve => {
+          release = resolve
+        }),
+    )
+    composer(fetcher)
+    await vue.nextTick()
+    const event = new Event('openAutoFocus', { cancelable: true })
+    wrapper!.findComponent(Modal).props('content').onOpenAutoFocus(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(document.activeElement?.id).toBe('compose-heading')
+    release({ ...draft })
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('compose-body')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
   it('serializes edits made during a save and sends only after the newest revision is saved', async () => {
     let release: ((value: any) => void) | undefined
     const bodies: any[] = []

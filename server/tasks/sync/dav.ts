@@ -4,6 +4,6 @@ import { syncDav } from '../../lib/dav'
 export default defineTask({
   meta: { name: 'sync:dav', description: 'Index groupware when each account’s sync interval is due' },
   async run() {
-    return { result: await forTaskAccounts(() => syncDav({ scheduled: true })) }
+    return { result: await forTaskAccounts(async () => await syncDav({ scheduled: true })) }
   },
 })

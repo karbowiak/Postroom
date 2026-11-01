@@ -26,8 +26,8 @@ export default defineEventHandler(async event => {
     }),
     getQuery(event),
   )
-  return searchMail({
+  return await searchMail({
     ...input,
-    ...(input.collection ? { folder: undefined, folders: rolePaths(input.collection) } : {}),
+    ...(input.collection ? { folder: undefined, folders: await rolePaths(input.collection) } : {}),
   })
 })

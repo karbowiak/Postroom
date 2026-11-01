@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { authDb, currentAccount } from './accounts'
 import { config, publicUrl } from './config'
 import { hash } from './db'
-
 // These endpoints are supplied by browsers. Restrict destinations so an authenticated
 // subscription request cannot turn notification delivery into arbitrary server requests.
 export function validPushEndpoint(value: string) {
@@ -55,42 +54,45 @@ export type StoredPushSubscription = {
   last_delivered_at: number | null
   created_at: number
 }
-function accountId() {
-  const account = currentAccount()
+async function accountId() {
+  const account = await currentAccount()
   if (!account) throw createError({ statusCode: 401, message: 'Sign in to continue.' })
   return account.id
 }
-export function vapidDetails() {
+export async function vapidDetails() {
   const sql = authDb()
-  let row = sql.prepare("SELECT value FROM instance_settings WHERE key='web_push.vapid'").get() as {
+  let row = (await sql.prepare("SELECT value FROM instance_settings WHERE key='web_push.vapid'").get()) as {
     value: string
   } | null
   if (!row) {
     // INSERT OR IGNORE also makes concurrent first requests retain the same key pair.
-    sql
-      .prepare("INSERT OR IGNORE INTO instance_settings VALUES('web_push.vapid',?)")
+    await sql
+      .prepare("INSERT INTO instance_settings VALUES('web_push.vapid',?) ON CONFLICT DO NOTHING")
       .run(JSON.stringify(webpush.generateVAPIDKeys()))
-    row = sql.prepare("SELECT value FROM instance_settings WHERE key='web_push.vapid'").get() as {
+    row = (await sql.prepare("SELECT value FROM instance_settings WHERE key='web_push.vapid'").get()) as {
       value: string
     }
   }
-  const keys = JSON.parse(row.value) as { publicKey: string; privateKey: string }
+  const keys = JSON.parse(row.value) as {
+    publicKey: string
+    privateKey: string
+  }
   return {
     ...keys,
     subject:
       config.WEB_PUSH_SUBJECT ||
-      (publicUrl.startsWith('https:') ? publicUrl : `mailto:${currentAccount()!.email}`),
+      (publicUrl.startsWith('https:') ? publicUrl : `mailto:${(await currentAccount())!.email}`),
   }
 }
-export function subscriptions() {
-  return authDb()
+export async function subscriptions() {
+  return (await authDb()
     .prepare('SELECT * FROM push_subscriptions WHERE account_id=?')
-    .all(accountId()) as StoredPushSubscription[]
+    .all(await accountId())) as StoredPushSubscription[]
 }
-export function pushSettings(id?: string) {
-  const row = id ? subscriptions().find(row => row.id === id) : undefined
+export async function pushSettings(id?: string) {
+  const row = id ? (await subscriptions()).find(row => row.id === id) : undefined
   return {
-    publicKey: vapidDetails().publicKey,
+    publicKey: (await vapidDetails()).publicKey,
     enabled: !!row,
     preview: !!row?.preview,
     alwaysNotify: !!row?.always_notify,
@@ -98,7 +100,10 @@ export function pushSettings(id?: string) {
     error: row?.last_error || null,
   }
 }
-export function savePushSubscription(input: z.infer<typeof pushSubscriptionSchema>, sessionHash: string) {
+export async function savePushSubscription(
+  input: z.infer<typeof pushSubscriptionSchema>,
+  sessionHash: string,
+) {
   const value = pushSubscriptionSchema.parse(input)
   // Validate the P-256 point as well as its encoded length before retaining it.
   try {
@@ -107,19 +112,21 @@ export function savePushSubscription(input: z.infer<typeof pushSubscriptionSchem
     throw createError({ statusCode: 400, message: 'Invalid browser push subscription.' })
   }
   const id = hash(value.subscription.endpoint)
-  const existing = authDb().prepare('SELECT account_id FROM push_subscriptions WHERE id=?').get(id) as {
+  const existing = (await authDb()
+    .prepare('SELECT account_id FROM push_subscriptions WHERE id=?')
+    .get(id)) as {
     account_id: string
   } | null
-  if (existing && existing.account_id !== accountId()) {
+  if (existing && existing.account_id !== (await accountId())) {
     throw createError({
       statusCode: 409,
       message: 'Notifications in this browser belong to another account. Disable them there first.',
     })
   }
-  if (!existing && subscriptions().length >= 20) {
+  if (!existing && (await subscriptions()).length >= 20) {
     throw createError({ statusCode: 409, message: 'This account already has 20 notification devices.' })
   }
-  authDb()
+  await authDb()
     .prepare(
       `INSERT INTO push_subscriptions
     (id,account_id,session_hash,subscription,preview,always_notify,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)
@@ -128,7 +135,7 @@ export function savePushSubscription(input: z.infer<typeof pushSubscriptionSchem
     )
     .run(
       id,
-      accountId(),
+      await accountId(),
       sessionHash,
       JSON.stringify(value.subscription),
       +value.preview,
@@ -136,9 +143,11 @@ export function savePushSubscription(input: z.infer<typeof pushSubscriptionSchem
       Date.now(),
       Date.now(),
     )
-  return { id, ...pushSettings(id) }
+  return { id, ...(await pushSettings(id)) }
 }
-export function removePushSubscription(id: string) {
-  authDb().prepare('DELETE FROM push_subscriptions WHERE id=? AND account_id=?').run(id, accountId())
+export async function removePushSubscription(id: string) {
+  await authDb()
+    .prepare('DELETE FROM push_subscriptions WHERE id=? AND account_id=?')
+    .run(id, await accountId())
   return { ok: true }
 }

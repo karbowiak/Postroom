@@ -134,8 +134,8 @@ async function submit(action: 'save' | 'test' | 'disconnect') {
         </section>
       </template>
       <p class="settings-note muted">
-        Connections belong to your account. Credentials are encrypted in SQLite. Changing a provider removes
-        its local cache and fetches the new account; defaults for that service are cleared.
+        Connections belong to your account. Credentials are encrypted in PostgreSQL. Changing a provider
+        removes its local cache and fetches the new account; defaults for that service are cleared.
       </p>
       <UAlert v-if="error" color="error" :description="error" />
       <p v-if="notice" role="status" class="muted">{{ notice }}</p>

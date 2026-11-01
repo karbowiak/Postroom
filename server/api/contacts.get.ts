@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { listContacts } from '../lib/dav'
-export default defineEventHandler(event => {
+export default defineEventHandler(async event => {
   const p = validateInput(
     z.object({
       query: z.string().max(1000).default(''),
@@ -9,5 +9,5 @@ export default defineEventHandler(event => {
     }),
     getQuery(event),
   )
-  return listContacts(p.query, p.limit, p.offset)
+  return await listContacts(p.query, p.limit, p.offset)
 })

@@ -1,3 +1,2 @@
 import { appearanceSettings } from '../../lib/appearance'
-
-export default defineEventHandler(() => ({ settings: appearanceSettings() }))
+export default defineEventHandler(async () => ({ settings: await appearanceSettings() }))

@@ -8,5 +8,5 @@ export default defineMcpTool({
     'Refresh the local DAV cache from the configured groupware provider before searching recently changed data. Reads calendars/address books without modifying them. Returns sync metadata; inspect errors before claiming complete results.',
   ...toolHints('calendar.read'),
   inputSchema: {},
-  handler: () => scopedResult('calendar.read', () => syncDav()),
+  handler: async () => await scopedResult('calendar.read', async () => await syncDav()),
 })

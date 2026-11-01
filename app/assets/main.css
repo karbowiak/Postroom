@@ -819,6 +819,11 @@ h1 {
   margin: 34px 0 22px;
 }
 
+.settings-section-heading > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .settings-section-heading h2 {
   margin: 0;
 }
@@ -832,12 +837,13 @@ h1 {
 
 .settings-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
 }
 
 .settings-form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 22px;
 }
 
@@ -861,6 +867,15 @@ h1 {
 .model-field {
   display: flex;
   gap: 6px;
+}
+
+.model-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-field > button {
+  flex-shrink: 0;
 }
 
 .classification-progress {
@@ -984,6 +999,31 @@ h1 {
   --tag-fg: #4b5563;
 }
 
+.tag-red {
+  --tag-fg: oklch(from var(--c-red, #b42318) min(l, 0.52) c h);
+}
+
+.tag-orange {
+  --tag-fg: oklch(from var(--c-orange, #b54708) min(l, 0.52) c h);
+}
+
+/* Schemes ship eight colours, so the in-between tag colours are hue shifts of their neighbours. */
+.tag-lime {
+  --tag-fg: oklch(from var(--c-green, #056344) min(l, 0.52) c calc(h - 35));
+}
+
+.tag-teal {
+  --tag-fg: oklch(from var(--c-cyan, #075577) min(l, 0.52) c calc(h - 25));
+}
+
+.tag-indigo {
+  --tag-fg: oklch(from var(--c-blue, #244ea6) min(l, 0.52) c calc(h + 22));
+}
+
+.tag-fuchsia {
+  --tag-fg: oklch(from var(--c-purple, #6330a6) min(l, 0.52) c calc(h + 32));
+}
+
 .dark .tag-emerald {
   --tag-fg: oklch(from var(--c-green, #78e8b6) max(l, 0.76) c h);
 }
@@ -1010,6 +1050,30 @@ h1 {
 
 .dark .tag-neutral {
   --tag-fg: #c0c5cb;
+}
+
+.dark .tag-red {
+  --tag-fg: oklch(from var(--c-red, #fca5a5) max(l, 0.76) c h);
+}
+
+.dark .tag-orange {
+  --tag-fg: oklch(from var(--c-orange, #fdba74) max(l, 0.76) c h);
+}
+
+.dark .tag-lime {
+  --tag-fg: oklch(from var(--c-green, #78e8b6) max(l, 0.76) c calc(h - 35));
+}
+
+.dark .tag-teal {
+  --tag-fg: oklch(from var(--c-cyan, #8ad2f5) max(l, 0.76) c calc(h - 25));
+}
+
+.dark .tag-indigo {
+  --tag-fg: oklch(from var(--c-blue, #a3c4ff) max(l, 0.76) c calc(h + 22));
+}
+
+.dark .tag-fuchsia {
+  --tag-fg: oklch(from var(--c-purple, #ceb1ff) max(l, 0.76) c calc(h + 32));
 }
 
 .tag-dot {
@@ -1407,6 +1471,15 @@ h1 {
   border-bottom: 1px solid var(--line);
 }
 
+.trusted-sender-list li > span {
+  min-width: 0;
+}
+
+.trusted-sender-list li > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* ── Appearance preferences (attributes set on <html> from account settings) ── */
 
 :root[data-corners='soft'] {
@@ -1552,7 +1625,14 @@ h1 {
 
 .settings-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+}
+
+.settings-stack > *,
+.settings-form > *,
+.settings-form-grid > * {
+  min-width: 0;
 }
 
 .setting-group {

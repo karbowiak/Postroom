@@ -3,8 +3,8 @@ import { readScopes } from '../../lib/mcp-scopes'
 import { authDb, currentAccount, digest } from '../../lib/accounts'
 import { randomToken, rateLimit } from '../../lib/auth'
 export default defineEventHandler(async event => {
-  rateLimit(event, 'personal-token', 10)
-  const account = currentAccount()!
+  await rateLimit(event, 'personal-token', 10)
+  const account = (await currentAccount())!
   const input = validateInput(
     z
       .object({
@@ -24,10 +24,10 @@ export default defineEventHandler(async event => {
     ...(input.contactsWrite ? ['contacts.write'] : []),
   ]
   const token = randomToken()
-  authDb()
-    .transaction(() => {
-      authDb().prepare('DELETE FROM api_tokens WHERE account_id=?').run(account.id)
-      authDb()
+  await authDb()
+    .transaction(async () => {
+      await authDb().prepare('DELETE FROM api_tokens WHERE account_id=?').run(account.id)
+      await authDb()
         .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at,scopes) VALUES(?,?,?,?)')
         .run(digest(token), account.id, Date.now(), scopes.join(' '))
     })

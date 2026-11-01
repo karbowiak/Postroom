@@ -7,20 +7,29 @@ import {
   randomUUID,
 } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { createError } from 'h3'
-import Database from './sqlite'
-import { config, databasePath } from './config'
+import { config, dataDirectory } from './config'
 import { accountContext, withAccount } from './account-context'
-import { migrateDatabase } from '../database/migrator'
-import { accountMigrations } from '../database/migrations'
+import { registryDatabase, setDefaultAccount } from './postgres'
+import { seedAccount } from './seed-account'
+import { rememberSecrets } from './secret-redaction'
 import type { MailServer, GroupwareConnection, SmtpConnection } from '../../shared/connections'
 import { mailServerKey, serverHost } from './server-identity'
-
-export type MailCredentials = MailServer & { user: string; password: string }
-export type CloudCredentials = { url: string; user: string; password: string }
+export type MailCredentials = MailServer & {
+  user: string
+  password: string
+}
+export type CloudCredentials = {
+  url: string
+  user: string
+  password: string
+}
 /** An OpenAI-compatible endpoint (Requesty, OpenRouter, OpenAI) used instead of local Ollama. */
-export type AICredentials = { baseUrl: string; apiKey: string }
+export type AICredentials = {
+  baseUrl: string
+  apiKey: string
+}
 export type Credentials = {
   mail: MailCredentials
   nextcloud: CloudCredentials | null
@@ -31,12 +40,9 @@ export type Credentials = {
 export interface Account {
   id: string
   email: string
-  database_path: string
   created_at: number
 }
-const directory = dirname(databasePath)
-export const registryPath = join(directory, 'accounts.sqlite')
-let registry: Database | undefined
+const directory = dataDirectory
 let key: Buffer | undefined
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 function credentialKey() {
@@ -64,7 +70,7 @@ function credentialKey() {
 export function browserSessionToken(sessionHash: string, rotatedAt: number) {
   // Domain separation keeps browser tokens distinct from encrypted credentials.
   // Reconstructing the current token lets concurrent tabs recover a lost renewal
-  // response without ever storing a usable browser credential in SQLite.
+  // response without ever storing a usable browser credential in the database.
   return createHmac('sha256', credentialKey())
     .update(`postroom:browser-token:v1:${sessionHash}:${rotatedAt}`)
     .digest('base64url')
@@ -87,217 +93,123 @@ export function decryptCredentials(accountId: string, value: string): Credential
   const decipher = createDecipheriv('aes-256-gcm', credentialKey(), Buffer.from(payload.iv, 'base64'))
   decipher.setAAD(Buffer.from(`postroom:credentials:v1:${accountId}`))
   decipher.setAuthTag(Buffer.from(payload.tag, 'base64'))
-  return JSON.parse(
+  const result = JSON.parse(
     Buffer.concat([decipher.update(Buffer.from(payload.data, 'base64')), decipher.final()]).toString('utf8'),
-  )
+  ) as Credentials
+  rememberSecrets(result)
+  return result
 }
 export function authDb() {
-  if (registry) return registry
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const sql = new Database(registryPath, { create: true })
-  chmodSync(registryPath, 0o600)
-  sql.pragma('journal_mode=WAL')
-  sql.pragma('foreign_keys=ON')
-  sql.pragma('busy_timeout=5000')
-  try {
-    migrateDatabase(sql, 'accounts', accountMigrations)
-    registry = sql
-    sql
-      .transaction(() => {
-        const rows = sql.prepare("SELECT id,credentials FROM accounts WHERE server_key=''").all() as {
-          id: string
-          credentials: string
-        }[]
-        for (const row of rows) {
-          sql
-            .prepare('UPDATE accounts SET server_key=? WHERE id=?')
-            .run(mailServerKey(decryptCredentials(row.id, row.credentials).mail), row.id)
-        }
-      })
-      .immediate()
-    sql
-      .transaction(() => {
-        sql
-          .prepare('INSERT OR IGNORE INTO instance_settings VALUES(?,?)')
-          .run('mail', JSON.stringify({ host: config.IMAP_HOST, port: config.IMAP_PORT }))
-        sql
-          .prepare('INSERT OR IGNORE INTO instance_settings VALUES(?,?)')
-          .run('nextcloud', config.NEXTCLOUD_URL)
-        sql
-          .prepare('INSERT OR IGNORE INTO instance_settings VALUES(?,?)')
-          .run(
-            'ollama_origins',
-            JSON.stringify(
-              (
-                process.env.POSTROOM_OLLAMA_ORIGINS ||
-                'http://127.0.0.1:11434,http://localhost:11434,http://[::1]:11434'
-              ).split(','),
-            ),
-          )
-        if (!sql.prepare("SELECT 1 FROM instance_settings WHERE key='legacy_migrated'").get()) {
-          const email = config.IMAP_USER || (process.env.NODE_ENV === 'test' ? 'test@example.test' : '')
-          if (email) {
-            const account = registerAccount(
-              {
-                host: config.IMAP_HOST || 'mail.example.test',
-                port: config.IMAP_PORT,
-                user: email,
-                password: config.IMAP_PASSWORD,
-              },
-              databasePath,
-            )
-            if (config.NEXTCLOUD_URL && config.NEXTCLOUD_PASSWORD) {
-              saveCredentials(account.id, {
-                ...credentials(account.id),
-                nextcloud: {
-                  url: config.NEXTCLOUD_URL,
-                  user: config.NEXTCLOUD_USER || email,
-                  password: config.NEXTCLOUD_PASSWORD,
-                },
-              })
-            }
-            if (config.MCP_API_TOKEN) {
-              sql
-                .prepare('INSERT OR IGNORE INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
-                .run(digest(config.MCP_API_TOKEN), account.id, Date.now())
-            }
-            if (existsSync(databasePath)) {
-              const old = new Database(databasePath)
-              try {
-                for (const table of ['sessions', 'oauth_clients', 'oauth_codes', 'oauth_tokens']) {
-                  if (!old.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) {
-                    continue
-                  }
-                  for (const row of old.prepare(`SELECT * FROM ${table}`).all() as any[]) {
-                    if (table === 'sessions') {
-                      sql
-                        .prepare('INSERT OR IGNORE INTO sessions VALUES(?,?,?,?)')
-                        .run(row.token_hash, account.id, row.email, row.expires_at)
-                    }
-                    if (table === 'oauth_clients') {
-                      sql
-                        .prepare('INSERT OR IGNORE INTO oauth_clients VALUES(?,?,?,?)')
-                        .run(row.id, row.name, row.redirects, row.created_at)
-                    }
-                    if (table === 'oauth_codes') {
-                      sql
-                        .prepare(
-                          'INSERT OR IGNORE INTO oauth_codes(code_hash,client_id,redirect_uri,challenge,resource,expires_at,account_id) VALUES(?,?,?,?,?,?,?)',
-                        )
-                        .run(
-                          row.code_hash,
-                          row.client_id,
-                          row.redirect_uri,
-                          row.challenge,
-                          row.resource,
-                          row.expires_at,
-                          account.id,
-                        )
-                    }
-                    if (table === 'oauth_tokens') {
-                      sql
-                        .prepare(
-                          'INSERT OR IGNORE INTO oauth_tokens(token_hash,kind,client_id,resource,grant_id,expires_at,account_id) VALUES(?,?,?,?,?,?,?)',
-                        )
-                        .run(
-                          row.token_hash,
-                          row.kind,
-                          row.client_id,
-                          row.resource,
-                          row.grant_id,
-                          row.expires_at,
-                          account.id,
-                        )
-                    }
-                  }
-                }
-              } finally {
-                old.close()
-              }
-            }
-          }
-          sql.prepare("INSERT INTO instance_settings VALUES('legacy_migrated','true')").run()
-        }
-      })
-      .immediate()
-    return sql
-  } catch (error) {
-    registry = undefined
-    sql.close()
-    throw error
-  }
+  return registryDatabase
 }
-export function instanceConnections() {
-  const get = (key: string) =>
-    (authDb().prepare('SELECT value FROM instance_settings WHERE key=?').get(key) as { value: string }).value
+export async function initializeAccounts() {
+  for (const [name, value] of [
+    ['mail', JSON.stringify({ host: config.IMAP_HOST, port: config.IMAP_PORT })],
+    ['nextcloud', config.NEXTCLOUD_URL],
+    [
+      'ollama_origins',
+      JSON.stringify(
+        (
+          process.env.POSTROOM_OLLAMA_ORIGINS ||
+          'http://127.0.0.1:11434,http://localhost:11434,http://[::1]:11434'
+        ).split(','),
+      ),
+    ],
+  ]) {
+    await authDb()
+      .prepare('INSERT INTO instance_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING')
+      .run(name, value)
+  }
+  setDefaultAccount((await listAccounts())[0]?.id)
+}
+export async function instanceConnections() {
+  const rows = (await authDb()
+    .prepare('SELECT key,value FROM instance_settings WHERE key IN (?,?,?)')
+    .all('mail', 'nextcloud', 'ollama_origins')) as {
+    key: string
+    value: string
+  }[]
+  const values = Object.fromEntries(rows.map(row => [row.key, row.value]))
   return {
-    mail: JSON.parse(get('mail')) as { host: string; port: number },
-    nextcloudUrl: get('nextcloud'),
+    mail: JSON.parse(values.mail || '{}') as {
+      host: string
+      port: number
+    },
+    nextcloudUrl: values.nextcloud || '',
     ollamaOrigins: process.env.POSTROOM_OLLAMA_ORIGINS
       ? process.env.POSTROOM_OLLAMA_ORIGINS.split(',').map(origin => new URL(origin.trim()).origin)
-      : (JSON.parse(get('ollama_origins')) as string[]),
+      : (JSON.parse(values.ollama_origins || '[]') as string[]),
   }
 }
-export function listAccounts() {
-  return authDb()
-    .prepare('SELECT id,email,database_path,created_at FROM accounts ORDER BY created_at')
-    .all() as Account[]
+export async function listAccounts(): Promise<Account[]> {
+  return await authDb().prepare('SELECT id,email,created_at FROM accounts ORDER BY created_at').all<Account>()
 }
-export function getAccount(id: string) {
-  return authDb().prepare('SELECT id,email,database_path,created_at FROM accounts WHERE id=?').get(id) as
-    Account | undefined
+export async function getAccount(id: string): Promise<Account | undefined> {
+  return (
+    (await authDb().prepare('SELECT id,email,created_at FROM accounts WHERE id=?').get<Account>(id)) ??
+    undefined
+  )
 }
-export function defaultAccount() {
-  return listAccounts()[0]
+export async function defaultAccount() {
+  return (await listAccounts())[0]
 }
-export function currentAccount(): Account | undefined {
-  const ctx = accountContext()
-  if (ctx.accountId) {
-    const account = getAccount(ctx.accountId)
+export async function currentAccount(): Promise<Account | undefined> {
+  const context = accountContext()
+  if (context.accountId) {
+    const account = await getAccount(context.accountId)
     if (!account) throw createError({ statusCode: 401, message: 'Account is no longer available' })
     return account
   }
-  if (ctx.inRequest) throw createError({ statusCode: 401, message: 'An authenticated account is required' })
-  return defaultAccount()
+  if (context.inRequest) {
+    throw createError({ statusCode: 401, message: 'An authenticated account is required' })
+  }
+  return await defaultAccount()
 }
-export function credentials(id = currentAccount()?.id): Credentials {
+export async function credentials(id?: string): Promise<Credentials> {
+  id ??= (await currentAccount())?.id
   if (!id) throw new Error('No mail account is configured')
-  const row = authDb().prepare('SELECT credentials FROM accounts WHERE id=?').get(id) as
-    { credentials: string } | undefined
+  const row = (await authDb().prepare('SELECT credentials FROM accounts WHERE id=?').get(id)) as
+    | {
+        credentials: string
+      }
+    | undefined
   if (!row) throw new Error('Account not found')
   return decryptCredentials(id, row.credentials)
 }
-export function saveCredentials(id: string, value: Credentials) {
-  authDb().prepare('UPDATE accounts SET credentials=? WHERE id=?').run(encryptCredentials(id, value), id)
+export async function saveCredentials(id: string, value: Credentials) {
+  rememberSecrets(value)
+  await authDb()
+    .prepare('UPDATE accounts SET credentials=? WHERE id=?')
+    .run(encryptCredentials(id, value), id)
 }
-export function registerAccount(mail: MailCredentials, indexPath?: string) {
+export async function registerAccount(mail: MailCredentials): Promise<Account> {
   mail = { ...mail, host: serverHost(mail.host), security: mail.security || 'tls' }
   const serverKey = mailServerKey(mail)
-  const existing = authDb()
-    .prepare(
-      'SELECT id,email,database_path,created_at FROM accounts WHERE server_key=? AND email=? COLLATE BINARY',
-    )
-    .get(serverKey, mail.user) as Account | undefined
+  const existing = (await authDb()
+    .prepare('SELECT id,email,created_at FROM accounts WHERE server_key=? AND email=?')
+    .get<Account>(serverKey, mail.user)) as Account | undefined
   if (existing) {
-    saveCredentials(existing.id, { ...credentials(existing.id), mail })
+    await saveCredentials(existing.id, { ...(await credentials(existing.id)), mail })
     return existing
   }
   const id = randomUUID()
   const createdAt = Date.now()
-  const path = indexPath || join(directory, 'accounts', `${id}.sqlite`)
-  const email = mail.user
-  authDb()
-    .prepare(
-      'INSERT INTO accounts(id,email,database_path,credentials,created_at,server_key) VALUES(?,?,?,?,?,?)',
-    )
-    .run(id, email, path, encryptCredentials(id, { mail, nextcloud: null }), createdAt, serverKey)
-  return { id, email, database_path: path, created_at: createdAt }
+  await authDb()
+    .transaction(async () => {
+      await authDb()
+        .prepare('INSERT INTO accounts(id,email,credentials,created_at,server_key) VALUES(?,?,?,?,?)')
+        .run(id, mail.user, encryptCredentials(id, { mail, nextcloud: null }), createdAt, serverKey)
+      await withAccount(id, async () => await seedAccount())
+    })
+    .immediate()
+  setDefaultAccount((await listAccounts())[0]?.id)
+  return { id, email: mail.user, created_at: createdAt }
 }
 export async function forTaskAccounts<T>(fn: () => Promise<T>) {
-  const ctx = accountContext()
-  if (ctx.accountId) return withAccount(ctx.accountId, fn)
+  const context = accountContext()
+  if (context.accountId) return await withAccount(context.accountId, fn)
   const results = []
-  for (const account of listAccounts()) {
+  for (const account of await listAccounts()) {
     try {
       results.push({ accountId: account.id, result: await withAccount(account.id, fn) })
     } catch {

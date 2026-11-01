@@ -3,7 +3,13 @@ import ICAL from 'ical.js'
 import { db, withLease } from '../server/lib/db'
 import { clearDavCache } from '../server/lib/dav'
 import { patchMcpEvent, createMcpEvent, updateMcpEvent, deleteMcpEvent } from '../server/lib/mcp-calendar'
-import { readDavObject, putDavObject, searchDavObjects, validateDavData } from '../server/lib/mcp-dav'
+import {
+  davCollections,
+  readDavObject,
+  putDavObject,
+  searchDavObjects,
+  validateDavData,
+} from '../server/lib/mcp-dav'
 import {
   searchContacts,
   duplicateContacts,
@@ -13,7 +19,6 @@ import {
 } from '../server/lib/mcp-contacts'
 import { mergedVcard, previewContactMerge, mergeContacts } from '../server/lib/contact-merge'
 import { deleteUnusedLabel, discardVersionedDraft } from '../server/lib/mcp-mail'
-
 const client = vi.hoisted(() => ({
   createObject: vi.fn(),
   updateObject: vi.fn(),
@@ -30,30 +35,35 @@ let book: number
 const card = (uid: string, extra = '', name = 'Ada') =>
   `BEGIN:VCARD\r\nVERSION:3.0\r\nUID:${uid}\r\nFN:${name}\r\nN:;${name};;;\r\n${extra}\r\nEND:VCARD\r\n`
 const series = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series\r\nDTSTART:20261101T100000Z\r\nDTEND:20261101T110000Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Planning\r\nX-KEEP:preserve\r\nEND:VEVENT\r\nEND:VCALENDAR`
-function seed(collection: number, data: string, suffix = crypto.randomUUID()) {
+async function seed(collection: number, data: string, suffix = crypto.randomUUID()) {
   const url = `https://cloud.test/remote.php/dav/${collection}/${suffix}`
   return Number(
-    db()
-      .prepare(
-        'INSERT INTO dav_objects(collection_id,url,etag,data,search_text,synced_at) VALUES(?,?,?,?,?,?)',
-      )
-      .run(collection, url, '"one"', data, data.toLowerCase(), 'now').lastInsertRowid,
+    (
+      await db()
+        .prepare(
+          'INSERT INTO dav_objects(collection_id,url,etag,data,search_text,synced_at) VALUES(?,?,?,?,?,?)',
+        )
+        .run(collection, url, '"one"', data, data.toLowerCase(), 'now')
+    ).lastInsertRowid,
   )
 }
-beforeEach(() => {
-  db().exec('DELETE FROM dav_collections; DELETE FROM live_events;')
+beforeEach(async () => {
+  await db().exec('DELETE FROM dav_collections; DELETE FROM live_events;')
   clearDavCache()
   for (const fn of Object.values(client)) fn.mockReset()
   calendar = Number(
-    db()
-      .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-      .run('calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work').lastInsertRowid,
+    (
+      await db()
+        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+        .run('calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work')
+    ).lastInsertRowid,
   )
   book = Number(
-    db()
-      .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-      .run('contacts', 'https://cloud.test/remote.php/dav/addressbooks/users/alice/friends/', 'Friends')
-      .lastInsertRowid,
+    (
+      await db()
+        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+        .run('contacts', 'https://cloud.test/remote.php/dav/addressbooks/users/alice/friends/', 'Friends')
+    ).lastInsertRowid,
   )
   client.createObject.mockResolvedValue(new Response(null, { status: 201, headers: { ETag: '"two"' } }))
   client.updateObject.mockResolvedValue(new Response(null, { status: 204, headers: { ETag: '"two"' } }))
@@ -63,7 +73,6 @@ beforeEach(() => {
   )
 })
 afterEach(() => vi.restoreAllMocks())
-
 describe('Full calendar MCP edits', () => {
   it('creates recurrence, attendees, reminders, privacy and categories', async () => {
     const saved = await createMcpEvent({
@@ -103,15 +112,15 @@ describe('Full calendar MCP edits', () => {
     expect(updated).toContain('X-KEEP:preserve')
   })
   it('uses conditional writes and rejects stale local/server ETags', async () => {
-    const id = seed(calendar, series)
+    const id = await seed(calendar, series)
     await expect(updateMcpEvent(id, '"old"', { summary: 'Wrong' })).rejects.toThrow(/changed/)
     expect(client.updateObject).not.toHaveBeenCalled()
     client.updateObject.mockResolvedValueOnce(new Response(null, { status: 412 }))
     await expect(updateMcpEvent(id, '"one"', { summary: 'Conflict' })).rejects.toThrow(/changed/)
-    expect(readDavObject('calendar', id).data).toBe(series)
+    expect((await readDavObject('calendar', id)).data).toBe(series)
   })
   it('cannot delete an entire non-recurring event through an occurrence argument', async () => {
-    const id = seed(calendar, series.replace('RRULE:FREQ=DAILY;COUNT=5\r\n', ''))
+    const id = await seed(calendar, series.replace('RRULE:FREQ=DAILY;COUNT=5\r\n', ''))
     await expect(deleteMcpEvent(id, '"one"', '2026-11-01T10:00:00Z')).rejects.toThrow(/non-recurring/)
     expect(client.deleteObject).not.toHaveBeenCalled()
   })
@@ -134,35 +143,39 @@ describe('Full calendar MCP edits', () => {
     const saved = await putDavObject('calendar', { collectionId: calendar, data })
     expect(saved.data).toContain('BEGIN:VTODO')
     expect(saved.data).toContain('PERCENT-COMPLETE:40')
-    expect(searchDavObjects('calendar', 'Planning', calendar, 1, 0).total).toBe(1)
+    expect((await searchDavObjects('calendar', 'Planning', calendar, 1, 0)).total).toBe(1)
+    expect((await searchDavObjects('calendar', 'Planning', undefined, 1, 0)).total).toBe(1)
+    expect((await davCollections('calendar')).collections).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: calendar, objectCount: 1 })]),
+    )
     expect(() => validateDavData('calendar', data.replace('UID:series', 'UID:changed'), data)).toThrow(
       /Preserve/,
     )
     expect(() => validateDavData('calendar', 'BEGIN:VCALENDAR\r\nEND:VCALENDAR')).toThrow()
   })
 })
-
 describe('Contact search, groups and merges', () => {
-  it('searches custom fields/groups and scopes results to an address book', () => {
-    const one = seed(
+  it('searches custom fields/groups and scopes results to an address book', async () => {
+    const one = await seed(
       book,
       card('one', 'EMAIL:ada@example.test\r\nCATEGORIES:Research,Friends\r\nX-SECRET-HOBBY:Clockwork'),
     )
-    seed(book, card('two', 'EMAIL:ada@example.test\r\nTEL:+45 12345678'))
-    expect(searchContacts('Clockwork', book, 'Research', 10, 0).contacts[0]!.id).toBe(one)
-    expect(searchContacts('', calendar, undefined, 10, 0).total).toBe(0)
-    expect(contactGroups(book).groups).toContainEqual({ name: 'Research', count: 1 })
-    expect(duplicateContacts(book, 10, 0).groups[0]!.contacts).toHaveLength(2)
-    expect(searchContacts('', book, undefined, 1, 0).nextOffset).toBe(1)
+    await seed(book, card('two', 'EMAIL:ada@example.test\r\nTEL:+45 12345678'))
+    expect((await searchContacts('Clockwork', book, 'Research', 10, 0)).contacts[0]!.id).toBe(one)
+    expect((await searchContacts('Clockwork', undefined, 'Research', 10, 0)).contacts[0]!.id).toBe(one)
+    expect((await searchContacts('', calendar, undefined, 10, 0)).total).toBe(0)
+    expect((await contactGroups(book)).groups).toContainEqual({ name: 'Research', count: 1 })
+    expect((await duplicateContacts(book, 10, 0)).groups[0]!.contacts).toHaveLength(2)
+    expect((await searchContacts('', book, undefined, 1, 0)).nextOffset).toBe(1)
   })
   it('preserves unknown contact properties when editing or changing groups', async () => {
-    const id = seed(book, card('one', 'EMAIL:ada@example.test\r\nX-KEEP:untouched'))
+    const id = await seed(book, card('one', 'EMAIL:ada@example.test\r\nX-KEEP:untouched'))
     await updateVersionedContact(id, '"one"', { displayName: 'Ada Lovelace' })
-    expect(readDavObject('contacts', id).data).toContain('X-KEEP:untouched')
+    expect((await readDavObject('contacts', id)).data).toContain('X-KEEP:untouched')
     const changed = await changeContactGroup([{ id, etag: '"two"' }], 'People, Inc.', 'add')
     expect(changed.updatedIds).toEqual([id])
-    expect(contactGroups(book).groups).toContainEqual({ name: 'People, Inc.', count: 1 })
-    expect(readDavObject('contacts', id).data).toContain('X-KEEP:untouched')
+    expect((await contactGroups(book)).groups).toContainEqual({ name: 'People, Inc.', count: 1 })
+    expect((await readDavObject('contacts', id)).data).toContain('X-KEEP:untouched')
   })
   it('does not drop photos, keys, custom labels or grouped fields when merging', () => {
     const primary = card(
@@ -184,32 +197,32 @@ describe('Contact search, groups and merges', () => {
     expect(mergedVcard(card('a', 'KEY:ABC'), [card('b', 'KEY:abc')]).data).toContain('KEY:abc')
   })
   it('previews without writes, binds every version and refuses stale previews', async () => {
-    const targetId = seed(book, card('one', 'EMAIL:ada@example.test'))
-    const sourceId = seed(book, card('two', 'TEL:12345678'))
+    const targetId = await seed(book, card('one', 'EMAIL:ada@example.test'))
+    const sourceId = await seed(book, card('two', 'TEL:12345678'))
     const input = { targetId, sourceIds: [sourceId] }
-    const preview = previewContactMerge(input)
+    const preview = await previewContactMerge(input)
     expect(client.updateObject).not.toHaveBeenCalled()
-    db().prepare('UPDATE dav_objects SET etag=? WHERE id=?').run('"newer"', sourceId)
+    await db().prepare('UPDATE dav_objects SET etag=? WHERE id=?').run('"newer"', sourceId)
     await expect(
       mergeContacts({ ...input, planHash: preview.planHash, deleteSources: true }),
     ).rejects.toThrow(/stale/)
     expect(client.deleteObject).not.toHaveBeenCalled()
   })
   it('checks remote source versions before writing the primary', async () => {
-    const targetId = seed(book, card('one', 'EMAIL:ada@example.test'))
-    const sourceId = seed(book, card('two', 'TEL:12345678'))
+    const targetId = await seed(book, card('one', 'EMAIL:ada@example.test'))
+    const sourceId = await seed(book, card('two', 'TEL:12345678'))
     const input = { targetId, sourceIds: [sourceId] }
     client.fetchVCards.mockResolvedValueOnce([{ etag: '"changed"' }])
     await expect(
-      mergeContacts({ ...input, planHash: previewContactMerge(input).planHash, deleteSources: true }),
+      mergeContacts({ ...input, planHash: (await previewContactMerge(input)).planHash, deleteSources: true }),
     ).rejects.toThrow(/changed/)
     expect(client.updateObject).not.toHaveBeenCalled()
   })
   it('keeps sources when the primary save fails and reports partial source deletion', async () => {
-    const targetId = seed(book, card('one', 'EMAIL:ada@example.test'))
-    const sourceId = seed(book, card('two', 'TEL:12345678'))
+    const targetId = await seed(book, card('one', 'EMAIL:ada@example.test'))
+    const sourceId = await seed(book, card('two', 'TEL:12345678'))
     const input = { targetId, sourceIds: [sourceId] }
-    const preview = previewContactMerge(input)
+    const preview = await previewContactMerge(input)
     client.updateObject.mockResolvedValueOnce(new Response(null, { status: 412 }))
     await expect(
       mergeContacts({ ...input, planHash: preview.planHash, deleteSources: true }),
@@ -220,13 +233,13 @@ describe('Contact search, groups and merges', () => {
     expect(result.deletedIds).toEqual([])
     expect(result.retainedSourceIds).toEqual([sourceId])
     expect(result.failures).toHaveLength(1)
-    expect(readDavObject('contacts', targetId).data).toContain('TEL:12345678')
+    expect((await readDavObject('contacts', targetId)).data).toContain('TEL:12345678')
   })
   it('blocks source deletion when conflicting scalar fields would be lost', async () => {
-    const targetId = seed(book, card('one', 'BDAY:19800101'))
-    const sourceId = seed(book, card('two', 'BDAY:19900101'))
+    const targetId = await seed(book, card('one', 'BDAY:19800101'))
+    const sourceId = await seed(book, card('two', 'BDAY:19900101'))
     const input = { targetId, sourceIds: [sourceId] }
-    const plan = previewContactMerge(input)
+    const plan = await previewContactMerge(input)
     expect(plan.conflicts).toHaveLength(1)
     await expect(mergeContacts({ ...input, planHash: plan.planHash, deleteSources: true })).rejects.toThrow(
       /lose conflicting/,
@@ -234,9 +247,11 @@ describe('Contact search, groups and merges', () => {
     const result = await mergeContacts({ ...input, planHash: plan.planHash, deleteSources: false })
     expect(result.retainedSourceIds).toEqual([sourceId])
   })
-  it('rejects duplicated contacts and malformed/identity-changing raw vCards', () => {
-    const id = seed(book, card('one'))
-    expect(() => previewContactMerge({ targetId: id, sourceIds: [id] })).toThrow(/distinct/)
+  it('rejects duplicated contacts and malformed/identity-changing raw vCards', async () => {
+    const id = await seed(book, card('one'))
+    await expect(async () => await previewContactMerge({ targetId: id, sourceIds: [id] })).rejects.toThrow(
+      /distinct/,
+    )
     expect(() => validateDavData('contacts', card('one') + card('two'))).toThrow(/exactly one/)
     expect(() => validateDavData('contacts', card('two'), card('one'))).toThrow(/Preserve/)
     expect(() => mergedVcard(card('one'), [card('two').replace('VERSION:3.0', 'VERSION:4.0')])).toThrow(
@@ -244,11 +259,10 @@ describe('Contact search, groups and merges', () => {
     )
   })
 })
-
 describe('Label definition removal', () => {
   it('requires the approved draft revision and serializes deletion with server synchronization', async () => {
     const id = crypto.randomUUID()
-    db()
+    await db()
       .prepare(
         'INSERT INTO mail_drafts(id,revision,message_id,data,created_at,updated_at) VALUES(?,?,?,?,0,0)',
       )
@@ -258,19 +272,21 @@ describe('Label definition removal', () => {
       await expect(discardVersionedDraft(id, 1)).rejects.toThrow(/synchronizing/)
     })
     expect(await discardVersionedDraft(id, 1)).toMatchObject({ discarded: true })
-    expect(db().prepare('SELECT 1 FROM mail_drafts WHERE id=?').get(id)).toBeNull()
+    expect(await db().prepare('SELECT 1 FROM mail_drafts WHERE id=?').get(id)).toBeNull()
   })
-  it('retains server mirroring work and allows removal of an unused definition', () => {
+  it('retains server mirroring work and allows removal of an unused definition', async () => {
     const id = Number(
-      db()
-        .prepare('INSERT INTO mail_tags(name,color) VALUES(?,?)')
-        .run(`Unused-${crypto.randomUUID()}`, 'violet').lastInsertRowid,
+      (
+        await db()
+          .prepare('INSERT INTO mail_tags(name,color) VALUES(?,?)')
+          .run(`Unused-${crypto.randomUUID()}`, 'violet')
+      ).lastInsertRowid,
     )
-    db()
+    await db()
       .prepare('INSERT INTO mail_keyword_jobs(identity,tag_id,available_at,updated_at) VALUES(?,?,0,0)')
       .run('fixture', id)
-    expect(() => deleteUnusedLabel(id)).toThrow(/mirroring/)
-    db().prepare('DELETE FROM mail_keyword_jobs WHERE tag_id=?').run(id)
-    expect(deleteUnusedLabel(id)).toEqual({ deleted: true, id })
+    await expect(async () => await deleteUnusedLabel(id)).rejects.toThrow(/mirroring/)
+    await db().prepare('DELETE FROM mail_keyword_jobs WHERE tag_id=?').run(id)
+    expect(await deleteUnusedLabel(id)).toEqual({ deleted: true, id })
   })
 })

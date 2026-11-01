@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -8,10 +8,13 @@ import { authDb, registerAccount, digest } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { publishEvent } from '../server/lib/events'
+import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+
+await initializeScriptDatabase()
 
 // Disposable tenant and synthetic browser push only. No real IMAP/DAV writes,
 // notification permission changes in the user's browser, or external push sends.
-const base = 'http://localhost:3010'
+const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
 function chromiumExecutable() {
   if (process.env.PLAYWRIGHT_CHROMIUM) return process.env.PLAYWRIGHT_CHROMIUM
   const cache =
@@ -36,14 +39,14 @@ function chromiumExecutable() {
   throw new Error('Install Chromium with bunx playwright-core install chromium, or set PLAYWRIGHT_CHROMIUM.')
 }
 const executablePath = chromiumExecutable()
-const account = registerAccount({
+const account = await registerAccount({
   host: '127.0.0.1',
   port: 1,
   user: `notifications-${randomUUID()}@example.test`,
   password: '',
 })
 const token = randomUUID()
-authDb()
+await authDb()
   .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
   .run(digest(token), account.id, account.email, Date.now() + 600_000)
 const curve = createECDH('prime256v1')
@@ -53,8 +56,8 @@ const subscription = {
   expirationTime: null,
   keys: { p256dh: curve.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') },
 }
-withAccount(account.id, () => {
-  db()
+await withAccount(account.id, async () => {
+  await db()
     .prepare("INSERT INTO mailboxes(path,name,uid_validity,synced_at) VALUES('INBOX','Inbox','20',?)")
     .run(new Date().toISOString())
 })
@@ -105,7 +108,7 @@ try {
   await page.getByRole('button', { name: 'Enable notifications', exact: true }).click()
   await page.getByText('Notifications enabled for this browser.', { exact: true }).waitFor()
   const id = hash(subscription.endpoint)
-  const row = authDb()
+  const row = await authDb()
     .prepare('SELECT account_id,preview,always_notify FROM push_subscriptions WHERE id=?')
     .get(id)
   assert.deepEqual(row, { account_id: account.id, preview: 0, always_notify: 0 })
@@ -167,8 +170,11 @@ try {
   await page.getByRole('switch', { name: 'Show sender and message preview' }).click()
   await page.getByText('Notification preferences saved.', { exact: true }).waitFor()
   assert.equal(
-    (authDb().prepare('SELECT preview FROM push_subscriptions WHERE id=?').get(id) as { preview: number })
-      .preview,
+    (
+      (await authDb().prepare('SELECT preview FROM push_subscriptions WHERE id=?').get(id)) as {
+        preview: number
+      }
+    ).preview,
     1,
   )
   await page.route('**/api/settings/notifications/test', route =>
@@ -212,19 +218,21 @@ try {
     if (/\/api\/(?:status|tags|mail)(?:[/?]|$)/.test(request.url())) backgroundRequests++
   }
   page.on('request', count)
-  withAccount(account.id, () => {
-    for (let index = 0; index < 20; index++) publishEvent('mail', { kind: 'indexed', ids: [1] })
+  await withAccount(account.id, async () => {
+    for (let index = 0; index < 20; index++) await publishEvent('mail', { kind: 'indexed', ids: [1] })
   })
   await page.waitForTimeout(1200)
   assert.equal(backgroundRequests, 0, 'Hidden tab defers UI refresh requests')
-  withAccount(account.id, () => {
-    const mailbox = (db().prepare("SELECT id FROM mailboxes WHERE path='INBOX'").get() as { id: number }).id
-    db()
+  await withAccount(account.id, async () => {
+    const mailbox = (
+      (await db().prepare("SELECT id FROM mailboxes WHERE path='INBOX'").get()) as { id: number }
+    ).id
+    await db()
       .prepare(
         "INSERT INTO messages(mailbox_id,uid,subject,sender,date,content_hash,indexed_at) VALUES(?,1,'Resumed fixture message','Fixture sender',?,?,?)",
       )
       .run(mailbox, new Date().toISOString(), hash('resume-fixture'), new Date().toISOString())
-    publishEvent('mail', { kind: 'indexed', ids: [1] })
+    await publishEvent('mail', { kind: 'indexed', ids: [1] })
   })
   await page.evaluate(() => (window as any).fixtureVisibility(true))
   await page.getByText('Resumed fixture message', { exact: true }).waitFor()
@@ -236,15 +244,17 @@ try {
   await page.goto(base + '/settings?section=notifications')
   await page.getByRole('button', { name: 'Disable notifications', exact: true }).click()
   await page.getByText('Notifications disabled for this browser.', { exact: true }).waitFor()
-  assert.equal(authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(id), null)
+  assert.equal(await authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(id), null)
   await page.getByRole('button', { name: 'Enable notifications', exact: true }).click()
   await page.getByText('Notifications enabled for this browser.', { exact: true }).waitFor()
-  authDb().prepare('UPDATE push_subscriptions SET session_hash=? WHERE id=?').run(digest('old-session'), id)
+  await authDb()
+    .prepare('UPDATE push_subscriptions SET session_hash=? WHERE id=?')
+    .run(digest('old-session'), id)
   await page.reload()
   await page.getByRole('button', { name: 'Disable notifications', exact: true }).waitFor()
   assert.equal(
     (
-      authDb().prepare('SELECT session_hash FROM push_subscriptions WHERE id=?').get(id) as {
+      (await authDb().prepare('SELECT session_hash FROM push_subscriptions WHERE id=?').get(id)) as {
         session_hash: string
       }
     ).session_hash,
@@ -252,9 +262,9 @@ try {
     'Reload rebound the opted-in device to the current login',
   )
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-  await page.waitForURL('**/login')
+  await page.waitForURL(url => url.pathname === '/login')
   assert.equal(
-    authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(id),
+    await authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(id),
     null,
     'Signing out revoked this device',
   )
@@ -275,13 +285,7 @@ try {
   )
 } finally {
   await browser.close()
-  withAccount(account.id, () => db().close())
-  authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  for (const path of [
-    account.database_path,
-    account.database_path + '-wal',
-    account.database_path + '-shm',
-  ]) {
-    rmSync(path, { force: true })
-  }
+
+  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+  await closePostgres()
 }

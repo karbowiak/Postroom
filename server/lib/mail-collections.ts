@@ -1,20 +1,17 @@
 import { db } from './db'
 import { mailPreferences } from './mail-preferences'
 import { resolveMailRoles, type MailRoleGroup, type RoleMailbox } from '../../shared/mail-folders'
-export function mailRoleGroups(boxes?: RoleMailbox[]): MailRoleGroup[] {
+export async function mailRoleGroups(boxes?: RoleMailbox[]): Promise<MailRoleGroup[]> {
   return resolveMailRoles(
     boxes ||
-      (db()
+      ((await db()
         .prepare(
-          `SELECT b.path,b.name,b.special_use,b.selectable,b.delimiter,COUNT(m.id) AS indexed,coalesce(sum(instr(m.flags,?)=0),0) AS unread FROM mailboxes b LEFT JOIN messages m ON m.mailbox_id=b.id GROUP BY b.id`,
+          `SELECT b.path,b.name,b.special_use,b.selectable,b.delimiter,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b`,
         )
-        .all(JSON.stringify('\\Seen')) as RoleMailbox[]),
-    mailPreferences().folders,
+        .all<RoleMailbox>()) as RoleMailbox[]),
+    (await mailPreferences()).folders,
   )
 }
-export function rolePaths(role: MailRoleGroup['role']) {
-  return resolveMailRoles(
-    db().prepare('SELECT path,name,special_use,selectable,delimiter FROM mailboxes').all() as RoleMailbox[],
-    mailPreferences().folders,
-  ).find(group => group.role === role)!.paths
+export async function rolePaths(role: MailRoleGroup['role']) {
+  return (await mailRoleGroups()).find(group => group.role === role)!.paths
 }

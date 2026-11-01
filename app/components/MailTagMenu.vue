@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 const props = defineProps<{ messageIds: number[]; tags: { id: number; name: string; color: string }[] }>()
 const emit = defineEmits<{ changed: [] }>()
 const open = ref(false)
@@ -25,8 +26,8 @@ async function load() {
       body: { messageIds: props.messageIds },
     })
     if (current === generation) selection.value = result
-  } catch (e: any) {
-    if (current === generation) error.value = e.data?.message || 'Could not load labels.'
+  } catch (e) {
+    if (current === generation) error.value = requestErrorMessage(e, 'Could not load labels.')
   } finally {
     if (current === generation) loading.value = false
   }
@@ -44,8 +45,8 @@ async function change(tagId: number) {
     })
     await load()
     emit('changed')
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not update labels. Try again.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not update labels. Try again.')
   } finally {
     busy.value = false
   }
@@ -65,8 +66,8 @@ async function create() {
     search.value = ''
     await load()
     emit('changed')
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not create this label.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not create this label.')
   } finally {
     busy.value = false
   }

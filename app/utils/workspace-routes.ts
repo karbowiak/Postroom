@@ -15,6 +15,16 @@ export type WorkspaceRoute = {
   }
   entityId?: string
 }
+type MailRoute = NonNullable<WorkspaceRoute['mail']>
+const mailRoutes: Record<string, MailRoute> = {
+  inbox: { kind: 'folder', folder: 'INBOX' },
+  all: { kind: 'all' },
+  review: { kind: 'review' },
+  sent: { kind: 'collection', collection: 'sent' },
+  junk: { kind: 'collection', collection: 'junk' },
+  deleted: { kind: 'collection', collection: 'trash' },
+  archive: { kind: 'collection', collection: 'archive' },
+}
 export function workspacePath(view: string) {
   return view === 'mail' ? '/mail/inbox' : view === 'mcp' ? '/connect' : `/${view}`
 }
@@ -42,6 +52,36 @@ export function mailQueuePath(queue: 'drafts' | 'outbox', item?: string) {
   const [kind, id] = item.split(':')
   return kind === 'mail' ? `/mail/${queue}/mail/${id}` : `/mail/${queue}/${id}`
 }
+function positiveId(value: string) {
+  return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0
+}
+function parseQueueRoute(queue: 'drafts' | 'outbox', rest: string[]): MailRoute | null {
+  if (!rest.length) return { kind: 'queue', queue }
+  if (rest.length === 1 && /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(rest[0]!)) {
+    return { kind: 'queue', queue, queueItem: 'draft:' + rest[0] }
+  }
+  if (rest.length === 2 && rest[0] === 'mail' && /^[1-9]\d*$/.test(rest[1]!) && positiveId(rest[1]!)) {
+    return { kind: 'queue', queue, queueItem: 'mail:' + rest[1] }
+  }
+  return null
+}
+function parseMailRoute(part: string | undefined, rest: string[]): MailRoute | null {
+  if (part === 'bundle') {
+    const [tagId, ...scope] = rest
+    if (!tagId || !/^[1-9]\d*$/.test(tagId) || !positiveId(tagId) || scope[0] === 'bundle') return null
+    const target = parseWorkspacePath('/mail/' + scope.map(encodeURIComponent).join('/'))
+    return target?.mail ? { ...target.mail, tagId: Number(tagId) } : null
+  }
+  if (part === 'drafts' || part === 'outbox') return parseQueueRoute(part, rest)
+  if (part === 'keyword' && rest.length === 1) return { kind: 'keyword', keyword: rest[0] }
+  if (part === 'folder' && rest.length && rest.every(Boolean)) {
+    return { kind: 'folder', folder: rest.join('/') }
+  }
+  if (rest.length) return null
+  if (!part) return { kind: 'folder', folder: 'INBOX' }
+  if (Object.hasOwn(mailRoutes, part)) return { ...mailRoutes[part]! }
+  return positiveId(part) ? { kind: 'message', id: Number(part) } : null
+}
 export function parseWorkspacePath(path: string): WorkspaceRoute | null {
   let segments: string[]
   try {
@@ -54,41 +94,8 @@ export function parseWorkspacePath(path: string): WorkspaceRoute | null {
   if (!view) return { view: 'mail', mail: { kind: 'folder', folder: 'INBOX' } }
   if (!workspaceViews.includes(view as WorkspaceView)) return null
   if (view === 'mail') {
-    if (part === 'bundle') {
-      const [tagId, ...scope] = rest
-      if (!tagId || !/^[1-9]\d*$/.test(tagId) || scope[0] === 'bundle') return null
-      const target = parseWorkspacePath('/mail/' + scope.map(encodeURIComponent).join('/'))
-      return target?.mail ? { ...target, mail: { ...target.mail, tagId: Number(tagId) } } : null
-    }
-    if (!part || part === 'inbox') {
-      return rest.length ? null : { view, mail: { kind: 'folder', folder: 'INBOX' } }
-    }
-    if (part === 'all' && !rest.length) return { view, mail: { kind: 'all' } }
-    if (['sent', 'junk', 'deleted', 'archive'].includes(part) && !rest.length) {
-      return {
-        view,
-        mail: { kind: 'collection', collection: (part === 'deleted' ? 'trash' : part) as MailCollection },
-      }
-    }
-    if (part === 'drafts' || part === 'outbox') {
-      if (!rest.length) return { view, mail: { kind: 'queue', queue: part } }
-      const queueItem =
-        rest.length === 1 && /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(rest[0]!)
-          ? 'draft:' + rest[0]
-          : rest.length === 2 && rest[0] === 'mail' && /^[1-9]\d*$/.test(rest[1]!)
-            ? 'mail:' + rest[1]
-            : null
-      return queueItem ? { view, mail: { kind: 'queue', queue: part, queueItem } } : null
-    }
-    if (part === 'review' && !rest.length) return { view, mail: { kind: 'review' } }
-    if (/^\d+$/.test(part) && Number(part) > 0 && !rest.length) {
-      return { view, mail: { kind: 'message', id: Number(part) } }
-    }
-    if (part === 'keyword' && rest.length === 1) return { view, mail: { kind: 'keyword', keyword: rest[0] } }
-    if (part === 'folder' && rest.length && rest.every(Boolean)) {
-      return { view, mail: { kind: 'folder', folder: rest.join('/') } }
-    }
-    return null
+    const mail = parseMailRoute(part, rest)
+    return mail ? { view, mail } : null
   }
   if ((view === 'calendar' || view === 'contacts') && segments.length === 2) return { view, entityId: part }
   return segments.length === 1 ? { view: view as WorkspaceView } : null

@@ -5,7 +5,6 @@ import { davClient } from './dav'
 import { davDelete, davObject, davUpdate, type DavObjectRow } from './dav-write'
 import { readDavObject } from './mcp-dav'
 import { parseVcard, serializeVcard, decodeValue, setProperty, type VcardLine } from './vcard'
-
 export const mergeSchema = z.object({
   targetId: z.number().int().positive(),
   sourceIds: z.array(z.number().int().positive()).min(1).max(20),
@@ -15,7 +14,11 @@ const signature = (line: VcardLine) =>
   JSON.stringify([line.name, Object.entries(line.params).sort(), line.value])
 type MergeState = {
   lines: VcardLine[]
-  conflicts: { property: string; retained: string; alternative: string }[]
+  conflicts: {
+    property: string
+    retained: string
+    alternative: string
+  }[]
   seen: Set<string>
 }
 function keepScalar(state: MergeState, source: VcardLine) {
@@ -60,7 +63,6 @@ function appendMerged(state: MergeState, source: VcardLine, groups: Map<string, 
   state.lines.push(copied)
   state.seen.add(key)
 }
-
 /** Keep primary identity/scalar conflicts; union the remaining lossless properties. */
 export function mergedVcard(primary: string, sources: string[]) {
   const lines = parseVcard(primary)
@@ -79,8 +81,7 @@ export function mergedVcard(primary: string, sources: string[]) {
   }
   return { data: serializeVcard(lines), conflicts: state.conflicts }
 }
-
-export function previewContactMerge(input: z.infer<typeof mergeSchema>) {
+export async function previewContactMerge(input: z.infer<typeof mergeSchema>) {
   const ids = [input.targetId, ...input.sourceIds]
   if (new Set(ids).size !== ids.length) {
     throw createError({
@@ -88,7 +89,7 @@ export function previewContactMerge(input: z.infer<typeof mergeSchema>) {
       message: 'Choose distinct contacts; the target cannot also be a source.',
     })
   }
-  const rows = ids.map(id => davObject(id, 'contacts'))
+  const rows = await Promise.all(ids.map(async id => await davObject(id, 'contacts')))
   if (rows.some(row => !row.etag)) {
     throw createError({
       statusCode: 409,
@@ -110,7 +111,6 @@ export function previewContactMerge(input: z.infer<typeof mergeSchema>) {
       'Primary identity and conflicting scalar properties are retained. Review conflicts before choosing to delete sources. Saving and source deletion are separate DAV operations; partial completion is reported.',
   }
 }
-
 async function checkRemote(rows: DavObjectRow[]) {
   const client = await davClient('carddav')
   for (const row of rows) {
@@ -126,11 +126,13 @@ async function checkRemote(rows: DavObjectRow[]) {
     }
   }
 }
-
 export async function mergeContacts(
-  input: z.infer<typeof mergeSchema> & { planHash: string; deleteSources: boolean },
+  input: z.infer<typeof mergeSchema> & {
+    planHash: string
+    deleteSources: boolean
+  },
 ) {
-  const plan = previewContactMerge(input)
+  const plan = await previewContactMerge(input)
   if (plan.planHash !== input.planHash) {
     throw createError({
       statusCode: 409,
@@ -144,13 +146,18 @@ export async function mergeContacts(
         'Source deletion would lose conflicting scalar fields. Merge without deleting sources, resolve conflicts, then delete explicitly.',
     })
   }
-  const rows = [input.targetId, ...input.sourceIds].map(id => davObject(id, 'contacts'))
+  const rows = await Promise.all(
+    [input.targetId, ...input.sourceIds].map(async id => await davObject(id, 'contacts')),
+  )
   await checkRemote(rows)
   const saved = parseVcard(plan.data)
   setProperty(saved, 'rev', new Date().toISOString().replace(/[-:]|\.\d+/g, ''))
   await davUpdate('contacts', rows[0]!, serializeVcard(saved))
   const deletedIds: number[] = []
-  const failures: { id: number; error: string }[] = []
+  const failures: {
+    id: number
+    error: string
+  }[] = []
   if (input.deleteSources) {
     for (const row of rows.slice(1)) {
       try {
@@ -165,7 +172,7 @@ export async function mergeContacts(
     }
   }
   return {
-    target: readDavObject('contacts', input.targetId),
+    target: await readDavObject('contacts', input.targetId),
     deletedIds,
     retainedSourceIds: input.sourceIds.filter(id => !deletedIds.includes(id)),
     failures,

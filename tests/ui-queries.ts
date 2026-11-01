@@ -1,0 +1,17 @@
+import { vi } from 'vitest'
+import { ref } from 'vue'
+import { createPinia } from 'pinia'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
+
+/** Real account-scoped Colada cache with a synthetic Nuxt request context. */
+export function accountQueries(
+  values: Record<string, unknown> = {},
+  request = vi.fn(async (_url: string) => ({})),
+) {
+  const pinia = createPinia()
+  const cache = useQueryCache(pinia)
+  for (const [key, value] of Object.entries(values)) cache.setQueryData(['fixture', key], value)
+  vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture' } }) }))
+  vi.stubGlobal('useRequestFetch', () => request)
+  return { pinia, cache, request, plugins: [pinia, PiniaColada] }
+}

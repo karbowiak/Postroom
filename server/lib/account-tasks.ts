@@ -4,22 +4,21 @@ import { syncMail } from './mail'
 import { syncDav } from './dav'
 import { processEmbeddings } from './embeddings'
 import { processClassifications } from './ai'
-
 // Nitro deduplicates task names globally. User requests must instead run in the
-// requesting account's context; each worker's SQLite lease handles concurrency.
+// requesting account's context; each worker's database lease handles concurrency.
 export async function runAccountTask(name: string) {
-  const account = currentAccount()
+  const account = await currentAccount()
   if (!account) throw new Error('An authenticated account is required')
-  return withAccount(account.id, async () => {
+  return await withAccount(account.id, async () => {
     switch (name) {
       case 'sync:mail':
-        return syncMail()
+        return await syncMail()
       case 'sync:dav':
-        return syncDav()
+        return await syncDav()
       case 'embeddings:process':
-        return processEmbeddings()
+        return await processEmbeddings()
       case 'ai:classify':
-        return processClassifications()
+        return await processClassifications()
       default:
         throw new Error('Unknown account task')
     }

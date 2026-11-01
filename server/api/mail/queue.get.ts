@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { mailQueue } from '../../lib/mail-queue'
-export default defineEventHandler(event => {
+export default defineEventHandler(async event => {
   const input = validateInput(
     z.object({
       queue: z.enum(['drafts', 'outbox']),
@@ -11,5 +11,5 @@ export default defineEventHandler(event => {
     }),
     getQuery(event),
   )
-  return mailQueue(input.queue, input.offset, input.limit, input.query, input.tagId)
+  return await mailQueue(input.queue, input.offset, input.limit, input.query, input.tagId)
 })

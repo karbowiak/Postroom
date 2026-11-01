@@ -3,7 +3,6 @@ import {
   mailSender,
   mailPreview,
   mailListDate,
-  mailListDateDetail,
   mailHeaderDate,
   mailBodySegments,
 } from '../app/utils/mail-presentation'
@@ -37,9 +36,6 @@ describe('Mail presentation', () => {
     expect(mailListDate('2026-10-24T22:30:00Z', Date.parse('2026-10-25T23:30:00Z'))).toBe('Yesterday')
     expect(mailHeaderDate('2026-10-30T19:35:00Z')).toBe('30 Oct 2026 at 20:35')
     expect(mailListDate('invalid', now)).toBe('Unknown date')
-    expect(mailListDateDetail('2026-10-30T19:35:00Z', now)).toBe('30 Oct')
-    expect(mailListDateDetail('2026-10-29T12:00:00Z', now)).toBe('29 Oct · 13:00')
-    expect(mailListDateDetail('2025-12-18T12:00:00Z', now)).toBe('13:00')
   })
   it('leaves credentials-bearing links as text and preserves code indentation', () => {
     const source =

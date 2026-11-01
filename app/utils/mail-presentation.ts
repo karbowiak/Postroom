@@ -67,16 +67,6 @@ export function mailListDate(value: string, referenceTime: number) {
   if (age > 1 && age < 7) return weekdays[new Date(p.serial * 86400_000).getUTCDay()]!
   return `${Number(p.day)} ${months[Number(p.month) - 1]}${p.year === now.year ? '' : ` ${p.year}`}`
 }
-export function mailListDateDetail(value: string, referenceTime: number) {
-  const p = dateParts(value)
-  const now = dateParts(referenceTime)
-  if (!p || !now) return ''
-  const age = now.serial - p.serial
-  const date = `${Number(p.day)} ${months[Number(p.month) - 1]}`
-  const time = `${p.hour}:${p.minute}`
-  if (age === 0) return date
-  return age > 0 && age < 7 ? `${date} · ${time}` : time
-}
 export function mailHeaderDate(value: string) {
   const p = dateParts(value)
   return p

@@ -21,6 +21,8 @@ type Placed = { event: CalendarEvent; clock: string; continues: boolean }
 type EventPage = { events: CalendarEvent[]; warnings?: string[]; nextOffset: number | null }
 
 const props = defineProps<{ detail?: CalendarEvent | null; search?: string }>()
+const panes = useTemplateRef<HTMLElement>('panes')
+useViewportSegments(panes)
 const route = useRoute()
 const router = useRouter()
 const request = useRequestFetch()
@@ -454,12 +456,41 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </aside>
 
     <UContextMenu :items="contextItems">
-      <div class="pane-layout cal-panes">
+      <div ref="panes" class="pane-layout cal-panes">
         <section class="pane cal-month" aria-label="Month">
           <header class="pane-header">
             <div class="pane-title">
               <h1>{{ heading }}</h1>
               <div class="cal-nav">
+                <UPopover>
+                  <UButton
+                    class="calendar-filter-trigger"
+                    icon="i-lucide-calendar-check"
+                    variant="ghost"
+                    color="neutral"
+                    aria-label="Choose visible calendars"
+                    title="Choose visible calendars"
+                    ><span class="calendar-filter-label">Calendars</span></UButton
+                  >
+                  <template #content>
+                    <div class="calendar-filter-list" aria-label="Visible calendars">
+                      <button
+                        v-for="calendar in calendars"
+                        :key="calendar.name"
+                        :class="['side-nav-item', 'cal-toggle', { off: hidden.includes(calendar.name) }]"
+                        :style="hue(calendar.name)"
+                        :aria-pressed="!hidden.includes(calendar.name)"
+                        @click="toggleCalendar(calendar.name)"
+                      >
+                        <span class="cal-swatch" aria-hidden="true" /><span class="side-nav-name">{{
+                          calendar.name
+                        }}</span
+                        ><UIcon v-if="!hidden.includes(calendar.name)" name="i-lucide-check" />
+                      </button>
+                      <p v-if="!calendars.length" class="side-nav-section">No calendars yet</p>
+                    </div>
+                  </template>
+                </UPopover>
                 <div class="segmented cal-modes" role="group" aria-label="Calendar view">
                   <button
                     v-for="item in modes"

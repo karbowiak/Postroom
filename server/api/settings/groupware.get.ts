@@ -1,2 +1,2 @@
 import { groupwareSettings } from '../../lib/connections'
-export default defineEventHandler(() => groupwareSettings())
+export default defineEventHandler(async () => await groupwareSettings())

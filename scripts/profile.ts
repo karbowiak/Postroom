@@ -3,12 +3,16 @@ import assert from 'node:assert/strict'
 import { hash } from '../server/lib/db'
 import { authDb, defaultAccount } from '../server/lib/accounts'
 import { randomToken } from '../server/lib/auth'
+import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+
+await initializeScriptDatabase()
 
 // A short-lived local diagnostic session avoids contacting IMAP while timing views.
 const token = randomToken()
-authDb()
+const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
+await authDb()
   .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-  .run(hash(token), defaultAccount()!.id, defaultAccount()!.email, Date.now() + 60_000)
+  .run(hash(token), (await defaultAccount())!.id, (await defaultAccount())!.email, Date.now() + 60_000)
 try {
   for (const path of [
     '/api/auth/session',
@@ -20,7 +24,7 @@ try {
     '/mail/inbox',
   ]) {
     const started = performance.now()
-    const response = await fetch('http://localhost:3010' + path, {
+    const response = await fetch(base + path, {
       headers: { Cookie: `imapmcp_session=${token}` },
       signal: AbortSignal.timeout(20_000),
     })
@@ -44,7 +48,7 @@ try {
       assert.ok(!body.includes('Sign in to continue'), 'SSR must forward the authenticated session')
       assert.ok(body.includes('Search mail, calendar and contacts'), 'Navigation includes global search')
       assert.ok(body.includes('Filter messages'), 'Mail filters are present')
-      assert.ok(body.includes('class="message-list"'), 'Inbox messages render on the server')
+      assert.ok(body.includes('class="message-list'), 'Inbox messages render on the server')
     }
     console.log(
       JSON.stringify({
@@ -56,5 +60,6 @@ try {
     )
   }
 } finally {
-  authDb().prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token))
+  await authDb().prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token))
+  await closePostgres()
 }

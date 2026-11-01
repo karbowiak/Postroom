@@ -1,0 +1,72 @@
+name: postroom
+
+services:
+  postroom:
+    image: postroom:local
+    build:
+      context: .
+      dockerfile: .docker/Dockerfile
+    init: true
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${POSTROOM_PORT:-3011}:3010'
+    environment:
+      PUBLIC_URL: ${POSTROOM_PUBLIC_URL:-http://localhost:3011}
+      DATABASE_URL: postgresql://postroom_app:${POSTROOM_DATABASE_PASSWORD:?Set POSTROOM_DATABASE_PASSWORD in .env}@postgres:5432/postroom
+      DATA_DIR: /app/.data
+      SYNC_ON_START: ${SYNC_ON_START:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      POSTROOM_MASTER_KEY: ${POSTROOM_MASTER_KEY:-}
+      POSTROOM_PRIVATE_SERVERS: ${POSTROOM_PRIVATE_SERVERS:-}
+      POSTROOM_OLLAMA_ORIGINS: ${POSTROOM_OLLAMA_ORIGINS:-http://host.docker.internal:11434}
+      WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ./.data:/app/.data
+      # The parent bind contains PostgreSQL's files; hide that subtree from the app.
+      - type: tmpfs
+        target: /app/.data/postgres
+        tmpfs:
+          size: 1048576
+          mode: 0
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    # Tracks stable PostgreSQL 18.x and the current pgvector release.
+    image: pgvector/pgvector:pg18-trixie
+    pull_policy: always
+    restart: unless-stopped
+    command:
+      [
+        postgres,
+        -c,
+        shared_preload_libraries=pg_stat_statements,
+        -c,
+        pg_stat_statements.track=all,
+        -c,
+        track_io_timing=on,
+      ]
+    environment:
+      POSTGRES_DB: postroom
+      POSTGRES_USER: postroom
+      POSTGRES_PASSWORD: ${POSTROOM_POSTGRES_PASSWORD:?Set POSTROOM_POSTGRES_PASSWORD in .env}
+      POSTROOM_DATABASE_PASSWORD: ${POSTROOM_DATABASE_PASSWORD:?Set POSTROOM_DATABASE_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      PGDATA: /var/lib/postgresql/18/docker
+    ports:
+      - '127.0.0.1:${POSTROOM_POSTGRES_PORT:-55432}:5432'
+    volumes:
+      - ./.data/postgres:/var/lib/postgresql
+      - ./.docker/postgres/init.sql:/docker-entrypoint-initdb.d/10-postroom.sql:ro
+      - ./.docker/postgres/init-access.sh:/docker-entrypoint-initdb.d/20-access.sh:ro
+      - ./.docker/postgres/access.sql:/usr/local/share/postroom/access.sql:ro
+    shm_size: 256mb
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      start_period: 15s
+      retries: 10

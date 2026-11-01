@@ -1,8 +1,10 @@
 import { defineNitroPlugin, useEvent } from 'nitropack/runtime'
 import { setRequestAccountResolver } from '../lib/account-context'
-import { authDb } from '../lib/accounts'
-export default defineNitroPlugin(() => {
-  authDb()
+import { initializeAccounts } from '../lib/accounts'
+import { initializePostgres } from '../lib/postgres'
+export default defineNitroPlugin(async () => {
+  await initializePostgres()
+  await initializeAccounts()
   setRequestAccountResolver(() => {
     try {
       const event = useEvent()

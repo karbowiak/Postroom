@@ -4,7 +4,6 @@ import { davCredentials, groupwareConnection, requireNextcloud, scopedDavUrl } f
 import { providerFetch } from './outbound-servers'
 import { davClient, syncDav } from './dav'
 import { davCollection, davObject, guardDav, type DavKind } from './dav-write'
-
 export const xml = (value: string) =>
   value.replace(
     /[<>&"']/g,
@@ -16,16 +15,17 @@ export type DavTarget = {
   endpoint?: 'home' | 'principal' | 'principals' | 'inbox' | 'outbox' | 'trash'
   relativePath?: string
 }
-
-function cloudCredentials(kind: DavKind = 'calendar') {
-  const cloud = davCredentials(kind === 'calendar' ? 'caldav' : 'carddav')
+async function cloudCredentials(kind: DavKind = 'calendar') {
+  const cloud = await davCredentials(kind === 'calendar' ? 'caldav' : 'carddav')
   if (!cloud) {
     throw createError({ statusCode: 409, message: 'Connect this service in Settings → Groupware first.' })
   }
   return cloud
 }
-function serviceUrl(url: string, base: string) {
-  return groupwareConnection()?.provider === 'nextcloud' ? sameDavOrigin(url, base) : scopedDavUrl(url, base)
+async function serviceUrl(url: string, base: string) {
+  return (await groupwareConnection())?.provider === 'nextcloud'
+    ? sameDavOrigin(url, base)
+    : scopedDavUrl(url, base)
 }
 export function sameDavOrigin(url: string, base: string) {
   const target = new URL(url, base)
@@ -46,7 +46,7 @@ export function sameDavOrigin(url: string, base: string) {
   return target.href
 }
 async function account(kind: DavKind) {
-  const cloud = cloudCredentials(kind)
+  const cloud = await cloudCredentials(kind)
   const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
   const discovered = await client.createAccount({
     account: {
@@ -85,22 +85,22 @@ async function advertisedEndpoint(
   return new URL(target, principal).href
 }
 async function endpoint(kind: DavKind, name: NonNullable<DavTarget['endpoint']>) {
-  if (name === 'trash') requireNextcloud()
+  if (name === 'trash') await requireNextcloud()
   const { cloud, discovered, client } = await account(kind)
-  if (name === 'home' && discovered.homeUrl) return serviceUrl(discovered.homeUrl, cloud.url)
+  if (name === 'home' && discovered.homeUrl) return await serviceUrl(discovered.homeUrl, cloud.url)
   if (name === 'home') {
     throw createError({ statusCode: 409, message: 'The provider did not advertise a home URL.' })
   }
   if (!discovered.principalUrl) {
     throw createError({ statusCode: 409, message: 'The provider did not advertise a principal URL.' })
   }
-  const principal = serviceUrl(discovered.principalUrl, cloud.url)
+  const principal = await serviceUrl(discovered.principalUrl, cloud.url)
   if (name === 'principal') return principal
   if (kind !== 'calendar' && name !== 'principals') {
     throw createError({ statusCode: 400, message: 'This endpoint is only available for calendars.' })
   }
-  if (groupwareConnection()?.provider === 'generic') {
-    return serviceUrl(await advertisedEndpoint(client, principal, name), cloud.url)
+  if ((await groupwareConnection())?.provider === 'generic') {
+    return await serviceUrl(await advertisedEndpoint(client, principal, name), cloud.url)
   }
   const user = new URL(principal).pathname.split('/').filter(Boolean).at(-1)!
   const root = new URL('remote.php/dav/', cloud.url.replace(/\/?$/, '/'))
@@ -119,12 +119,12 @@ export async function davTarget(kind: DavKind, target: DavTarget) {
     })
   }
   const base = target.collectionId
-    ? davCollection(target.collectionId, kind).url
+    ? (await davCollection(target.collectionId, kind)).url
     : target.objectId
-      ? davObject(target.objectId, kind).url
+      ? (await davObject(target.objectId, kind)).url
       : await endpoint(kind, target.endpoint!)
-  const cloud = cloudCredentials(kind)
-  const url = serviceUrl(base, cloud.url)
+  const cloud = await cloudCredentials(kind)
+  const url = await serviceUrl(base, cloud.url)
   if (!target.relativePath) return url
   if (
     target.objectId ||
@@ -141,9 +141,8 @@ export async function davTarget(kind: DavKind, target: DavTarget) {
     target.relativePath.split('/').map(encodeURIComponent).join('/'),
     url.replace(/\/?$/, '/'),
   ).href
-  return serviceUrl(child, cloud.url)
+  return await serviceUrl(child, cloud.url)
 }
-
 async function responseText(response: Response) {
   if (!response.body) return ''
   const reader = response.body.getReader()
@@ -154,7 +153,7 @@ async function responseText(response: Response) {
       const { value, done } = await reader.read()
       if (done) break
       size += value.length
-      if (size > 2_000_000) {
+      if (size > 2000000) {
         throw createError({
           statusCode: 413,
           message: 'DAV response exceeds 2 MB. Request fewer properties or a narrower report.',
@@ -174,16 +173,16 @@ export async function nextcloudRequest(
   headers: Record<string, string> = {},
   kind: DavKind = 'calendar',
 ) {
-  const cloud = cloudCredentials(kind)
-  serviceUrl(url, cloud.url)
+  const cloud = await cloudCredentials(kind)
+  await serviceUrl(url, cloud.url)
   if (/<!DOCTYPE|<!ENTITY/i.test(body)) {
     throw createError({ statusCode: 400, message: 'DTD and entity declarations are not accepted.' })
   }
-  return guardDav(async () => {
+  return await guardDav(async () => {
     const response = await providerFetch(cloud.url)(url, {
       method,
       redirect: 'error',
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(25000),
       headers: {
         Authorization: `Basic ${Buffer.from(`${cloud.user}:${cloud.password}`).toString('base64')}`,
         'Content-Type': 'application/xml; charset=utf-8',
@@ -209,7 +208,6 @@ export async function nextcloudRequest(
     }
   })
 }
-
 const propertyRequest = `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="urn:ietf:params:xml:ns:carddav" xmlns:s="http://calendarserver.org/ns/"><d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/><d:supported-report-set/><d:sync-token/><d:owner/><c:supported-calendar-component-set/><c:calendar-timezone/><c:calendar-description/><c:schedule-inbox-URL/><c:schedule-outbox-URL/><c:calendar-user-address-set/><a:supported-address-data/><s:invite/></d:prop></d:propfind>`
 export async function davCapabilities(kind: DavKind, collectionId?: number) {
   const url = await davTarget(kind, collectionId ? { collectionId } : { endpoint: 'home' })
@@ -217,13 +215,14 @@ export async function davCapabilities(kind: DavKind, collectionId?: number) {
     nextcloudRequest(url, 'OPTIONS', '', {}, kind),
     nextcloudRequest(url, 'PROPFIND', propertyRequest, { Depth: '0' }, kind),
   ])
+  const provider = (await groupwareConnection())?.provider
   return {
     kind,
-    provider: groupwareConnection()?.provider,
+    provider,
     features: {
-      trash: groupwareConnection()?.provider === 'nextcloud',
-      sharing: groupwareConnection()?.provider === 'nextcloud',
-      publishing: groupwareConnection()?.provider === 'nextcloud',
+      trash: provider === 'nextcloud',
+      sharing: provider === 'nextcloud',
+      publishing: provider === 'nextcloud',
     },
     methods: options.allow,
     extensions: options.dav,
@@ -231,7 +230,6 @@ export async function davCapabilities(kind: DavKind, collectionId?: number) {
     note: 'Actual server privileges and supported reports are authoritative. Missing properties can have per-property 404 statuses; shared/system collections may be read-only. Raw DAV read/write tools cover server extensions without arbitrary external URLs.',
   }
 }
-
 function assertFreeBusy(data: string) {
   const root = new ICAL.Component(ICAL.parse(data))
   const parts = root.getAllSubcomponents()
@@ -267,7 +265,7 @@ export async function advancedDavRead(
       })
     }
     assertFreeBusy(input.body)
-    return nextcloudRequest(
+    return await nextcloudRequest(
       await davTarget(kind, input),
       'POST',
       input.body,
@@ -285,7 +283,7 @@ export async function advancedDavRead(
   ) {
     throw createError({ statusCode: 400, message: 'Use a standard read-only DAV report.' })
   }
-  return nextcloudRequest(
+  return await nextcloudRequest(
     await davTarget(kind, input),
     input.method,
     input.body,
@@ -293,7 +291,6 @@ export async function advancedDavRead(
     kind,
   )
 }
-
 function writeHeaders(input: { method: string; etag?: string; lockToken?: string }) {
   const headers: Record<string, string> = {}
   if (input.etag) headers['If-Match'] = input.etag
@@ -318,7 +315,7 @@ export async function advancedDavWrite(
     confirmCollectionDelete: boolean
   },
 ) {
-  if (input.method === 'POST' || input.method === 'ACL') requireNextcloud()
+  if (input.method === 'POST' || input.method === 'ACL') await requireNextcloud()
   if (
     input.method === 'DELETE' &&
     !input.objectId &&
@@ -331,7 +328,7 @@ export async function advancedDavWrite(
     })
   }
   if (input.objectId) {
-    const row = davObject(input.objectId, kind)
+    const row = await davObject(input.objectId, kind)
     if (!row.etag || input.etag !== row.etag) {
       throw createError({ statusCode: 409, message: 'Read the object again and provide its current ETag.' })
     }
@@ -385,23 +382,21 @@ export async function advancedDavWrite(
       'Inspect every status in a DAV multistatus response. Reauthorize/approve sharing recipients explicitly. Do not blindly retry non-idempotent operations.',
   }
 }
-
 export async function calendarFreeBusy(collectionId: number, start: string, end: string) {
-  if (+new Date(end) <= +new Date(start) || +new Date(end) - +new Date(start) > 366 * 86400_000) {
+  if (+new Date(end) <= +new Date(start) || +new Date(end) - +new Date(start) > 366 * 86400000) {
     throw createError({ statusCode: 400, message: 'Use a range of at most 366 days with end after start.' })
   }
   const date = (value: string) => new Date(value).toISOString().replace(/[-:]|\.\d+/g, '')
-  return nextcloudRequest(
+  return await nextcloudRequest(
     await davTarget('calendar', { collectionId }),
     'REPORT',
     `<c:free-busy-query xmlns:c="urn:ietf:params:xml:ns:caldav"><c:time-range start="${xml(date(start))}" end="${xml(date(end))}"/></c:free-busy-query>`,
     { Depth: '1' },
   )
 }
-
 export async function listCalendarTrash() {
-  requireNextcloud()
-  return advancedDavRead('calendar', {
+  await requireNextcloud()
+  return await advancedDavRead('calendar', {
     endpoint: 'trash',
     relativePath: 'objects',
     method: 'REPORT',
@@ -409,9 +404,8 @@ export async function listCalendarTrash() {
     body: `<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:" xmlns:n="http://nextcloud.com/ns"><d:prop><d:getetag/><d:displayname/><n:deleted-at/><n:calendar-uri/></d:prop><c:filter><c:comp-filter name="VCALENDAR"/></c:filter></c:calendar-query>`,
   })
 }
-
 export async function restoreCalendarTrash(item: string, etag: string) {
-  requireNextcloud()
+  await requireNextcloud()
   if (!/^\d+\.ics$/.test(item)) {
     throw createError({
       statusCode: 400,
@@ -427,7 +421,6 @@ export async function restoreCalendarTrash(item: string, etag: string) {
   })
   return { restored: true, ...result, synchronization: await syncDav() }
 }
-
 export async function transferDavObject(
   kind: DavKind,
   id: number,
@@ -435,7 +428,7 @@ export async function transferDavObject(
   destinationId: number,
   copy: boolean,
 ) {
-  const row = davObject(id, kind)
+  const row = await davObject(id, kind)
   if (!row.etag || row.etag !== etag) {
     throw createError({ statusCode: 409, message: 'Read the current object ETag before moving/copying.' })
   }

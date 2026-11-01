@@ -1,8 +1,5 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { rmSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import { databasePath } from '../server/lib/config'
 import { clearDavCache } from '../server/lib/dav'
 import { eventsSince } from '../server/lib/events'
 import {
@@ -16,7 +13,6 @@ import {
   updateEvent,
 } from '../server/lib/calendar-write'
 import { davCreate } from '../server/lib/dav-write'
-
 const client = vi.hoisted(() => ({
   createObject: vi.fn(),
   updateObject: vi.fn(),
@@ -28,7 +24,6 @@ vi.mock('../server/lib/dav', async importOriginal => ({
   ...(await importOriginal<typeof import('../server/lib/dav')>()),
   davClient: async () => client,
 }))
-
 const reply = (status: number, etag?: string) =>
   new Response(null, { status, headers: etag ? { ETag: etag } : {} })
 const lines = (...rows: string[]) => rows.join('\r\n')
@@ -53,35 +48,36 @@ const recurring = lines(
   'END:VEVENT',
   'END:VCALENDAR',
 )
-
 let calendarId = 0
-beforeEach(() => {
-  db().prepare('DELETE FROM dav_collections').run()
-  db().prepare('DELETE FROM live_events').run()
+beforeEach(async () => {
+  await db().prepare('DELETE FROM dav_collections').run()
+  await db().prepare('DELETE FROM live_events').run()
   clearDavCache()
   for (const fn of Object.values(client)) fn.mockReset()
   calendarId = Number(
-    db()
-      .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-      .run('calendar', 'https://cloud.test/dav/cal/', 'Work').lastInsertRowid,
+    (
+      await db()
+        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+        .run('calendar', 'https://cloud.test/dav/cal/', 'Work')
+    ).lastInsertRowid,
   )
 })
-afterAll(() => {
-  db().close()
-  rmSync(dirname(databasePath), { recursive: true, force: true })
-})
-
-function seed(data: string, etag = '"v1"') {
+async function seed(data: string, etag = '"v1"') {
   return Number(
-    db()
-      .prepare('INSERT INTO dav_objects(collection_id,url,etag,data,synced_at) VALUES(?,?,?,?,?)')
-      .run(calendarId, 'https://cloud.test/dav/cal/series-1.ics', etag, data, '2026-01-01T00:00:00Z')
-      .lastInsertRowid,
+    (
+      await db()
+        .prepare('INSERT INTO dav_objects(collection_id,url,etag,data,synced_at) VALUES(?,?,?,?,?)')
+        .run(calendarId, 'https://cloud.test/dav/cal/series-1.ics', etag, data, '2026-01-01T00:00:00Z')
+    ).lastInsertRowid,
   )
 }
-const row = (id: number) =>
-  db().prepare('SELECT * FROM dav_objects WHERE id=?').get(id) as { data: string; etag: string } | undefined
-
+const row = async (id: number) =>
+  (await db().prepare('SELECT * FROM dav_objects WHERE id=?').get(id)) as
+    | {
+        data: string
+        etag: string
+      }
+    | undefined
 describe('ICS generation', () => {
   it('writes all-day events with VALUE=DATE and an exclusive end', () => {
     const ics = buildEventIcs(
@@ -96,7 +92,6 @@ describe('ICS generation', () => {
     expect(ics).toContain('LOCATION:Beach')
     for (const name of ['DTSTAMP', 'CREATED', 'LAST-MODIFIED']) expect(ics).toContain(`${name}:`)
   })
-
   it('writes timed events in UTC', () => {
     const ics = buildEventIcs(
       { summary: 'Call', allDay: false, start: '2026-10-01T12:00:00+02:00', end: '2026-10-01T13:30:00Z' },
@@ -105,7 +100,6 @@ describe('ICS generation', () => {
     expect(ics).toContain('DTSTART:20261001T100000Z')
     expect(ics).toContain('DTEND:20261001T133000Z')
   })
-
   it('rejects bad ranges and dates', () => {
     const base = { summary: 'x', allDay: false }
     expect(() =>
@@ -125,7 +119,6 @@ describe('ICS generation', () => {
     expect(eventPatchSchema.safeParse({}).success).toBe(false)
   })
 })
-
 describe('PATCH', () => {
   it('changes only the given fields, preserving everything else and bumping SEQUENCE', () => {
     const next = patchEventIcs(recurring, { summary: 'Daily sync', location: 'Room 4' })
@@ -139,7 +132,6 @@ describe('PATCH', () => {
     expect(next).toContain('SEQUENCE:4')
     expect(next).toContain('LAST-MODIFIED:')
   })
-
   it('switches between timed and all-day', () => {
     const allDay = patchEventIcs(recurring, { allDay: true, start: '2026-10-01', end: '2026-10-02' })
     expect(allDay).toContain('DTSTART;VALUE=DATE:20261001')
@@ -153,21 +145,19 @@ describe('PATCH', () => {
     expect(timed).toContain('DTSTART:20261001T080000Z')
     expect(timed).toContain('DTEND:20261001T090000Z')
   })
-
   it('keeps the duration when only the start moves and rejects an inverted end', () => {
     expect(patchEventIcs(recurring, { start: '2026-10-01T12:00:00Z' })).toContain('DTEND:20261001T130000Z')
     expect(() => patchEventIcs(recurring, { end: '2026-10-01T09:00:00Z' })).toThrow(/after the start/)
   })
-
   it('updates the server and the local cache, returning a calendarEvents-shaped event', async () => {
-    const id = seed(recurring)
+    const id = await seed(recurring)
     client.updateObject.mockResolvedValue(reply(204, '"v2"'))
     const event = await updateEvent(id, { summary: 'Renamed' })
     expect(client.updateObject).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'https://cloud.test/dav/cal/series-1.ics', etag: '"v1"' }),
     )
-    expect(row(id)).toMatchObject({ etag: '"v2"' })
-    expect(row(id)!.data).toContain('SUMMARY:Renamed')
+    expect(await row(id)).toMatchObject({ etag: '"v2"' })
+    expect((await row(id))!.data).toContain('SUMMARY:Renamed')
     expect(event).toMatchObject({
       objectId: id,
       calendarId,
@@ -176,28 +166,25 @@ describe('PATCH', () => {
       start: '2026-10-01T10:00:00.000Z',
       allDay: false,
     })
-    expect(eventsSince(0).some(e => e.topic === 'sync' && e.payload.state === 'success')).toBe(true)
+    expect((await eventsSince(0)).some(e => e.topic === 'sync' && e.payload.state === 'success')).toBe(true)
   })
-
   it('maps 412 to 409 and leaves the cache alone', async () => {
-    const id = seed(recurring)
+    const id = await seed(recurring)
     client.updateObject.mockResolvedValue(reply(412))
     await expect(updateEvent(id, { summary: 'Nope' })).rejects.toMatchObject({
       statusCode: 409,
       message: 'This event changed on the server. Reload and try again.',
     })
-    expect(row(id)).toMatchObject({ etag: '"v1"' })
+    expect(await row(id)).toMatchObject({ etag: '"v1"' })
   })
-
   it('fetches the etag when the server does not return one', async () => {
-    const id = seed(recurring)
+    const id = await seed(recurring)
     client.updateObject.mockResolvedValue(reply(204))
     client.fetchCalendarObjects.mockResolvedValue([{ url: 'x', etag: '"fetched"' }])
     await updateEvent(id, { summary: 'Again' })
-    expect(row(id)!.etag).toBe('"fetched"')
+    expect((await row(id))!.etag).toBe('"fetched"')
   })
 })
-
 describe('create and delete', () => {
   it('creates with If-None-Match and caches the new row', async () => {
     client.createObject.mockResolvedValue(reply(201, '"n1"'))
@@ -214,42 +201,40 @@ describe('create and delete', () => {
       'If-None-Match': '*',
       'Content-Type': expect.stringContaining('text/calendar'),
     })
-    expect(row(event.objectId)).toMatchObject({ etag: '"n1"' })
+    expect(await row(event.objectId)).toMatchObject({ etag: '"n1"' })
     expect(event).toMatchObject({ calendarId, recurring: false, summary: 'Lunch' })
   })
-
   it('rejects an unknown calendar and uses vCard content type for contacts', async () => {
     await expect(
       createEvent({ calendarId: 9999, summary: 'x', allDay: true, start: '2026-10-01', end: '2026-10-02' }),
     ).rejects.toMatchObject({ statusCode: 404 })
     const book = Number(
-      db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('contacts', 'https://cloud.test/dav/book/', 'Book').lastInsertRowid,
+      (
+        await db()
+          .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+          .run('contacts', 'https://cloud.test/dav/book/', 'Book')
+      ).lastInsertRowid,
     )
     client.createObject.mockResolvedValue(reply(201, '"c1"'))
     const id = await davCreate('contacts', book, 'a.vcf', 'BEGIN:VCARD\r\nEND:VCARD')
     expect(client.createObject.mock.calls[0]![0].headers['Content-Type']).toContain('text/vcard')
-    expect(row(id)).toMatchObject({ etag: '"c1"' })
+    expect(await row(id)).toMatchObject({ etag: '"c1"' })
   })
-
   it('deletes the object remotely and locally', async () => {
-    const id = seed(recurring)
+    const id = await seed(recurring)
     client.deleteObject.mockResolvedValue(reply(204))
     await expect(deleteEvent(id)).resolves.toEqual({ ok: true })
     expect(client.deleteObject).toHaveBeenCalledWith(expect.objectContaining({ etag: '"v1"' }))
-    expect(row(id)).toBeFalsy()
+    expect(await row(id)).toBeFalsy()
   })
-
   it('excludes a single occurrence with EXDATE instead of deleting', async () => {
-    const id = seed(recurring)
+    const id = await seed(recurring)
     client.updateObject.mockResolvedValue(reply(204, '"v2"'))
     await deleteEvent(id, '2026-10-03T10:00:00.000Z')
     expect(client.deleteObject).not.toHaveBeenCalled()
-    expect(row(id)!.data).toContain('EXDATE:20261003T100000Z')
-    expect(row(id)!.data).toContain('RRULE:FREQ=DAILY;COUNT=5')
+    expect((await row(id))!.data).toContain('EXDATE:20261003T100000Z')
+    expect((await row(id))!.data).toContain('RRULE:FREQ=DAILY;COUNT=5')
   })
-
   it('matches the DTSTART type for EXDATE (date and floating)', () => {
     const dated = recurring
       .replace('DTSTART:20261001T100000Z', 'DTSTART;VALUE=DATE:20261001')

@@ -1,46 +1,10 @@
 import { useQueryCache } from '@pinia/colada'
 import { useNotifications } from './useNotifications'
 import { useSessionRenewal } from './useSessionRenewal'
-// Cached queries each live topic can make stale. Status follows every event; embedding progress touches nothing else.
-const affected: Record<string, string[]> = {
-  mail: ['tags', 'mail-bundles', 'mail-queue', 'mail-queue-item'],
-  tags: ['tags', 'mail-bundles'],
-  classification: ['tags', 'mail-bundles'],
-  dav: [
-    'groupware-preferences',
-    'calendar-month',
-    'contacts-directory',
-    'contacts-books',
-    'contacts-card',
-    'calendar-list',
-    'calendar-upcoming',
-  ],
-  settings: [
-    'groupware-preferences',
-    'contacts-books',
-    'tags',
-    'mail-bundles',
-    'calendar-month',
-    'contacts-directory',
-    'contacts-card',
-    'appearance',
-    'calendar-list',
-    'calendar-upcoming',
-  ],
-  resync: [
-    'groupware-preferences',
-    'contacts-books',
-    'tags',
-    'mail-bundles',
-    'calendar-month',
-    'contacts-directory',
-    'contacts-card',
-    'mail-queue',
-    'mail-queue-item',
-    'calendar-list',
-    'calendar-upcoming',
-  ],
-}
+import { computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useWorkspaceStore } from '../stores/workspace'
+import { affectedLiveQueries } from '../utils/live-queries'
+import type { LiveMessage, LiveSnapshots } from '../../shared/live'
 export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>) => void | Promise<void>) {
   const store = useWorkspaceStore()
   const cache = useQueryCache()
@@ -52,11 +16,37 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
   let refresh: ReturnType<typeof setTimeout> | undefined
   let attempt = 0
   let stopped = false
+  let paused = false
   let suspended = false
   let generation = 0
   let applying = false
   let lastMessage = Date.now()
+  let lastFallback = 0
+  let retryDelay = 1000
+  const snapshots = new Set<string>()
   const topics = new Set<string>()
+  const subscriptions = computed(() =>
+    Object.entries(store.subscriptions)
+      .filter(([, count]) => count > 0)
+      .map(([topic]) => topic),
+  )
+  function subscribe() {
+    if (socket?.readyState === WebSocket.OPEN && store.socketState === 'live') {
+      socket.send(JSON.stringify({ type: 'subscribe', topics: subscriptions.value }))
+    }
+  }
+  function applySnapshots(input: LiveSnapshots) {
+    for (const [kind, value] of [
+      ['status', input.status],
+      ['system-info', input.system],
+      ['ai-usage', input.usage],
+    ] as const) {
+      if (!value) continue
+      cache.cancelQueries({ key: [accountId, kind] })
+      cache.setQueryData([accountId, kind], value)
+      snapshots.add(kind)
+    }
+  }
   function presence() {
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(
@@ -64,6 +54,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
           type: 'presence',
           subscriptionId: notifications.state.value.id,
           active: document.visibilityState === 'visible' && document.hasFocus(),
+          visible: document.visibilityState === 'visible',
         }),
       )
     }
@@ -89,20 +80,25 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     applying = true
     const pending = new Set(topics)
     topics.clear()
+    let failed = false
     try {
-      const kinds = new Set(['status'])
-      for (const topic of pending) for (const kind of affected[topic] || []) kinds.add(kind)
+      const kinds = affectedLiveQueries(pending)
+      for (const kind of snapshots) kinds.delete(kind)
+      snapshots.clear()
       await Promise.all([...kinds].map(kind => cache.invalidateQueries({ key: [accountId, kind] })))
       if (document.visibilityState === 'visible' && !suspended && !stopped) await onEvents(pending)
       else for (const topic of pending) topics.add(topic)
+      retryDelay = 1000
     } catch {
       // Retry through the normal fallback or next event without a hot loop.
       topics.add('resync')
+      failed = true
+      retryDelay = Math.min(30000, retryDelay * 2)
     } finally {
       applying = false
     }
     // New events received during a refresh get one coalesced follow-up pass.
-    if (topics.size && !topics.has('resync')) schedule()
+    if (topics.size) schedule(failed ? retryDelay : 400)
   }
   function scheduleReconnect() {
     store.socketState = 'reconnecting'
@@ -127,21 +123,26 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     }
     socket.onmessage = event => {
       if (current !== generation || stopped) return
-      lastMessage = Date.now()
-      store.lastEventAt = lastMessage
-      let input: any
+      let input: LiveMessage
       try {
         input = JSON.parse(event.data)
       } catch {
         return
       }
+      if (!input || typeof input !== 'object') return
+      if ((input.type === 'events' || input.type === 'resync') && input.accountId !== accountId) return
+      lastMessage = Date.now()
+      store.lastEventAt = lastMessage
       if (input.type === 'ready') {
         store.socketState = 'live'
         socket?.send(JSON.stringify({ type: 'watch', folder: store.watchedFolder }))
         presence()
+        subscribe()
         topics.add('resync')
       }
       if (input.type === 'events') {
+        if (input.accountId !== accountId || !Array.isArray(input.events)) return
+        applySnapshots(input)
         for (const event of input.events || []) {
           topics.add(event.topic)
           if (
@@ -152,6 +153,11 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
             topics.add('dav')
           }
         }
+      }
+      if (input.type === 'resync') {
+        if (input.accountId !== accountId) return
+        applySnapshots(input)
+        topics.add('resync')
       }
       schedule()
     }
@@ -167,27 +173,23 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     }
   }
   function ensureConnection() {
-    if (stopped || suspended) return
-    if (
-      socket?.readyState === WebSocket.CONNECTING ||
-      (socket?.readyState === WebSocket.OPEN && Date.now() - lastMessage <= 50_000)
-    ) {
-      return
-    }
+    if (stopped || suspended || socket?.readyState === WebSocket.CONNECTING) return false
+    if (socket?.readyState === WebSocket.OPEN && Date.now() - lastMessage <= 50_000) return true
     clearTimeout(reconnect)
     ++generation
     socket?.close()
     connect()
+    return false
   }
   function visibility() {
+    if (stopped || paused || suspended) return
     presence()
     if (document.visibilityState !== 'visible') {
       clearTimeout(refresh)
       refresh = undefined
       return
     }
-    void authentication.refresh()
-    ensureConnection()
+    if (ensureConnection()) void authentication.refresh()
     topics.add('resync')
     schedule(0)
   }
@@ -197,10 +199,12 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     clearTimeout(reconnect)
     clearTimeout(refresh)
     refresh = undefined
+    authentication.cancel()
     socket?.close()
     store.socketState = 'offline'
   }
   function resume() {
+    if (stopped || paused) return
     suspended = false
     visibility()
   }
@@ -211,6 +215,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     },
   )
   const unwatchDevice = watch(() => notifications.state.value.id, presence)
+  const unwatchSubscriptions = watch(subscriptions, subscribe)
   onMounted(() => {
     store.accountId = accountId
     connect()
@@ -225,14 +230,26 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     heartbeat = setInterval(() => {
       if (suspended) return
       if (document.visibilityState === 'visible') void authentication.refresh()
+      // Slow recovery only while disconnected; healthy sockets never poll data APIs.
+      if (
+        store.socketState !== 'live' &&
+        document.visibilityState === 'visible' &&
+        Date.now() - lastFallback > 60000
+      ) {
+        lastFallback = Date.now()
+        topics.add('resync')
+        schedule()
+      }
       if (Date.now() - lastMessage > 50_000) ensureConnection()
       else if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ping' }))
     }, 20_000)
   })
   onBeforeUnmount(() => {
     stopped = true
+    freeze()
     unwatch()
     unwatchDevice()
+    unwatchSubscriptions()
     document.removeEventListener('visibilitychange', visibility)
     document.removeEventListener('freeze', freeze)
     document.removeEventListener('resume', resume)
@@ -240,10 +257,17 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     window.removeEventListener('pageshow', resume)
     window.removeEventListener('focus', presence)
     window.removeEventListener('blur', presence)
-    clearTimeout(reconnect)
-    clearTimeout(refresh)
     clearInterval(heartbeat)
-    socket?.close()
   })
-  return store
+  return {
+    state: store,
+    pause() {
+      paused = true
+      freeze()
+    },
+    resume() {
+      paused = false
+      resume()
+    },
+  }
 }

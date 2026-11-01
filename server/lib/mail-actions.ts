@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { z } from 'zod'
@@ -7,7 +8,6 @@ import { db, transaction, withLease, hash, safeError } from './db'
 import { publishEvent } from './events'
 import { mailFolder } from './mail-preferences'
 import type { MailActionChange, MailActionResult } from '../../shared/mail'
-
 export const mailActionSchema = z
   .object({
     action: z.enum(['read', 'unread', 'flag', 'unflag', 'archive', 'trash', 'junk', 'not-junk', 'move']),
@@ -26,20 +26,20 @@ export type CachedMailLocation = {
   mailbox_id: number
   flags: string
 }
-export function mailLocation(id: number): CachedMailLocation {
-  const row = db()
+export async function mailLocation(id: number): Promise<CachedMailLocation> {
+  const row = (await db()
     .prepare(
       'SELECT m.id,m.uid,m.mailbox_id,m.flags,b.path,b.uid_validity FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?',
     )
-    .get(id) as CachedMailLocation | null
+    .get(id)) as CachedMailLocation | null
   if (!row) throw createError({ statusCode: 404, message: 'Message no longer exists; refresh the list.' })
   return row
 }
 export async function folderLease<T>(paths: string[], work: () => Promise<T>): Promise<T> {
   const unique = [...new Set(paths)].sort()
   async function next(index: number): Promise<T> {
-    if (index === unique.length) return work()
-    const result = await withLease(`sync:folder:${hash(unique[index]!)}`, () => next(index + 1))
+    if (index === unique.length) return await work()
+    const result = await withLease(`sync:folder:${hash(unique[index]!)}`, async () => await next(index + 1))
     if (result && typeof result === 'object' && 'skipped' in result) {
       throw createError({
         statusCode: 409,
@@ -48,7 +48,7 @@ export async function folderLease<T>(paths: string[], work: () => Promise<T>): P
     }
     return result as T
   }
-  return next(0)
+  return await next(0)
 }
 export function verifyMailbox(client: ImapFlow, expected: CachedMailLocation) {
   if (!client.mailbox || client.mailbox.uidValidity.toString() !== expected.uid_validity) {
@@ -68,36 +68,41 @@ function decodeAction(row: any): MailActionResult {
     undoneBy: row.undone_by,
   }
 }
-export function getMailAction(id: string) {
-  const row = db().prepare('SELECT * FROM mail_actions WHERE id=?').get(id)
+export async function getMailAction(id: string) {
+  const row = await db().prepare('SELECT * FROM mail_actions WHERE id=?').get(id)
   if (!row) throw createError({ statusCode: 404, message: 'Action not found.' })
   return decodeAction(row)
 }
-export function mailActionHistory() {
-  return db()
+export async function mailActionHistory() {
+  return await db()
     .prepare(
       `SELECT id,kind,state,error,created_at,finished_at,undone_by,
-      json_array_length(payload,'$.messageIds') AS count, json_extract(payload,'$.folder') AS folder
+      jsonb_array_length(payload->'messageIds') AS count, (payload->>'folder') AS folder
       FROM mail_actions ORDER BY created_at DESC LIMIT 50`,
     )
     .all()
 }
+function assertSamePayload(stored: string, requested: string) {
+  if (!isDeepStrictEqual(JSON.parse(stored), JSON.parse(requested))) {
+    throw createError({ statusCode: 409, message: 'This request ID belongs to a different action.' })
+  }
+}
 export async function executeMailAction(
   raw: MailActionInput,
-  makeClient: () => ImapFlow = imapClient,
+  makeClient: () => ImapFlow | Promise<ImapFlow> = imapClient,
   expected?: MailActionChange['after'],
 ): Promise<MailActionResult> {
   const input = mailActionSchema.parse(raw)
   const ids = [...new Set(input.messageIds)]
   const payload = JSON.stringify({ ...input, messageIds: ids })
-  const prior = db().prepare('SELECT * FROM mail_actions WHERE request_key=?').get(input.requestId) as any
+  const prior = (await db()
+    .prepare('SELECT * FROM mail_actions WHERE request_key=?')
+    .get(input.requestId)) as any
   if (prior) {
-    if (prior.payload !== payload) {
-      throw createError({ statusCode: 409, message: 'This request ID belongs to a different action.' })
-    }
+    assertSamePayload(prior.payload, payload)
     return decodeAction(prior)
   }
-  ids.forEach(mailLocation)
+  for (const id of ids) await mailLocation(id)
   const destination =
     input.action === 'move'
       ? input.folder
@@ -112,29 +117,32 @@ export async function executeMailAction(
               : undefined
   const target =
     destination && ['archive', 'trash', 'junk'].includes(input.action)
-      ? mailFolder(destination as 'archive' | 'trash' | 'junk')
+      ? await mailFolder(destination as 'archive' | 'trash' | 'junk')
       : destination
-  if (target && !db().prepare('SELECT 1 FROM mailboxes WHERE path=? AND selectable=1').get(target)) {
+  if (target && !(await db().prepare('SELECT 1 FROM mailboxes WHERE path=? AND selectable=1').get(target))) {
     throw createError({ statusCode: 400, message: 'Choose an existing selectable destination.' })
   }
   const id = randomUUID()
   const changes: MailActionChange[] = []
-  const failures: { id: number; error: string }[] = []
-  db()
+  const failures: {
+    id: number
+    error: string
+  }[] = []
+  await db()
     .prepare(
       "INSERT INTO mail_actions(id,request_key,kind,state,payload,created_at) VALUES(?,?,?,'running',?,?)",
     )
     .run(id, input.requestId, input.action, payload, Date.now())
-  const client = makeClient()
+  const client = await makeClient()
   let ambiguous = false
   try {
     await client.connect()
     for (const messageId of ids) {
       try {
         let remoteAttempt = false
-        const current = mailLocation(messageId)
+        const current = await mailLocation(messageId)
         await folderLease([current.path, ...(target ? [target] : [])], async () => {
-          const row = mailLocation(messageId)
+          const row = await mailLocation(messageId)
           const lock = await client.getMailboxLock(row.path, { readOnly: false })
           try {
             verifyMailbox(client, row)
@@ -159,9 +167,11 @@ export async function executeMailAction(
               if (!client.capabilities.has('UIDPLUS') && !client.capabilities.has('IMAP4rev2')) {
                 throw new Error('This server cannot return destination UIDs for a safe move.')
               }
-              const targetBox = db()
+              const targetBox = (await db()
                 .prepare('SELECT uid_validity FROM mailboxes WHERE path=?')
-                .get(target) as { uid_validity: string }
+                .get(target)) as {
+                uid_validity: string
+              }
               const remoteTarget = await client.status(target, { uidValidity: true })
               if (
                 targetBox.uid_validity &&
@@ -175,18 +185,20 @@ export async function executeMailAction(
               if (!moved || !uid || !moved.uidValidity) {
                 throw new Error('The move result is uncertain. Synchronize before trying again.')
               }
-              const box = db().prepare('SELECT id FROM mailboxes WHERE path=?').get(target) as { id: number }
-              transaction(() => {
-                db()
+              const box = (await db().prepare('SELECT id FROM mailboxes WHERE path=?').get(target)) as {
+                id: number
+              }
+              await transaction(async () => {
+                await db()
                   .prepare('UPDATE messages SET mailbox_id=?,uid=?,flags=? WHERE id=?')
                   .run(box.id, uid, JSON.stringify(before.flags), messageId)
-                db()
+                await db()
                   .prepare(
-                    'UPDATE mailboxes SET uid_validity=?,last_uid=MAX(last_uid,?),remote_count=remote_count+1 WHERE id=?',
+                    'UPDATE mailboxes SET uid_validity=?,last_uid=GREATEST(last_uid,?),remote_count=remote_count+1 WHERE id=?',
                   )
                   .run(moved.uidValidity!.toString(), uid, box.id)
-                db()
-                  .prepare('UPDATE mailboxes SET remote_count=MAX(0,remote_count-1) WHERE id=?')
+                await db()
+                  .prepare('UPDATE mailboxes SET remote_count=GREATEST(0,remote_count-1) WHERE id=?')
                   .run(row.mailbox_id)
               })
               after.folder = target
@@ -203,14 +215,16 @@ export async function executeMailAction(
               after.flags = add
                 ? [...new Set([...before.flags, flag])].sort()
                 : before.flags.filter(f => f !== flag)
-              db()
+              await db()
                 .prepare('UPDATE messages SET flags=? WHERE id=?')
                 .run(JSON.stringify(after.flags), messageId)
             }
             changes.push({ id: messageId, before, after })
-            db().prepare('UPDATE mail_actions SET changes=? WHERE id=?').run(JSON.stringify(changes), id)
+            await db()
+              .prepare('UPDATE mail_actions SET changes=? WHERE id=?')
+              .run(JSON.stringify(changes), id)
             remoteAttempt = false
-            publishEvent('mail', { kind: 'action', ids: [messageId], folder: after.folder })
+            await publishEvent('mail', { kind: 'action', ids: [messageId], folder: after.folder })
           } catch (error) {
             if (remoteAttempt) ambiguous = true
             throw error
@@ -232,24 +246,28 @@ export async function executeMailAction(
     await client.logout().catch(() => client.close())
   }
   const state = ambiguous ? 'uncertain' : failures.length ? (changes.length ? 'partial' : 'failed') : 'done'
-  db()
+  await db()
     .prepare('UPDATE mail_actions SET state=?,changes=?,failures=?,error=?,finished_at=? WHERE id=?')
     .run(state, JSON.stringify(changes), JSON.stringify(failures), failures[0]?.error || null, Date.now(), id)
-  publishEvent('mail', { kind: 'action-complete', actionId: id, state })
-  return getMailAction(id)
+  await publishEvent('mail', { kind: 'action-complete', actionId: id, state })
+  return await getMailAction(id)
 }
-export async function undoMailAction(id: string, requestId: string, makeClient: () => ImapFlow = imapClient) {
-  const original = getMailAction(id)
-  if (original.undoneBy) return getMailAction(original.undoneBy)
+export async function undoMailAction(
+  id: string,
+  requestId: string,
+  makeClient: () => ImapFlow | Promise<ImapFlow> = imapClient,
+) {
+  const original = await getMailAction(id)
+  if (original.undoneBy) return await getMailAction(original.undoneBy)
   if (!original.changes.length || original.state === 'running') {
     throw createError({ statusCode: 409, message: 'This action cannot be undone yet.' })
   }
-  const row = db().prepare('SELECT kind FROM mail_actions WHERE id=?').get(id) as {
+  const row = (await db().prepare('SELECT kind FROM mail_actions WHERE id=?').get(id)) as {
     kind: MailActionInput['action']
   }
   // Verify every destination before changing any message. Avoid undoing over a newer action.
   for (const change of original.changes) {
-    const current = mailLocation(change.id)
+    const current = await mailLocation(change.id)
     if (
       current.path !== change.after.folder ||
       JSON.stringify(JSON.parse(current.flags).sort()) !== JSON.stringify([...change.after.flags].sort())
@@ -303,7 +321,7 @@ export async function undoMailAction(id: string, requestId: string, makeClient: 
   const last = results.at(-1)
   if (!last) return { results: [] }
   if (results.every(result => result.state === 'done')) {
-    db().prepare('UPDATE mail_actions SET undone_by=? WHERE id=?').run(last.id, id)
+    await db().prepare('UPDATE mail_actions SET undone_by=? WHERE id=?').run(last.id, id)
   }
   return { results }
 }

@@ -1,23 +1,25 @@
+import { authenticatedSocket, initializeScriptDatabase, closePostgres } from './lib/database-runtime'
 import assert from 'node:assert/strict'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
 import { H3Event } from 'h3'
 import { authDb, registerAccount } from '../server/lib/accounts'
 import { createSession, sessionByToken } from '../server/lib/browser-sessions'
 
+await initializeScriptDatabase()
+
 // Only disposable local accounts and a synthetic push subscription are used.
 // This never sends mail, connects to a real mail server or sends a notification.
-const base = 'http://localhost:3010'
-const account = registerAccount({
+const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
+const account = await registerAccount({
   host: '127.0.0.1',
   port: 1,
   user: `session-${randomUUID()}@example.test`,
   password: '',
 })
 let socket: WebSocket | undefined
-function issue(remember: boolean) {
+async function issue(remember: boolean) {
   const event = new H3Event(new Request(base))
-  createSession(event, account, remember)
+  await createSession(event, account, remember)
   const value = event.res.headers.get('set-cookie')?.match(/imapmcp_session=([^;]+)/)?.[1]
   assert.ok(value, 'session cookie was issued')
   return value
@@ -35,7 +37,7 @@ async function request(path: string, token?: string, method = 'GET', origin = ba
   })
 }
 async function connect(token: string) {
-  const connection = new WebSocket(base.replace('http:', 'ws:') + '/live', {
+  const connection = authenticatedSocket(base.replace('http:', 'ws:') + '/live', {
     headers: { Origin: base, Cookie: `imapmcp_session=${token}` },
   })
   socket = connection
@@ -62,9 +64,9 @@ try {
     'login option is server rendered',
   )
   assert.equal((await request('/api/auth/renew', undefined, 'POST')).status, 401)
-  const original = issue(true)
-  const independent = issue(false)
-  const identity = sessionByToken(original)!
+  const original = await issue(true)
+  const independent = await issue(false)
+  const identity = (await sessionByToken(original))!
   assert.equal((await request('/api/auth/renew', original, 'POST', 'https://evil.example')).status, 403)
   assert.equal((await request('/api/auth/logout', original, 'POST', 'https://evil.example')).status, 403)
   const curve = createECDH('prime256v1')
@@ -81,11 +83,11 @@ try {
   assert.equal(subscription.status, 200, 'synthetic device is registered')
   const device = (await subscription.json()) as { id: string }
   assert.deepEqual(
-    authDb().prepare('SELECT session_hash FROM push_subscriptions WHERE id=?').get(device.id),
+    await authDb().prepare('SELECT session_hash FROM push_subscriptions WHERE id=?').get(device.id),
     { session_hash: identity.session_hash },
   )
   const connection = await connect(original)
-  authDb()
+  await authDb()
     .prepare('UPDATE browser_sessions SET rotated_at=? WHERE session_hash=?')
     .run(Date.now() - 25 * 3600_000, identity.session_hash)
   const renewed = await request('/api/auth/renew', original, 'POST')
@@ -101,7 +103,7 @@ try {
     concurrent.headers.get('set-cookie')?.includes(`imapmcp_session=${successor};`),
     'a concurrent tab receives the same successor',
   )
-  authDb()
+  await authDb()
     .prepare('UPDATE browser_sessions SET previous_expires_at=0 WHERE session_hash=?')
     .run(identity.session_hash)
   assert.equal(
@@ -126,20 +128,14 @@ try {
   assert.equal((await request('/api/auth/logout', successor, 'POST')).status, 200)
   assert.equal(await Promise.race([closed, Bun.sleep(3000).then(() => 0)]), 4401)
   assert.equal((await request('/api/auth/renew', successor, 'POST')).status, 401)
-  assert.equal(authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(device.id), null)
+  assert.equal(await authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(device.id), null)
   assert.equal((await request('/api/auth/renew', independent, 'POST')).status, 200)
   console.log(
     'Sessions verified: login option, origin checks, daily rotation, concurrent recovery, fixed expiry, live continuity, device revocation and browser isolation.',
   )
 } finally {
   socket?.close()
-  authDb().prepare('DELETE FROM push_subscriptions WHERE account_id=?').run(account.id)
-  authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  for (const path of [
-    account.database_path,
-    account.database_path + '-wal',
-    account.database_path + '-shm',
-  ]) {
-    rmSync(path, { force: true })
-  }
+  await authDb().prepare('DELETE FROM push_subscriptions WHERE account_id=?').run(account.id)
+  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+  await closePostgres()
 }

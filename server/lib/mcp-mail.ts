@@ -7,29 +7,28 @@ import { listTags, bundleCounts, selectionTags, tagSchema, saveTag } from './tag
 import { keywordStatus } from './mail-keywords'
 import { rolePaths } from './mail-collections'
 import { publishEvent } from './events'
-
 export const mailCollectionNames = ['sent', 'junk', 'trash', 'archive', 'drafts', 'outbox'] as const
-export function mailLabels(input: {
+export async function mailLabels(input: {
   folder?: string
   collection?: (typeof mailCollectionNames)[number]
   messageIds?: number[]
 }) {
   return {
-    tags: listTags(),
-    counts: bundleCounts(
+    tags: await listTags(),
+    counts: await bundleCounts(
       input.collection
         ? {
-            folders: rolePaths(input.collection),
+            folders: await rolePaths(input.collection),
             excludeDraftCopies: input.collection === 'drafts' || input.collection === 'outbox',
           }
         : { folder: input.folder },
     ),
-    selection: input.messageIds ? selectionTags(input.messageIds) : undefined,
-    mirroring: keywordStatus(),
+    selection: input.messageIds ? await selectionTags(input.messageIds) : undefined,
+    mirroring: await keywordStatus(),
   }
 }
-export function updateMailLabel(id: number, input: unknown) {
-  return saveTag(tagSchema.parse(input), id)
+export async function updateMailLabel(id: number, input: unknown) {
+  return await saveTag(tagSchema.parse(input), id)
 }
 export async function readAttachment(id: number, index: number, offset: number, length: number) {
   const parsed = await simpleParser(await mailSource(id), { skipTextToHtml: true, skipImageLinks: true })
@@ -47,12 +46,12 @@ export async function readAttachment(id: number, index: number, offset: number, 
     text: attachment.contentType.startsWith('text/') ? chunk.toString('utf8') : undefined,
   }
 }
-export function attachBase64(draftId: string, filename: string, contentType: string, data: string) {
+export async function attachBase64(draftId: string, filename: string, contentType: string, data: string) {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) {
     throw createError({ statusCode: 400, message: 'Supply canonical base64 attachment bytes.' })
   }
-  const attachment = addDraftAttachment(draftId, filename, contentType, Buffer.from(data, 'base64'))
-  const draft = getDraft(draftId)
+  const attachment = await addDraftAttachment(draftId, filename, contentType, Buffer.from(data, 'base64'))
+  const draft = await getDraft(draftId)
   return {
     attachment,
     draft,
@@ -62,7 +61,7 @@ export function attachBase64(draftId: string, filename: string, contentType: str
 }
 export async function discardVersionedDraft(id: string, revision: number) {
   const result = await withLease(`mail:draft:${id}`, async () => {
-    if (draftRow(id).revision !== revision) {
+    if ((await draftRow(id)).revision !== revision) {
       throw createError({
         statusCode: 409,
         message: 'This draft changed. Read it again before approving deletion.',
@@ -79,16 +78,18 @@ export async function discardVersionedDraft(id: string, revision: number) {
   }
   return result
 }
-export function deleteUnusedLabel(id: number) {
+export async function deleteUnusedLabel(id: number) {
   const count = (
-    db()
+    (await db()
       .prepare("SELECT COUNT(*) AS n FROM mail_annotations WHERE tag_id=? AND state!='rejected'")
-      .get(id) as { n: number }
+      .get(id)) as {
+      n: number
+    }
   ).n
-  const jobs = db().prepare('SELECT 1 FROM mail_keyword_jobs WHERE tag_id=? LIMIT 1').get(id)
-  const remote = db()
+  const jobs = await db().prepare('SELECT 1 FROM mail_keyword_jobs WHERE tag_id=? LIMIT 1').get(id)
+  const remote = await db()
     .prepare(
-      'SELECT 1 FROM messages m,json_each(m.flags) f JOIN mail_tags t ON t.imap_keyword=f.value COLLATE NOCASE WHERE t.id=? LIMIT 1',
+      'SELECT 1 FROM messages m,jsonb_array_elements_text(m.flags) f JOIN mail_tags t ON t.imap_keyword=f.value WHERE t.id=? LIMIT 1',
     )
     .get(id)
   if (count || jobs || remote) {
@@ -98,9 +99,9 @@ export function deleteUnusedLabel(id: number) {
         'Remove this label from all messages and finish IMAP mirroring before deleting the label definition.',
     })
   }
-  if (!db().prepare('DELETE FROM mail_tags WHERE id=?').run(id).changes) {
+  if (!(await db().prepare('DELETE FROM mail_tags WHERE id=?').run(id)).changes) {
     throw createError({ statusCode: 404, message: 'Label not found.' })
   }
-  publishEvent('tags', { kind: 'definition-deleted', tagId: id })
+  await publishEvent('tags', { kind: 'definition-deleted', tagId: id })
   return { deleted: true, id }
 }

@@ -1,0 +1,31 @@
+const groupware = [
+  'groupware-preferences',
+  'calendar-month',
+  'calendar-upcoming',
+  'calendar-list',
+  'contacts-directory',
+  'contacts-books',
+  'contacts-card',
+]
+const mail = ['tags', 'mail-bundles', 'mail-queue', 'mail-queue-item', 'mail-actions', 'mail-drafts']
+const settings = [
+  ...groupware,
+  'tags',
+  'mail-bundles',
+  'appearance',
+  'ai-settings',
+  'ai-connection',
+  'sender-memory',
+]
+const affected: Record<string, string[]> = {
+  mail,
+  tags: ['tags', 'mail-bundles', 'sender-memory'],
+  classification: ['tags', 'mail-bundles'],
+  dav: groupware,
+  settings,
+  'ai-usage': ['ai-usage'],
+  resync: [...new Set(['status', ...settings, ...mail, 'system-info', 'ai-usage'])],
+}
+export function affectedLiveQueries(topics: Set<string>) {
+  return new Set([...topics].flatMap(topic => affected[topic] || []))
+}

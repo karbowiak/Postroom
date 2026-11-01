@@ -6,7 +6,7 @@ export default defineEventHandler(async event => {
     z.object({ address: z.string().min(1).max(254) }).strict(),
     await readBody(event),
   )
-  setSenderAllowed(address, false)
-  publishEvent('settings', { section: 'mail-rendering' })
+  await setSenderAllowed(address, false)
+  await publishEvent('settings', { section: 'mail-rendering' })
   return { removed: true }
 })

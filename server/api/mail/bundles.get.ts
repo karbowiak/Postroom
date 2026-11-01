@@ -1,8 +1,7 @@
 import { z } from 'zod'
 import { bundleCounts } from '../../lib/tags'
 import { rolePaths } from '../../lib/mail-collections'
-
-export default defineEventHandler(event => {
+export default defineEventHandler(async event => {
   const input = validateInput(
     z.object({
       folder: z.string().max(1000).optional(),
@@ -11,10 +10,10 @@ export default defineEventHandler(event => {
     getQuery(event),
   )
   return {
-    counts: bundleCounts(
+    counts: await bundleCounts(
       input.collection
         ? {
-            folders: rolePaths(input.collection),
+            folders: await rolePaths(input.collection),
             excludeDraftCopies: input.collection === 'drafts' || input.collection === 'outbox',
           }
         : input,

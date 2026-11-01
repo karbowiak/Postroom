@@ -1,8 +1,25 @@
 <script setup lang="ts">
 import { type ProviderModel, readableCharacters } from '../../shared/ai-providers'
-import { useVisibleInterval } from '../composables/useVisibleInterval'
+import { useAccountQuery } from '../composables/useAccountQuery'
 const toast = useToast()
-const { data, refresh, error: loadError } = await useFetch('/api/settings/ai')
+const settingsQuery = useAccountQuery('ai-settings', request => request('/api/settings/ai'))
+const { data: settingsData, refetch: refresh, error: loadError } = settingsQuery
+const { data: liveStatus } = useAccountQuery('status', request => request('/api/status'), Infinity)
+await settingsQuery.refresh()
+const data = computed(() =>
+  settingsData.value ? { ...settingsData.value, ...liveStatus.value?.classification } : undefined,
+)
+type LearnedRule = {
+  address: string
+  tag: string
+  color: string
+  yes: number
+  no: number
+  rule: 'apply' | 'block'
+}
+const { data: learned } = useAccountQuery('sender-memory', request =>
+  request<{ senders: LearnedRule[] }>('/api/ai/sender-memory'),
+)
 const { data: connection } = await useFetch<{ configured: boolean; host: string }>(
   '/api/settings/ai/connection',
 )
@@ -16,6 +33,8 @@ const draft = ref({
     autoApply: false,
     threshold: 0.9,
     maxCharacters: 6000,
+    senderMemory: true,
+    senderMemoryMin: 3,
   }),
 })
 const saved = ref(JSON.stringify(draft.value))
@@ -28,7 +47,6 @@ const testResult = ref('')
 const runtime = ref<{ version: string; context: number; allocatedMiB: number; gpuMiB: number } | null>(null)
 const batch = ref(25)
 const info = ref<ProviderModel | null>(null)
-useVisibleInterval(() => refresh(), 5000, false)
 
 const remote = computed(() => draft.value.provider === 'openai')
 const { data: tagList } = await useFetch<{ tags: unknown[] }>('/api/tags')
@@ -271,6 +289,40 @@ async function retryFailed() {
           ]"
           class="w-full"
       /></UFormField>
+      <USwitch
+        v-model="draft.senderMemory"
+        label="Learn from your tagging, per sender"
+        description="When you keep giving a sender's mail the same tag, new mail from that address gets it straight away, without asking the model. Tags you keep removing for a sender are never suggested for it again."
+      />
+      <UFormField
+        v-if="draft.senderMemory"
+        label="Decisions before it learns"
+        help="Your own choices only: applying, accepting, removing or dismissing a tag. The model's guesses never count."
+        ><USelect
+          v-model="draft.senderMemoryMin"
+          :items="[
+            { label: '2 times', value: 2 },
+            { label: '3 times', value: 3 },
+            { label: '5 times', value: 5 },
+            { label: '10 times', value: 10 },
+          ]"
+          class="w-full"
+      /></UFormField>
+      <details v-if="draft.senderMemory && learned?.senders.length" class="learned-senders">
+        <summary>{{ learned.senders.length }} learned sender rules</summary>
+        <ul>
+          <li v-for="rule in learned.senders" :key="rule.address + rule.tag">
+            <span class="learned-address" :title="rule.address">{{ rule.address }}</span>
+            <UIcon :name="rule.rule === 'apply' ? 'i-lucide-arrow-right' : 'i-lucide-ban'" class="muted" />
+            <span :class="['mail-tag', `tag-${rule.color}`, { 'learned-blocked': rule.rule === 'block' }]">{{
+              rule.tag
+            }}</span>
+            <span class="muted">{{
+              rule.rule === 'apply' ? `kept ${rule.yes}×` : `removed ${rule.no}×`
+            }}</span>
+          </li>
+        </ul>
+      </details>
       <p class="settings-note muted">
         Classification adds local tags; mail stays in its server folder. Semantic search has its own model
         settings below.
@@ -338,6 +390,42 @@ async function retryFailed() {
 </template>
 
 <style scoped>
+.learned-senders summary {
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.learned-senders ul {
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  padding: 8px 0 0;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.learned-senders li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 80px;
+  gap: 8px;
+  align-items: center;
+  min-height: 30px;
+  font-size: 12px;
+}
+
+.learned-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  white-space: nowrap;
+}
+
+.learned-blocked {
+  text-decoration: line-through;
+}
+
 .text-capacity {
   margin-top: 6px;
   font-size: 12px;

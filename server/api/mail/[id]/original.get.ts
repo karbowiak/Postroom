@@ -6,5 +6,5 @@ export default defineEventHandler(async event => {
     'Content-Type': 'message/rfc822',
     'Content-Disposition': `attachment; filename="message-${id}.eml"`,
   })
-  return mailSource(id)
+  return await mailSource(id)
 })

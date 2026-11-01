@@ -97,7 +97,7 @@ async function save(test = false) {
           /></UFormField>
         </template>
         <p class="settings-note muted">
-          All connections require verified TLS. Credentials are encrypted in SQLite for your account.
+          All connections require verified TLS. Credentials are encrypted in PostgreSQL for your account.
         </p>
         <UAlert v-if="error" color="error" :description="error" />
         <p v-if="notice" role="status" class="muted">{{ notice }}</p>

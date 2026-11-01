@@ -7,6 +7,8 @@ import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/u
 type ContactPage = { contacts: Contact[]; nextOffset: number | null }
 
 const props = defineProps<{ detail?: Contact | null; search?: string }>()
+const panes = useTemplateRef<HTMLElement>('panes')
+useViewportSegments(panes)
 const route = useRoute()
 const router = useRouter()
 const request = useRequestFetch()
@@ -240,7 +242,7 @@ watch(
       </template>
     </aside>
 
-    <div :class="['pane-layout', 'ppl-panes', { 'has-active': !!active }]">
+    <div ref="panes" :class="['pane-layout', 'ppl-panes', { 'has-active': !!active }]">
       <section class="pane ppl-list" aria-label="People">
         <header class="pane-header">
           <div class="pane-title">

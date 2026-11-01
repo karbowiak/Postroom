@@ -165,6 +165,20 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
 }
 
 describe('Mail settings', () => {
+  it('opens each settings section at the top while retaining scroll in the current section', async () => {
+    const app = await settings()
+    await app.section('Groupware')
+    const previous = wrapper!.get('.pane-scroll').element
+    previous.scrollTop = 320
+    await app.section('Groupware')
+    expect(wrapper!.get('.pane-scroll').element).toBe(previous)
+    expect(previous.scrollTop).toBe(320)
+    await app.section('Notifications')
+    expect(wrapper!.get('.pane-scroll').element).not.toBe(previous)
+    expect(wrapper!.get('.pane-scroll').element.scrollTop).toBe(0)
+    expect(app.request).not.toHaveBeenCalled()
+    expect(app.errors).toEqual([])
+  })
   it('saves groupware defaults and intervals, and clears defaults with valid select sentinels', async () => {
     const app = await settings()
     await app.section('Groupware')

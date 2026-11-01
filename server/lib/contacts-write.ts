@@ -15,7 +15,6 @@ import {
   type VcardLine,
   writeFields,
 } from './vcard'
-
 const fieldSchema = z.object({
   id: z
     .string()
@@ -36,12 +35,12 @@ const fieldSchema = z.object({
     .max(10),
   pref: z.boolean(),
   label: z.string().max(200),
-  value: z.array(z.string().max(20_000)).max(10),
+  value: z.array(z.string().max(20000)).max(10),
 })
 /** A base64 image data URL, or null to remove the photo. About 1.5 MB decoded at most. */
 const photo = z
   .string()
-  .max(2_000_000)
+  .max(2000000)
   .regex(/^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/]+=*$/, 'Use a JPEG, PNG, GIF or WebP image')
   .nullable()
 const cardFields = {
@@ -67,9 +66,7 @@ export const contactPatchSchema = z
   .partial()
   .refine(patch => Object.keys(patch).length > 0, { message: 'Nothing to change' })
 export type ContactPatch = z.infer<typeof contactPatchSchema>
-
 const escapeText = (value: string) => value.replace(/\\/g, '\\\\').replace(/[,;]/g, match => `\\${match}`)
-
 /** Stores the photo inline as vCard 3.0 expects: PHOTO;ENCODING=b;TYPE=JPEG:<base64>. */
 function setPhoto(lines: VcardLine[], dataUrl: string | null) {
   const kept = lines.filter(line => line.name !== 'photo')
@@ -84,7 +81,6 @@ function setPhoto(lines: VcardLine[], dataUrl: string | null) {
   }
   return kept
 }
-
 /** A display name from the structured name, then the company, then an email address. */
 function composedName(fields: ContactField[]) {
   const value = (name: string) => fields.find(field => field.name === name)?.value || []
@@ -95,14 +91,12 @@ function composedName(fields: ContactField[]) {
     .join(' ')
   return person || (value('org')[0] || '').trim() || (value('email')[0] || '').trim()
 }
-
 /** A structured N for cards that have only a display name: the last word is the family name. */
 function structuredName(name: string) {
   const words = name.split(/\s+/).filter(Boolean)
   const family = words.length > 1 ? words.pop()! : ''
   return [family, words.join(' '), '', '', ''].map(escapeText).join(';')
 }
-
 function applyCard(lines: VcardLine[], patch: ContactPatch) {
   let next = patch.fields ? writeFields(lines, patch.fields) : lines
   if (patch.photo !== undefined) next = setPhoto(next, patch.photo)
@@ -119,7 +113,6 @@ function applyCard(lines: VcardLine[], patch: ContactPatch) {
   setProperty(next, 'rev', new Date().toISOString().replace(/[-:]|\.\d+/g, ''))
   return serializeVcard(next)
 }
-
 export function buildVcard(input: Omit<z.infer<typeof contactCreateSchema>, 'addressBookId'>, uid: string) {
   const lines: VcardLine[] = [
     { group: '', name: 'version', params: {}, value: '3.0' },
@@ -128,7 +121,6 @@ export function buildVcard(input: Omit<z.infer<typeof contactCreateSchema>, 'add
   ]
   return applyCard(lines, input)
 }
-
 /** Changes only what the patch carries; photos, keys, unknown properties and untouched lines stay put. */
 export function patchVcard(vcard: string, patch: ContactPatch): string {
   const lines = parseVcard(vcard)
@@ -137,32 +129,28 @@ export function patchVcard(vcard: string, patch: ContactPatch): string {
   }
   return applyCard(lines, patch)
 }
-
-function readBack(objectId: number) {
-  const card = contactCard(objectId)
+async function readBack(objectId: number) {
+  const card = await contactCard(objectId)
   if (!card) throw createError({ statusCode: 500, message: 'The saved contact could not be read back.' })
   return card
 }
-
 export async function createContact(input: z.infer<typeof contactCreateSchema>) {
   const { addressBookId, ...card } = input
   const uid = randomUUID()
   const objectId = await davCreate(
     'contacts',
-    creationCollectionId('contacts', addressBookId),
+    await creationCollectionId('contacts', addressBookId),
     `${uid}.vcf`,
     buildVcard(card, uid),
   )
-  return readBack(objectId)
+  return await readBack(objectId)
 }
-
 export async function updateContact(objectId: number, patch: ContactPatch) {
-  const row = davObject(objectId, 'contacts')
+  const row = await davObject(objectId, 'contacts')
   await davUpdate('contacts', row, patchVcard(row.data, patch))
-  return readBack(objectId)
+  return await readBack(objectId)
 }
-
 export async function deleteContact(objectId: number) {
-  await davDelete('contacts', davObject(objectId, 'contacts'))
+  await davDelete('contacts', await davObject(objectId, 'contacts'))
   return { ok: true }
 }

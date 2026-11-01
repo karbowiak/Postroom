@@ -2,13 +2,7 @@
 import { ref, nextTick } from 'vue'
 import { startMailDrag } from '~/utils/mail-drag'
 import { mailQueueState } from '../../shared/mail-queue'
-import {
-  mailSender,
-  mailPreview,
-  mailListDate,
-  mailListDateDetail,
-  mailHeaderDate,
-} from '~/utils/mail-presentation'
+import { mailSender, mailPreview, mailListDate, mailHeaderDate } from '~/utils/mail-presentation'
 const props = withDefaults(
   defineProps<{
     rows: any[]
@@ -158,13 +152,10 @@ async function navigate(event: KeyboardEvent, index: number) {
               ]"
               >{{ mailQueueState(row.state) }}</span
             >
-            <span
-              v-if="row.tags.length"
-              :class="['message-list-tags', { 'tag-stack': row.tags.length > 2 }]"
-              aria-label="Mail tags"
-            >
+            <span v-if="row.tags.length" class="message-list-tags" aria-label="Mail tags">
+              <!-- One line of at most two tags keeps every row the same height; the rest fold into +N. -->
               <span
-                v-for="(tag, tagIndex) in row.tags"
+                v-for="tag in row.tags.slice(0, 2)"
                 :key="tag.id"
                 :class="[
                   'mail-tag',
@@ -172,11 +163,20 @@ async function navigate(event: KeyboardEvent, index: number) {
                   `tag-${tag.color}`,
                   { 'is-suggested': tag.state === 'suggested' },
                 ]"
-                :style="{ '--tag-order': Math.min(Number(tagIndex), 4) }"
                 :title="`${tag.state === 'suggested' ? 'Suggested tag' : 'Tag'}: ${tag.name}`"
                 ><UIcon v-if="tag.state === 'suggested'" name="i-lucide-sparkles" /><span>{{
                   tag.name
                 }}</span></span
+              ><span
+                v-if="row.tags.length > 2"
+                class="mail-tag message-list-tag tag-neutral"
+                :title="
+                  row.tags
+                    .slice(2)
+                    .map((tag: { name: string }) => tag.name)
+                    .join(', ')
+                "
+                >+{{ row.tags.length - 2 }}</span
               >
             </span>
             <span class="message-list-received"
@@ -194,10 +194,7 @@ async function navigate(event: KeyboardEvent, index: number) {
                   :datetime="row.date"
                   :title="mailHeaderDate(row.date)"
                   :aria-label="mailHeaderDate(row.date)"
-                  ><span class="received-label">{{ mailListDate(row.date, referenceTime) }}</span
-                  ><span class="received-detail">{{
-                    mailListDateDetail(row.date, referenceTime)
-                  }}</span></time
+                  ><span class="received-label">{{ mailListDate(row.date, referenceTime) }}</span></time
                 ></span
               ></span
             >

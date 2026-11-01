@@ -14,6 +14,6 @@ export default defineMcpTool({
   handler: async input => {
     const denied = mcpScopeDenied('mail.read')
     if (denied) return denied
-    return toolResult(input.id ? getDraft(input.id) : { drafts: listDrafts() })
+    return toolResult(input.id ? await getDraft(input.id) : { drafts: await listDrafts() })
   },
 })

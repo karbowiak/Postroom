@@ -12,7 +12,7 @@ export default defineEventHandler(async event => {
     await embed(['Synthetic embedding configuration test'], 'passage', input.settings)
   }
   try {
-    const result = saveEmbeddingSettings(input.settings, input.rebuild)
+    const result = await saveEmbeddingSettings(input.settings, input.rebuild)
     event.waitUntil(runAccountTask('embeddings:process'))
     return result
   } catch (error) {

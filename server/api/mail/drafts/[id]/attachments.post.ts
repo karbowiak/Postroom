@@ -15,7 +15,7 @@ export default defineEventHandler(async event => {
       .strict(),
     await limitedJson(event, 14 * 1024 * 1024),
   )
-  return addDraftAttachment(
+  return await addDraftAttachment(
     validateInput(z.string().uuid(), getRouterParam(event, 'id')),
     input.filename,
     input.contentType,

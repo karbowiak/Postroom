@@ -1,24 +1,24 @@
 import { defineTask } from 'nitropack/runtime'
 import { db } from '../lib/db'
 import { authDb, forTaskAccounts } from '../lib/accounts'
-import { ensureEmbeddingIndex } from '../lib/embedding-config'
+import { recoverSyncRuns } from '../lib/sync-runs'
+import { expireAIRequests } from '../lib/ai-usage'
 export default defineTask({
   meta: { name: 'maintenance', description: 'Expire auth records and remove orphaned vectors' },
   async run() {
     const now = Date.now()
     for (const table of ['sessions', 'oauth_codes', 'oauth_tokens']) {
-      authDb().prepare(`DELETE FROM ${table} WHERE expires_at<?`).run(now)
+      await authDb().prepare(`DELETE FROM ${table} WHERE expires_at<?`).run(now)
     }
-    authDb().prepare('DELETE FROM login_attempts WHERE resets_at<?').run(now)
+    await authDb().prepare('DELETE FROM login_attempts WHERE resets_at<?').run(now)
     await forTaskAccounts(async () => {
-      db()
-        .prepare(`DELETE FROM ${ensureEmbeddingIndex().table} WHERE chunk_id NOT IN (SELECT id FROM chunks)`)
-        .run()
-      db().prepare('DELETE FROM live_events WHERE id<(SELECT MAX(id)-10000 FROM live_events)').run()
-      db()
+      await recoverSyncRuns()
+      await expireAIRequests(now)
+      await db().prepare('DELETE FROM live_events WHERE id<(SELECT MAX(id)-10000 FROM live_events)').run()
+      await db()
         .prepare('DELETE FROM mail_arrivals WHERE expires_at<?')
-        .run(now - 7 * 86400_000)
-      db().pragma('optimize')
+        .run(now - 7 * 86400000)
+      // PostgreSQL autovacuum maintains statistics and reclaims dead rows independently.
     })
     return { result: { ok: true } }
   },

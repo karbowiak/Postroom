@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { attachBase64 } from '../../lib/mcp-mail'
-
 export default defineMcpTool({
   name: 'mail_draft_attachment_add',
   title: 'Attach bytes to a draft',
@@ -15,5 +14,9 @@ export default defineMcpTool({
     contentType: z.string().max(200),
     data: z.string().min(1).max(13981016),
   },
-  handler: p => scopedResult('mail.write', () => attachBase64(p.draftId, p.filename, p.contentType, p.data)),
+  handler: async p =>
+    await scopedResult(
+      'mail.write',
+      async () => await attachBase64(p.draftId, p.filename, p.contentType, p.data),
+    ),
 })

@@ -1,22 +1,34 @@
 <script setup lang="ts">
 import { ACTIVITY_PREVIEW, actionLabel, collapse, shortTime } from '~/utils/activity'
-import { useVisibleInterval } from '../composables/useVisibleInterval'
+import { useAccountQuery } from '../composables/useAccountQuery'
+import { requestErrorMessage } from '../utils/request-error'
 const emit = defineEmits<{ openDraft: [id: string] }>()
-const actions = ref<any[]>([])
-const drafts = ref<any[]>([])
+const actionsQuery = useAccountQuery('mail-actions', request =>
+  request<{ actions: Action[] }>('/api/mail/actions'),
+)
+const draftsQuery = useAccountQuery('mail-drafts', request =>
+  request<{ drafts: Draft[] }>('/api/mail/drafts'),
+)
+const actions = computed(() => actionsQuery.data.value?.actions || [])
+const drafts = computed(() => draftsQuery.data.value?.drafts || [])
 const error = ref('')
+const feedback = computed(
+  () =>
+    error.value ||
+    (actionsQuery.error.value || draftsQuery.error.value
+      ? requestErrorMessage(
+          actionsQuery.error.value || draftsQuery.error.value,
+          'Could not load mail activity.',
+        )
+      : ''),
+)
 const busy = ref(false)
 async function load() {
   try {
-    const results = await Promise.all([
-      $fetch<{ actions: any[] }>('/api/mail/actions'),
-      $fetch<{ drafts: any[] }>('/api/mail/drafts'),
-    ])
-    actions.value = results[0].actions
-    drafts.value = results[1].drafts
+    await Promise.all([actionsQuery.refetch(true), draftsQuery.refetch(true)])
     error.value = ''
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not load mail activity.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not load mail activity.')
   }
 }
 async function undo(id: string) {
@@ -37,8 +49,7 @@ async function undo(id: string) {
     busy.value = false
   }
 }
-useVisibleInterval(load, 10_000)
-
+type Draft = { id: string; state: string; subject: string; error: string | null }
 type Action = {
   id: string
   kind: string
@@ -89,7 +100,7 @@ const tone = (action: Action) =>
     <h2 id="mail-actions-heading" class="card-title">
       <UIcon name="i-lucide-mouse-pointer-click" />Mail actions
     </h2>
-    <UAlert v-if="error" color="error" :description="error" />
+    <UAlert v-if="feedback" color="error" :description="feedback" />
     <p v-if="!actions.length" class="muted">Read state, moves and flags will appear here.</p>
     <ol v-else class="run-list">
       <li

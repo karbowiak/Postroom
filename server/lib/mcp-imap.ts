@@ -4,8 +4,7 @@ import { db, safeError, transaction } from './db'
 import { imapClient } from './mail'
 import { folderLease, mailLocation, verifyMailbox } from './mail-actions'
 import { publishEvent } from './events'
-import { mailPreferences } from './mail-preferences'
-
+import { mailFolder, mailPreferences } from './mail-preferences'
 export function validUserFlag(flag: string) {
   if (flag.startsWith('\\')) return ['\\Seen', '\\Flagged', '\\Answered', '\\Draft'].includes(flag)
   return (
@@ -15,8 +14,8 @@ export function validUserFlag(flag: string) {
   )
 }
 async function connected<T>(work: (client: ImapFlow) => Promise<T>, makeClient = imapClient) {
-  const client = makeClient()
-  const timer = setTimeout(() => client.close(), 25_000)
+  const client = await makeClient()
+  const timer = setTimeout(() => client.close(), 25000)
   timer.unref()
   try {
     await client.connect()
@@ -27,9 +26,9 @@ async function connected<T>(work: (client: ImapFlow) => Promise<T>, makeClient =
   }
 }
 async function flagsForMessage(client: ImapFlow, id: number, flags: string[], add: boolean) {
-  const initial = mailLocation(id)
-  return folderLease([initial.path], async () => {
-    const row = mailLocation(id)
+  const initial = await mailLocation(id)
+  return await folderLease([initial.path], async () => {
+    const row = await mailLocation(id)
     const lock = await client.getMailboxLock(row.path, { readOnly: false })
     try {
       verifyMailbox(client, row)
@@ -50,7 +49,7 @@ async function flagsForMessage(client: ImapFlow, id: number, flags: string[], ad
         if (add) current.add(flag)
       }
       const updated = [...current].sort()
-      db().prepare('UPDATE messages SET flags=? WHERE id=?').run(JSON.stringify(updated), id)
+      await db().prepare('UPDATE messages SET flags=? WHERE id=?').run(JSON.stringify(updated), id)
       return { id, flags: updated }
     } finally {
       lock.release()
@@ -65,9 +64,15 @@ export async function changeMailFlags(ids: number[], flags: string[], add: boole
         'Use Seen, Flagged, Answered, Draft or ordinary IMAP keywords. Deleted/Recent and Postroom-managed label keywords are not accepted.',
     })
   }
-  return connected(async client => {
-    const changes: { id: number; flags: string[] }[] = []
-    const failures: { id: number; error: string }[] = []
+  return await connected(async client => {
+    const changes: {
+      id: number
+      flags: string[]
+    }[] = []
+    const failures: {
+      id: number
+      error: string
+    }[] = []
     for (const id of new Set(ids)) {
       try {
         changes.push(await flagsForMessage(client, id, flags, add))
@@ -75,13 +80,52 @@ export async function changeMailFlags(ids: number[], flags: string[], add: boole
         failures.push({ id, error: safeError(error) })
       }
     }
-    publishEvent('mail', { kind: 'flags' })
+    await publishEvent('mail', { kind: 'flags' })
     return { changes, failures }
   }, makeClient)
 }
-
+/** Deletes a folder and its subfolders, deepest first, after moving their mail to Trash. */
+async function deleteFolderTree(
+  client: ImapFlow,
+  remote: Awaited<ReturnType<ImapFlow['list']>>,
+  path: string,
+  prefix: string,
+  trash: string,
+) {
+  // Deepest first: most servers refuse to delete a folder that still has children.
+  const doomed = remote
+    .filter(item => item.path === path || item.path.startsWith(prefix))
+    .sort((a, b) => b.path.length - a.path.length)
+  let moved = 0
+  for (const item of doomed) {
+    if (item.flags?.has('\\Noselect')) continue
+    const status = await client.status(item.path, { messages: true })
+    const messages = status ? status.messages || 0 : 0
+    if (!messages) continue
+    const lock = await client.getMailboxLock(item.path, { readOnly: false })
+    try {
+      if (!(await client.messageMove('1:*', trash))) {
+        throw createError({ statusCode: 502, message: `Could not move the mail in ${item.path} to Trash.` })
+      }
+      moved += messages
+    } finally {
+      lock.release()
+    }
+  }
+  for (const item of doomed) {
+    if (!(await client.mailboxDelete(item.path))) {
+      throw createError({ statusCode: 502, message: `Server did not confirm deleting ${item.path}.` })
+    }
+  }
+  // Cached messages go with their mailbox rows; the moved copies arrive with the next Trash sync.
+  await db()
+    .prepare('DELETE FROM mailboxes WHERE path=? OR substr(path,1,?)=?')
+    .run(path, prefix.length, prefix)
+  await publishEvent('mail', { kind: 'folder', path })
+  return { applied: true, action: 'delete' as const, path, deleted: doomed.length, moved }
+}
 export async function manageMailFolder(
-  action: 'create' | 'rename',
+  action: 'create' | 'rename' | 'delete',
   path: string,
   destination?: string,
   makeClient = imapClient,
@@ -92,23 +136,28 @@ export async function manageMailFolder(
     /[\r\n]/.test(path + (destination || '')) ||
     (path + (destination || '')).includes(String.fromCharCode(0))
   ) {
-    throw createError({ statusCode: 400, message: 'Choose a valid folder path; Inbox cannot be renamed.' })
+    throw createError({
+      statusCode: 400,
+      message: 'Choose a valid folder path; Inbox cannot be renamed or deleted.',
+    })
   }
   if (action === 'rename' && (!destination?.trim() || /^INBOX$/i.test(destination))) {
     throw createError({ statusCode: 400, message: 'Provide a valid destination path.' })
   }
-  const existing = db().prepare('SELECT special_use FROM mailboxes WHERE path=?').get(path) as {
+  const existing = (await db().prepare('SELECT special_use FROM mailboxes WHERE path=?').get(path)) as {
     special_use: string | null
   } | null
-  if (action === 'rename' && existing?.special_use) {
+  if (action !== 'create' && existing?.special_use) {
     throw createError({
       statusCode: 409,
-      message: 'Rename ordinary folders only; configured special folders must be managed in mail settings.',
+      message: `${action === 'rename' ? 'Rename' : 'Delete'} ordinary folders only; configured special folders must be managed in mail settings.`,
     })
   }
-  return connected(
+  // Messages in a deleted folder go to Trash first, so deleting a folder never destroys mail.
+  const trash = action === 'delete' ? await mailFolder('trash') : ''
+  return await connected(
     async client =>
-      folderLease([path, ...(destination ? [destination] : [])], async () => {
+      await folderLease([path, ...(destination ? [destination] : [])], async () => {
         const remote = await client.list()
         const folder = remote.find(item => item.path === path)
         if (action === 'create') {
@@ -116,40 +165,46 @@ export async function manageMailFolder(
           if (!(await client.mailboxCreate(path))) {
             throw createError({ statusCode: 502, message: 'Server did not confirm folder creation.' })
           }
-          db().prepare('INSERT OR IGNORE INTO mailboxes(path,name) VALUES(?,?)').run(path, path)
+          const delimiter = remote.find(item => item.delimiter)?.delimiter || '/'
+          await db()
+            .prepare('INSERT INTO mailboxes(path,name,delimiter) VALUES(?,?,?) ON CONFLICT DO NOTHING')
+            .run(path, path.split(delimiter).at(-1)!, delimiter)
         } else {
           if (!folder) throw createError({ statusCode: 404, message: 'Folder not found on the server.' })
           const prefix = path + folder.delimiter
           const protectedPaths = [
-            ...Object.values(mailPreferences().folders),
+            ...Object.values((await mailPreferences()).folders),
             ...remote.filter(item => !!item.specialUse).map(item => item.path),
           ]
           if (protectedPaths.some(value => value === path || value.startsWith(prefix))) {
             throw createError({
               statusCode: 409,
-              message:
-                'This folder contains a configured special mailbox. Rename it in mail settings instead.',
+              message: `This folder contains a configured special mailbox. ${action === 'rename' ? 'Rename' : 'Change'} it in mail settings instead.`,
             })
           }
+          if (action === 'delete') return await deleteFolderTree(client, remote, path, prefix, trash)
           if (remote.some(item => item.path === destination)) {
             throw createError({ statusCode: 409, message: 'Destination already exists.' })
           }
           if (!(await client.mailboxRename(path, destination!))) {
             throw createError({ statusCode: 502, message: 'Server did not confirm folder rename.' })
           }
-          const rows = db()
+          const rows = (await db()
             .prepare('SELECT id,path FROM mailboxes WHERE path=? OR substr(path,1,?)=?')
-            .all(path, prefix.length, prefix) as { id: number; path: string }[]
-          transaction(() => {
+            .all(path, prefix.length, prefix)) as {
+            id: number
+            path: string
+          }[]
+          await transaction(async () => {
             for (const row of rows) {
               const next = destination! + row.path.slice(path.length)
-              db()
+              await db()
                 .prepare('UPDATE mailboxes SET path=?,name=? WHERE id=?')
                 .run(next, next.split(folder.delimiter).at(-1)!, row.id)
             }
           })
         }
-        publishEvent('mail', { kind: 'folder', path: destination || path })
+        await publishEvent('mail', { kind: 'folder', path: destination || path })
         return { applied: true, action, path, destination }
       }),
     makeClient,

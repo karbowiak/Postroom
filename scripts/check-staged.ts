@@ -65,7 +65,7 @@ async function checkStaged() {
     }
     const failing = results.filter(result => result.errorCount || result.warningCount)
     assertComplexity(parseComplexity(snapshot.read(complexityFile)), complexityOf(cwd, results))
-    if (failing.length) problems.push((await eslint.loadFormatter('stylish')).format(failing))
+    if (failing.length) problems.push(await (await eslint.loadFormatter('stylish')).format(failing))
     if (git(cwd, ['write-tree']).trim() !== snapshot.tree) {
       throw new Error('The Git index changed during checks. Retry the commit.')
     }

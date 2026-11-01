@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
 const { data, error: loadError } = await useFetch('/api/settings/mail')
 const { data: status } = await useFetch<any>('/api/status')
@@ -26,8 +27,8 @@ async function save() {
   try {
     form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: form.value })
     notice.value = 'Mail settings saved.'
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not save mail settings.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not save mail settings.')
   } finally {
     busy.value = false
   }

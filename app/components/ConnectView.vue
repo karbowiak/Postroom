@@ -233,6 +233,10 @@ async function copy() {
   min-width: 0;
 }
 
+.hero-copy > * {
+  min-width: 0;
+}
+
 .hero-title {
   display: flex;
   flex-wrap: wrap;
@@ -308,7 +312,7 @@ async function copy() {
 
 .tool-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 12px;
 }
 
@@ -316,6 +320,7 @@ async function copy() {
   display: grid;
   gap: 4px;
   align-content: start;
+  min-width: 0;
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-row);
@@ -344,6 +349,7 @@ async function copy() {
   font-size: 12px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
 }
 
 .tool-item span {
@@ -356,6 +362,10 @@ async function copy() {
   .dashboard-hero {
     flex-direction: column;
     padding: 20px;
+  }
+
+  .hero-copy {
+    width: 100%;
   }
 }
 </style>

@@ -1,68 +1,28 @@
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
-import Database from '../server/lib/sqlite'
-import { databasePath } from '../server/lib/config'
-import { authDb, listAccounts, registryPath } from '../server/lib/accounts'
-import { withAccount } from '../server/lib/account-context'
-import { db } from '../server/lib/db'
-import { accountMigrations, indexMigrations } from '../server/database/migrations'
-import { migrationStatus, type DatabaseScope, type Migration } from '../server/database/migrator'
-
-const command = process.argv[2] || 'status'
-if (!['status', 'migrate'].includes(command)) throw new Error('Usage: bun scripts/database.ts status|migrate')
-if (command === 'migrate') {
-  authDb()
-  for (const account of listAccounts()) withAccount(account.id, () => db())
-}
-function report(path: string, scope: DatabaseScope, migrations: readonly Migration[], accountId?: string) {
-  if (!existsSync(path)) {
-    console.log(
-      JSON.stringify({
-        scope,
-        accountId,
-        database: path,
-        exists: false,
-        applied: [],
-        pending: migrations.map(item => item.id),
-      }),
-    )
-    return
-  }
-  const sql = new Database(path, { readonly: true })
-  try {
-    const status = migrationStatus(sql, scope, migrations)
-    console.log(
-      JSON.stringify({
-        ...status,
-        applied: status.applied.map(({ id, applied_at, duration_ms }) => ({
-          id,
-          appliedAt: new Date(applied_at).toISOString(),
-          durationMs: duration_ms,
-        })),
-        accountId,
-        database: path,
-      }),
-    )
-    if (!status.valid) process.exitCode = 1
-  } finally {
-    sql.close()
-  }
-}
-report(registryPath, 'accounts', accountMigrations)
-if (existsSync(registryPath)) {
-  // Status must not call authDb(): even its schema/config initialization writes.
-  const registry = new Database(registryPath, { readonly: true })
-  try {
-    if (registry.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accounts'").get()) {
-      for (const account of registry
-        .prepare('SELECT id,database_path FROM accounts ORDER BY created_at')
-        .all() as { id: string; database_path: string }[]) {
-        report(resolve(account.database_path), 'index', indexMigrations, account.id)
+import 'dotenv/config'
+import { postgres, initializePostgres, closePostgres } from '../server/lib/postgres'
+import { postgresMigrationStatus } from '../server/database/postgres/migrator'
+import { provisionDatabase } from './lib/provision-postgres'
+const args = process.argv.slice(2).filter(argument => argument !== '--')
+const command = args[0] || 'status'
+try {
+  switch (command) {
+    case 'status':
+      console.log(JSON.stringify(await postgresMigrationStatus(postgres()), null, 2))
+      break
+    case 'migrate':
+      console.log(JSON.stringify(await initializePostgres(), null, 2))
+      break
+    case 'provision': {
+      if (!process.env.DATABASE_ADMIN_URL || !process.env.POSTROOM_DATABASE_PASSWORD) {
+        throw new Error('DATABASE_ADMIN_URL and POSTROOM_DATABASE_PASSWORD are required')
       }
+      await provisionDatabase(process.env.DATABASE_ADMIN_URL, process.env.POSTROOM_DATABASE_PASSWORD)
+      console.log('Application role and PostgreSQL extensions are ready.')
+      break
     }
-  } finally {
-    registry.close()
+    default:
+      throw new Error('Usage: bun scripts/database.ts status|migrate|provision')
   }
-} else if (existsSync(databasePath)) {
-  report(databasePath, 'index', indexMigrations)
+} finally {
+  await closePostgres()
 }

@@ -1,2 +1,2 @@
 import { saveGroupware } from '../../lib/connections'
-export default defineEventHandler(() => saveGroupware(null))
+export default defineEventHandler(async () => await saveGroupware(null))

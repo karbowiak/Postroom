@@ -1,10 +1,10 @@
 import { db } from './db'
 import { embed } from './embeddings'
-import { ensureEmbeddingIndex, embeddingIndex } from './embedding-config'
+import type { ensureEmbeddingIndex } from './embedding-config'
+import { embeddingIndex } from './embedding-config'
 import { identitySQL } from './mail-identity'
-import { annotations, annotationHistory } from './tags'
+import { annotationHistory } from './tags'
 import { classificationEligibility } from './mail-classification-scope'
-
 export interface MailQuery {
   query?: string
   mode?: 'keyword' | 'semantic' | 'hybrid'
@@ -21,45 +21,70 @@ export interface MailQuery {
   review?: boolean
   limit?: number
   offset?: number
+  cursor?: string
 }
 export function ftsQuery(query: string) {
-  // Treat user input as words, never as executable FTS syntax.
-  return (query.match(/[\p{L}\p{N}_]+/gu) || []).map(term => `"${term}"*`).join(' AND ')
+  return (query.match(/[\p{L}\p{N}_]+/gu) || [])
+    .map(term => "'" + term.replaceAll("'", "''") + "':*")
+    .join(' & ')
 }
 const columns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder`
-function decodeRow(row: any) {
-  const { identity, ...data } = row
-  const flags = JSON.parse(row.flags)
-  return {
-    ...data,
-    flags,
-    serverKeywords: flags.filter(
-      (flag: string) =>
-        !flag.startsWith('\\') &&
-        !db().prepare('SELECT 1 FROM mail_tags WHERE imap_keyword=? COLLATE NOCASE').get(flag),
-    ),
-    tags: annotations(identity),
-    attachments: JSON.parse(row.attachments),
+const pageColumns = `m.id,m.account_id,m.mailbox_id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity`
+const pageResultColumns =
+  'p.id,p.subject,p.sender,p.recipients,p.date,p.snippet,p.flags,p.attachments,p.identity,b.path AS folder'
+async function decodeRows(rows: any[]) {
+  if (!rows.length) return []
+  const identities = [...new Set(rows.map(row => row.identity))]
+  const [tagRows, keywords] = await Promise.all([
+    db()
+      .prepare(
+        `SELECT a.identity,t.id,t.name,t.color,t.bundle,a.source,a.state,a.model,a.score,a.reason,a.updated_at
+   FROM mail_annotations a JOIN mail_tags t ON t.account_id=a.account_id AND t.id=a.tag_id
+   WHERE a.identity IN (${identities.map(() => '?').join(',')}) AND a.state!='rejected' ORDER BY t.name`,
+      )
+      .all(...identities),
+    db()
+      .prepare('SELECT imap_keyword FROM mail_tags WHERE imap_keyword IS NOT NULL')
+      .all<{ imap_keyword: string }>(),
+  ])
+  const known = new Set(keywords.map(row => row.imap_keyword.toLowerCase()))
+  const tags = new Map<string, any[]>()
+  for (const { identity: rawIdentity, ...tag } of tagRows) {
+    const identity = String(rawIdentity)
+    if (!tags.has(identity)) tags.set(identity, [])
+    tags.get(identity)!.push({ ...tag, bundle: !!tag.bundle })
   }
+  return rows.map(({ identity, ...row }) => {
+    const flags = JSON.parse(row.flags) as string[]
+    return {
+      ...row,
+      flags,
+      serverKeywords: flags.filter(flag => !flag.startsWith('\\') && !known.has(flag.toLowerCase())),
+      tags: tags.get(identity) || [],
+      attachments: JSON.parse(row.attachments),
+    }
+  })
 }
-/** A LIKE pattern matching the keyword as a JSON string inside the stored flags array. */
-function likeKeyword(keyword: string) {
-  return `%${JSON.stringify(keyword).replace(/[\\%_]/g, match => `\\${match}`)}%`
-}
-function filters(input: MailQuery) {
+async function filters(input: MailQuery) {
   const clauses: string[] = []
   const params: any[] = []
   if (input.folder) {
-    clauses.push('b.path=?')
+    clauses.push('m.mailbox_id=(SELECT id FROM mailboxes WHERE path=?)')
     params.push(input.folder)
   }
   if (input.folders) {
-    clauses.push(input.folders.length ? `b.path IN (${input.folders.map(() => '?').join(',')})` : '0')
+    clauses.push(
+      input.folders.length
+        ? 'm.mailbox_id IN (SELECT id FROM mailboxes WHERE path IN (' +
+            input.folders.map(() => '?').join(',') +
+            '))'
+        : 'false',
+    )
     params.push(...input.folders)
   }
   if (input.sender) {
-    clauses.push("m.sender LIKE ? ESCAPE '\\'")
-    params.push(`%${input.sender.replace(/[\\%_]/g, '\\$&')}%`)
+    clauses.push("m.sender ILIKE ? ESCAPE '\\'")
+    params.push('%' + input.sender.replace(/[\\%_]/g, '\\$&') + '%')
   }
   if (input.after) {
     clauses.push('m.date>=?')
@@ -69,20 +94,10 @@ function filters(input: MailQuery) {
     clauses.push('m.date<?')
     params.push(new Date(input.before).toISOString())
   }
-  if (input.unread !== undefined) {
-    clauses.push(
-      input.unread
-        ? `NOT EXISTS(SELECT 1 FROM json_each(m.flags) WHERE value='\\Seen')`
-        : `EXISTS(SELECT 1 FROM json_each(m.flags) WHERE value='\\Seen')`,
-    )
-  }
-  if (input.flagged !== undefined) {
-    clauses.push(
-      `${input.flagged ? '' : 'NOT '}EXISTS(SELECT 1 FROM json_each(m.flags) WHERE value='\\Flagged')`,
-    )
-  }
+  if (input.unread !== undefined) clauses.push(input.unread ? 'NOT m.is_read' : 'm.is_read')
+  if (input.flagged !== undefined) clauses.push(input.flagged ? 'm.is_flagged' : 'NOT m.is_flagged')
   if (input.hasAttachments !== undefined) {
-    clauses.push(`json_array_length(m.attachments)${input.hasAttachments ? '>' : '='}0`)
+    clauses.push(input.hasAttachments ? 'm.has_attachments' : 'NOT m.has_attachments')
   }
   if (input.tagId) {
     clauses.push(
@@ -91,95 +106,191 @@ function filters(input: MailQuery) {
     params.push(input.tagId)
   }
   if (input.serverKeyword) {
-    // Collect matching ids first: a cheap text prefilter on the covering (mailbox_id, flags) index,
-    // then the exact JSON check. Filtering row by row while walking the date index parses every
-    // message for rare keywords (hundreds of ms); this stays a few ms for any keyword.
-    clauses.push(
-      `m.id IN (SELECT k.id FROM messages k WHERE k.flags LIKE ? ESCAPE '\\' AND EXISTS(SELECT 1 FROM json_each(k.flags) WHERE value=?))`,
-    )
-    params.push(likeKeyword(input.serverKeyword), input.serverKeyword)
+    clauses.push('m.flags @> ?::text::jsonb')
+    params.push(JSON.stringify([input.serverKeyword]))
   }
   if (input.review !== undefined) {
-    const eligible = classificationEligibility()
+    const eligible = await classificationEligibility()
     clauses.push(
       `${input.review ? '' : 'NOT '}(${eligible.sql} AND EXISTS(SELECT 1 FROM mail_annotations a WHERE a.identity=${identitySQL()} AND a.state='suggested'))`,
     )
     params.push(...eligible.params)
   }
-  return { sql: clauses.length ? ` AND ${clauses.join(' AND ')}` : '', params }
+  return { sql: clauses.length ? ' AND ' + clauses.join(' AND ') : '', params }
 }
 
+type ActiveIndex = Awaited<ReturnType<typeof ensureEmbeddingIndex>>
+type MailFilter = Awaited<ReturnType<typeof filters>>
+async function eligibleMailCount(input: MailQuery, filter: MailFilter, total: number) {
+  if (!filter.sql) return total
+  if (
+    !input.sender &&
+    !input.after &&
+    !input.before &&
+    input.flagged === undefined &&
+    input.hasAttachments === undefined &&
+    !input.tagId &&
+    !input.serverKeyword &&
+    input.review === undefined
+  ) {
+    const paths = input.folder ? [input.folder] : input.folders
+    const value =
+      input.unread === undefined
+        ? 'indexed_count'
+        : input.unread
+          ? 'unread_count'
+          : 'indexed_count-unread_count'
+    const where = paths
+      ? paths.length
+        ? 'WHERE path IN (' + paths.map(() => '?').join(',') + ')'
+        : 'WHERE false'
+      : ''
+    return Number(
+      (
+        await db()
+          .prepare(`SELECT coalesce(sum(${value}),0)::bigint AS n FROM mailboxes ${where}`)
+          .one<{ n: number }>(...(paths || []))
+      ).n,
+    )
+  }
+  return Number(
+    (
+      await db()
+        .prepare(`SELECT count(*) AS n FROM messages m WHERE true${filter.sql}`)
+        .one<{ n: number }>(...filter.params)
+    ).n,
+  )
+}
+async function semanticMatches(
+  index: ActiveIndex,
+  filter: MailFilter,
+  from: string,
+  encoded: string,
+  eligible: number,
+  limit: number,
+) {
+  const exact = () =>
+    db()
+      .prepare(
+        `SELECT ${columns},min(v.embedding <=> ?::vector) AS distance ${from}
+  JOIN chunks c ON c.account_id=m.account_id AND c.message_id=m.id
+  JOIN embeddings v ON v.account_id=c.account_id AND v.chunk_id=c.id AND v.index_key=?
+  WHERE true${filter.sql} GROUP BY m.account_id,m.id,b.path ORDER BY distance,m.id LIMIT 200`,
+      )
+      .all(encoded, index.key, ...filter.params)
+  if (eligible < 5000) return exact()
+  const { currentAccount } = await import('./accounts')
+  const { transaction } = await import('./db')
+  const account = (await currentAccount())!
+  const rows = await transaction(async () => {
+    await db().exec(
+      "SET LOCAL hnsw.iterative_scan='strict_order'; SET LOCAL hnsw.ef_search=200; SET LOCAL hnsw.max_scan_tuples=100000",
+    )
+    const eligibleFilter = filter.sql
+      ? `AND EXISTS(SELECT 1 FROM chunks ec
+    JOIN messages m ON m.account_id=ec.account_id AND m.id=ec.message_id
+    JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
+    WHERE ec.account_id=e.account_id AND ec.id=e.chunk_id${filter.sql})`
+      : ''
+    return db()
+      .prepare(
+        `WITH candidates AS MATERIALIZED (
+    SELECT e.chunk_id,e.embedding FROM embeddings e
+    WHERE e.account_id=?::uuid AND e.index_key=? ${eligibleFilter}
+    ORDER BY binary_quantize(e.embedding)::bit(4096) <~> binary_quantize(?::vector)::bit(4096)
+    LIMIT 1000
+   ) SELECT ${columns},min(v.embedding <=> ?::vector) AS distance
+   FROM candidates v JOIN chunks c ON c.id=v.chunk_id JOIN messages m ON m.account_id=c.account_id AND m.id=c.message_id
+   JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
+   GROUP BY m.account_id,m.id,b.path ORDER BY distance,m.id LIMIT 200`,
+      )
+      .all(account.id, index.key, ...filter.params, encoded, encoded)
+  })
+  // Sparse filters and highly repetitive documents can underfill an ANN candidate pool.
+  // Use exact filtered ranking in that case, preserving complete small result sets.
+  return rows.length < Math.min(limit, eligible) ? exact() : rows
+}
+function nextPageOffset(offset: number, limit: number, total: number) {
+  return offset + limit < total ? offset + limit : null
+}
 export async function searchMail(input: MailQuery) {
-  const { table: vectorTable, settings: embeddingConfig, key: embeddingKey } = ensureEmbeddingIndex()
   const limit = Math.min(100, Math.max(1, input.limit ?? 30))
   const offset = Math.max(0, input.offset ?? 0)
-  const filter = filters(input)
+  const filter = await filters(input)
   const term = ftsQuery(input.query || '')
   const mode = input.mode || 'keyword'
   const warnings: string[] = []
-  const indexed = (db().prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n
-  const boxes = db()
+  const boxes = await db()
     .prepare(
-      'SELECT COUNT(*) AS count,COALESCE(SUM(remote_count),0) AS remote,SUM(CASE WHEN synced_at IS NULL OR error IS NOT NULL THEN 1 ELSE 0 END) AS unfinished FROM mailboxes',
+      `SELECT count(*) AS count,coalesce(sum(indexed_count)::double precision,0) AS indexed,
+  coalesce(sum(remote_count)::double precision,0) AS remote,count(*) FILTER(WHERE synced_at IS NULL OR error IS NOT NULL) AS unfinished FROM mailboxes`,
     )
-    .get() as { count: number; remote: number; unfinished: number }
+    .one<{ count: number; indexed: number; remote: number; unfinished: number }>()
   const coverage = {
-    indexedMessages: indexed,
+    indexedMessages: boxes.indexed,
     remoteMessages: boxes.remote,
-    complete: boxes.count > 0 && !boxes.unfinished && indexed >= boxes.remote,
+    complete: boxes.count > 0 && !boxes.unfinished && boxes.indexed >= boxes.remote,
   }
+  const from = 'FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id'
   let lexical: any[] = []
   let semantic: any[] = []
-  const from = 'FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id'
   if (!term) {
-    const total = (
-      db()
-        .prepare(`SELECT COUNT(*) AS n ${from} WHERE 1=1${filter.sql}`)
-        .get(...filter.params) as { n: number }
-    ).n
-    const rows = db()
+    const total = await eligibleMailCount(input, filter, Number(boxes.indexed))
+    const rows = await db()
       .prepare(
-        `SELECT ${columns} ${from} WHERE 1=1${filter.sql} ORDER BY m.date DESC,m.id DESC LIMIT ? OFFSET ?`,
+        `WITH page AS MATERIALIZED(SELECT ${pageColumns} FROM messages m WHERE true${filter.sql}
+   ORDER BY m.date DESC,m.id DESC LIMIT ? OFFSET ?)
+   SELECT ${pageResultColumns} FROM page p JOIN mailboxes b ON b.account_id=p.account_id AND b.id=p.mailbox_id ORDER BY p.date DESC,p.id DESC`,
       )
       .all(...filter.params, limit, offset)
     return {
-      messages: rows.map(decodeRow),
+      messages: await decodeRows(rows),
       total,
-      nextOffset: offset + limit < total ? offset + limit : null,
+      nextOffset: nextPageOffset(offset, limit, total),
       mode: 'recent',
       warnings,
       coverage,
     }
   }
   if (mode !== 'semantic') {
+    const condition = "m.id IN (SELECT id FROM public.postroom_search_ids(to_tsquery('simple',unaccent(?))))"
     const total = (
-      db()
+      await db()
         .prepare(
-          `SELECT COUNT(*) AS n ${from} JOIN messages_fts ON messages_fts.rowid=m.id WHERE messages_fts MATCH ?${filter.sql}`,
+          filter.sql
+            ? `SELECT count(*) AS n FROM messages m WHERE ${condition}${filter.sql}`
+            : "SELECT count(*) AS n FROM public.postroom_search_ids(to_tsquery('simple',unaccent(?)))",
         )
-        .get(term, ...filter.params) as { n: number }
-    ).n
-    lexical = db()
+        .one<{ n: number }>(term, ...filter.params)
+    ).n as number
+    lexical = await db()
       .prepare(
-        `SELECT ${columns},bm25(messages_fts,6,3,1,1) AS rank ${from} JOIN messages_fts ON messages_fts.rowid=m.id WHERE messages_fts MATCH ?${filter.sql} ORDER BY rank,m.id LIMIT ? OFFSET ?`,
+        `WITH page AS MATERIALIZED(SELECT ${pageColumns},ts_rank_cd(m.search_document,to_tsquery('simple',unaccent(?))) AS rank
+   FROM messages m WHERE ${condition}${filter.sql} ORDER BY rank DESC,m.id LIMIT ? OFFSET ?)
+   SELECT ${pageResultColumns},p.rank FROM page p JOIN mailboxes b ON b.account_id=p.account_id AND b.id=p.mailbox_id ORDER BY p.rank DESC,p.id`,
       )
-      .all(term, ...filter.params, mode === 'keyword' ? limit : 200, mode === 'keyword' ? offset : 0)
+      .all(term, term, ...filter.params, mode === 'keyword' ? limit : 200, mode === 'keyword' ? offset : 0)
     if (mode === 'keyword') {
       return {
-        messages: lexical.map(decodeRow),
+        messages: await decodeRows(lexical),
         total,
-        nextOffset: offset + limit < total ? offset + limit : null,
+        nextOffset: nextPageOffset(offset, limit, total),
         mode,
         warnings,
         coverage,
       }
     }
   }
-  if (!embeddingConfig.enabled) {
+  const index = await embeddingIndex()
+  if (!index.settings.enabled) {
     if (mode === 'semantic') throw new Error('Semantic search is disabled')
     warnings.push('Embeddings are disabled; returning keyword matches')
   } else {
-    const count = (db().prepare(`SELECT COUNT(*) AS n FROM ${vectorTable}`).get() as { n: number }).n
+    const count = (
+      await db()
+        .prepare('SELECT count(*) AS n FROM embeddings WHERE index_key=?')
+        .one<{ n: number }>(index.key)
+    ).n as number
     if (!count) {
       if (mode === 'semantic') {
         throw new Error('No embeddings indexed yet; use keyword search while the queue runs')
@@ -187,19 +298,20 @@ export async function searchMail(input: MailQuery) {
       warnings.push('No embeddings indexed yet; returning keyword matches')
     } else {
       try {
-        const [vector] = await embed([input.query!], 'query', embeddingConfig)
-        if (embeddingIndex().key !== embeddingKey) {
+        const [vector] = await embed([input.query!], 'query', index.settings)
+        if ((await embeddingIndex()).key !== index.key) {
           throw new Error('The embedding index changed during search. Try again.')
         }
-        // Filter before ranking. A global top-k followed by filtering can silently miss folder/date matches.
-        semantic = db()
-          .prepare(
-            `SELECT ${columns},MIN(vec_distance_cosine(v.embedding,?)) AS distance ${from}
-          JOIN chunks c ON c.message_id=m.id JOIN ${vectorTable} v ON v.chunk_id=c.id
-          WHERE 1=1${filter.sql} GROUP BY m.id ORDER BY distance,m.id LIMIT 200`,
-          )
-          .all(new Float32Array(vector!), ...filter.params)
-        const chunks = (db().prepare('SELECT COUNT(*) AS n FROM chunks').get() as { n: number }).n
+        semantic = await semanticMatches(
+          index,
+          filter,
+          from,
+          JSON.stringify(vector),
+          await eligibleMailCount(input, filter, boxes.indexed),
+          limit,
+        )
+        const chunks = (await db().prepare('SELECT count(*) AS n FROM chunks').one<{ n: number }>())
+          .n as number
         if (count < chunks) {
           warnings.push(`Semantic index is incomplete: ${count} of ${chunks} chunks embedded`)
         }
@@ -209,39 +321,46 @@ export async function searchMail(input: MailQuery) {
       }
     }
   }
-  const scores = new Map<number, { row: any; score: number }>()
-  for (const list of [lexical, semantic]) {
-    list.forEach((row, index) => {
+  const scores = new Map<
+    number,
+    {
+      row: any
+      score: number
+    }
+  >()
+  for (const rows of [lexical, semantic]) {
+    rows.forEach((row, i) => {
       const current = scores.get(row.id) || { row, score: 0 }
-      current.score += 1 / (60 + index + 1)
+      current.score += 1 / (60 + i + 1)
       scores.set(row.id, current)
     })
   }
   const ranked = [...scores.values()].sort((a, b) => b.score - a.score || b.row.id - a.row.id)
+  const rows = ranked.slice(offset, offset + limit).map(({ row, score }) => ({ ...row, score }))
   return {
-    messages: ranked.slice(offset, offset + limit).map(({ row, score }) => ({ ...decodeRow(row), score })),
+    messages: await decodeRows(rows),
     total: ranked.length,
     candidateLimit: 200,
-    nextOffset: offset + limit < ranked.length ? offset + limit : null,
+    nextOffset: nextPageOffset(offset, limit, ranked.length),
     mode,
     warnings,
     coverage,
   }
 }
-
-export function getMail(id: number, offset = 0, length = 20_000) {
-  const row = db()
+export async function getMail(id: number, offset = 0, length = 20000) {
+  const row = await db()
     .prepare(
-      `SELECT m.*,${identitySQL()} AS identity,b.path AS folder FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?`,
+      `SELECT ${columns},m.uid,m.mailbox_id,m.message_id,m.text,m.size,m.indexed_at,m.content_hash
+  FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id WHERE m.id=?`,
     )
-    .get(id) as any
+    .get<{ text: string }>(id)
   if (!row) throw new Error('Message not found')
-  const text = row.text as string
+  const [decoded] = await decodeRows([row])
   return {
-    ...decodeRow(row),
-    history: annotationHistory(id),
-    text: text.slice(offset, offset + length),
-    textLength: text.length,
-    nextOffset: text.length > offset + length ? offset + length : null,
+    ...decoded,
+    history: await annotationHistory(id),
+    text: row.text.slice(offset, offset + length),
+    textLength: row.text.length,
+    nextOffset: row.text.length > offset + length ? offset + length : null,
   }
 }

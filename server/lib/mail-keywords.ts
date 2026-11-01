@@ -1,83 +1,95 @@
+import { mailTagKeyword } from '../../shared/mail-keywords'
 import type { ImapFlow } from 'imapflow'
 import { db, safeError, withLease } from './db'
 import { identitySQL } from './mail-identity'
 import { recordAnnotation } from './tags'
 import { mailPreferences } from './mail-preferences'
 import { publishEvent } from './events'
-
-export function ensureTagKeyword(tagId: number) {
-  const tag = db().prepare('SELECT id,name,imap_keyword FROM mail_tags WHERE id=?').get(tagId) as {
+export async function ensureTagKeyword(tagId: number) {
+  const tag = (await db().prepare('SELECT id,name,imap_keyword FROM mail_tags WHERE id=?').get(tagId)) as {
     id: number
     name: string
     imap_keyword: string | null
   } | null
   if (!tag) throw new Error('Label no longer exists.')
   if (tag.imap_keyword) return tag.imap_keyword
-  const slug =
-    tag.name
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/gi, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 45) || 'label'
-  const keyword = `Postroom-${slug}-${tag.id}`
-  db().prepare('UPDATE mail_tags SET imap_keyword=? WHERE id=? AND imap_keyword IS NULL').run(keyword, tagId)
+  const keyword = mailTagKeyword(tag)
+  await db()
+    .prepare('UPDATE mail_tags SET imap_keyword=? WHERE id=? AND imap_keyword IS NULL')
+    .run(keyword, tagId)
   return keyword
 }
-export function queueKeyword(identity: string, tagId: number) {
-  if (!mailPreferences().mirrorLabels) return
-  db()
+export async function queueKeyword(identity: string, tagId: number) {
+  if (!(await mailPreferences()).mirrorLabels) return
+  await db()
     .prepare(
       `INSERT INTO mail_keyword_jobs(identity,tag_id,available_at,updated_at) VALUES(?,?,?,?)
-    ON CONFLICT(identity,tag_id) DO UPDATE SET state='queued',attempts=0,error=NULL,available_at=excluded.available_at,updated_at=MAX(mail_keyword_jobs.updated_at+1,excluded.updated_at)`,
+    ON CONFLICT(account_id,identity,tag_id) DO UPDATE SET state='queued',attempts=0,error=NULL,available_at=excluded.available_at,updated_at=GREATEST(mail_keyword_jobs.updated_at+1,excluded.updated_at)`,
     )
     .run(identity, tagId, Date.now(), Date.now())
 }
-export function keywordStatus() {
+export async function keywordStatus() {
   return {
     pending: (
-      db().prepare("SELECT count(*) AS n FROM mail_keyword_jobs WHERE state!='failed'").get() as { n: number }
+      (await db().prepare("SELECT count(*) AS n FROM mail_keyword_jobs WHERE state!='failed'").get()) as {
+        n: number
+      }
     ).n,
     failed: (
-      db().prepare("SELECT count(*) AS n FROM mail_keyword_jobs WHERE state='failed'").get() as { n: number }
+      (await db().prepare("SELECT count(*) AS n FROM mail_keyword_jobs WHERE state='failed'").get()) as {
+        n: number
+      }
     ).n,
-    errors: db()
+    errors: (await db()
       .prepare(
         'SELECT t.name,j.error FROM mail_keyword_jobs j JOIN mail_tags t ON t.id=j.tag_id WHERE j.error IS NOT NULL ORDER BY j.updated_at DESC LIMIT 5',
       )
-      .all() as { name: string; error: string }[],
+      .all()) as {
+      name: string
+      error: string
+    }[],
   }
 }
-export function retryKeywords() {
-  db()
+export async function retryKeywords() {
+  await db()
     .prepare(
       "UPDATE mail_keyword_jobs SET state='queued',attempts=0,available_at=?,error=NULL,updated_at=updated_at+1 WHERE state='failed'",
     )
     .run(Date.now())
-  publishEvent('tags', { kind: 'keyword-retry' })
-  return keywordStatus()
+  await publishEvent('tags', { kind: 'keyword-retry' })
+  return await keywordStatus()
 }
-export function reconcileRemoteLabels(messageId: number, flags: string[]) {
-  if (!mailPreferences().mirrorLabels) return
-  const row = db()
+export async function reconcileRemoteLabels(messageId: number, flags: string[]) {
+  if (!(await mailPreferences()).mirrorLabels) return
+  const row = (await db()
     .prepare(`SELECT ${identitySQL()} AS identity FROM messages m WHERE id=?`)
-    .get(messageId) as { identity: string } | null
+    .get(messageId)) as {
+    identity: string
+  } | null
   if (!row) return
   const keywords = new Set(flags.map(flag => flag.toLowerCase()))
-  for (const tag of db()
+  for (const tag of (await db()
     .prepare('SELECT id,name,imap_keyword FROM mail_tags WHERE imap_keyword IS NOT NULL')
-    .all() as { id: number; name: string; imap_keyword: string }[]) {
+    .all()) as {
+    id: number
+    name: string
+    imap_keyword: string
+  }[]) {
     if (
-      db().prepare('SELECT 1 FROM mail_keyword_jobs WHERE identity=? AND tag_id=?').get(row.identity, tag.id)
+      await db()
+        .prepare('SELECT 1 FROM mail_keyword_jobs WHERE identity=? AND tag_id=?')
+        .get(row.identity, tag.id)
     ) {
       continue
     }
-    const current = db()
+    const current = (await db()
       .prepare('SELECT state FROM mail_annotations WHERE identity=? AND tag_id=?')
-      .get(row.identity, tag.id) as { state: string } | null
+      .get(row.identity, tag.id)) as {
+      state: string
+    } | null
     const present = keywords.has(tag.imap_keyword.toLowerCase())
     if (present && current?.state !== 'accepted') {
-      recordAnnotation(
+      await recordAnnotation(
         row.identity,
         tag,
         'manual',
@@ -88,7 +100,7 @@ export function reconcileRemoteLabels(messageId: number, flags: string[]) {
         false,
       )
     } else if (!present && current?.state === 'accepted') {
-      recordAnnotation(
+      await recordAnnotation(
         row.identity,
         tag,
         'manual',
@@ -101,40 +113,47 @@ export function reconcileRemoteLabels(messageId: number, flags: string[]) {
     }
   }
 }
-export async function processKeywords(makeClient?: () => ImapFlow) {
+export async function processKeywords(makeClient?: () => ImapFlow | Promise<ImapFlow>) {
   const { imapClient } = await import('./mail')
   const { mailLocation, folderLease, verifyMailbox } = await import('./mail-actions')
-  if (!mailPreferences().mirrorLabels) return { paused: true }
-  return withLease('mail:keywords', async () => {
-    db().prepare("UPDATE mail_keyword_jobs SET state='retry' WHERE state='running'").run()
-    const jobs = db()
+  if (!(await mailPreferences()).mirrorLabels) return { paused: true }
+  return await withLease('mail:keywords', async () => {
+    await db().prepare("UPDATE mail_keyword_jobs SET state='retry' WHERE state='running'").run()
+    const jobs = (await db()
       .prepare(
         "SELECT * FROM mail_keyword_jobs WHERE state IN ('queued','retry') AND available_at<=? ORDER BY updated_at LIMIT 30",
       )
-      .all(Date.now()) as { identity: string; tag_id: number; updated_at: number; attempts: number }[]
+      .all(Date.now())) as {
+      identity: string
+      tag_id: number
+      updated_at: number
+      attempts: number
+    }[]
     if (!jobs.length) return { processed: 0 }
-    const client = (makeClient || imapClient)()
+    const client = await (makeClient || imapClient)()
     let processed = 0
     try {
       await client.connect()
       for (const job of jobs) {
         try {
-          const keyword = ensureTagKeyword(job.tag_id)
-          db()
+          const keyword = await ensureTagKeyword(job.tag_id)
+          await db()
             .prepare(
               "UPDATE mail_keyword_jobs SET state='running' WHERE identity=? AND tag_id=? AND updated_at=?",
             )
             .run(job.identity, job.tag_id, job.updated_at)
-          const copies = db()
+          const copies = (await db()
             .prepare(`SELECT m.id FROM messages m WHERE ${identitySQL()}=?`)
-            .all(job.identity) as { id: number }[]
+            .all(job.identity)) as {
+            id: number
+          }[]
           if (!copies.length) {
             throw new Error('The message is not currently indexed. Synchronize to retry label mirroring.')
           }
           for (const copy of copies) {
-            const path = mailLocation(copy.id).path
+            const path = (await mailLocation(copy.id)).path
             await folderLease([path], async () => {
-              const row = mailLocation(copy.id)
+              const row = await mailLocation(copy.id)
               const lock = await client.getMailboxLock(row.path, { readOnly: false })
               try {
                 verifyMailbox(client, row)
@@ -142,11 +161,11 @@ export async function processKeywords(makeClient?: () => ImapFlow) {
                 if (!box || !(box.permanentFlags?.has('\\*') || box.permanentFlags?.has(keyword))) {
                   throw new Error('The mail server does not allow this label keyword.')
                 }
-                const wanted = !!db()
+                const wanted = !!(await db()
                   .prepare(
                     "SELECT 1 FROM mail_annotations WHERE identity=? AND tag_id=? AND state='accepted'",
                   )
-                  .get(job.identity, job.tag_id)
+                  .get(job.identity, job.tag_id))
                 const item = await client.fetchOne(row.uid, { flags: true }, { uid: true })
                 if (!item) throw new Error('Message was removed from the mail server.')
                 const flags = [...(item.flags || [])]
@@ -162,7 +181,7 @@ export async function processKeywords(makeClient?: () => ImapFlow) {
                   }
                   flags.splice(flags.indexOf(existing), 1)
                 }
-                db()
+                await db()
                   .prepare('UPDATE messages SET flags=? WHERE id=?')
                   .run(JSON.stringify(flags.sort()), copy.id)
               } finally {
@@ -170,19 +189,19 @@ export async function processKeywords(makeClient?: () => ImapFlow) {
               }
             })
           }
-          db()
+          await db()
             .prepare('DELETE FROM mail_keyword_jobs WHERE identity=? AND tag_id=? AND updated_at=?')
             .run(job.identity, job.tag_id, job.updated_at)
           processed++
         } catch (error) {
-          db()
+          await db()
             .prepare(
               'UPDATE mail_keyword_jobs SET state=?,attempts=attempts+1,error=?,available_at=? WHERE identity=? AND tag_id=? AND updated_at=?',
             )
             .run(
               job.attempts >= 4 ? 'failed' : 'retry',
               safeError(error),
-              Date.now() + Math.min(300_000, 5000 * 2 ** job.attempts),
+              Date.now() + Math.min(300000, 5000 * 2 ** job.attempts),
               job.identity,
               job.tag_id,
               job.updated_at,
@@ -191,14 +210,14 @@ export async function processKeywords(makeClient?: () => ImapFlow) {
       }
     } catch (error) {
       for (const job of jobs) {
-        db()
+        await db()
           .prepare(
             'UPDATE mail_keyword_jobs SET state=?,attempts=attempts+1,error=?,available_at=? WHERE identity=? AND tag_id=? AND updated_at=?',
           )
           .run(
             job.attempts >= 4 ? 'failed' : 'retry',
             safeError(error),
-            Date.now() + 30_000,
+            Date.now() + 30000,
             job.identity,
             job.tag_id,
             job.updated_at,
@@ -207,8 +226,8 @@ export async function processKeywords(makeClient?: () => ImapFlow) {
     } finally {
       await client.logout().catch(() => client.close())
     }
-    publishEvent('tags', { kind: 'keywords-synced', processed })
-    publishEvent('mail', { kind: 'keywords-synced' })
-    return { processed, ...keywordStatus() }
+    await publishEvent('tags', { kind: 'keywords-synced', processed })
+    await publishEvent('mail', { kind: 'keywords-synced' })
+    return { processed, ...(await keywordStatus()) }
   })
 }

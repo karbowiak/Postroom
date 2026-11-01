@@ -14,7 +14,6 @@ import { imapClient, syncMailbox } from './mail'
 import { folderLease, mailLocation, verifyMailbox } from './mail-actions'
 import { mailSource } from './mail-source'
 import { publishEvent } from './events'
-
 const header = z
   .string()
   .max(998)
@@ -28,7 +27,7 @@ export const draftSchema = z
     cc: z.array(header.max(254)).max(100).default([]),
     bcc: z.array(header.max(254)).max(100).default([]),
     subject: header,
-    text: z.string().max(1_000_000),
+    text: z.string().max(1000000),
     inReplyTo: header.optional(),
     references: z.array(header).max(50).default([]),
     attachmentIds: z.array(z.string().uuid()).max(30).default([]),
@@ -53,20 +52,22 @@ type DraftRow = {
   updated_at: number
 }
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
-const activeTransports = new Set<{ close: () => void }>()
+const activeTransports = new Set<{
+  close: () => void
+}>()
 export function stopMailWorkers() {
   for (const timer of timers.values()) clearTimeout(timer)
   timers.clear()
   for (const transport of activeTransports) transport.close()
   activeTransports.clear()
 }
-export function draftRow(id: string) {
-  const row = db().prepare('SELECT * FROM mail_drafts WHERE id=?').get(id) as DraftRow | null
+export async function draftRow(id: string) {
+  const row = (await db().prepare('SELECT * FROM mail_drafts WHERE id=?').get(id)) as DraftRow | null
   if (!row) throw createError({ statusCode: 404, message: 'Draft not found.' })
   return row
 }
-export function getDraft(id: string) {
-  const row = draftRow(id)
+export async function getDraft(id: string) {
+  const row = await draftRow(id)
   return {
     ...(JSON.parse(row.data) as DraftInput),
     revision: row.revision,
@@ -76,39 +77,46 @@ export function getDraft(id: string) {
     messageId: row.message_id,
     sendAt: row.send_at,
     updatedAt: row.updated_at,
-    attachments: db()
+    attachments: await db()
       .prepare(
-        'SELECT id,filename,content_type AS contentType,size FROM mail_draft_attachments WHERE draft_id=?',
+        'SELECT id,filename,content_type AS "contentType",size FROM mail_draft_attachments WHERE draft_id=?',
       )
       .all(id),
   }
 }
-export function listDrafts() {
-  return db()
+export async function listDrafts() {
+  return await db()
     .prepare(
-      "SELECT id,revision,state,error,warning,send_at AS sendAt,updated_at AS updatedAt,json_extract(data,'$.subject') AS subject,json_extract(data,'$.to') AS recipients FROM mail_drafts ORDER BY updated_at DESC LIMIT 100",
+      'SELECT id,revision,state,error,warning,send_at AS "sendAt",updated_at AS "updatedAt",(data->>\'subject\') AS subject,(data->>\'to\') AS recipients FROM mail_drafts ORDER BY updated_at DESC LIMIT 100',
     )
     .all()
 }
-export function saveDraft(raw: DraftInput) {
+export async function saveDraft(raw: DraftInput) {
   const input = draftSchema.parse(raw)
-  const row = draftRow(input.id)
+  const row = await draftRow(input.id)
   if (row.state !== 'draft') {
     throw createError({ statusCode: 409, message: 'This draft is queued or has already been submitted.' })
   }
-  if (
-    input.attachmentIds.some(
-      id => !db().prepare('SELECT 1 FROM mail_draft_attachments WHERE id=? AND draft_id=?').get(id, input.id),
-    )
-  ) {
-    throw createError({ statusCode: 400, message: 'An attachment does not belong to this draft.' })
+  if (input.attachmentIds.length) {
+    const rows = await db()
+      .prepare(
+        'SELECT id FROM mail_draft_attachments WHERE draft_id=? AND id IN (' +
+          input.attachmentIds.map(() => '?').join(',') +
+          ')',
+      )
+      .all(input.id, ...input.attachmentIds)
+    if (rows.length !== new Set(input.attachmentIds).size) {
+      throw createError({ statusCode: 400, message: 'An attachment does not belong to this draft.' })
+    }
   }
   if (
-    !db()
-      .prepare(
-        "UPDATE mail_drafts SET data=?,revision=revision+1,updated_at=?,error=NULL WHERE id=? AND revision=? AND state='draft'",
-      )
-      .run(JSON.stringify(input), Date.now(), input.id, input.revision).changes
+    !(
+      await db()
+        .prepare(
+          "UPDATE mail_drafts SET data=?,revision=revision+1,updated_at=?,error=NULL WHERE id=? AND revision=? AND state='draft'",
+        )
+        .run(JSON.stringify(input), Date.now(), input.id, input.revision)
+    ).changes
   ) {
     throw createError({
       statusCode: 409,
@@ -117,12 +125,12 @@ export function saveDraft(raw: DraftInput) {
   }
   for (const fileId of (JSON.parse(row.data) as DraftInput).attachmentIds) {
     if (!input.attachmentIds.includes(fileId)) {
-      db().prepare('DELETE FROM mail_draft_attachments WHERE id=? AND draft_id=?').run(fileId, input.id)
+      await db().prepare('DELETE FROM mail_draft_attachments WHERE id=? AND draft_id=?').run(fileId, input.id)
     }
   }
-  publishEvent('mail', { kind: 'draft', draftId: input.id })
-  wakeOutbox()
-  return getDraft(input.id)
+  await publishEvent('mail', { kind: 'draft', draftId: input.id })
+  await wakeOutbox()
+  return await getDraft(input.id)
 }
 function addresses(value: AddressObject | AddressObject[] | undefined) {
   return (Array.isArray(value) ? value : value ? [value] : [])
@@ -148,7 +156,7 @@ export function replyFields(parsed: ParsedMail, mode: 'reply' | 'reply-all' | 'f
       : /^re:/i.test(parsed.subject || '')
         ? parsed.subject!
         : `Re: ${parsed.subject || ''}`
-  const original = (parsed.text || '').slice(0, 500_000)
+  const original = (parsed.text || '').slice(0, 500000)
   const quoted =
     mode === 'forward'
       ? `\n\n---------- Forwarded message ----------\nFrom: ${parsed.from?.text || ''}\nDate: ${parsed.date?.toISOString() || ''}\nSubject: ${parsed.subject || ''}\nTo: ${addresses(parsed.to).join(', ')}\n\n${original}`
@@ -189,8 +197,10 @@ export async function createDraft(
     throw createError({ statusCode: 400, message: 'Creation IDs apply to new drafts.' })
   }
   const id = creationId || randomUUID()
-  if (creationId && db().prepare('SELECT 1 FROM mail_drafts WHERE id=?').get(id)) return getDraft(id)
-  const self = currentAccount()!.email
+  if (creationId && (await db().prepare('SELECT 1 FROM mail_drafts WHERE id=?').get(id))) {
+    return await getDraft(id)
+  }
+  const self = (await currentAccount())!.email
   let fields: Partial<DraftInput> = {}
   let parsed: ParsedMail | undefined
   if (mode !== 'new') {
@@ -200,7 +210,7 @@ export async function createDraft(
     parsed = await simpleParser(await mailSource(messageId), { skipTextToHtml: true, skipImageLinks: true })
     fields = replyFields(parsed, mode, self)
   }
-  const signature = mailPreferences().signature
+  const signature = (await mailPreferences()).signature
   const input = draftSchema.parse({
     id,
     revision: 0,
@@ -212,7 +222,7 @@ export async function createDraft(
     ...fields,
     ...(fields.text ? { text: (signature ? `\n\n-- \n${signature}` : '') + fields.text } : {}),
   })
-  db()
+  await db()
     .prepare(
       'INSERT INTO mail_drafts(id,revision,data,message_id,source_message_id,created_at,updated_at) VALUES(?,1,?,?,?,?,?)',
     )
@@ -230,7 +240,7 @@ export async function createDraft(
       a => !a.contentId && a.contentDisposition !== 'inline',
     )) {
       try {
-        addDraftAttachment(
+        await addDraftAttachment(
           id,
           attachment.filename || 'attachment',
           attachment.contentType,
@@ -240,11 +250,11 @@ export async function createDraft(
         omitted++
       }
     }
-    const files = db().prepare('SELECT id FROM mail_draft_attachments WHERE draft_id=?').all(id) as {
+    const files = (await db().prepare('SELECT id FROM mail_draft_attachments WHERE draft_id=?').all(id)) as {
       id: string
     }[]
     const updated = { ...input, attachmentIds: files.map(f => f.id) }
-    db()
+    await db()
       .prepare('UPDATE mail_drafts SET data=?,warning=? WHERE id=?')
       .run(
         JSON.stringify(updated),
@@ -254,19 +264,22 @@ export async function createDraft(
         id,
       )
   }
-  publishEvent('mail', { kind: 'draft', draftId: id })
-  wakeOutbox()
-  return getDraft(id)
+  await publishEvent('mail', { kind: 'draft', draftId: id })
+  await wakeOutbox()
+  return await getDraft(id)
 }
-export function addDraftAttachment(draftId: string, name: string, contentType: string, data: Buffer) {
-  if (draftRow(draftId).state !== 'draft') {
+export async function addDraftAttachment(draftId: string, name: string, contentType: string, data: Buffer) {
+  if ((await draftRow(draftId)).state !== 'draft') {
     throw createError({ statusCode: 409, message: 'Only editable drafts accept attachments.' })
   }
-  const usage = db()
+  const usage = (await db()
     .prepare(
-      'SELECT count(*) AS n,coalesce(sum(size),0) AS size FROM mail_draft_attachments WHERE draft_id=?',
+      'SELECT count(*) AS n,coalesce(sum(size)::double precision,0) AS size FROM mail_draft_attachments WHERE draft_id=?',
     )
-    .get(draftId) as { n: number; size: number }
+    .get(draftId)) as {
+    n: number
+    size: number
+  }
   if (
     !data.length ||
     data.length > 10 * 1024 * 1024 ||
@@ -289,23 +302,35 @@ export function addDraftAttachment(draftId: string, name: string, contentType: s
     ? contentType
     : 'application/octet-stream'
   const id = randomUUID()
-  db()
-    .prepare('INSERT INTO mail_draft_attachments VALUES(?,?,?,?,?,?,?)')
+  await db()
+    .prepare(
+      'INSERT INTO mail_draft_attachments(id,draft_id,filename,content_type,size,data,created_at) VALUES(?,?,?,?,?,?,?)',
+    )
     .run(id, draftId, filename, type, data.length, data, Date.now())
   return { id, filename, contentType: type, size: data.length }
 }
 export async function buildDraftMail(id: string, keepBcc = false) {
-  const row = draftRow(id)
+  const row = await draftRow(id)
   const data = draftSchema.parse({ ...JSON.parse(row.data), revision: row.revision })
+  const files = data.attachmentIds.length
+    ? await db()
+        .prepare(
+          `SELECT id,filename,content_type,data FROM mail_draft_attachments
+           WHERE draft_id=? AND id IN (${data.attachmentIds.map(() => '?').join(',')})`,
+        )
+        .all<{ id: string; filename: string; content_type: string; data: Uint8Array }>(
+          id,
+          ...data.attachmentIds,
+        )
+    : []
+  const byId = new Map(files.map(file => [file.id, file]))
   const attachments = data.attachmentIds.map(fileId => {
-    const file = db()
-      .prepare('SELECT filename,content_type,data FROM mail_draft_attachments WHERE draft_id=? AND id=?')
-      .get(id, fileId) as { filename: string; content_type: string; data: Uint8Array } | null
+    const file = byId.get(fileId)
     if (!file) throw new Error('A draft attachment is missing.')
     return { filename: file.filename, contentType: file.content_type, content: Buffer.from(file.data) }
   })
   const node = new MailComposer({
-    from: currentAccount()!.email,
+    from: (await currentAccount())!.email,
     to: data.to,
     cc: data.cc,
     bcc: data.bcc,
@@ -320,15 +345,15 @@ export async function buildDraftMail(id: string, keepBcc = false) {
     disableUrlAccess: true,
   }).compile()
   node.keepBcc = keepBcc
-  return node.build()
+  return await node.build()
 }
 export async function syncDraft(id: string) {
-  return withLease(`mail:draft:${id}`, async () => {
-    const row = draftRow(id)
-    if (row.state !== 'draft') return getDraft(id)
-    const folder = mailFolder('drafts')
+  return await withLease(`mail:draft:${id}`, async () => {
+    const row = await draftRow(id)
+    if (row.state !== 'draft') return await getDraft(id)
+    const folder = await mailFolder('drafts')
     const raw = await buildDraftMail(id, true)
-    const client = imapClient()
+    const client = await imapClient()
     try {
       await client.connect()
       await folderLease([folder], async () => {
@@ -343,7 +368,7 @@ export async function syncDraft(id: string) {
           if (!appended || !appended.uid || !appended.uidValidity) {
             throw new Error('Draft upload result is uncertain. Save again to reconcile it.')
           }
-          db()
+          await db()
             .prepare(
               'UPDATE mail_drafts SET remote_uid=?,remote_validity=?,remote_folder=?,remote_revision=?,error=NULL WHERE id=?',
             )
@@ -354,10 +379,10 @@ export async function syncDraft(id: string) {
         }
       })
       await syncMailbox(client, folder)
-      publishEvent('mail', { kind: 'draft-uploaded', folder })
-      return getDraft(id)
+      await publishEvent('mail', { kind: 'draft-uploaded', folder })
+      return await getDraft(id)
     } catch (error) {
-      db().prepare('UPDATE mail_drafts SET error=? WHERE id=?').run(safeError(error), id)
+      await db().prepare('UPDATE mail_drafts SET error=? WHERE id=?').run(safeError(error), id)
       throw error
     } finally {
       await client.logout().catch(() => client.close())
@@ -365,7 +390,7 @@ export async function syncDraft(id: string) {
   })
 }
 export async function smtpTransport() {
-  const smtp = smtpCredentials()
+  const smtp = await smtpCredentials()
   const [address] = await resolvedServerAddresses(smtp.host)
   return nodemailer.createTransport({
     host: address!.address,
@@ -374,9 +399,9 @@ export async function smtpTransport() {
     requireTLS: smtp.security === 'starttls',
     auth: { user: smtp.user, pass: smtp.password },
     tls: { servername: smtp.host, rejectUnauthorized: true, minVersion: 'TLSv1.2' },
-    connectionTimeout: 20_000,
-    greetingTimeout: 20_000,
-    socketTimeout: 60_000,
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 60000,
     disableFileAccess: true,
     disableUrlAccess: true,
   })
@@ -390,9 +415,9 @@ export async function testSmtp() {
     transport.close()
   }
 }
-export function queueSend(id: string, revision: number) {
-  const row = draftRow(id)
-  if (row.state !== 'draft') return getDraft(id)
+export async function queueSend(id: string, revision: number) {
+  const row = await draftRow(id)
+  if (row.state !== 'draft') return await getDraft(id)
   if (row.revision !== revision) {
     throw createError({
       statusCode: 409,
@@ -406,37 +431,41 @@ export function queueSend(id: string, revision: number) {
   if ([...data.to, ...data.cc, ...data.bcc].some(value => !address.safeParse(value).success)) {
     throw createError({ statusCode: 400, message: 'Complete each recipient email address before sending.' })
   }
-  mailFolder('sent') // Validate filing before any SMTP submission.
-  db()
+  await mailFolder('sent') // Validate filing before any SMTP submission.
+  await db()
     .prepare(
       "UPDATE mail_drafts SET state='queued',send_at=?,error=NULL,updated_at=? WHERE id=? AND state='draft' AND revision=?",
     )
-    .run(Date.now() + mailPreferences().sendDelay * 1000, Date.now(), id, revision)
-  publishEvent('mail', { kind: 'outbox', draftId: id })
-  wakeOutbox()
-  return getDraft(id)
+    .run(Date.now() + (await mailPreferences()).sendDelay * 1000, Date.now(), id, revision)
+  await publishEvent('mail', { kind: 'outbox', draftId: id })
+  await wakeOutbox()
+  return await getDraft(id)
 }
-export function cancelSend(id: string) {
+export async function cancelSend(id: string) {
   if (
-    !db()
-      .prepare("UPDATE mail_drafts SET state='draft',send_at=NULL,updated_at=? WHERE id=? AND state='queued'")
-      .run(Date.now(), id).changes
+    !(
+      await db()
+        .prepare(
+          "UPDATE mail_drafts SET state='draft',send_at=NULL,updated_at=? WHERE id=? AND state='queued'",
+        )
+        .run(Date.now(), id)
+    ).changes
   ) {
     throw createError({
       statusCode: 409,
       message: 'Submission has already started. It can no longer be cancelled.',
     })
   }
-  publishEvent('mail', { kind: 'outbox', draftId: id })
-  return getDraft(id)
+  await publishEvent('mail', { kind: 'outbox', draftId: id })
+  return await getDraft(id)
 }
 export async function discardDraft(id: string) {
-  const row = draftRow(id)
+  const row = await draftRow(id)
   if (row.state !== 'draft') {
     throw createError({ statusCode: 409, message: 'Only an editable draft can be discarded.' })
   }
   if (row.remote_uid && row.remote_folder) {
-    const client = imapClient()
+    const client = await imapClient()
     try {
       await client.connect()
       await folderLease([row.remote_folder], async () => {
@@ -451,7 +480,7 @@ export async function discardDraft(id: string) {
           if (!(await client.messageDelete(row.remote_uid!, { uid: true }))) {
             throw new Error('The server did not discard this draft. Try again.')
           }
-          db()
+          await db()
             .prepare(
               'DELETE FROM messages WHERE uid=? AND mailbox_id IN (SELECT id FROM mailboxes WHERE path=? AND uid_validity=?)',
             )
@@ -465,21 +494,24 @@ export async function discardDraft(id: string) {
     }
   }
   if (
-    !db().prepare("DELETE FROM mail_drafts WHERE id=? AND state='draft' AND revision=?").run(id, row.revision)
-      .changes
+    !(
+      await db()
+        .prepare("DELETE FROM mail_drafts WHERE id=? AND state='draft' AND revision=?")
+        .run(id, row.revision)
+    ).changes
   ) {
     throw createError({
       statusCode: 409,
       message: 'This draft changed while it was being discarded. Reopen it.',
     })
   }
-  publishEvent('mail', { kind: 'draft-discarded' })
+  await publishEvent('mail', { kind: 'draft-discarded' })
   return { discarded: true }
 }
 async function fileSent(id: string) {
-  const row = draftRow(id)
-  const folder = mailFolder('sent')
-  const client = imapClient()
+  const row = await draftRow(id)
+  const folder = await mailFolder('sent')
+  const client = await imapClient()
   try {
     await client.connect()
     await folderLease([folder], async () => {
@@ -512,18 +544,20 @@ async function fileSent(id: string) {
       })
     }
     await syncMailbox(client, folder)
-    db().prepare("UPDATE mail_drafts SET state='sent',error=NULL,updated_at=? WHERE id=?").run(Date.now(), id)
+    await db()
+      .prepare("UPDATE mail_drafts SET state='sent',error=NULL,updated_at=? WHERE id=?")
+      .run(Date.now(), id)
     if (row.source_message_id && JSON.parse(row.data).inReplyTo) {
       // Failure to update the original must never retry SMTP or obscure a saved Sent copy.
       try {
-        const source = mailLocation(row.source_message_id)
+        const source = await mailLocation(row.source_message_id)
         await folderLease([source.path], async () => {
           const lock = await client.getMailboxLock(source.path, { readOnly: false })
           try {
             verifyMailbox(client, source)
             const remote = await client.fetchOne(source.uid, { flags: true }, { uid: true })
             if (remote && (await client.messageFlagsAdd(source.uid, ['\\Answered'], { uid: true }))) {
-              db()
+              await db()
                 .prepare('UPDATE messages SET flags=? WHERE id=?')
                 .run(JSON.stringify([...new Set([...(remote.flags || []), '\\Answered'])].sort()), source.id)
             }
@@ -539,29 +573,36 @@ async function fileSent(id: string) {
     await client.logout().catch(() => client.close())
   }
 }
-export function wakeOutbox() {
-  const accountId = currentAccount()!.id
-  if (!credentials().mail.password) return
+export async function wakeOutbox() {
+  const accountId = (await currentAccount())!.id
+  if (!(await credentials()).mail.password) return
   clearTimeout(timers.get(accountId))
-  const next = db()
+  const next = (await db()
     .prepare(
       "SELECT min(at) AS at FROM (SELECT send_at AS at FROM mail_drafts WHERE state='queued' UNION ALL SELECT updated_at+3000 FROM mail_drafts WHERE state='draft' AND revision>remote_revision AND error IS NULL)",
     )
-    .get() as { at: number | null }
-  const delay = next.at === null ? 60_000 : Math.max(250, next.at - Date.now())
+    .get()) as {
+    at: number | null
+  }
+  const delay = next.at === null ? 60000 : Math.max(250, next.at - Date.now())
   const timer = setTimeout(
-    () => {
+    async () => {
       timers.delete(accountId)
-      if (getAccount(accountId)) void withAccount(accountId, () => processOutbox()).catch(() => {})
+      if (await getAccount(accountId)) {
+        void withAccount(accountId, async () => await processOutbox()).catch(() => {})
+      }
     },
-    Math.min(delay, 60_000),
+    Math.min(delay, 60000),
   )
   timer.unref()
   timers.set(accountId, timer)
 }
 export async function processOutbox(
-  send: (id: string) => Promise<void> = async id => {
-    const row = draftRow(id)
+  send?: (id: string) => Promise<void>,
+  file: (id: string) => Promise<void> = fileSent,
+) {
+  send ??= async id => {
+    const row = await draftRow(id)
     const data = JSON.parse(row.data) as DraftInput
     let raw: Buffer
     try {
@@ -576,12 +617,15 @@ export async function processOutbox(
     try {
       const result = await transport.sendMail({
         raw,
-        envelope: { from: currentAccount()!.email, to: [...new Set([...data.to, ...data.cc, ...data.bcc])] },
+        envelope: {
+          from: (await currentAccount())!.email,
+          to: [...new Set([...data.to, ...data.cc, ...data.bcc])],
+        },
         disableFileAccess: true,
         disableUrlAccess: true,
       })
       if (result.rejected?.length) {
-        db()
+        await db()
           .prepare('UPDATE mail_drafts SET warning=? WHERE id=?')
           .run(`Sent to accepted recipients. Delivery was rejected for: ${result.rejected.join(', ')}.`, id)
       }
@@ -589,31 +633,33 @@ export async function processOutbox(
       activeTransports.delete(transport)
       transport.close()
     }
-  },
-  file: (id: string) => Promise<void> = fileSent,
-) {
-  return withLease('mail:outbox', async () => {
+  }
+  return await withLease('mail:outbox', async () => {
     // A previous process died after claiming submission. Never blindly send it again.
-    db()
+    await db()
       .prepare(
         "UPDATE mail_drafts SET state='uncertain',error='Submission was interrupted. Check delivery before composing a replacement.' WHERE state='sending'",
       )
       .run()
-    const queued = db()
+    const queued = (await db()
       .prepare("SELECT id FROM mail_drafts WHERE state='queued' AND send_at<=? ORDER BY send_at LIMIT 5")
-      .all(Date.now()) as { id: string }[]
+      .all(Date.now())) as {
+      id: string
+    }[]
     for (const { id } of queued) {
       if (
-        !db()
-          .prepare("UPDATE mail_drafts SET state='sending',updated_at=? WHERE id=? AND state='queued'")
-          .run(Date.now(), id).changes
+        !(
+          await db()
+            .prepare("UPDATE mail_drafts SET state='sending',updated_at=? WHERE id=? AND state='queued'")
+            .run(Date.now(), id)
+        ).changes
       ) {
         continue
       }
-      publishEvent('mail', { kind: 'outbox', draftId: id })
+      await publishEvent('mail', { kind: 'outbox', draftId: id })
       try {
         await send(id)
-        db()
+        await db()
           .prepare("UPDATE mail_drafts SET state='sent-unfiled',updated_at=?,error=NULL WHERE id=?")
           .run(Date.now(), id)
       } catch (error) {
@@ -631,35 +677,39 @@ export async function processOutbox(
           ['EAUTH', 'ENOAUTH', 'EDNS'].includes(e.code || '') ||
           ['MAIL FROM', 'RCPT TO'].includes(e.command || '') ||
           e.command?.startsWith('AUTH ')
-        db()
+        await db()
           .prepare('UPDATE mail_drafts SET state=?,error=?,updated_at=? WHERE id=?')
           .run(definite ? 'draft' : 'uncertain', safeError(error), Date.now(), id)
       }
     }
-    const pendingFiling = db()
+    const pendingFiling = (await db()
       .prepare("SELECT id FROM mail_drafts WHERE state='sent-unfiled' ORDER BY updated_at LIMIT 5")
-      .all() as { id: string }[]
+      .all()) as {
+      id: string
+    }[]
     for (const row of pendingFiling) {
       try {
-        const filed = await withLease(`mail:draft:${row.id}`, () => file(row.id))
+        const filed = await withLease(`mail:draft:${row.id}`, async () => await file(row.id))
         if (filed && typeof filed === 'object' && 'skipped' in filed) {
           throw new Error('Draft synchronization is finishing. Sent filing will retry.')
         }
-        db()
+        await db()
           .prepare("UPDATE mail_drafts SET state='sent',error=NULL,updated_at=? WHERE id=?")
           .run(Date.now(), row.id)
       } catch (error) {
-        db()
+        await db()
           .prepare('UPDATE mail_drafts SET error=? WHERE id=?')
           .run('Mail was submitted; saving its Sent copy is pending. ' + safeError(error), row.id)
       }
     }
     // Draft uploads are independent of SMTP. Recover unsynced revisions after a restart.
-    const pendingDrafts = db()
+    const pendingDrafts = (await db()
       .prepare(
         "SELECT id FROM mail_drafts WHERE state='draft' AND revision>remote_revision AND updated_at<? AND (error IS NULL OR updated_at<?) ORDER BY updated_at LIMIT 3",
       )
-      .all(Date.now() - 3000, Date.now() - 60_000) as { id: string }[]
+      .all(Date.now() - 3000, Date.now() - 60000)) as {
+      id: string
+    }[]
     for (const row of pendingDrafts) {
       try {
         await syncDraft(row.id)
@@ -668,9 +718,9 @@ export async function processOutbox(
       }
     }
     if (queued.length || pendingFiling.length || pendingDrafts.length) {
-      publishEvent('mail', { kind: 'outbox' })
+      await publishEvent('mail', { kind: 'outbox' })
     }
-    wakeOutbox()
+    await wakeOutbox()
     return { processed: queued.length }
   })
 }

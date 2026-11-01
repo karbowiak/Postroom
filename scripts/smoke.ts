@@ -5,14 +5,17 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { authDb, defaultAccount, credentials, digest } from '../server/lib/accounts'
 import { randomToken } from '../server/lib/auth'
 import { createHash } from 'node:crypto'
-const saved = credentials(defaultAccount()!.id)
+import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+
+await initializeScriptDatabase()
+const saved = await credentials((await defaultAccount())!.id)
 const mcpToken = randomToken()
 let cookie = ''
 let registeredId = ''
 try {
-  authDb()
+  await authDb()
     .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
-    .run(digest(mcpToken), defaultAccount()!.id, Date.now())
+    .run(digest(mcpToken), (await defaultAccount())!.id, Date.now())
 
   const base = 'http://localhost:3010'
   const denied = await fetch(`${base}/api/status`)
@@ -164,7 +167,7 @@ try {
     }),
   })
   assert.equal(revoked.status, 401)
-  authDb().prepare('DELETE FROM oauth_clients WHERE id=?').run(registered.client_id)
+  await authDb().prepare('DELETE FROM oauth_clients WHERE id=?').run(registered.client_id)
   console.log(
     JSON.stringify(
       {
@@ -185,11 +188,11 @@ try {
     ),
   )
 } finally {
-  authDb().prepare('DELETE FROM api_tokens WHERE token_hash=?').run(digest(mcpToken))
+  await authDb().prepare('DELETE FROM api_tokens WHERE token_hash=?').run(digest(mcpToken))
   if (registeredId) {
-    authDb().prepare('DELETE FROM oauth_tokens WHERE client_id=?').run(registeredId)
-    authDb().prepare('DELETE FROM oauth_codes WHERE client_id=?').run(registeredId)
-    authDb().prepare('DELETE FROM oauth_clients WHERE id=?').run(registeredId)
+    await authDb().prepare('DELETE FROM oauth_tokens WHERE client_id=?').run(registeredId)
+    await authDb().prepare('DELETE FROM oauth_codes WHERE client_id=?').run(registeredId)
+    await authDb().prepare('DELETE FROM oauth_clients WHERE id=?').run(registeredId)
   }
   if (cookie) {
     await fetch('http://localhost:3010/api/auth/logout', {
@@ -197,4 +200,5 @@ try {
       headers: { Cookie: cookie, Origin: 'http://localhost:3010' },
     })
   }
+  await closePostgres()
 }

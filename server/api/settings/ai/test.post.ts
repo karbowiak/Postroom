@@ -1,14 +1,19 @@
 import { aiSettingsSchema, ollamaModels, classifyMail, ollama } from '../../../lib/ai'
 import { providerModels } from '../../../lib/ai-provider'
 import { safeError } from '../../../lib/db'
-
 const sample = {
   sender: 'Shop <orders@example.test>',
   subject: 'Your order is confirmed',
   text: 'Your order #123 has been paid. Receipt: 250 DKK. Delivery on Monday. This is a synthetic connection test.',
 }
-type Running = { models?: { name: string; context_length?: number; size?: number; size_vram?: number }[] }
-
+type Running = {
+  models?: {
+    name: string
+    context_length?: number
+    size?: number
+    size_vram?: number
+  }[]
+}
 async function ollamaRuntime(settings: { baseUrl: string; model: string }) {
   const running = await ollama('/api/ps', settings, undefined, 5000)
   const version = await ollama('/api/version', settings, undefined, 5000)
@@ -20,7 +25,6 @@ async function ollamaRuntime(settings: { baseUrl: string; model: string }) {
     gpuMiB: Math.round((live?.size_vram || 0) / 1048576),
   }
 }
-
 export default defineEventHandler(async event => {
   const settings = validateInput(aiSettingsSchema, await readBody(event))
   try {

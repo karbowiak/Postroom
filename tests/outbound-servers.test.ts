@@ -9,7 +9,6 @@ import {
   resolvedServerAddresses,
   serverLookup,
 } from '../server/lib/outbound-servers'
-
 const dns = vi.hoisted(() => ({ lookup: vi.fn() }))
 vi.mock('node:dns/promises', () => ({ lookup: dns.lookup }))
 const original = config.POSTROOM_PRIVATE_SERVERS
@@ -50,8 +49,8 @@ describe('User-configured outbound servers', () => {
       { address: '10.0.0.1', family: 4 },
     ])
     await expect(resolvedServerAddresses('public.example.test')).rejects.toThrow(/private/)
-    const result = await new Promise<unknown>(resolve =>
-      serverLookup('public.example.test', { family: 0, hints: 0 }, error => resolve(error)),
+    const result = await new Promise<unknown>(
+      resolve => void serverLookup('public.example.test', { family: 0, hints: 0 }, error => resolve(error)),
     )
     expect(result).toMatchObject({ statusCode: 400 })
     dns.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }])
@@ -68,7 +67,13 @@ describe('User-configured outbound servers', () => {
   })
   it('follows same-origin discovery, preserves DAV bodies and blocks credential-bearing cross-origin redirects', async () => {
     config.POSTROOM_PRIVATE_SERVERS = '127.0.0.1'
-    const calls: { path: string; method: string; authorization: string; body: string; length?: string }[] = []
+    const calls: {
+      path: string
+      method: string
+      authorization: string
+      body: string
+      length?: string
+    }[] = []
     server = createServer(async (request, response) => {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)

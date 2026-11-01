@@ -1,20 +1,6 @@
 // Calendar day math works on 'YYYY-MM-DD' keys so server and browser agree regardless of local timezone.
-export type CalendarEvent = {
-  id: string
-  objectId: number
-  calendar: string
-  summary: string
-  description: string
-  location: string
-  start: string
-  end: string
-  allDay: boolean
-  floating: boolean
-  timezone: string
-  /** Present once the server supports editing: the owning calendar and whether this repeats. */
-  calendarId?: number
-  recurring?: boolean
-}
+import type { CalendarEvent } from '../../shared/calendar'
+export type { CalendarEvent } from '../../shared/calendar'
 
 const calendarZone = 'Europe/Copenhagen'
 const months = [

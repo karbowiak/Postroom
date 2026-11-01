@@ -7,7 +7,8 @@ import { withAccount, setRequestAccountResolver } from '../server/lib/account-co
 import { db, hash } from '../server/lib/db'
 import { executeMailAction, undoMailAction, mailLocation } from '../server/lib/mail-actions'
 import { recoverMovedMail } from '../server/lib/mail-recovery'
-import { changeTags, listTags, mailIdentity, selectionTags } from '../server/lib/tags'
+import { changeTags, listTags, selectionTags } from '../server/lib/tags'
+import { mailIdentity } from '../server/lib/mail-identity'
 import { processKeywords, reconcileRemoteLabels, keywordStatus } from '../server/lib/mail-keywords'
 import { saveMailPreferences, mailPreferences } from '../server/lib/mail-preferences'
 import {
@@ -24,14 +25,13 @@ import {
 } from '../server/lib/mail-compose'
 import { normalizeScopes, requireMcpScope, readScopes } from '../server/lib/mcp-scopes'
 import { validateAuthorization, issueCode, exchangeTokens } from '../server/lib/oauth'
-
-const alice = registerAccount({
+const alice = await registerAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'writes-alice@example.test',
   password: 'test-only',
 })
-const bob = registerAccount({
+const bob = await registerAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'writes-bob@example.test',
@@ -40,26 +40,34 @@ const bob = registerAccount({
 const asAlice = <T>(fn: () => T) => withAccount(alice.id, fn)
 const boxes = ['INBOX', 'Archive', 'Trash', 'Junk', 'Sent', 'Drafts']
 let ids: number[] = []
-function fixture() {
-  db().exec(
+async function fixture() {
+  await db().exec(
     "DELETE FROM mailboxes;DELETE FROM mail_actions;DELETE FROM mail_drafts;DELETE FROM mail_annotations;DELETE FROM mail_keyword_jobs;DELETE FROM leases;DELETE FROM app_settings WHERE key='mail.preferences';",
   )
   for (const name of boxes) {
-    db()
+    await db()
       .prepare('INSERT INTO mailboxes(path,name,uid_validity,special_use,remote_count) VALUES(?,?,?,?,?)')
       .run(name, name, '20', name === 'INBOX' ? null : '\\' + name, name === 'INBOX' ? 2 : 0)
   }
-  const box = (db().prepare("SELECT id FROM mailboxes WHERE path='INBOX'").get() as { id: number }).id
-  ids = [1, 2].map(uid =>
-    Number(
-      db()
-        .prepare(
-          "INSERT INTO messages(mailbox_id,uid,message_id,subject,date,text,flags,content_hash,indexed_at) VALUES(?,?,?,'Fixture','2026-10-30','Body','[]',?,'now')",
-        )
-        .run(box, uid, `<fixture-${uid}@example.test>`, hash(`fixture-${uid}`)).lastInsertRowid,
+  const box = (
+    (await db().prepare("SELECT id FROM mailboxes WHERE path='INBOX'").get()) as {
+      id: number
+    }
+  ).id
+  ids = await Promise.all(
+    [1, 2].map(async uid =>
+      Number(
+        (
+          await db()
+            .prepare(
+              "INSERT INTO messages(mailbox_id,uid,message_id,subject,date,text,flags,content_hash,indexed_at) VALUES(?,?,?,'Fixture','2026-10-30','Body','[]',?,'now')",
+            )
+            .run(box, uid, `<fixture-${uid}@example.test>`, hash(`fixture-${uid}`))
+        ).lastInsertRowid,
+      ),
     ),
   )
-  db()
+  await db()
     .prepare(
       "INSERT INTO chunks(message_id,ordinal,text,content_hash) VALUES(?,0,'Preserved embedding input','chunk')",
     )
@@ -123,55 +131,56 @@ function fakeClient(
   }
   return { client: client as unknown as ImapFlow, flags, spies: client }
 }
-beforeEach(() => {
-  asAlice(fixture)
-  withAccount(bob.id, fixture)
+beforeEach(async () => {
+  await asAlice(fixture)
+  const aliceIds = ids
+  await withAccount(bob.id, fixture)
+  ids = aliceIds
 })
 afterEach(() => {
   stopMailWorkers()
   setRequestAccountResolver(undefined)
 })
-afterAll(() => {
+afterAll(async () => {
   for (const account of [alice, bob]) {
-    withAccount(account.id, () => db().close())
-    authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+    withAccount(account.id, () => undefined)
+    await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
   }
 })
-
 describe('UID-safe mail actions', () => {
-  it('acknowledges read state, preserves other flags, deduplicates and undoes', () =>
-    asAlice(async () => {
+  it('acknowledges read state, preserves other flags, deduplicates and undoes', async () =>
+    await asAlice(async () => {
       const { client, flags, spies } = fakeClient()
       flags.get('INBOX')!.get(1)!.add('OtherClient')
       const input = { action: 'read' as const, messageIds: [ids[0]!], requestId: randomUUID() }
       const result = await executeMailAction(input, () => client)
       expect(result.state).toBe('done')
-      expect(JSON.parse(mailLocation(ids[0]!).flags)).toEqual(['OtherClient', '\\Seen'])
+      expect(JSON.parse((await mailLocation(ids[0]!)).flags)).toEqual(['OtherClient', '\\Seen'])
       expect((await executeMailAction(input, () => client)).id).toBe(result.id)
       expect(spies.messageFlagsAdd).toHaveBeenCalledTimes(1)
       await expect(executeMailAction({ ...input, action: 'unread' }, () => client)).rejects.toThrow(
         'different action',
       )
       await undoMailAction(result.id, randomUUID(), () => client)
-      expect(JSON.parse(mailLocation(ids[0]!).flags)).toEqual(['OtherClient'])
+      expect(JSON.parse((await mailLocation(ids[0]!)).flags)).toEqual(['OtherClient'])
     }))
-  it('keeps local IDs and chunk rows when moving and restoring mail', () =>
-    asAlice(async () => {
+  it('keeps local IDs and chunk rows when moving and restoring mail', async () =>
+    await asAlice(async () => {
       const { client } = fakeClient()
-      const chunk = db().prepare('SELECT id FROM chunks WHERE message_id=?').get(ids[0]!)
+      const chunk = await db().prepare('SELECT id FROM chunks WHERE message_id=?').get(ids[0]!)
       const result = await executeMailAction(
         { action: 'archive', messageIds: [ids[0]!], requestId: randomUUID() },
         () => client,
       )
       expect(result.state).toBe('done')
-      expect(mailLocation(ids[0]!).path).toBe('Archive')
-      expect(mailLocation(ids[0]!).uid).toBe(51)
-      expect(db().prepare('SELECT id FROM chunks WHERE message_id=?').get(ids[0]!)).toEqual(chunk)
+      expect((await mailLocation(ids[0]!)).path).toBe('Archive')
+      expect((await mailLocation(ids[0]!)).uid).toBe(51)
+      expect(await db().prepare('SELECT id FROM chunks WHERE message_id=?').get(ids[0]!)).toEqual(chunk)
       await undoMailAction(result.id, randomUUID(), () => client)
-      expect(mailLocation(ids[0]!).path).toBe('INBOX')
+      expect((await mailLocation(ids[0]!)).path).toBe('INBOX')
     }))
-  it('checks remote flags again before undoing over another client', () =>
-    asAlice(async () => {
+  it('checks remote flags again before undoing over another client', async () =>
+    await asAlice(async () => {
       const { client, flags, spies } = fakeClient()
       const result = await executeMailAction(
         { action: 'read', messageIds: [ids[0]!], requestId: randomUUID() },
@@ -182,8 +191,8 @@ describe('UID-safe mail actions', () => {
       expect('results' in undone && undone.results[0]?.state).toBe('failed')
       expect(spies.messageFlagsRemove).not.toHaveBeenCalled()
     }))
-  it('refuses stale source and target UIDVALIDITY and unsafe fallback moves', () =>
-    asAlice(async () => {
+  it('refuses stale source and target UIDVALIDITY and unsafe fallback moves', async () =>
+    await asAlice(async () => {
       for (const options of [{ validity: '99' }, { targetValidity: '99' }, { move: false }]) {
         const { client, spies } = fakeClient(options)
         const result = await executeMailAction(
@@ -192,11 +201,11 @@ describe('UID-safe mail actions', () => {
         )
         expect(result.state).toBe('failed')
         expect(spies.messageMove).not.toHaveBeenCalled()
-        expect(mailLocation(ids[0]!).path).toBe('INBOX')
+        expect((await mailLocation(ids[0]!)).path).toBe('INBOX')
       }
     }))
-  it('reports partial success and refuses to undo over newer changes', () =>
-    asAlice(async () => {
+  it('reports partial success and refuses to undo over newer changes', async () =>
+    await asAlice(async () => {
       const { client } = fakeClient({ failUid: 2 })
       const result = await executeMailAction(
         { action: 'flag', messageIds: ids, requestId: randomUUID() },
@@ -205,28 +214,30 @@ describe('UID-safe mail actions', () => {
       expect(result.state).toBe('partial')
       expect(result.changes).toHaveLength(1)
       expect(result.failures).toHaveLength(1)
-      db().prepare("UPDATE messages SET flags='[]' WHERE id=?").run(ids[0]!)
+      await db().prepare("UPDATE messages SET flags='[]' WHERE id=?").run(ids[0]!)
       await expect(undoMailAction(result.id, randomUUID(), () => client)).rejects.toThrow('changed since')
     }))
-  it('reconciles an acknowledged-by-server move whose response was lost', () =>
-    asAlice(async () => {
+  it('reconciles an acknowledged-by-server move whose response was lost', async () =>
+    await asAlice(async () => {
       const { client } = fakeClient({ lostMove: true })
       const result = await executeMailAction(
         { action: 'archive', messageIds: [ids[0]!], requestId: randomUUID() },
         () => client,
       )
       expect(result.state).toBe('uncertain')
-      const box = db().prepare("SELECT id FROM mailboxes WHERE path='Archive'").get() as { id: number }
-      expect(recoverMovedMail('Archive', box.id, 51, '<fixture-1@example.test>', hash('fixture-1'), [])).toBe(
-        ids[0],
-      )
-      expect(mailLocation(ids[0]!).path).toBe('Archive')
-      expect(db().prepare('SELECT state FROM mail_actions WHERE id=?').get(result.id)).toEqual({
+      const box = (await db().prepare("SELECT id FROM mailboxes WHERE path='Archive'").get()) as {
+        id: number
+      }
+      expect(
+        await recoverMovedMail('Archive', box.id, 51, '<fixture-1@example.test>', hash('fixture-1'), []),
+      ).toBe(ids[0])
+      expect((await mailLocation(ids[0]!)).path).toBe('Archive')
+      expect(await db().prepare('SELECT state FROM mail_actions WHERE id=?').get(result.id)).toEqual({
         state: 'done',
       })
     }))
-  it('rejects IDs and destinations outside the authenticated index before connecting', () =>
-    asAlice(async () => {
+  it('rejects IDs and destinations outside the authenticated index before connecting', async () =>
+    await asAlice(async () => {
       const { client, spies } = fakeClient()
       await expect(
         executeMailAction({ action: 'read', messageIds: [987654], requestId: randomUUID() }, () => client),
@@ -240,56 +251,64 @@ describe('UID-safe mail actions', () => {
       expect(spies.connect).not.toHaveBeenCalled()
     }))
 })
-
 describe('IMAP label reconciliation', () => {
-  it('mirrors manual labels, keeps unrelated keywords and imports known remote removals', () =>
-    asAlice(async () => {
-      const tag = listTags()[0]!
-      const identity = mailIdentity(ids[0]!)
+  it('mirrors manual labels, keeps unrelated keywords and imports known remote removals', async () =>
+    await asAlice(async () => {
+      const tag = (await listTags())[0]!
+      const identity = await mailIdentity(ids[0]!)
       const { client, flags } = fakeClient()
       flags.get('INBOX')!.get(1)!.add('ExternalLabel')
-      changeTags({ tagId: tag.id, messageIds: [ids[0]!], action: 'apply' })
-      expect(keywordStatus().pending).toBe(1)
+      await changeTags({ tagId: tag.id, messageIds: [ids[0]!], action: 'apply' })
+      expect((await keywordStatus()).pending).toBe(1)
       await processKeywords(() => client)
-      expect(keywordStatus().pending).toBe(0)
+      expect((await keywordStatus()).pending).toBe(0)
       const keyword = (
-        db().prepare('SELECT imap_keyword FROM mail_tags WHERE id=?').get(tag.id) as { imap_keyword: string }
+        (await db().prepare('SELECT imap_keyword FROM mail_tags WHERE id=?').get(tag.id)) as {
+          imap_keyword: string
+        }
       ).imap_keyword
       expect(flags.get('INBOX')!.get(1)!.has(keyword)).toBe(true)
       expect(flags.get('INBOX')!.get(1)!.has('ExternalLabel')).toBe(true)
-      reconcileRemoteLabels(ids[0]!, ['ExternalLabel'])
+      await reconcileRemoteLabels(ids[0]!, ['ExternalLabel'])
       expect(
-        db()
+        await db()
           .prepare('SELECT state FROM mail_annotations WHERE identity=? AND tag_id=?')
           .get(identity, tag.id),
       ).toEqual({ state: 'rejected' })
-      expect(keywordStatus().pending).toBe(0)
+      expect((await keywordStatus()).pending).toBe(0)
     }))
-  it('keeps queued local choices authoritative and exposes mixed selections', () =>
-    asAlice(() => {
-      const tag = listTags()[0]!
-      changeTags({ tagId: tag.id, messageIds: [ids[0]!], action: 'apply' })
-      reconcileRemoteLabels(ids[0]!, [])
-      expect(selectionTags(ids).tags.find(row => row.id === tag.id)?.selected).toBe(1)
+  it('keeps queued local choices authoritative and exposes mixed selections', async () =>
+    await asAlice(async () => {
+      const tag = (await listTags())[0]!
+      await changeTags({ tagId: tag.id, messageIds: [ids[0]!], action: 'apply' })
+      await reconcileRemoteLabels(ids[0]!, [])
+      expect((await selectionTags(ids)).tags.find(row => row.id === tag.id)?.selected).toBe(1)
       expect(
-        withAccount(bob.id, () => selectionTags(ids).tags.find(row => row.id === tag.id)?.selected),
+        await withAccount(bob.id, async () => {
+          const ownIds = (await db().prepare('SELECT id FROM messages ORDER BY id').all()).map(row => row.id)
+          return (await selectionTags(ownIds)).tags.find(row => row.name === tag.name)?.selected
+        }),
       ).toBe(0)
     }))
-  it('retains failures for retry when the server rejects keywords', () =>
-    asAlice(async () => {
-      changeTags({ tagId: listTags()[0]!.id, messageIds: [ids[0]!], action: 'apply' })
+  it('retains failures for retry when the server rejects keywords', async () =>
+    await asAlice(async () => {
+      await changeTags({ tagId: (await listTags())[0]!.id, messageIds: [ids[0]!], action: 'apply' })
       await processKeywords(() => fakeClient({ keywords: false }).client)
-      expect(keywordStatus().pending).toBe(1)
-      expect(keywordStatus().errors).toHaveLength(1)
+      expect((await keywordStatus()).pending).toBe(1)
+      expect((await keywordStatus()).errors).toHaveLength(1)
     }))
 })
-
 describe('Drafts and an at-most-once Outbox', () => {
-  it('saves with optimistic revisions and isolates attachments between accounts', () =>
-    asAlice(async () => {
+  it('saves with optimistic revisions and isolates attachments between accounts', async () =>
+    await asAlice(async () => {
       const draft = await createDraft()
-      const file = addDraftAttachment(draft.id, '../receipt.txt', 'text/plain', Buffer.from('Receipt data'))
-      const updated = saveDraft({
+      const file = await addDraftAttachment(
+        draft.id,
+        '../receipt.txt',
+        'text/plain',
+        Buffer.from('Receipt data'),
+      )
+      const updated = await saveDraft({
         id: draft.id,
         revision: draft.revision,
         to: ['to@example.test'],
@@ -301,29 +320,36 @@ describe('Drafts and an at-most-once Outbox', () => {
         references: [],
       })
       expect(updated.revision).toBe(draft.revision + 1)
-      expect(() => saveDraft({ ...updated, revision: draft.revision } as any)).toThrow()
+      await expect(
+        async () => await saveDraft({ ...updated, revision: draft.revision } as any),
+      ).rejects.toThrow()
       const outbound = await simpleParser(await buildDraftMail(draft.id))
       expect(outbound.bcc).toBeUndefined()
       expect(outbound.attachments[0]!.filename).toBe('receipt.txt')
       const privateCopy = await simpleParser(await buildDraftMail(draft.id, true))
       expect(privateCopy.bcc?.text).toContain('hidden@example.test')
-      expect(() => withAccount(bob.id, () => getDraft(draft.id))).toThrow('not found')
-      const bobDraft = await withAccount(bob.id, () => createDraft())
-      expect(() =>
-        withAccount(bob.id, () =>
-          saveDraft({
-            id: bobDraft.id,
-            revision: bobDraft.revision,
-            to: [],
-            cc: [],
-            bcc: [],
-            subject: '',
-            text: '',
-            attachmentIds: [file.id],
-            references: [],
-          }),
-        ),
-      ).toThrow('does not belong')
+      await expect(
+        async () => await withAccount(bob.id, async () => await getDraft(draft.id)),
+      ).rejects.toThrow('not found')
+      const bobDraft = await withAccount(bob.id, async () => await createDraft())
+      await expect(
+        async () =>
+          await withAccount(
+            bob.id,
+            async () =>
+              await saveDraft({
+                id: bobDraft.id,
+                revision: bobDraft.revision,
+                to: [],
+                cc: [],
+                bcc: [],
+                subject: '',
+                text: '',
+                attachmentIds: [file.id],
+                references: [],
+              }),
+          ),
+      ).rejects.toThrow('does not belong')
     }))
   it('deduplicates replies, excludes self and preserves threading', async () => {
     const parsed = await simpleParser(
@@ -337,10 +363,10 @@ describe('Drafts and an at-most-once Outbox', () => {
     expect(fields.text).toContain('> Original body')
     expect(replyFields(parsed, 'forward', alice.email).inReplyTo).toBeUndefined()
   })
-  it('allows cancellation during the send delay and never submits twice', () =>
-    asAlice(async () => {
+  it('allows cancellation during the send delay and never submits twice', async () =>
+    await asAlice(async () => {
       const draft = await createDraft()
-      const updated = saveDraft({
+      const updated = await saveDraft({
         id: draft.id,
         revision: draft.revision,
         to: ['recipient@example.test'],
@@ -351,24 +377,24 @@ describe('Drafts and an at-most-once Outbox', () => {
         attachmentIds: [],
         references: [],
       })
-      expect(queueSend(draft.id, updated.revision).state).toBe('queued')
-      expect(cancelSend(draft.id).state).toBe('draft')
-      queueSend(draft.id, updated.revision)
-      db().prepare('UPDATE mail_drafts SET send_at=0,remote_revision=revision WHERE id=?').run(draft.id)
+      expect((await queueSend(draft.id, updated.revision)).state).toBe('queued')
+      expect((await cancelSend(draft.id)).state).toBe('draft')
+      await queueSend(draft.id, updated.revision)
+      await db().prepare('UPDATE mail_drafts SET send_at=0,remote_revision=revision WHERE id=?').run(draft.id)
       const send = vi.fn(async () => {})
       const file = vi.fn(async () => {})
       await processOutbox(send, file)
       await processOutbox(send, file)
       expect(send).toHaveBeenCalledTimes(1)
       expect(file).toHaveBeenCalledTimes(1)
-      expect(getDraft(draft.id).state).toBe('sent')
-      expect(queueSend(draft.id, updated.revision).state).toBe('sent')
-      expect(() => cancelSend(draft.id)).toThrow('already started')
+      expect((await getDraft(draft.id)).state).toBe('sent')
+      expect((await queueSend(draft.id, updated.revision)).state).toBe('sent')
+      await expect(async () => await cancelSend(draft.id)).rejects.toThrow('already started')
     }))
-  it('never retries uncertain submission but retries filing without resending', () =>
-    asAlice(async () => {
+  it('never retries uncertain submission but retries filing without resending', async () =>
+    await asAlice(async () => {
       const draft = await createDraft()
-      const data = saveDraft({
+      const data = await saveDraft({
         id: draft.id,
         revision: draft.revision,
         to: ['recipient@example.test'],
@@ -379,48 +405,50 @@ describe('Drafts and an at-most-once Outbox', () => {
         attachmentIds: [],
         references: [],
       })
-      queueSend(draft.id, data.revision)
-      db().prepare('UPDATE mail_drafts SET send_at=0,remote_revision=revision WHERE id=?').run(draft.id)
+      await queueSend(draft.id, data.revision)
+      await db().prepare('UPDATE mail_drafts SET send_at=0,remote_revision=revision WHERE id=?').run(draft.id)
       const send = vi.fn(async () => {
         throw Object.assign(new Error('Socket lost after DATA'), { command: 'DATA' })
       })
       await processOutbox(send, async () => {})
       await processOutbox(send, async () => {})
       expect(send).toHaveBeenCalledTimes(1)
-      expect(getDraft(draft.id).state).toBe('uncertain')
-      db().prepare("UPDATE mail_drafts SET state='sent-unfiled' WHERE id=?").run(draft.id)
+      expect((await getDraft(draft.id)).state).toBe('uncertain')
+      await db().prepare("UPDATE mail_drafts SET state='sent-unfiled' WHERE id=?").run(draft.id)
       const file = vi
         .fn()
         .mockRejectedValueOnce(new Error('Sent temporarily unavailable'))
         .mockResolvedValue(undefined)
       await processOutbox(send, file)
-      expect(getDraft(draft.id).state).toBe('sent-unfiled')
+      expect((await getDraft(draft.id)).state).toBe('sent-unfiled')
       await processOutbox(send, file)
       expect(send).toHaveBeenCalledTimes(1)
       expect(file).toHaveBeenCalledTimes(2)
-      expect(getDraft(draft.id).state).toBe('sent')
+      expect((await getDraft(draft.id)).state).toBe('sent')
     }))
-  it('recovers interrupted submission as uncertain and returns definite refusal to an editable draft', () =>
-    asAlice(async () => {
+  it('recovers interrupted submission as uncertain and returns definite refusal to an editable draft', async () =>
+    await asAlice(async () => {
       const draft = await createDraft()
-      db().prepare("UPDATE mail_drafts SET state='sending',remote_revision=revision WHERE id=?").run(draft.id)
+      await db()
+        .prepare("UPDATE mail_drafts SET state='sending',remote_revision=revision WHERE id=?")
+        .run(draft.id)
       const send = vi.fn(async () => {})
       await processOutbox(send, async () => {})
       expect(send).not.toHaveBeenCalled()
-      expect(getDraft(draft.id).state).toBe('uncertain')
-      db().prepare("UPDATE mail_drafts SET state='queued',send_at=0 WHERE id=?").run(draft.id)
+      expect((await getDraft(draft.id)).state).toBe('uncertain')
+      await db().prepare("UPDATE mail_drafts SET state='queued',send_at=0 WHERE id=?").run(draft.id)
       await processOutbox(
         async () => {
           throw Object.assign(new Error('Recipient rejected'), { responseCode: 550, command: 'RCPT TO' })
         },
         async () => {},
       )
-      expect(getDraft(draft.id).state).toBe('draft')
+      expect((await getDraft(draft.id)).state).toBe('draft')
     }))
-  it('treats a generic CONN socket failure as uncertain even after possible acceptance', () =>
-    asAlice(async () => {
+  it('treats a generic CONN socket failure as uncertain even after possible acceptance', async () =>
+    await asAlice(async () => {
       const draft = await createDraft()
-      db()
+      await db()
         .prepare("UPDATE mail_drafts SET state='queued',send_at=0,remote_revision=revision WHERE id=?")
         .run(draft.id)
       const send = vi.fn(async () => {
@@ -431,11 +459,10 @@ describe('Drafts and an at-most-once Outbox', () => {
       })
       await processOutbox(send, async () => {})
       await processOutbox(send, async () => {})
-      expect(getDraft(draft.id).state).toBe('uncertain')
+      expect((await getDraft(draft.id)).state).toBe('uncertain')
       expect(send).toHaveBeenCalledTimes(1)
     }))
 })
-
 describe('MCP scopes', () => {
   it('defaults legacy grants to reads and enforces each write permission', () => {
     expect(normalizeScopes(undefined).split(' ').sort()).toEqual([...readScopes].sort())
@@ -449,16 +476,16 @@ describe('MCP scopes', () => {
     expect(() => requireMcpScope('mail.write')).not.toThrow()
     expect(() => requireMcpScope('mail.send')).toThrow('mail.send')
   })
-  it('keeps precisely the granted permissions through refresh rotation', () => {
+  it('keeps precisely the granted permissions through refresh rotation', async () => {
     const client = randomUUID()
     const verifier = 'v'.repeat(64)
     const redirect = 'http://localhost:12345/callback'
-    authDb()
+    await authDb()
       .prepare('INSERT INTO oauth_clients VALUES(?,?,?,?)')
       .run(client, 'Write scope fixture', JSON.stringify([redirect]), Date.now())
     const code = new URL(
-      issueCode(
-        validateAuthorization({
+      await issueCode(
+        await validateAuthorization({
           client_id: client,
           redirect_uri: redirect,
           response_type: 'code',
@@ -469,44 +496,53 @@ describe('MCP scopes', () => {
         alice.id,
       ),
     ).searchParams.get('code')
-    const first = exchangeTokens({
+    const first = await exchangeTokens({
       grant_type: 'authorization_code',
       client_id: client,
       redirect_uri: redirect,
       code,
       code_verifier: verifier,
     })
-    expect(() =>
-      exchangeTokens({
-        grant_type: 'refresh_token',
-        client_id: client,
-        refresh_token: first.refresh_token,
-        scope: 'mail.send',
-      }),
-    ).toThrow('invalid_scope')
-    const next = exchangeTokens({
+    await expect(
+      async () =>
+        await exchangeTokens({
+          grant_type: 'refresh_token',
+          client_id: client,
+          refresh_token: first.refresh_token,
+          scope: 'mail.send',
+        }),
+    ).rejects.toThrow('invalid_scope')
+    const next = await exchangeTokens({
       grant_type: 'refresh_token',
       client_id: client,
       refresh_token: first.refresh_token,
     })
     expect(next.scope).toBe('mail.read mail.write')
     expect(
-      authDb().prepare('SELECT scopes FROM oauth_tokens WHERE token_hash=?').get(digest(next.access_token)),
+      await authDb()
+        .prepare('SELECT scopes FROM oauth_tokens WHERE token_hash=?')
+        .get(digest(next.access_token)),
     ).toEqual({ scopes: 'mail.read mail.write' })
-    expect(() =>
-      exchangeTokens({ grant_type: 'refresh_token', client_id: client, refresh_token: first.refresh_token }),
-    ).toThrow('invalid_grant')
-  })
-  it('stores per-user reading and SMTP preferences in separate SQLite indexes', () =>
-    asAlice(() => {
-      saveMailPreferences({ ...mailPreferences(), markReadDelay: null, sendDelay: 20 })
-      expect(mailPreferences().markReadDelay).toBeNull()
-      expect(withAccount(bob.id, () => mailPreferences().markReadDelay)).toBe(3)
-      expect(() =>
-        saveMailPreferences({
-          ...mailPreferences(),
-          folders: { ...mailPreferences().folders, trash: 'Missing' },
+    await expect(
+      async () =>
+        await exchangeTokens({
+          grant_type: 'refresh_token',
+          client_id: client,
+          refresh_token: first.refresh_token,
         }),
-      ).toThrow('selectable')
+    ).rejects.toThrow('invalid_grant')
+  })
+  it('isolates per-user reading and SMTP preferences', async () =>
+    await asAlice(async () => {
+      await saveMailPreferences({ ...(await mailPreferences()), markReadDelay: null, sendDelay: 20 })
+      expect((await mailPreferences()).markReadDelay).toBeNull()
+      expect(await withAccount(bob.id, async () => (await mailPreferences()).markReadDelay)).toBe(3)
+      await expect(
+        async () =>
+          await saveMailPreferences({
+            ...(await mailPreferences()),
+            folders: { ...(await mailPreferences()).folders, trash: 'Missing' },
+          }),
+      ).rejects.toThrow('selectable')
     }))
 })

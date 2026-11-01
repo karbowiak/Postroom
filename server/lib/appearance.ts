@@ -8,13 +8,11 @@ import {
   type Appearance,
 } from '../../shared/appearance'
 import { findScheme } from '../../shared/schemes'
-import { db } from './db'
+import { readSetting, writeSetting } from './settings'
 import { publishEvent } from './events'
-
 const presets = Object.keys(accentColors) as [AccentPreset, ...AccentPreset[]]
 const schemeId = (mode: 'dark' | 'light') =>
   z.string().refine(id => findScheme(id)?.mode === mode, `Choose a ${mode} colour scheme.`)
-
 export const appearanceSchema = z
   .object({
     schemeDark: schemeId('dark').default(defaultAppearance.schemeDark),
@@ -44,7 +42,6 @@ export const appearanceSchema = z
     message: 'Pick a custom accent colour.',
     path: ['accentCustom'],
   }) satisfies z.ZodType<Appearance>
-
 /**
  * Reads a stored appearance. Earlier saves kept the glow as a boolean (now a strength) and
  * may predate newer fields; anything unreadable falls back to defaults.
@@ -62,22 +59,14 @@ export function parseStoredAppearance(raw: string): Appearance {
     return defaultAppearance
   }
 }
-
 /** The account's interface preferences. */
-export function appearanceSettings(): Appearance {
-  const row = db().prepare("SELECT value FROM app_settings WHERE key='ui.appearance'").get() as
-    { value: string } | undefined
-  return row ? parseStoredAppearance(row.value) : defaultAppearance
+export async function appearanceSettings(): Promise<Appearance> {
+  const raw = await readSetting('ui.appearance')
+  return raw === null ? defaultAppearance : parseStoredAppearance(raw)
 }
-
-export function saveAppearance(input: Appearance) {
+export async function saveAppearance(input: Appearance) {
   const settings = appearanceSchema.parse(input)
-  db()
-    .prepare(
-      `INSERT INTO app_settings(key,value,updated_at) VALUES('ui.appearance',?,?)
-       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
-    )
-    .run(JSON.stringify(settings), Date.now())
-  publishEvent('settings', { section: 'appearance' })
+  await writeSetting('ui.appearance', settings)
+  await publishEvent('settings', { section: 'appearance' })
   return settings
 }

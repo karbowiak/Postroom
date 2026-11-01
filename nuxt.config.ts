@@ -1,3 +1,5 @@
+import { defaultPageMetadata, privateRobots } from './shared/page-metadata'
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-30',
   modules: ['@nuxt/ui', '@nuxtjs/mcp-toolkit', '@pinia/nuxt', '@pinia/colada-nuxt', '@nuxt/eslint'],
@@ -13,9 +15,20 @@ export default defineNuxtConfig({
   colorMode: { preference: 'system', fallback: 'dark' },
   app: {
     head: {
-      title: 'Postroom',
+      title: defaultPageMetadata.title,
       htmlAttrs: { lang: 'en' },
+      meta: [
+        { name: 'description', content: defaultPageMetadata.description },
+        { name: 'robots', content: privateRobots },
+        { name: 'application-name', content: 'Postroom' },
+        {
+          name: 'viewport',
+          content:
+            'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content',
+        },
+      ],
       link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/icons/postroom.svg' },
         { rel: 'manifest', href: '/manifest.webmanifest' },
         { rel: 'apple-touch-icon', href: '/icons/postroom-192.png' },
       ],
@@ -27,11 +40,14 @@ export default defineNuxtConfig({
   nitro: {
     preset: 'node-server',
     experimental: { tasks: true, asyncContext: true, websocket: true },
-    scheduledTasks: {
-      '*/5 * * * *': ['sync:mail'],
-      '* * * * *': ['sync:dav', 'embeddings:process', 'ai:classify', 'mail:keywords', 'mail:outbox'],
-      '17 * * * *': ['maintenance'],
-    },
-    externals: { external: ['bun:sqlite', 'sqlite-vec'] },
+    scheduledTasks:
+      process.env.POSTROOM_BACKGROUND_TASKS === 'false'
+        ? {}
+        : {
+            '*/5 * * * *': ['sync:mail'],
+            '* * * * *': ['sync:dav', 'embeddings:process', 'ai:classify', 'mail:keywords', 'mail:outbox'],
+            '17 * * * *': ['maintenance'],
+          },
+    externals: { external: ['bun'] },
   },
 })

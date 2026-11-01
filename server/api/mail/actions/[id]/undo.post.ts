@@ -5,5 +5,5 @@ export default defineEventHandler(async event => {
     z.object({ requestId: z.string().uuid() }).strict(),
     await readBody(event),
   )
-  return undoMailAction(validateInput(z.string().uuid(), getRouterParam(event, 'id')), requestId)
+  return await undoMailAction(validateInput(z.string().uuid(), getRouterParam(event, 'id')), requestId)
 })

@@ -9,10 +9,10 @@ export default defineMcpTool({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read'] }] },
   inputSchema: {},
-  handler: () => {
+  handler: async () => {
     const denied = mcpScopeDenied('mail.read')
     if (denied) return denied
-    const data = { tags: listTags(), serverKeywords: serverKeywords() }
+    const data = { tags: await listTags(), serverKeywords: await serverKeywords() }
     return { content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data }
   },
 })

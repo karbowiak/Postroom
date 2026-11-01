@@ -4,11 +4,11 @@ import { listCalendarTrash } from '../../lib/nextcloud-dav'
 import { groupwareConnection } from '../../lib/groupware-config'
 export default defineMcpTool({
   name: 'calendar_trash',
-  enabled: () => groupwareConnection()?.provider === 'nextcloud',
+  enabled: async () => (await groupwareConnection())?.provider === 'nextcloud',
   title: 'List deleted calendar items',
   description:
     'Read Nextcloud calendar trash metadata, filenames and ETags. Availability depends on server trash support/retention. Use calendar_dav_read with endpoint=trash and relativePath=objects/<filename> for the original ICS. This is distinct from mail Trash.',
   ...toolHints('calendar.read', false, true, false),
   inputSchema: {},
-  handler: () => scopedResult('calendar.read', () => listCalendarTrash()),
+  handler: async () => await scopedResult('calendar.read', async () => await listCalendarTrash()),
 })

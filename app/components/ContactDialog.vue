@@ -529,6 +529,7 @@ async function submit() {
 .contact-editor-panel {
   width: min(820px, calc(100vw - 24px));
   max-width: 820px;
+  container-type: inline-size;
 }
 
 .contact-editor-heading > .iconify {
@@ -731,7 +732,27 @@ async function submit() {
   color: var(--ui-error);
 }
 
-@media (width <= 640px) {
+@container (width <= 640px) {
+  .contact-editor-panel .cal-dialog-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .contact-editor-panel .cal-dialog-heading-wrap {
+    grid-area: 1 / 1;
+  }
+
+  .contact-editor-panel .cal-dialog-header > button {
+    grid-area: 1 / 2;
+  }
+
+  .contact-editor-panel .cal-dialog-actions {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+
   .contact-editor-identity {
     flex-direction: column;
     align-items: center;

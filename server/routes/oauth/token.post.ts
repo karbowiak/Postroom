@@ -1,9 +1,9 @@
 import { exchangeTokens } from '../../lib/oauth'
 import { rateLimit } from '../../lib/auth'
 export default defineEventHandler(async event => {
-  rateLimit(event, 'oauth-token', 100, 60_000)
+  await rateLimit(event, 'oauth-token', 100, 60000)
   try {
-    return exchangeTokens(await readBody(event))
+    return await exchangeTokens(await readBody(event))
   } catch (error: any) {
     setResponseStatus(event, 400)
     return {

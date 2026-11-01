@@ -1,5 +1,6 @@
 import { useQuery, useQueryCache } from '@pinia/colada'
 import type { ContactField } from '../../shared/contact-fields'
+import { requestErrorMessage } from '~/utils/request-error'
 
 export type Contact = {
   id: number
@@ -33,7 +34,7 @@ export function contactPhotoUrl(contact: Pick<Contact, 'id' | 'hasPhoto' | 'vers
     : undefined
 }
 
-/** Contact writes through Nextcloud. Every change refreshes the directory. */
+/** Contact writes through the connected DAV provider. Every change refreshes the directory. */
 export function useContactEditing() {
   const request = useRequestFetch()
   const cache = useQueryCache()
@@ -50,8 +51,7 @@ export function useContactEditing() {
   })
 
   function failure(error: unknown, fallback: string) {
-    const message = (error as { data?: { message?: string } }).data?.message
-    toast.add({ title: message || fallback, color: 'error', icon: 'i-lucide-circle-alert' })
+    toast.add({ title: requestErrorMessage(error, fallback), color: 'error', icon: 'i-lucide-circle-alert' })
   }
   const refresh = () =>
     Promise.all([

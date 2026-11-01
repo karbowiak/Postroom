@@ -2,28 +2,29 @@ import { createError } from 'h3'
 import { credentials, digest, type Credentials } from './accounts'
 import { providerUrl } from './outbound-servers'
 import type { GroupwareConnection } from '../../shared/connections'
-
 export type DavService = 'caldav' | 'carddav'
-export function groupwareConnection(saved: Credentials = credentials()): GroupwareConnection | null {
+export async function groupwareConnection(saved?: Credentials): Promise<GroupwareConnection | null> {
+  saved ??= await credentials()
   if (saved.groupware !== undefined) return saved.groupware
   return saved.nextcloud ? { provider: 'nextcloud', nextcloud: saved.nextcloud } : null
 }
-export function davCredentials(kind: DavService, connection = groupwareConnection()) {
+export async function davCredentials(kind: DavService, connection?: GroupwareConnection | null) {
+  if (connection === undefined) connection = await groupwareConnection()
   return connection?.provider === 'nextcloud' ? connection.nextcloud : connection?.[kind] || null
 }
-export function groupwareFingerprint() {
-  return digest(JSON.stringify(groupwareConnection()))
+export async function groupwareFingerprint() {
+  return digest(JSON.stringify(await groupwareConnection()))
 }
-export function assertGroupwareCurrent(fingerprint: string) {
-  if (fingerprint !== groupwareFingerprint()) {
+export async function assertGroupwareCurrent(fingerprint: string) {
+  if (fingerprint !== (await groupwareFingerprint())) {
     throw createError({
       statusCode: 409,
       message: 'Groupware connection changed. Refresh before continuing.',
     })
   }
 }
-export function requireNextcloud() {
-  if (groupwareConnection()?.provider !== 'nextcloud') {
+export async function requireNextcloud() {
+  if ((await groupwareConnection())?.provider !== 'nextcloud') {
     throw createError({ statusCode: 409, message: 'This feature requires a Nextcloud groupware connection.' })
   }
 }

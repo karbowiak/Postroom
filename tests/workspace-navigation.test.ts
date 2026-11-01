@@ -17,6 +17,7 @@ afterEach(() => {
 })
 async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
   let workspace!: Awaited<ReturnType<typeof useWorkspace>>
+  const live = { state: { socketState: 'live' }, pause: vi.fn(), resume: vi.fn() }
   const indexed = initialMessages || [{ id: 1, subject: 'Message', folder: 'INBOX', flags: [], tags: [3] }]
   const request = vi.fn(async (url: string, _options?: Record<string, unknown>) => {
     if (url === '/api/status') {
@@ -77,7 +78,7 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
     useQueryCache: undefined,
     useRequestFetch: () => request,
     useNuxtData: () => ({ data: ref({ user: { accountId: 'test-user' } }) }),
-    useLiveUpdates: () => ({ socketState: 'live' }),
+    useLiveUpdates: () => live,
     useAsyncData: async (_key: string, fn: () => Promise<any>) => ({
       data: ref(await fn()),
       error: ref(null),
@@ -108,6 +109,7 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
   )
   await flushPromises()
   return {
+    live,
     router,
     request,
     moveMessageTo(folder: string, id = 1) {
@@ -119,6 +121,16 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
   }
 }
 describe('Workspace navigation and history', () => {
+  it('pauses recovery before signing out and resumes if the request fails', async () => {
+    const app = await create('/mail/inbox')
+    app.request.mockImplementationOnce(async () => {
+      expect(app.live.pause).toHaveBeenCalledOnce()
+      throw new Error('offline fixture')
+    })
+    await app.state.logout()
+    expect(app.live.resume).toHaveBeenCalledOnce()
+    expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
+  })
   it('preserves a combined collection when returning from a message', async () => {
     const app = await create('/mail/sent')
     expect(app.state.collection.value).toBe('sent')

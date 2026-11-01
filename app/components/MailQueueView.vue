@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 import { useQuery } from '@pinia/colada'
 import { mailQueuePath, mailBundlePath, parseWorkspacePath } from '~/utils/workspace-routes'
 import { mailQueueState, type MailQueue, type MailQueuePage } from '../../shared/mail-queue'
 const props = defineProps<{ queue: MailQueue; refreshKey: number; tagId?: number }>()
 const emit = defineEmits<{ edit: [id: string] }>()
 const route = useRoute()
+const panes = useTemplateRef<HTMLElement>('panes')
+useViewportSegments(panes)
 const router = useRouter()
 const request = useRequestFetch()
 const clock = useMailClock()
@@ -97,8 +100,8 @@ async function cancel() {
     await $fetch(`/api/mail/drafts/${entry.value.id}/cancel`, { method: 'POST' })
     await router.push(mailQueuePath('drafts', selected.value))
     await refresh()
-  } catch (e: any) {
-    error.value = e.data?.message || 'Submission has already started. It can no longer be cancelled.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Submission has already started. It can no longer be cancelled.')
   } finally {
     busy.value = false
   }
@@ -106,7 +109,7 @@ async function cancel() {
 defineExpose({ refresh })
 </script>
 <template>
-  <div :class="['pane-layout', 'mail-panes', { 'reading-queue-item': !!selected }]">
+  <div ref="panes" :class="['pane-layout', 'mail-panes', { 'reading-queue-item': !!selected }]">
     <section class="pane mail-list-pane" :aria-label="queue === 'drafts' ? 'Drafts' : 'Outbox'">
       <header class="pane-header">
         <div class="pane-title">

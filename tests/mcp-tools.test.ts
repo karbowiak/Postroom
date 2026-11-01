@@ -2,17 +2,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ZodRawShape } from 'zod'
 import { setRequestAccountResolver } from '../server/lib/account-context'
 import { normalizeScopes, readScopes, supportedScopes } from '../server/lib/mcp-scopes'
-
 vi.mock('@nuxtjs/mcp-toolkit/server', () => ({ defineMcpTool: (definition: unknown) => definition }))
 type Tool = {
   name: string
   description: string
   inputSchema: ZodRawShape
-  annotations: { readOnlyHint: boolean; destructiveHint: boolean }
-  _meta: { securitySchemes: { scopes: string[] }[] }
+  annotations: {
+    readOnlyHint: boolean
+    destructiveHint: boolean
+  }
+  _meta: {
+    securitySchemes: {
+      scopes: string[]
+    }[]
+  }
   handler: (args: Record<string, unknown>) => Promise<unknown> | unknown
 }
-const modules = import.meta.glob<{ default: Tool }>('../server/mcp/tools/*.ts', { eager: true })
+const modules = import.meta.glob<{
+  default: Tool
+}>('../server/mcp/tools/*.ts', { eager: true })
 const tools = Object.values(modules).map(module => module.default)
 afterEach(() => setRequestAccountResolver(undefined))
 describe('MCP capability contracts', () => {

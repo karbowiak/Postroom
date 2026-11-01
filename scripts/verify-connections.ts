@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
 import { authDb, credentials, digest, registerAccount, saveCredentials } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
+import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+
+await initializeScriptDatabase()
 
 // Only this disposable tenant is changed. No SMTP sends or remote DAV writes.
 const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
-const account = registerAccount({
+const account = await registerAccount({
   host: 'mail.example.test',
   port: 993,
   user: `connections-${randomUUID()}@example.test`,
   password: 'fixture-mail-password',
 })
 const token = randomUUID()
-authDb()
+await authDb()
   .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
   .run(digest(token), account.id, account.email, Date.now() + 60_000)
 async function request(path: string, method = 'GET', body?: unknown, origin = base) {
@@ -44,8 +46,8 @@ try {
   assert.equal(outgoing.smtp.host, 'smtp.example.test')
   assert.equal(outgoing.smtp.port, 1587)
   assert.ok(!JSON.stringify(outgoing).includes('fixture-smtp-password'))
-  saveCredentials(account.id, {
-    ...credentials(account.id),
+  await saveCredentials(account.id, {
+    ...(await credentials(account.id)),
     groupware: {
       provider: 'generic',
       caldav: { url: 'https://calendar.example.test/dav', user: 'fixture', password: 'fixture-dav-password' },
@@ -57,16 +59,18 @@ try {
   assert.equal(groupware.features.sharing, false)
   assert.equal(groupware.carddav, null)
   assert.ok(!JSON.stringify(groupware).includes('fixture-dav-password'))
-  const destinations = withAccount(account.id, () => {
-    const add = (kind: string, name: string) =>
+  const destinations = await withAccount(account.id, async () => {
+    const add = async (kind: string, name: string) =>
       Number(
-        db()
-          .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-          .run(kind, `https://fixture.invalid/${kind}/${name}/`, name).lastInsertRowid,
+        (
+          await db()
+            .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+            .run(kind, `https://fixture.invalid/${kind}/${name}/`, name)
+        ).lastInsertRowid,
       )
-    add('calendar', 'Alpha')
-    add('contacts', 'Alpha')
-    return { calendar: add('calendar', 'Preferred'), book: add('contacts', 'Preferred') }
+    await add('calendar', 'Alpha')
+    await add('contacts', 'Alpha')
+    return { calendar: await add('calendar', 'Preferred'), book: await add('contacts', 'Preferred') }
   })
   const preferenceInput = {
     defaultCalendarId: destinations.calendar,
@@ -114,13 +118,6 @@ try {
     }),
   )
 } finally {
-  withAccount(account.id, () => db().close())
-  authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  for (const path of [
-    account.database_path,
-    account.database_path + '-wal',
-    account.database_path + '-shm',
-  ]) {
-    rmSync(path, { force: true })
-  }
+  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+  await closePostgres()
 }

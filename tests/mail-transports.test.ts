@@ -24,7 +24,7 @@ const mail = {
   user: 'transport@example.test',
   password: 'fixture-password',
 }
-const account = registerAccount(mail)
+const account = await registerAccount(mail)
 beforeEach(() => {
   sockets.imap.mockClear()
   sockets.smtp.mockClear()
@@ -41,8 +41,8 @@ describe('Encrypted mail transports', () => {
     expect(sockets.imap.mock.calls[1]![0]).toMatchObject({ secure: false, doSTARTTLS: true })
   })
   it('pins checked SMTP addresses while verifying the original hostname and requiring STARTTLS', async () =>
-    withAccount(account.id, async () => {
-      saveSmtp({
+    await withAccount(account.id, async () => {
+      await saveSmtp({
         host: 'smtp.example.test',
         port: 1587,
         security: 'starttls',
@@ -61,7 +61,7 @@ describe('Encrypted mail transports', () => {
       })
     }))
   it('does not create an SMTP connection when DNS resolves to a forbidden address', async () =>
-    withAccount(account.id, async () => {
+    await withAccount(account.id, async () => {
       sockets.addresses.mockRejectedValueOnce(new Error('Private address'))
       await expect(smtpTransport()).rejects.toThrow(/Private/)
       expect(sockets.smtp).not.toHaveBeenCalled()

@@ -11,7 +11,8 @@ import { mailRoleGroups } from './mail-collections'
 import { queueCount } from './mail-queue'
 import { groupwarePreferences } from './groupware-preferences'
 import { groupwareScheduleLabel } from '../../shared/groupware'
-
+import { syncRunHistory } from './sync-runs'
+export type { SyncRun } from './sync-runs'
 export interface MailboxStatus {
   id: number
   path: string
@@ -25,81 +26,83 @@ export interface MailboxStatus {
   selectable: number
   special_use: string | null
 }
-export interface SyncRun {
-  id: string
-  source: string
-  status: string
-  started_at: string
-  finished_at: string | null
-  processed: number
-  detail: string | null
-  error: string | null
-}
-
-export function status() {
-  const embedding = embeddingSettings()
-  const count = (table: string) =>
-    (db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
-  const mailboxes = db()
+export async function status() {
+  const [embedding, classifier, account, connection, preferences] = await Promise.all([
+    embeddingSettings(),
+    aiSettings(),
+    currentAccount(),
+    groupwareConnection(),
+    groupwarePreferences(),
+  ])
+  const mailboxes = (await db()
     .prepare(
-      `SELECT b.id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,COUNT(m.id) AS indexed,
-        SUM(CASE WHEN m.id IS NOT NULL AND instr(m.flags,?)=0 THEN 1 ELSE 0 END) AS unread
-        FROM mailboxes b LEFT JOIN messages m ON m.mailbox_id=b.id GROUP BY b.id ORDER BY b.path`,
+      `SELECT b.id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path`,
     )
-    .all(JSON.stringify('\\Seen')) as MailboxStatus[]
+    .all<MailboxStatus>()) as MailboxStatus[]
+  const embeddingQueue = await queueStatus(embedding)
+  const embeddingRuntime = await embeddingState(account!.id)
   return {
-    account: { id: currentAccount()!.id, email: currentAccount()!.email },
+    account: { id: account!.id, email: account!.email },
     runtime: {
       name: process.versions.bun ? 'Bun' : 'Node.js',
       version: process.versions.bun || process.versions.node,
     },
     mail: {
-      live: liveMailStatus(),
-      messages: count('messages'),
-      remoteMessages: (
-        db().prepare('SELECT COALESCE(SUM(remote_count),0) AS n FROM mailboxes').get() as { n: number }
-      ).n,
-      collections: mailRoleGroups(mailboxes).map(group => ({
-        ...group,
-        count:
-          group.role === 'drafts' || group.role === 'outbox'
-            ? queueCount(group.role, group.paths)
-            : group.count,
-      })),
+      live: await liveMailStatus(),
+      messages: mailboxes.reduce((total, box) => total + box.indexed, 0),
+      remoteMessages: mailboxes.reduce((total, box) => total + box.remote_count, 0),
+      collections: await Promise.all(
+        (await mailRoleGroups(mailboxes)).map(async group => ({
+          ...group,
+          count:
+            group.role === 'drafts' || group.role === 'outbox'
+              ? await queueCount(group.role, group.paths)
+              : group.count,
+        })),
+      ),
       mailboxes,
     },
     groupware: {
-      preferences: groupwarePreferences(),
-      configured: !!groupwareConnection(),
-      provider: groupwareConnection()?.provider || null,
-      label: groupwareConnection()?.provider === 'nextcloud' ? 'Nextcloud' : 'Groupware',
-      calendar: !!davCredentials('caldav'),
-      contacts: !!davCredentials('carddav'),
+      preferences,
+      configured: !!connection,
+      provider: connection?.provider || null,
+      label: connection?.provider === 'nextcloud' ? 'Nextcloud' : 'Groupware',
+      calendar: !!(await davCredentials('caldav', connection)),
+      contacts: !!(await davCredentials('carddav', connection)),
       features: {
-        trash: groupwareConnection()?.provider === 'nextcloud',
-        sharing: groupwareConnection()?.provider === 'nextcloud',
-        publishing: groupwareConnection()?.provider === 'nextcloud',
+        trash: connection?.provider === 'nextcloud',
+        sharing: connection?.provider === 'nextcloud',
+        publishing: connection?.provider === 'nextcloud',
       },
       live: false,
-      collections: db()
+      collections: await db()
         .prepare('SELECT id,kind,name,synced_at FROM dav_collections ORDER BY kind,name')
         .all(),
-      objects: count('dav_objects'),
+      objects: (await db().prepare('SELECT count(*) AS n FROM dav_objects').one<{ n: number }>()).n,
     },
     embeddings: {
       enabled: embedding.enabled,
       model: embedding.model,
-      key: embeddingIndex(embedding).key,
+      key: (await embeddingIndex(embedding)).key,
       dimensions: embedding.dimensions,
-      ...embeddingState(),
-      queue: queueStatus(),
+      ...embeddingRuntime,
+      status: embeddingQueue.running
+        ? 'working'
+        : embeddingRuntime.status === 'working'
+          ? 'ready'
+          : embeddingRuntime.status,
+      queue: embeddingQueue,
     },
-    classification: { enabled: aiSettings().enabled, model: aiSettings().model, ...classificationStatus() },
-    runs: db().prepare('SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT 30').all() as SyncRun[],
+    classification: {
+      enabled: classifier.enabled,
+      model: classifier.model,
+      ...(await classificationStatus()),
+    },
+    runs: await syncRunHistory(),
     mcp: { url: `${publicUrl}/mcp`, authentication: 'OAuth 2.0 + PKCE or Bearer token', readOnly: false },
     schedules: {
       mail: 'IMAP IDLE + reconciliation every 5 minutes',
-      groupware: groupwareScheduleLabel(groupwarePreferences().syncIntervalMinutes),
+      groupware: groupwareScheduleLabel(preferences.syncIntervalMinutes),
       embeddings: 'Every minute',
     },
     serverTime: new Date().toISOString(),

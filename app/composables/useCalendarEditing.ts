@@ -1,5 +1,6 @@
 import { useQuery, useQueryCache } from '@pinia/colada'
 import type { CalendarEvent } from '~/utils/calendar'
+import { requestErrorMessage } from '~/utils/request-error'
 
 export type CalendarSummary = { id: number; name: string; color: string | null; writable: boolean }
 /** What the event form edits. All-day dates are YYYY-MM-DD with an exclusive end; timed ones are ISO. */
@@ -13,7 +14,7 @@ export type EventDraft = {
   end: string
 }
 
-/** Calendar writes through Nextcloud. Every change refreshes the month and upcoming views. */
+/** Calendar writes through the connected DAV provider. Every change refreshes the calendar views. */
 export function useCalendarEditing() {
   const request = useRequestFetch()
   const cache = useQueryCache()
@@ -37,8 +38,7 @@ export function useCalendarEditing() {
     ])
   }
   function failure(error: unknown, fallback: string) {
-    const message = (error as { data?: { message?: string } }).data?.message
-    toast.add({ title: message || fallback, color: 'error', icon: 'i-lucide-circle-alert' })
+    toast.add({ title: requestErrorMessage(error, fallback), color: 'error', icon: 'i-lucide-circle-alert' })
   }
 
   async function save(draft: EventDraft, objectId?: number): Promise<CalendarEvent | null> {

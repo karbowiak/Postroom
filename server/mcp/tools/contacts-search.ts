@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { searchContacts } from '../../lib/mcp-contacts'
 import { toolResult } from '../../lib/mcp-results'
-
 const hints = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['contacts.read'] }] },
@@ -21,9 +20,9 @@ export default defineMcpTool({
     limit: z.number().int().min(1).max(100).default(50),
     offset: z.number().int().min(0).default(0),
   },
-  handler: p => {
+  handler: async p => {
     const denied = mcpScopeDenied('contacts.read')
     if (denied) return denied
-    return toolResult(searchContacts(p.query, p.addressBookId, p.group, p.limit, p.offset))
+    return toolResult(await searchContacts(p.query, p.addressBookId, p.group, p.limit, p.offset))
   },
 })

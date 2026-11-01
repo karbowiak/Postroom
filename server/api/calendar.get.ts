@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { calendarEvents } from '../lib/dav'
-export default defineEventHandler(event => {
+export default defineEventHandler(async event => {
   const p = validateInput(
     z.object({
       start: z.iso.datetime(),
@@ -12,5 +12,5 @@ export default defineEventHandler(event => {
     }),
     getQuery(event),
   )
-  return calendarEvents(p.start, p.end, p.query, p.calendarId, p.limit, p.offset)
+  return await calendarEvents(p.start, p.end, p.query, p.calendarId, p.limit, p.offset)
 })

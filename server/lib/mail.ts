@@ -12,9 +12,10 @@ import { cacheParsedMail } from './mail-render/cache'
 import { reconcileRemoteLabels } from './mail-keywords'
 import { serverLookup, assertServerHost } from './outbound-servers'
 import type { MailCredentials } from './accounts'
-
-export function imapClient(user?: string, password?: string, live = false) {
-  const saved = user ? { ...instanceConnections().mail, user, password: password || '' } : credentials().mail
+export async function imapClient(user?: string, password?: string, live = false) {
+  const saved = user
+    ? { ...(await instanceConnections()).mail, user, password: password || '' }
+    : (await credentials()).mail
   return mailClient(saved, live)
 }
 export function mailClient(saved: MailCredentials, live = false) {
@@ -27,25 +28,24 @@ export function mailClient(saved: MailCredentials, live = false) {
     tls: { lookup: serverLookup, rejectUnauthorized: true, minVersion: 'TLSv1.2' },
     auth: { user: saved.user, pass: saved.password },
     logger: false,
-    connectionTimeout: 20_000,
-    greetingTimeout: 20_000,
-    socketTimeout: 120_000,
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 120000,
     disableAutoIdle: !live,
-    maxIdleTime: 240_000,
+    maxIdleTime: 240000,
   })
   client.on('error', () => {
     /* connection operations report errors to the caller */
   })
   return client
 }
-
 export async function verifyMailLogin(
   email: string,
   password: string,
   server?: Omit<MailCredentials, 'user' | 'password'>,
 ) {
   if (!email || !password) return false
-  const client = server ? mailClient({ ...server, user: email, password }) : imapClient(email, password)
+  const client = server ? mailClient({ ...server, user: email, password }) : await imapClient(email, password)
   try {
     await client.connect()
     return true
@@ -53,13 +53,15 @@ export async function verifyMailLogin(
     await client.logout().catch(() => client.close())
   }
 }
-
 function addresses(value: any): string {
   if (!value) return ''
   return (Array.isArray(value) ? value : [value]).map(item => item.text || '').join(', ')
 }
-
-type MailboxRow = { id: number; uid_validity: string; last_uid: number }
+type MailboxRow = {
+  id: number
+  uid_validity: string
+  last_uid: number
+}
 function dateValue(header: unknown, internal: unknown) {
   for (const value of [header, internal]) {
     if (value) {
@@ -69,48 +71,77 @@ function dateValue(header: unknown, internal: unknown) {
   }
   return new Date().toISOString()
 }
+async function reconcileMailboxFlags(
+  client: ImapFlow,
+  mailboxId: number,
+  cached: { id: number; uid: number; flags: string }[],
+) {
+  const known = new Map(cached.map(row => [row.uid, row]))
+  let updated = 0
+  for await (const item of client.fetch('1:*', { uid: true, flags: true })) {
+    const flags = JSON.stringify([...(item.flags || [])].sort())
+    const prior = known.get(item.uid)
+    if (prior?.flags === flags) continue
+    const row =
+      prior ||
+      (await db()
+        .prepare('SELECT id FROM messages WHERE mailbox_id=? AND uid=?')
+        .get<{ id: number }>(mailboxId, item.uid))
+    if (!row) continue
+    await reconcileRemoteLabels(row.id, [...(item.flags || [])])
+    await db()
+      .prepare('UPDATE messages SET flags=? WHERE mailbox_id=? AND uid=?')
+      .run(flags, mailboxId, item.uid)
+    updated++
+  }
+  return updated
+}
 export async function syncMailbox(client: ImapFlow, path: string) {
-  return withLease(`sync:folder:${hash(path)}`, async () => {
-    let local = db().prepare('SELECT id,uid_validity,last_uid FROM mailboxes WHERE path=?').get(path) as
-      MailboxRow | undefined
+  return await withLease(`sync:folder:${hash(path)}`, async () => {
+    let local = (await db()
+      .prepare('SELECT id,uid_validity,last_uid FROM mailboxes WHERE path=?')
+      .get(path)) as MailboxRow | undefined
     if (!local) throw new Error('Mailbox has not been discovered')
     const lock = await client.getMailboxLock(path, { readOnly: true })
     let processed = 0
     let removed = 0
-    let flagsUpdated = 0
     try {
       const remote = client.mailbox
       if (!remote) throw new Error('Mailbox could not be opened')
       const validity = remote.uidValidity.toString()
       if (local.uid_validity !== validity) {
-        transaction(() => {
-          db().prepare('DELETE FROM messages WHERE mailbox_id=?').run(local!.id)
-          db().prepare('UPDATE mailboxes SET uid_validity=?,last_uid=0 WHERE id=?').run(validity, local!.id)
+        await transaction(async () => {
+          await db().prepare('DELETE FROM messages WHERE mailbox_id=?').run(local!.id)
+          await db()
+            .prepare('UPDATE mailboxes SET uid_validity=?,last_uid=0 WHERE id=?')
+            .run(validity, local!.id)
         })
         local = { ...local, uid_validity: validity, last_uid: 0 }
       }
-      db().prepare('UPDATE mailboxes SET remote_count=? WHERE id=?').run(remote.exists, local.id)
+      await db().prepare('UPDATE mailboxes SET remote_count=? WHERE id=?').run(remote.exists, local.id)
       const uids = remote.exists ? (await client.search({ all: true }, { uid: true })) || [] : []
-      const baseline = arrivalBaseline(local.id, validity, uids)
+      const baseline = await arrivalBaseline(local.id, validity, uids)
       const remoteSet = new Set(uids)
-      const cached = db().prepare('SELECT id,uid,flags FROM messages WHERE mailbox_id=?').all(local.id) as {
+      const cached = (await db()
+        .prepare('SELECT id,uid,flags FROM messages WHERE mailbox_id=?')
+        .all(local.id)) as {
         id: number
         uid: number
         flags: string
       }[]
-      transaction(() => {
+      await transaction(async () => {
         for (const row of cached) {
           if (!remoteSet.has(row.uid)) {
             if (
-              db()
+              await db()
                 .prepare(
-                  "SELECT 1 FROM mail_actions a,json_each(a.payload,'$.messageIds') j WHERE a.state IN ('running','uncertain') AND a.kind IN ('move','archive','trash','junk','not-junk') AND a.created_at>? AND j.value=?",
+                  "SELECT 1 FROM mail_actions a,jsonb_array_elements_text(a.payload->'messageIds') j WHERE a.state IN ('running','uncertain') AND a.kind IN ('move','archive','trash','junk','not-junk') AND a.created_at>? AND j.value=?",
                 )
-                .get(Date.now() - 86400_000, row.id)
+                .get(Date.now() - 86400000, row.id)
             ) {
               continue
             }
-            db().prepare('DELETE FROM messages WHERE id=?').run(row.id)
+            await db().prepare('DELETE FROM messages WHERE id=?').run(row.id)
             removed++
           }
         }
@@ -137,8 +168,8 @@ export async function syncMailbox(client: ImapFlow, path: string) {
             size: file.size,
           }))
           let messageId = 0
-          transaction(() => {
-            const recovered = recoverMovedMail(
+          await transaction(async () => {
+            const recovered = await recoverMovedMail(
               path,
               local!.id,
               item.uid,
@@ -148,10 +179,10 @@ export async function syncMailbox(client: ImapFlow, path: string) {
             )
             const row = recovered
               ? { id: recovered }
-              : (db()
+              : ((await db()
                   .prepare(
                     `INSERT INTO messages(mailbox_id,uid,message_id,subject,sender,recipients,date,text,snippet,flags,attachments,content_hash,size,indexed_at)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(mailbox_id,uid) DO UPDATE SET flags=excluded.flags RETURNING id`,
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,mailbox_id,uid) DO UPDATE SET flags=excluded.flags RETURNING id`,
                   )
                   .get(
                     local!.id,
@@ -168,14 +199,16 @@ export async function syncMailbox(client: ImapFlow, path: string) {
                     hash(`${subject}\n${sender}\n${recipients}\n${text}`),
                     item.size || item.source!.length,
                     new Date().toISOString(),
-                  ) as { id: number })
+                  )) as {
+                  id: number
+                })
             if (!recovered) {
-              indexChunks(row.id, `Subject: ${subject}\nFrom: ${sender}\nTo: ${recipients}\n\n${text}`)
+              await indexChunks(row.id, `Subject: ${subject}\nFrom: ${sender}\nTo: ${recipients}\n\n${text}`)
             }
-            if (!recovered && aiSettings().enabled) enqueueClassification([row.id])
+            if (!recovered && (await aiSettings()).enabled) await enqueueClassification([row.id])
             ids.push(row.id)
             messageId = row.id
-            observeMailArrival({
+            await observeMailArrival({
               mailboxId: local!.id,
               folder: path,
               validity,
@@ -187,37 +220,24 @@ export async function syncMailbox(client: ImapFlow, path: string) {
               flags: [...(item.flags || [])],
               recovered: !!recovered,
             })
-            db().prepare('UPDATE mailboxes SET last_uid=MAX(last_uid,?) WHERE id=?').run(item.uid, local!.id)
+            await db()
+              .prepare('UPDATE mailboxes SET last_uid=GREATEST(last_uid,?) WHERE id=?')
+              .run(item.uid, local!.id)
           })
           // MIME HTML/inline parts are a separate cache; MCP and embeddings keep
           // using the plain-text representation and existing annotation identity.
           await cacheParsedMail(messageId, parsed).catch(() => {})
           processed++
         }
-        if (ids.length) publishEvent('mail', { folder: path, kind: 'indexed', ids })
+        if (ids.length) await publishEvent('mail', { folder: path, kind: 'indexed', ids })
       }
-      const knownFlags = new Map(cached.map(row => [row.uid, row.flags]))
-      if (uids.length) {
-        for await (const item of client.fetch('1:*', { uid: true, flags: true })) {
-          const flags = JSON.stringify([...(item.flags || [])].sort())
-          const messageRow = db()
-            .prepare('SELECT id FROM messages WHERE mailbox_id=? AND uid=?')
-            .get(local.id, item.uid) as { id: number } | null
-          if (messageRow) reconcileRemoteLabels(messageRow.id, [...(item.flags || [])])
-          if (knownFlags.get(item.uid) !== flags) {
-            db()
-              .prepare('UPDATE messages SET flags=? WHERE mailbox_id=? AND uid=?')
-              .run(flags, local.id, item.uid)
-            flagsUpdated++
-          }
-        }
-      }
-      db()
+      const flagsUpdated = uids.length ? await reconcileMailboxFlags(client, local.id, cached) : 0
+      await db()
         .prepare('UPDATE mailboxes SET synced_at=?,error=NULL WHERE id=?')
         .run(new Date().toISOString(), local.id)
-      advanceArrivalBaseline(local.id, validity, uids)
+      await advanceArrivalBaseline(local.id, validity, uids)
       if (removed || flagsUpdated) {
-        publishEvent('mail', { folder: path, kind: 'reconciled', removed, flagsUpdated })
+        await publishEvent('mail', { folder: path, kind: 'reconciled', removed, flagsUpdated })
       }
       return { processed, removed, flagsUpdated }
     } finally {
@@ -226,99 +246,108 @@ export async function syncMailbox(client: ImapFlow, path: string) {
   })
 }
 export async function syncMail(onlyFolders?: string[]) {
-  const saved = credentials().mail
+  const saved = (await credentials()).mail
   if (!saved.host || !saved.user || !saved.password) return { configured: false }
-  return withLease(onlyFolders ? `sync:target:${hash(onlyFolders.join('\n'))}` : 'sync:mail', async () => {
-    const runId = randomUUID()
-    const client = imapClient()
-    let processed = 0
-    let failures = 0
-    let skipped = false
-    db()
-      .prepare("INSERT INTO sync_runs(id,source,status,started_at) VALUES(?,'mail','running',?)")
-      .run(runId, new Date().toISOString())
-    publishEvent('sync', { source: 'mail', state: 'running' })
-    try {
-      await client.connect()
-      const all = await client.list()
-      for (const folder of all) {
-        const selectable = !folder.flags.has('\\Noselect')
-        const remote =
-          !onlyFolders && selectable ? await client.status(folder.path, { messages: true }) : false
-        db()
-          .prepare(
-            `INSERT INTO mailboxes(path,name,delimiter,selectable,special_use,remote_count) VALUES(?,?,?,?,?,?)
-          ON CONFLICT(path) DO UPDATE SET name=excluded.name,delimiter=excluded.delimiter,selectable=excluded.selectable,special_use=excluded.special_use`,
+  const runId = randomUUID()
+  return await withLease(
+    onlyFolders ? `sync:target:${hash(onlyFolders.join('\n'))}` : 'sync:mail',
+    async () => {
+      const client = await imapClient()
+      let processed = 0
+      let failures = 0
+      let skipped = false
+      await db()
+        .prepare("INSERT INTO sync_runs(id,source,status,started_at) VALUES(?,'mail','running',?)")
+        .run(runId, new Date().toISOString())
+      await publishEvent('sync', { source: 'mail', state: 'running' })
+      try {
+        await client.connect()
+        const all = await client.list()
+        for (const folder of all) {
+          const selectable = !folder.flags.has('\\Noselect')
+          const remote =
+            !onlyFolders && selectable ? await client.status(folder.path, { messages: true }) : false
+          await db()
+            .prepare(
+              `INSERT INTO mailboxes(path,name,delimiter,selectable,special_use,remote_count) VALUES(?,?,?,?,?,?)
+          ON CONFLICT(account_id,path) DO UPDATE SET name=excluded.name,delimiter=excluded.delimiter,selectable=excluded.selectable,special_use=excluded.special_use`,
+            )
+            .run(
+              folder.path,
+              folder.name,
+              folder.delimiter || '/',
+              Number(selectable),
+              folder.specialUse || null,
+              remote ? remote.messages || 0 : 0,
+            )
+          if (remote) {
+            await db()
+              .prepare('UPDATE mailboxes SET remote_count=? WHERE path=?')
+              .run(remote.messages || 0, folder.path)
+          }
+        }
+        const paths = new Set(all.map(folder => folder.path))
+        for (const row of (await db().prepare('SELECT id,path FROM mailboxes').all()) as {
+          id: number
+          path: string
+        }[]) {
+          if (!paths.has(row.path)) await db().prepare('DELETE FROM mailboxes WHERE id=?').run(row.id)
+        }
+        const folders = all
+          .filter(
+            folder => !folder.flags.has('\\Noselect') && (!onlyFolders || onlyFolders.includes(folder.path)),
           )
+          .sort((a, b) => Number(b.path.toLowerCase() === 'inbox') - Number(a.path.toLowerCase() === 'inbox'))
+        for (const folder of folders) {
+          await db().prepare('UPDATE sync_runs SET detail=? WHERE id=?').run(folder.path, runId)
+          try {
+            const result = await syncMailbox(client, folder.path)
+            if ('skipped' in result) skipped = true
+            else processed += result.processed
+          } catch (error) {
+            failures++
+            await db().prepare('UPDATE mailboxes SET error=? WHERE path=?').run(safeError(error), folder.path)
+            if (!client.usable) throw error
+          }
+          await db().prepare('UPDATE sync_runs SET processed=? WHERE id=?').run(processed, runId)
+        }
+        await db()
+          .prepare('UPDATE sync_runs SET status=?,finished_at=?,detail=NULL,error=? WHERE id=?')
           .run(
-            folder.path,
-            folder.name,
-            folder.delimiter || '/',
-            Number(selectable),
-            folder.specialUse || null,
-            remote ? remote.messages || 0 : 0,
+            failures ? 'partial' : 'success',
+            new Date().toISOString(),
+            failures ? `${failures} mailbox(es) failed` : null,
+            runId,
           )
-        if (remote) {
-          db()
-            .prepare('UPDATE mailboxes SET remote_count=? WHERE path=?')
-            .run(remote.messages || 0, folder.path)
-        }
+        await publishEvent('sync', { source: 'mail', state: failures ? 'partial' : 'success', processed })
+        return { processed, failures, skipped }
+      } catch (error) {
+        await db()
+          .prepare("UPDATE sync_runs SET status='error',finished_at=?,error=? WHERE id=?")
+          .run(new Date().toISOString(), safeError(error), runId)
+        await publishEvent('sync', { source: 'mail', state: 'error' })
+        return { processed, error: safeError(error) }
+      } finally {
+        await client.logout().catch(() => client.close())
       }
-      const paths = new Set(all.map(folder => folder.path))
-      for (const row of db().prepare('SELECT id,path FROM mailboxes').all() as {
-        id: number
-        path: string
-      }[]) {
-        if (!paths.has(row.path)) db().prepare('DELETE FROM mailboxes WHERE id=?').run(row.id)
-      }
-      const folders = all
-        .filter(
-          folder => !folder.flags.has('\\Noselect') && (!onlyFolders || onlyFolders.includes(folder.path)),
-        )
-        .sort((a, b) => Number(b.path.toLowerCase() === 'inbox') - Number(a.path.toLowerCase() === 'inbox'))
-      for (const folder of folders) {
-        db().prepare('UPDATE sync_runs SET detail=? WHERE id=?').run(folder.path, runId)
-        try {
-          const result = await syncMailbox(client, folder.path)
-          if ('skipped' in result) skipped = true
-          else processed += result.processed
-        } catch (error) {
-          failures++
-          db().prepare('UPDATE mailboxes SET error=? WHERE path=?').run(safeError(error), folder.path)
-          if (!client.usable) throw error
-        }
-        db().prepare('UPDATE sync_runs SET processed=? WHERE id=?').run(processed, runId)
-      }
-      db()
-        .prepare('UPDATE sync_runs SET status=?,finished_at=?,detail=NULL,error=? WHERE id=?')
-        .run(
-          failures ? 'partial' : 'success',
-          new Date().toISOString(),
-          failures ? `${failures} mailbox(es) failed` : null,
-          runId,
-        )
-      publishEvent('sync', { source: 'mail', state: failures ? 'partial' : 'success', processed })
-      return { processed, failures, skipped }
-    } catch (error) {
-      db()
-        .prepare("UPDATE sync_runs SET status='error',finished_at=?,error=? WHERE id=?")
-        .run(new Date().toISOString(), safeError(error), runId)
-      publishEvent('sync', { source: 'mail', state: 'error' })
-      return { processed, error: safeError(error) }
-    } finally {
-      await client.logout().catch(() => client.close())
-    }
-  })
+    },
+    runId,
+  )
 }
-
 export async function fetchAttachment(messageId: number, index: number) {
-  const message = db()
+  const message = (await db()
     .prepare(
       'SELECT m.uid,b.path,b.uid_validity FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?',
     )
-    .get(messageId) as { uid: number; path: string; uid_validity: string } | undefined
+    .get(messageId)) as
+    | {
+        uid: number
+        path: string
+        uid_validity: string
+      }
+    | undefined
   if (!message) throw new Error('Message not found')
-  const client = imapClient()
+  const client = await imapClient()
   try {
     await client.connect()
     const lock = await client.getMailboxLock(message.path, { readOnly: true })

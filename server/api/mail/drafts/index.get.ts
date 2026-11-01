@@ -1,2 +1,2 @@
 import { listDrafts } from '../../../lib/mail-compose'
-export default defineEventHandler(() => ({ drafts: listDrafts() }))
+export default defineEventHandler(async () => ({ drafts: await listDrafts() }))

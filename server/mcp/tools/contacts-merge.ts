@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { mergeSchema, mergeContacts } from '../../lib/contact-merge'
-
 export default defineMcpTool({
   name: 'contacts_merge',
   title: 'Apply a reviewed contact merge',
@@ -14,5 +13,5 @@ export default defineMcpTool({
     planHash: z.string().regex(/^[a-f0-9]{64}$/),
     deleteSources: z.boolean().default(false),
   },
-  handler: p => scopedResult('contacts.write', () => mergeContacts(p)),
+  handler: async p => await scopedResult('contacts.write', async () => await mergeContacts(p)),
 })

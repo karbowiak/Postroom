@@ -14,5 +14,6 @@ export default defineMcpTool({
     flags: z.array(z.string().max(128).refine(validUserFlag)).min(1).max(20),
     add: z.boolean(),
   },
-  handler: p => scopedResult('mail.write', () => changeMailFlags(p.messageIds, p.flags, p.add)),
+  handler: async p =>
+    await scopedResult('mail.write', async () => await changeMailFlags(p.messageIds, p.flags, p.add)),
 })

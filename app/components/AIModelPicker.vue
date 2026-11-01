@@ -268,6 +268,7 @@ function size(bytes?: number) {
   display: grid;
   gap: 10px;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .model-picker-tools {
@@ -277,6 +278,7 @@ function size(bytes?: number) {
 
 .model-picker-search {
   flex: 1;
+  min-width: 0;
 }
 
 .model-picker-filters {
@@ -291,6 +293,8 @@ function size(bytes?: number) {
 
 .model-list {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   max-height: 300px;
   overflow-y: auto;
   border: 1px solid var(--line);
@@ -371,6 +375,7 @@ function size(bytes?: number) {
 
 .model-detail-head strong {
   font-family: var(--font-mono, ui-monospace, monospace);
+  overflow-wrap: anywhere;
 }
 
 .model-detail-facts {
@@ -379,9 +384,17 @@ function size(bytes?: number) {
   gap: 4px 18px;
 }
 
-@media (width <= 640px) {
+@container (width <= 440px) {
+  .model-picker-tools {
+    flex-wrap: wrap;
+  }
+
+  .model-picker-search {
+    flex-basis: 100%;
+  }
+
   .model-option {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .model-option-facts {

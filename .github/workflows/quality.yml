@@ -23,6 +23,10 @@ jobs:
     env:
       QUALITY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
       SYNC_ON_START: 'false'
+      POSTROOM_POSTGRES_PASSWORD: ci-admin-disposable
+      POSTROOM_DATABASE_PASSWORD: ci-app-disposable
+      DATABASE_URL: postgresql://postroom_app:ci-app-disposable@127.0.0.1:55432/postroom
+      DATABASE_ADMIN_URL: postgresql://postroom:ci-admin-disposable@127.0.0.1:55432/postroom
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,7 +34,10 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
+      - run: docker compose up -d --wait postgres
       - run: bun run check
+      - if: always()
+        run: docker compose down
 
   audit:
     name: Dependency audit

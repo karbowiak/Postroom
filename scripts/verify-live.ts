@@ -1,23 +1,27 @@
+import { authenticatedSocket, initializeScriptDatabase, closePostgres } from './lib/database-runtime'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
 import { authDb, registerAccount, digest, type Account } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { publishEvent } from '../server/lib/events'
-import { mailIdentity, recordAnnotation, listTags } from '../server/lib/tags'
+import { recordAnnotation, listTags } from '../server/lib/tags'
+import { mailIdentity } from '../server/lib/mail-identity'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
+await initializeScriptDatabase()
+
 // Exercise the running HTTP/MCP/WebSocket stack using disposable local tenants.
 // No real message data or credentials are printed, and no IMAP/DAV writes occur.
-const base = 'http://localhost:3010'
+const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
 const suffix = randomUUID()
 const accounts: Account[] = []
 const sockets: WebSocket[] = []
 const tokens = new Map<string, string>()
-function add(label: string) {
-  const account = registerAccount({
+const messageIds = new Map<string, number>()
+async function add(label: string) {
+  const account = await registerAccount({
     host: '127.0.0.1',
     port: 1,
     user: `postroom-${label}-${suffix}@example.test`,
@@ -26,14 +30,14 @@ function add(label: string) {
   accounts.push(account)
   const token = randomUUID()
   tokens.set(account.id, token)
-  authDb()
+  await authDb()
     .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
     .run(digest(token), account.id, account.email, Date.now() + 60000)
-  withAccount(account.id, () => {
+  await withAccount(account.id, async () => {
     const mailbox = Number(
-      db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run().lastInsertRowid,
+      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
     )
-    db()
+    const message = await db()
       .prepare(
         'INSERT INTO messages(mailbox_id,uid,subject,date,content_hash,indexed_at) VALUES(?,?,?,?,?,?)',
       )
@@ -45,6 +49,7 @@ function add(label: string) {
         hash(label),
         new Date().toISOString(),
       )
+    messageIds.set(account.id, message.lastInsertRowid)
   })
   return account
 }
@@ -52,13 +57,16 @@ function headers(account: Account) {
   return { Cookie: `imapmcp_session=${tokens.get(account.id)}` }
 }
 async function get(account: Account, path: string) {
-  const response = await fetch(base + path, { headers: headers(account) })
+  const response = await fetch(
+    base + path.replace(/\/mail\/1(?=\/|$)/, '/mail/' + messageIds.get(account.id)),
+    { headers: headers(account) },
+  )
   assert.equal(response.status, 200, path)
   return response.json()
 }
 async function connect(account: Account) {
   const messages: any[] = []
-  const socket = new WebSocket(base.replace('http:', 'ws:') + '/live', {
+  const socket = authenticatedSocket(base.replace('http:', 'ws:') + '/live', {
     headers: { ...headers(account), Origin: base },
   })
   sockets.push(socket)
@@ -80,10 +88,10 @@ async function connect(account: Account) {
   return { socket, messages }
 }
 try {
-  const alice = add('alice')
-  const bob = add('bob')
+  const alice = await add('alice')
+  const bob = await add('bob')
   const responses = await Promise.all(
-    Array.from({ length: 6 }, () => Promise.all([get(alice, '/api/mail/1'), get(bob, '/api/mail/1')])),
+    Array.from({ length: 6 }, async () => Promise.all([get(alice, '/api/mail/1'), get(bob, '/api/mail/1')])),
   )
   for (const [a, b] of responses) {
     assert.equal(a.subject, 'alice private fixture')
@@ -95,25 +103,30 @@ try {
   const settings = await get(bob, '/api/settings/connections')
   assert.equal(settings.mail.user, bob.email)
   assert.ok(!JSON.stringify(settings).includes('"password":'))
-  const bundleId = withAccount(alice.id, () => {
-    const [tag, review] = listTags()
+  const bundleId = await withAccount(alice.id, async () => {
+    const [tag, review] = await listTags()
     for (const [path, role] of [
       ['Deleted Items', '\\Trash'],
       ['Unwanted', '\\Junk'],
     ]) {
       const box = Number(
-        db().prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)').run(path!, path!, role!)
-          .lastInsertRowid,
+        (
+          await db()
+            .prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)')
+            .run(path!, path!, role!)
+        ).lastInsertRowid,
       )
       const mail = Number(
-        db()
-          .prepare(
-            "INSERT INTO messages(mailbox_id,uid,subject,date,content_hash,indexed_at) VALUES(?,1,?,'2026-10-31',?,'now')",
-          )
-          .run(box, path!, hash(path!)).lastInsertRowid,
+        (
+          await db()
+            .prepare(
+              "INSERT INTO messages(mailbox_id,uid,subject,date,content_hash,indexed_at) VALUES(?,1,?,'2026-10-31',?,'now')",
+            )
+            .run(box, path!, hash(path!))
+        ).lastInsertRowid,
       )
-      recordAnnotation(
-        mailIdentity(mail),
+      await recordAnnotation(
+        await mailIdentity(mail),
         role === '\\Trash' ? tag! : review!,
         'ai',
         role === '\\Trash' ? 'accepted' : 'suggested',
@@ -123,8 +136,26 @@ try {
         false,
       )
     }
-    recordAnnotation(mailIdentity(1), tag!, 'manual', 'accepted', null, null, null, false)
-    recordAnnotation(mailIdentity(1), review!, 'ai', 'suggested', null, null, null, false)
+    await recordAnnotation(
+      await mailIdentity(messageIds.get(alice.id)!),
+      tag!,
+      'manual',
+      'accepted',
+      null,
+      null,
+      null,
+      false,
+    )
+    await recordAnnotation(
+      await mailIdentity(messageIds.get(alice.id)!),
+      review!,
+      'ai',
+      'suggested',
+      null,
+      null,
+      null,
+      false,
+    )
     return tag!.id
   })
   const tagCount = (response: { counts: { id: number; count: number }[] }) =>
@@ -156,13 +187,13 @@ try {
     [alice, 'alice', 'bob'],
     [bob, 'bob', 'alice'],
   ] as const) {
-    const response = await fetch(base + '/mail/1', { headers: headers(account) })
+    const response = await fetch(base + '/mail/' + messageIds.get(account.id), { headers: headers(account) })
     const body = await response.text()
     assert.equal(response.status, 200)
     assert.ok(body.includes(`${own} private fixture`))
     assert.ok(!body.includes(`${other} private fixture`))
     const token = randomUUID()
-    authDb()
+    await authDb()
       .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
       .run(digest(token), account.id, Date.now())
     const client = new Client({ name: 'Postroom tenant isolation test', version: '1' })
@@ -172,7 +203,10 @@ try {
           requestInit: { headers: { Authorization: `Bearer ${token}` } },
         }),
       )
-      const result = await client.callTool({ name: 'mail_get', arguments: { id: 1 } })
+      const result = await client.callTool({
+        name: 'mail_get',
+        arguments: { id: messageIds.get(account.id) },
+      })
       assert.ok(!result.isError)
       assert.equal((result.structuredContent as any).subject, `${own} private fixture`)
     } finally {
@@ -200,8 +234,8 @@ try {
   }
   const a = await connect(alice)
   const b = await connect(bob)
-  withAccount(alice.id, () => publishEvent('mail', { marker: 'alice-only' }))
-  withAccount(bob.id, () => publishEvent('tags', { marker: 'bob-only' }))
+  await withAccount(alice.id, async () => await publishEvent('mail', { marker: 'alice-only' }))
+  await withAccount(bob.id, async () => await publishEvent('tags', { marker: 'bob-only' }))
   await Bun.sleep(850)
   assert.ok(JSON.stringify(a.messages).includes('alice-only'))
   assert.ok(!JSON.stringify(a.messages).includes('bob-only'))
@@ -210,7 +244,7 @@ try {
   const closed = new Promise<number>(resolve => {
     a.socket.onclose = event => resolve(event.code)
   })
-  authDb()
+  await authDb()
     .prepare('DELETE FROM sessions WHERE token_hash=?')
     .run(digest(tokens.get(alice.id)!))
   assert.equal(await Promise.race([closed, Bun.sleep(3000).then(() => 0)]), 4401)
@@ -236,14 +270,7 @@ try {
   for (const socket of sockets) socket.close()
   await Bun.sleep(100)
   for (const account of accounts) {
-    withAccount(account.id, () => db().close())
-    authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-    for (const path of [
-      account.database_path,
-      account.database_path + '-wal',
-      account.database_path + '-shm',
-    ]) {
-      rmSync(path, { force: true })
-    }
+    await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
   }
+  await closePostgres()
 }

@@ -75,7 +75,9 @@ describe('Three-pane mail interaction', () => {
     list()
     expect(wrapper.findAll('.unread-dot')).toHaveLength(1)
     expect(wrapper.findAll('.received-label').map(time => time.text())).toEqual(['13:00', 'Yesterday'])
-    expect(wrapper.findAll('.received-detail').map(time => time.text())).toEqual(['30 Oct', '29 Oct · 13:00'])
+    // One line per date: the full date and time live in the tooltip, not a second line.
+    expect(wrapper.findAll('.received-detail')).toHaveLength(0)
+    expect(wrapper.get('time').attributes('title')).toContain('2026')
     await wrapper.findAll('[role=checkbox]')[0]!.trigger('click')
     expect(wrapper.emitted('select')).toEqual([[[1]]])
     expect(wrapper.emitted('read')).toBeUndefined()

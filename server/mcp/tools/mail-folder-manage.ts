@@ -13,5 +13,6 @@ export default defineMcpTool({
     path: z.string().min(1).max(512),
     destination: z.string().min(1).max(512).optional(),
   },
-  handler: p => scopedResult('mail.write', () => manageMailFolder(p.action, p.path, p.destination)),
+  handler: async p =>
+    await scopedResult('mail.write', async () => await manageMailFolder(p.action, p.path, p.destination)),
 })

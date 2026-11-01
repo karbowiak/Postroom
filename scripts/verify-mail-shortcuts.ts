@@ -114,7 +114,6 @@ try {
   const base = `http://127.0.0.1:${address.port}`
   // Set before the renderer's lazy import. Its config never uses a live database.
   process.env.PUBLIC_URL = base.replace('127.0.0.1', 'localhost')
-  process.env.DATABASE_PATH = join(directory, 'fixture.sqlite')
   process.env.SYNC_ON_START = 'false'
   const requested = process.argv[2]
   assert.ok(!requested || requested === 'chromium' || requested === 'webkit', 'Unknown browser')

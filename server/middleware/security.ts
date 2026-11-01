@@ -1,11 +1,12 @@
 import { defineEventHandler, setHeaders, createError } from 'h3'
 import { requireSession, requireOrigin } from '../lib/auth'
-
-export default defineEventHandler(event => {
+import { privateRobots } from '../../shared/page-metadata'
+export default defineEventHandler(async event => {
   setHeaders(event, {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
+    'X-Robots-Tag': privateRobots,
   })
   if (/^\/(api|oauth|mcp|\.well-known)(\/|$)/.test(event.path)) {
     setHeaders(event, { 'Cache-Control': 'no-store' })
@@ -20,6 +21,6 @@ export default defineEventHandler(event => {
       event.path.split('?')[0]!,
     )
   ) {
-    requireSession(event)
+    await requireSession(event)
   }
 })

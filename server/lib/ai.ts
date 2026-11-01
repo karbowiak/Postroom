@@ -2,11 +2,14 @@ import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { db, hash, safeError, transaction, withLease } from './db'
-import { identitySQL } from './mail-identity'
-import { listTags, mailIdentity, recordAnnotation } from './tags'
+import { identitySQL, mailIdentities } from './mail-identity'
+import { tagDefinitions, recordAnnotation } from './tags'
 import { publishEvent } from './events'
 import { instanceConnections } from './accounts'
 import { classificationEligibility } from './mail-classification-scope'
+import { senderMemory } from './sender-memory'
+import { readSetting, writeSetting } from './settings'
+import { startPolling } from './polling'
 import {
   type ChatResponse,
   openAIUsage,
@@ -17,7 +20,6 @@ import {
   tracked,
 } from './ai-provider'
 import type { AIPurpose, ProviderModel } from '../../shared/ai-providers'
-
 /** A local Ollama address: loopback, private IP or a Kubernetes service. */
 export const ollamaUrlSchema = z
   .string()
@@ -49,7 +51,13 @@ export const modelNameSchema = z
   .max(200)
   .regex(/^[a-zA-Z0-9._/:@+-]+$/)
 /** Ollama can proxy cloud models; those would send mail off the machine without saying so. */
-export function rejectOllamaCloud(value: { provider: string; model: string }, ctx: z.RefinementCtx) {
+export function rejectOllamaCloud(
+  value: {
+    provider: string
+    model: string
+  },
+  ctx: z.RefinementCtx,
+) {
   if (value.provider === 'ollama' && /(?:cloud|https?:)/i.test(value.model)) {
     ctx.addIssue({ code: 'custom', path: ['model'], message: 'Choose a locally installed model.' })
   }
@@ -64,11 +72,15 @@ export const aiSettingsSchema = z
     autoApply: z.boolean(),
     threshold: z.number().min(0.5).max(1),
     /** Ollama's chat path runs with an 8k-token context, so local models stay at 12k characters. */
-    maxCharacters: z.number().int().min(1000).max(200_000),
+    maxCharacters: z.number().int().min(1000).max(200000),
+    /** Tag mail from senders you have consistently tagged yourself, without asking the model. */
+    senderMemory: z.boolean().default(true),
+    /** How many of your own decisions for a sender and tag it takes before the memory acts. */
+    senderMemoryMin: z.number().int().min(2).max(50).default(3),
   })
   .superRefine((value, ctx) => {
     rejectOllamaCloud(value, ctx)
-    if (value.provider === 'ollama' && value.maxCharacters > 12_000) {
+    if (value.provider === 'ollama' && value.maxCharacters > 12000) {
       ctx.addIssue({
         code: 'custom',
         path: ['maxCharacters'],
@@ -77,31 +89,24 @@ export const aiSettingsSchema = z
     }
   })
 export type AISettings = z.infer<typeof aiSettingsSchema>
-export function aiSettings(): AISettings {
-  return aiSettingsSchema.parse(
-    JSON.parse(
-      (
-        db().prepare("SELECT value FROM app_settings WHERE key='ai.classification'").get() as {
-          value: string
-        }
-      ).value,
-    ),
-  )
+export async function aiSettings(): Promise<AISettings> {
+  const raw = await readSetting('ai.classification')
+  if (raw === null) throw new Error('Classification settings are missing')
+  return aiSettingsSchema.parse(JSON.parse(raw))
 }
-export function saveAISettings(input: AISettings) {
+export async function saveAISettings(input: AISettings) {
   const settings = aiSettingsSchema.parse(input)
-  db()
-    .prepare("UPDATE app_settings SET value=?,updated_at=? WHERE key='ai.classification'")
-    .run(JSON.stringify(settings), Date.now())
-  publishEvent('settings', { section: 'ai' })
+  await writeSetting('ai.classification', settings)
+  await publishEvent('settings', { section: 'ai' })
   return settings
 }
-export function classifierRevision(settings = aiSettings()) {
+export async function classifierRevision(settings?: AISettings) {
+  settings ??= await aiSettings()
   return hash(
     JSON.stringify({
       prompt: 'mail-tags-v2',
       settings,
-      tags: listTags().map(({ id, name, description }) => ({ id, name, description })),
+      tags: (await tagDefinitions()).map(({ id, name, description }) => ({ id, name, description })),
     }),
   )
 }
@@ -113,11 +118,13 @@ export function stopAIWorkers() {
 }
 export async function ollama(
   path: string,
-  settings: { baseUrl: string },
+  settings: {
+    baseUrl: string
+  },
   body?: unknown,
-  timeout = 90_000,
+  timeout = 90000,
 ): Promise<any> {
-  if (!instanceConnections().ollamaOrigins.includes(new URL(settings.baseUrl).origin)) {
+  if (!(await instanceConnections()).ollamaOrigins.includes(new URL(settings.baseUrl).origin)) {
     throw new Error('This Ollama address is not approved for this Postroom instance.')
   }
   const controller = new AbortController()
@@ -136,7 +143,9 @@ export async function ollama(
       redirect: 'error',
     })
     if (!response.ok) {
-      const detail = (await response.json().catch(() => ({}))) as { error?: unknown }
+      const detail = (await response.json().catch(() => ({}))) as {
+        error?: unknown
+      }
       throw new Error(
         `Ollama returned HTTP ${response.status}: ${typeof detail.error === 'string' ? detail.error.slice(0, 300) : 'Check the selected model and Ollama logs.'}`,
       )
@@ -164,9 +173,12 @@ export async function ollama(
 }
 /** Installed local models that offer a capability: completion, decision or embedding. */
 export async function ollamaModels(
-  settings: { baseUrl: string } = aiSettings(),
+  settings?: {
+    baseUrl: string
+  },
   kind: ProviderModel['kind'] | 'any' = 'any',
 ): Promise<ProviderModel[]> {
+  settings ??= await aiSettings()
   const data = await ollama('/api/tags', settings, undefined, 5000)
   const capability = kind === 'chat' ? 'completion' : kind
   return (data.models || [])
@@ -242,17 +254,27 @@ export function cleanClassificationText(text: string) {
       }
     })
 }
-type Tag = { id: number; name: string; description: string }
-type Mail = { sender: string; subject: string; text: string }
+type Tag = {
+  id: number
+  name: string
+  description: string
+}
+type Mail = {
+  sender: string
+  subject: string
+  text: string
+}
 const meta = (settings: AISettings, purpose: AIPurpose) => ({
   purpose,
   provider: settings.provider,
   model: settings.model,
 })
-
 type SystemOneResponse = {
   answers?: Record<string, unknown>
-  usage?: { input_tokens?: number; output_tokens?: number }
+  usage?: {
+    input_tokens?: number
+    output_tokens?: number
+  }
 }
 async function classifyWithDecision(mail: Mail, tags: Tag[], settings: AISettings, purpose: AIPurpose) {
   let bodyText = cleanClassificationText(mail.text).slice(0, settings.maxCharacters)
@@ -281,13 +303,13 @@ async function classifyWithDecision(mail: Mail, tags: Tag[], settings: AISetting
       // Ollama and Requesty serve the same System One API; Requesty reports tokens but no cost.
       response = await tracked(
         meta(settings, purpose),
-        () =>
+        async () =>
           settings.provider === 'openai'
-            ? remote<SystemOneResponse>('/systemone', body)
-            : ollama('/v1/systemone', settings, body),
-        (value: SystemOneResponse) =>
+            ? await remote<SystemOneResponse>('/systemone', body)
+            : await ollama('/v1/systemone', settings, body),
+        async (value: SystemOneResponse) =>
           settings.provider === 'openai'
-            ? priceUsage(
+            ? await priceUsage(
                 settings.model,
                 { inputTokens: value.usage?.input_tokens, outputTokens: value.usage?.output_tokens },
                 'decision',
@@ -324,10 +346,9 @@ async function classifyWithDecision(mail: Mail, tags: Tag[], settings: AISetting
     .slice(0, 3)
   return classificationSchema.parse({ tags: result })
 }
-
 /** The chat prompt is the same for Ollama and remote models; only the transport differs. */
-function chatPrompt(mail: Mail, tags: Tag[], settings: AISettings) {
-  const format = z.toJSONSchema(classificationSchema) as Record<string, any>
+async function chatPrompt(mail: Mail, tags: Tag[], settings: AISettings) {
+  const format = (await z.toJSONSchema(classificationSchema)) as Record<string, any>
   delete format.$schema
   format.properties.tags.items.properties.tagId = { type: 'integer', enum: tags.map(tag => tag.id) }
   const messages = [
@@ -346,19 +367,24 @@ function chatPrompt(mail: Mail, tags: Tag[], settings: AISettings) {
   ]
   return { format, messages }
 }
-
 type OllamaChat = {
   done?: boolean
   done_reason?: string
-  message?: { content?: string }
+  message?: {
+    content?: string
+  }
   prompt_eval_count?: number
   eval_count?: number
 }
-async function chatOllama(prompt: ReturnType<typeof chatPrompt>, settings: AISettings, purpose: AIPurpose) {
+async function chatOllama(
+  prompt: Awaited<ReturnType<typeof chatPrompt>>,
+  settings: AISettings,
+  purpose: AIPurpose,
+) {
   const response = await tracked(
     meta(settings, purpose),
-    () =>
-      ollama('/api/chat', settings, {
+    async () =>
+      await ollama('/api/chat', settings, {
         model: settings.model,
         stream: false,
         think: false,
@@ -378,17 +404,20 @@ async function chatOllama(prompt: ReturnType<typeof chatPrompt>, settings: AISet
   }
   return String(response.message?.content || '')
 }
-
-async function chatRemote(prompt: ReturnType<typeof chatPrompt>, settings: AISettings, purpose: AIPurpose) {
+async function chatRemote(
+  prompt: Awaited<ReturnType<typeof chatPrompt>>,
+  settings: AISettings,
+  purpose: AIPurpose,
+) {
   const decision = await providerModels(undefined, false, 'decision').catch(() => [])
   if (decision.some(model => model.id === settings.model)) {
     throw new Error(`${settings.model} is a decision model. Set the classification engine to Decision.`)
   }
   const info = (await providerModels().catch(() => [])).find(model => model.id === settings.model)
-  const response = await tracked(
+  const response = await tracked<ChatResponse>(
     meta(settings, purpose),
-    () =>
-      remote<ChatResponse>('/chat/completions', {
+    async () =>
+      await remote<ChatResponse>('/chat/completions', {
         model: settings.model,
         messages: prompt.messages,
         max_tokens: 2048,
@@ -411,13 +440,17 @@ async function chatRemote(prompt: ReturnType<typeof chatPrompt>, settings: AISet
     .trim()
     .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1')
 }
-
-export async function classifyMail(mail: Mail, settings = aiSettings(), purpose: AIPurpose = 'classify') {
-  const tags = listTags().map(({ id, name, description }) => ({ id, name, description }))
+export async function classifyMail(
+  mail: Mail,
+  settings: AISettings | undefined = undefined,
+  purpose: AIPurpose = 'classify',
+) {
+  settings ??= await aiSettings()
+  const tags = (await tagDefinitions()).map(({ id, name, description }) => ({ id, name, description }))
   if (!tags.length) throw new Error('Create at least one tag before classifying mail.')
   if (settings.provider === 'ollama') await assertLocalModel(settings)
-  if (settings.engine === 'decision') return classifyWithDecision(mail, tags, settings, purpose)
-  const prompt = chatPrompt(mail, tags, settings)
+  if (settings.engine === 'decision') return await classifyWithDecision(mail, tags, settings, purpose)
+  const prompt = await chatPrompt(mail, tags, settings)
   const content =
     settings.provider === 'openai'
       ? await chatRemote(prompt, settings, purpose)
@@ -437,29 +470,34 @@ export async function classifyMail(mail: Mail, settings = aiSettings(), purpose:
   }
   return output
 }
-export function classificationStatus() {
-  const eligible = classificationEligibility()
+export async function classificationStatus() {
+  const eligible = await classificationEligibility()
   const queue = { queued: 0, running: 0, retry: 0, failed: 0, done: 0, cancelled: 0 }
-  for (const row of db()
+  for (const row of (await db()
     .prepare('SELECT state,COUNT(*) AS n FROM classification_jobs GROUP BY state')
-    .all() as { state: keyof typeof queue; n: number }[]) {
+    .all()) as {
+    state: keyof typeof queue
+    n: number
+  }[]) {
     queue[row.state] = row.n
   }
   return {
     queue,
     review: (
-      db()
+      (await db()
         .prepare(
           `SELECT COUNT(*) AS n FROM messages m WHERE ${eligible.sql}
     AND EXISTS(SELECT 1 FROM mail_annotations a WHERE a.identity=${identitySQL()} AND a.state='suggested')`,
         )
-        .get(...eligible.params) as { n: number }
+        .get(...eligible.params)) as {
+        n: number
+      }
     ).n,
-    recent: db()
+    recent: (await db()
       .prepare(
         'SELECT id,state,attempts,error,created_at,completed_at FROM classification_jobs ORDER BY id DESC LIMIT 8',
       )
-      .all() as {
+      .all()) as {
       id: number
       state: string
       attempts: number
@@ -469,51 +507,58 @@ export function classificationStatus() {
     }[],
   }
 }
-export function enqueueClassification(messageIds: number[], settings = aiSettings()) {
+export async function enqueueClassification(messageIds: number[], settings?: AISettings) {
+  settings ??= await aiSettings()
   if (!settings.enabled) {
     throw createError({ statusCode: 409, message: 'Enable AI classification in Settings first.' })
   }
-  const revision = classifierRevision(settings)
+  const revision = await classifierRevision(settings)
   const now = Date.now()
-  return transaction(() => {
+  return await transaction(async () => {
     let queued = 0
     const ids = [...new Set(messageIds)]
-    const identities = ids.map(mailIdentity)
-    const eligible = classificationEligibility()
+    const identities = await mailIdentities(ids)
+    const eligible = await classificationEligibility()
     const allowed = new Set(
       (
-        db()
+        (await db()
           .prepare(
             `SELECT m.id FROM messages m WHERE m.id IN (${ids.map(() => '?').join(',') || 'NULL'}) AND ${eligible.sql}`,
           )
-          .all(...ids, ...eligible.params) as { id: number }[]
+          .all(...ids, ...eligible.params)) as {
+          id: number
+        }[]
       ).map(row => row.id),
     )
     for (const identity of new Set(identities.filter((_identity, index) => allowed.has(ids[index]!)))) {
-      queued += db()
-        .prepare(
-          `INSERT INTO classification_jobs(identity,revision,available_at,created_at) VALUES(?,?,?,?)
-      ON CONFLICT(identity,revision) DO UPDATE SET state='queued',attempts=0,error=NULL,available_at=excluded.available_at,completed_at=NULL
+      queued += (
+        await db()
+          .prepare(
+            `INSERT INTO classification_jobs(identity,revision,available_at,created_at) VALUES(?,?,?,?)
+      ON CONFLICT(account_id,identity,revision) DO UPDATE SET state='queued',attempts=0,error=NULL,available_at=excluded.available_at,completed_at=NULL
       WHERE classification_jobs.state IN ('failed','cancelled')`,
-        )
-        .run(identity, revision, now, now).changes
+          )
+          .run(identity, revision, now, now)
+      ).changes
     }
-    if (queued) publishEvent('classification', { state: 'queued', count: queued })
+    if (queued) await publishEvent('classification', { state: 'queued', count: queued })
     return { queued, skipped: ids.length - allowed.size }
   })
 }
-export function queueRecentMail(limit: number) {
-  const settings = aiSettings()
-  const revision = classifierRevision(settings)
-  const eligible = classificationEligibility()
-  const rows = db()
+export async function queueRecentMail(limit: number) {
+  const settings = await aiSettings()
+  const revision = await classifierRevision(settings)
+  const eligible = await classificationEligibility()
+  const rows = (await db()
     .prepare(
       `SELECT min(m.id) AS id FROM messages m WHERE ${eligible.sql} AND NOT EXISTS(
       SELECT 1 FROM classification_jobs j WHERE j.identity=${identitySQL()} AND j.revision=? AND j.state NOT IN ('failed','cancelled'))
     GROUP BY ${identitySQL()} ORDER BY max(m.date) DESC LIMIT ?`,
     )
-    .all(...eligible.params, revision, limit) as { id: number }[]
-  return enqueueClassification(
+    .all(...eligible.params, revision, limit)) as {
+    id: number
+  }[]
+  return await enqueueClassification(
     rows.map(row => row.id),
     settings,
   )
@@ -525,162 +570,198 @@ export interface ClassificationJob {
   attempts: number
   lease_token: string
 }
-export function cancelIneligibleClassifications() {
-  const eligible = classificationEligibility()
-  const changes = db()
-    .prepare(
-      `UPDATE classification_jobs SET state='cancelled',
+export async function cancelIneligibleClassifications() {
+  const eligible = await classificationEligibility()
+  const changes = (
+    await db()
+      .prepare(
+        `UPDATE classification_jobs SET state='cancelled',
     error='Excluded from AI tagging: junk or no eligible indexed copy',lease_token=NULL,lease_until=NULL,completed_at=?
     WHERE state IN ('queued','retry','failed','running') AND NOT EXISTS(
       SELECT 1 FROM messages m WHERE ${identitySQL()}=classification_jobs.identity AND ${eligible.sql})`,
-    )
-    .run(Date.now(), ...eligible.params).changes
-  if (changes) publishEvent('classification', { state: 'cancelled', count: changes })
+      )
+      .run(Date.now(), ...eligible.params)
+  ).changes
+  if (changes) await publishEvent('classification', { state: 'cancelled', count: changes })
   return changes
 }
-export function claimClassification(): ClassificationJob | undefined {
-  return transaction(() => {
-    cancelIneligibleClassifications()
+export async function claimClassification(): Promise<ClassificationJob | undefined> {
+  return await transaction(async () => {
+    await cancelIneligibleClassifications()
     const now = Date.now()
-    db()
+    await db()
       .prepare(
         "UPDATE classification_jobs SET state='failed',error='Worker lease expired after three attempts',lease_token=NULL,lease_until=NULL WHERE state='running' AND lease_until<? AND attempts>=3",
       )
       .run(now)
-    const row = db()
+    const row = (await db()
       .prepare(
-        `SELECT * FROM classification_jobs WHERE attempts<3 AND ((state IN ('queued','retry') AND available_at<=?) OR (state='running' AND lease_until<?)) ORDER BY id LIMIT 1`,
+        `SELECT * FROM classification_jobs WHERE attempts<3 AND ((state IN ('queued','retry') AND available_at<=?) OR (state='running' AND lease_until<?)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`,
       )
-      .get(now, now) as ClassificationJob | undefined
+      .get(now, now)) as ClassificationJob | undefined
     if (!row) return
     const token = randomUUID()
-    db()
+    await db()
       .prepare(
         "UPDATE classification_jobs SET state='running',attempts=attempts+1,lease_token=?,lease_until=? WHERE id=?",
       )
-      .run(token, now + 120_000, row.id)
+      .run(token, now + 120000, row.id)
     return { ...row, attempts: row.attempts + 1, lease_token: token }
   })
 }
-export function finishClassification(
+export async function finishClassification(
   job: ClassificationJob,
   output: z.infer<typeof classificationSchema>,
   settings: AISettings,
+  via: 'model' | 'memory' = 'model',
 ) {
-  return transaction(() => {
-    const live = db()
+  return await transaction(async () => {
+    const live = await db()
       .prepare(
         "SELECT 1 FROM classification_jobs WHERE id=? AND state='running' AND lease_token=? AND lease_until>?",
       )
       .get(job.id, job.lease_token, Date.now())
     if (!live) return false
-    const eligible = classificationEligibility()
-    const indexed = db()
+    const eligible = await classificationEligibility()
+    const indexed = await db()
       .prepare(`SELECT 1 FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`)
       .get(job.identity, ...eligible.params)
-    if (!indexed || !aiSettings().enabled || classifierRevision() !== job.revision) {
-      db()
+    if (!indexed || !(await aiSettings()).enabled || (await classifierRevision()) !== job.revision) {
+      await db()
         .prepare(
           "UPDATE classification_jobs SET state='cancelled',lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=?",
         )
         .run(Date.now(), job.id)
       return false
     }
-    const tags = listTags()
+    const tags = await tagDefinitions()
     // Old suggestions are superseded; accepted manual decisions and rejected tags always win.
-    db()
+    await db()
       .prepare("DELETE FROM mail_annotations WHERE identity=? AND source='ai' AND state='suggested'")
       .run(job.identity)
     for (const suggestion of output.tags) {
       const tag = tags.find(tag => tag.id === suggestion.tagId)
       if (!tag) throw new Error('Classification contains an unknown tag')
-      const current = db()
+      const current = (await db()
         .prepare('SELECT source,state FROM mail_annotations WHERE identity=? AND tag_id=?')
-        .get(job.identity, tag.id) as any
+        .get(job.identity, tag.id)) as any
       if (current?.source === 'manual' || current?.state === 'rejected') continue
-      recordAnnotation(
+      // Sender memory repeats your own consistent choice, so it applies the tag rather than suggesting it.
+      const accepted = via === 'memory' || (settings.autoApply && suggestion.score >= settings.threshold)
+      await recordAnnotation(
         job.identity,
         tag,
         'ai',
-        settings.autoApply && suggestion.score >= settings.threshold ? 'accepted' : 'suggested',
-        settings.model,
+        accepted ? 'accepted' : 'suggested',
+        via === 'memory' ? SENDER_MEMORY_MODEL : settings.model,
         suggestion.score,
         suggestion.reason,
       )
     }
-    db()
+    await db()
       .prepare(
         "UPDATE classification_jobs SET state='done',error=NULL,lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=?",
       )
       .run(Date.now(), job.id)
-    publishEvent('classification', { state: 'done' })
+    await publishEvent('classification', { state: 'done' })
     return true
   })
 }
+export const SENDER_MEMORY_MODEL = 'sender-memory'
+/**
+ * Tags one message: from your own history with its sender when that is decisive, otherwise with the
+ * model (dropping any tag you keep turning down for this sender). Returns whether the model was used.
+ */
+async function classifyJob(job: ClassificationJob, mail: Mail, settings: AISettings) {
+  const memory = settings.senderMemory ? await senderMemory(mail.sender, settings.senderMemoryMin) : null
+  if (memory?.apply.length) {
+    const tags = memory.apply.map(rule => ({
+      tagId: rule.tagId,
+      score: 1,
+      reason: `You tagged ${rule.count} earlier messages from ${memory.address} as ${rule.name}.`,
+    }))
+    await finishClassification(job, { tags }, settings, 'memory')
+    return false
+  }
+  const output = await classifyMail(mail, settings)
+  if (memory?.block.size) output.tags = output.tags.filter(tag => !memory.block.has(tag.tagId))
+  await finishClassification(job, output, settings)
+  return true
+}
 export async function processClassifications() {
-  return withLease('ai:classification', async () => {
-    db()
+  return await withLease('ai:classification', async () => {
+    await db()
       .prepare(
         "UPDATE classification_jobs SET state='cancelled',error=NULL,lease_token=NULL,lease_until=NULL,completed_at=? WHERE revision!=? AND state IN ('queued','retry','failed')",
       )
-      .run(Date.now(), classifierRevision())
+      .run(Date.now(), await classifierRevision())
     const started = Date.now()
+    // Model calls are slow and may cost money, so a run makes at most three; memory hits are free.
     let processed = 0
-    while (Date.now() - started < 45_000 && processed < 3) {
-      const settings = aiSettings()
+    let modelCalls = 0
+    while (Date.now() - started < 45000 && modelCalls < 3 && processed < 500) {
+      const settings = await aiSettings()
       if (!settings.enabled) break
-      const job = claimClassification()
+      const job = await claimClassification()
       if (!job) break
-      const heartbeat = setInterval(
+      await publishEvent('classification', { state: 'working' })
+      const stopHeartbeat = startPolling(
         () =>
           db()
             .prepare(
               "UPDATE classification_jobs SET lease_until=? WHERE id=? AND state='running' AND lease_token=?",
             )
-            .run(Date.now() + 120_000, job.id, job.lease_token),
-        20_000,
+            .run(Date.now() + 120000, job.id, job.lease_token),
+        20000,
+        error => console.error('[classification lease]', safeError(error)),
       )
       try {
-        if (job.revision !== classifierRevision(settings)) {
-          db()
+        if (job.revision !== (await classifierRevision(settings))) {
+          await db()
             .prepare(
               "UPDATE classification_jobs SET state='cancelled',lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=? AND lease_token=?",
             )
             .run(Date.now(), job.id, job.lease_token)
           continue
         }
-        const eligible = classificationEligibility()
-        const mail = db()
+        const eligible = await classificationEligibility()
+        const mail = (await db()
           .prepare(
             `SELECT sender,subject,text FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`,
           )
-          .get(job.identity, ...eligible.params) as
-          { sender: string; subject: string; text: string } | undefined
+          .get(job.identity, ...eligible.params)) as
+          | {
+              sender: string
+              subject: string
+              text: string
+            }
+          | undefined
         if (!mail) {
-          db()
+          await db()
             .prepare(
               "UPDATE classification_jobs SET state='cancelled',error='Message no longer in local index',lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=? AND lease_token=?",
             )
             .run(Date.now(), job.id, job.lease_token)
           continue
         }
-        const output = await classifyMail(mail, settings)
-        if (finishClassification(job, output, settings)) processed++
+        if (await classifyJob(job, mail, settings)) modelCalls++
+        processed++
       } catch (error) {
-        db()
+        await db()
           .prepare(
             "UPDATE classification_jobs SET state=?,error=?,available_at=?,lease_until=NULL,lease_token=NULL WHERE id=? AND state='running' AND lease_token=?",
           )
           .run(
             job.attempts >= 3 ? 'failed' : 'retry',
             safeError(error),
-            Date.now() + 30_000 * 2 ** (job.attempts - 1),
+            Date.now() + 30000 * 2 ** (job.attempts - 1),
             job.id,
             job.lease_token,
           )
         break
       } finally {
-        clearInterval(heartbeat)
+        await stopHeartbeat()
+        await publishEvent('classification', { state: 'settled' })
       }
     }
     return { processed }

@@ -1,13 +1,15 @@
 import { db } from '../../lib/db'
 import { preferredCollectionId } from '../../lib/groupware-preferences'
-export default defineEventHandler(() => {
-  const rows = db()
-    .prepare(
-      `SELECT id,name,color FROM dav_collections WHERE kind='calendar' ORDER BY name COLLATE NOCASE,id`,
-    )
-    .all() as { id: number; name: string; color: string | null }[]
+export default defineEventHandler(async () => {
+  const rows = (await db()
+    .prepare(`SELECT id,name,color FROM dav_collections WHERE kind='calendar' ORDER BY name,id`)
+    .all()) as {
+    id: number
+    name: string
+    color: string | null
+  }[]
   // Nextcloud sharing privileges are not cached, so every calendar is offered; the server enforces them.
-  const preferred = preferredCollectionId('calendar')
+  const preferred = await preferredCollectionId('calendar')
   return {
     calendars: rows
       .sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))

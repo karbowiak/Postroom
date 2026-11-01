@@ -1,2 +1,2 @@
-import { aiUsageSummary } from '../../../lib/ai-provider'
-export default defineEventHandler(() => aiUsageSummary())
+import { aiUsageSummary } from '../../../lib/ai-usage'
+export default defineEventHandler(async () => await aiUsageSummary())

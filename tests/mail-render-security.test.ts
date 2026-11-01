@@ -19,10 +19,6 @@ import { registerAccount } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { getMail } from '../server/lib/search'
-import { dirname } from 'node:path'
-import { rmSync } from 'node:fs'
-import { databasePath } from '../server/lib/config'
-
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
   'base64',
@@ -34,7 +30,10 @@ const mail = (html: string): RenderMail => ({
   baseUrl: null,
 })
 function elements(html: string) {
-  const tags: { tag: string; attributes: Record<string, string> }[] = []
+  const tags: {
+    tag: string
+    attributes: Record<string, string>
+  }[] = []
   const parser = new Parser({
     onopentag: (tag, attributes) => {
       tags.push({ tag, attributes })
@@ -44,7 +43,6 @@ function elements(html: string) {
   parser.end()
   return tags
 }
-
 describe('Isolated HTML document', () => {
   it('makes zero remote calls before consent and removes active/browser-loading content', async () => {
     const raw = `<html><head><base href="https://cdn.example.test/"><meta http-equiv="refresh" content="0;url=https://evil.example/"><link rel="preload" href="https://evil.example/preload"><style>@import url(https://evil.example/style.css); .hero{background:url(https://evil.example/background.png)} @font-face{font-family:remote;src:url(https://evil.example/font.woff2)}</style></head>
@@ -185,7 +183,6 @@ describe('Isolated HTML document', () => {
     expect(result.document).not.toContain('image/svg+xml')
   })
 })
-
 describe('External content network boundary', () => {
   it('rejects loopback, LAN, metadata, mapped, multicast and non-web destinations', () => {
     for (const value of [
@@ -207,30 +204,36 @@ describe('External content network boundary', () => {
     expect(publicAddress('93.184.215.14')).toBe(true)
   })
 })
-
-describe('MIME cache and per-user sender permission', () => {
-  const alice = registerAccount({
+describe('MIME cache and per-user sender permission', async () => {
+  const alice = await registerAccount({
     host: '127.0.0.1',
     port: 1,
     user: 'render-alice@example.test',
     password: '',
   })
-  const bob = registerAccount({ host: '127.0.0.1', port: 1, user: 'render-bob@example.test', password: '' })
+  const bob = await registerAccount({
+    host: '127.0.0.1',
+    port: 1,
+    user: 'render-bob@example.test',
+    password: '',
+  })
   afterAll(() => {
-    for (const account of [alice, bob]) withAccount(account.id, () => db().close())
-    rmSync(dirname(databasePath), { recursive: true, force: true })
+    for (const account of [alice, bob]) withAccount(account.id, () => undefined)
   })
   it('caches HTML and safe CID images without replacing plain text or trusting display names', async () => {
     await withAccount(alice.id, async () => {
       const mailbox = Number(
-        db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run().lastInsertRowid,
+        (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run())
+          .lastInsertRowid,
       )
       const id = Number(
-        db()
-          .prepare(
-            "INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,'Subject','now','Original text',?,'now')",
-          )
-          .run(mailbox, hash('Original text')).lastInsertRowid,
+        (
+          await db()
+            .prepare(
+              "INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,'Subject','now','Original text',?,'now')",
+            )
+            .run(mailbox, hash('Original text'))
+        ).lastInsertRowid,
       )
       const parsed = await simpleParser(
         `From: "news@trusted.test" <ActualSender@EXAMPLE.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=x\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>HTML</b><img src="cid:logo">\r\n--x\r\nContent-Type: image/png\r\nContent-ID: <logo>\r\nContent-Transfer-Encoding: base64\r\n\r\n${png.toString('base64')}\r\n--x--`,
@@ -241,23 +244,25 @@ describe('MIME cache and per-user sender permission', () => {
       expect(cached.senderAddress).toBe('ActualSender@example.test')
       expect(cached.inlineImages.logo).toMatch(/^data:image\/png/)
       expect(cached.html).toContain('<b>HTML</b>')
-      expect(getMail(id).text).toBe('Original text')
-      expect((getMail(id) as any).html).toBeUndefined()
+      expect((await getMail(id)).text).toBe('Original text')
+      expect(((await getMail(id)) as any).html).toBeUndefined()
       const rendered = await renderDocument(cached, false)
       expect(rendered.document).toContain(cached.inlineImages.logo)
     })
   })
-  it('stores permission for one exact sender in one user index only, with revocation', () => {
-    withAccount(alice.id, () => {
-      setSenderAllowed('ActualSender@example.test', true)
-      expect(senderAllowed('ActualSender@example.test')).toBe(true)
-      expect(senderAllowed('Other@example.test')).toBe(false)
-      expect(senderAllowed('actualsender@example.test')).toBe(false)
+  it('stores permission for one exact sender in one user index only, with revocation', async () => {
+    await withAccount(alice.id, async () => {
+      await setSenderAllowed('ActualSender@example.test', true)
+      expect(await senderAllowed('ActualSender@example.test')).toBe(true)
+      expect(await senderAllowed('Other@example.test')).toBe(false)
+      expect(await senderAllowed('actualsender@example.test')).toBe(false)
     })
-    withAccount(bob.id, () => expect(senderAllowed('ActualSender@example.test')).toBe(false))
-    withAccount(alice.id, () => {
-      setSenderAllowed('ActualSender@example.test', false)
-      expect(senderAllowed('ActualSender@example.test')).toBe(false)
+    await withAccount(bob.id, async () =>
+      expect(await senderAllowed('ActualSender@example.test')).toBe(false),
+    )
+    await withAccount(alice.id, async () => {
+      await setSenderAllowed('ActualSender@example.test', false)
+      expect(await senderAllowed('ActualSender@example.test')).toBe(false)
     })
     expect(
       senderAddress({
@@ -265,23 +270,19 @@ describe('MIME cache and per-user sender permission', () => {
       } as any),
     ).toBeNull()
   })
-
   it('colours the canvas from known scheme ids only, without changing the CSP', async () => {
     const source = mail('<p style="color:#123456">Hello</p><a href="https://example.test/">x</a>')
     const css = (document: string | null) => /<style>(html\{color-scheme[^<]*)<\/style>/.exec(document!)![1]!
     const csp = (document: string | null) => /Content-Security-Policy" content="([^"]*)"/.exec(document!)![1]!
-
     const defaults = await renderDocument(source, false)
     expect(css(defaults.document)).toContain('--postroom-canvas:#fff;')
     expect(css(defaults.document)).toContain('--postroom-canvas:#151c1d')
-
     const mocha = schemeFor('catppuccin-mocha', 'dark')
     const latte = schemeFor('catppuccin-latte', 'light')
     const themed = await renderDocument(source, false, { dark: mocha.id, light: latte.id })
     expect(css(themed.document)).toContain(`--postroom-canvas:${latte.surface};--postroom-ink:${latte.ink}`)
     expect(css(themed.document)).toContain(`--postroom-canvas:${mocha.surface};--postroom-ink:${mocha.ink}`)
     expect(themed.document).toContain('color:#123456')
-
     const hostile = await renderDocument(source, false, {
       dark: '</style><script>alert(1)</script>',
       light: { surface: 'red' },
@@ -291,7 +292,6 @@ describe('MIME cache and per-user sender permission', () => {
     // A scheme of the wrong mode falls back to its family's variant for that mode.
     const swapped = await renderDocument(source, false, { dark: latte.id, light: mocha.id })
     expect(css(swapped.document)).toBe(css(themed.document))
-
     expect(csp(themed.document)).toBe(csp(defaults.document))
     expect(csp(themed.document)).toBe(frameCsp(false).replace(/'/g, '&#39;'))
   })

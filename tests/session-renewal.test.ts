@@ -25,7 +25,12 @@ describe('Browser session renewal', () => {
     await vi.advanceTimersByTimeAsync(14 * 3600_000)
     expect(await authentication.refresh()).toBe(true)
     expect(request).toHaveBeenCalledTimes(2)
-    expect(request).toHaveBeenLastCalledWith('/api/auth/renew', { method: 'POST', timeout: 10_000, retry: 0 })
+    expect(request).toHaveBeenLastCalledWith('/api/auth/renew', {
+      method: 'POST',
+      timeout: 10_000,
+      retry: 0,
+      signal: expect.any(AbortSignal),
+    })
   })
   it('revalidates a closed socket immediately even during the normal throttle', async () => {
     const authentication = useSessionRenewal('alice')
@@ -53,5 +58,27 @@ describe('Browser session renewal', () => {
     request.mockResolvedValueOnce({ user: { accountId: 'bob' } })
     expect(await useSessionRenewal('alice').refresh()).toBe(false)
     expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('cancels pending redirects without interfering with a newer renewal', async () => {
+    const redirect = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+    let reject!: (error: unknown) => void
+    request.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail
+        }),
+    )
+    const authentication = useSessionRenewal('alice')
+    const old = authentication.refresh()
+    const signal = request.mock.calls[0]![1].signal as AbortSignal
+    authentication.cancel()
+    expect(signal.aborted).toBe(true)
+    expect(await authentication.refresh()).toBe(true)
+    reject({ statusCode: 401 })
+    expect(await old).toBe(false)
+    expect(redirect).not.toHaveBeenCalled()
+    await authentication.refresh()
+    expect(request).toHaveBeenCalledTimes(2)
   })
 })

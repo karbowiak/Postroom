@@ -10,7 +10,6 @@ import {
   listCalendarTrash,
   restoreCalendarTrash,
 } from '../server/lib/nextcloud-dav'
-
 const fixtures = vi.hoisted(() => ({ fetch: vi.fn(), sync: vi.fn(), account: vi.fn() }))
 vi.mock('../server/lib/outbound-servers', async original => ({
   ...(await original<typeof import('../server/lib/outbound-servers')>()),
@@ -27,12 +26,14 @@ vi.mock('../server/lib/dav', () => ({
   syncDav: fixtures.sync,
 }))
 let calendar: number
-beforeEach(() => {
-  db().prepare('DELETE FROM dav_collections').run()
+beforeEach(async () => {
+  await db().prepare('DELETE FROM dav_collections').run()
   calendar = Number(
-    db()
-      .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-      .run('calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work').lastInsertRowid,
+    (
+      await db()
+        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+        .run('calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work')
+    ).lastInsertRowid,
   )
   fixtures.account.mockResolvedValue({
     homeUrl: 'https://cloud.test/remote.php/dav/calendars/alice/',
@@ -144,7 +145,7 @@ describe('Scoped Nextcloud DAV requests', () => {
     await expect(nextcloudRequest('https://cloud.test/remote.php/dav/', 'DELETE')).rejects.toMatchObject({
       statusCode: 409,
     })
-    fixtures.fetch.mockResolvedValueOnce(new Response('x'.repeat(2_000_001)))
+    fixtures.fetch.mockResolvedValueOnce(new Response('x'.repeat(2000001)))
     await expect(nextcloudRequest('https://cloud.test/remote.php/dav/', 'GET')).rejects.toMatchObject({
       statusCode: 413,
     })

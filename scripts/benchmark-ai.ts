@@ -1,6 +1,9 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { aiSettings, classifyMail } from '../server/lib/ai'
 import { listTags } from '../server/lib/tags'
+import { initializeScriptDatabase } from './lib/database-runtime'
+
+await initializeScriptDatabase()
 
 // Synthetic examples only: no private archive content is printed or written.
 const examples = [
@@ -152,13 +155,13 @@ const examples = [
 const models = process.argv.slice(2).length
   ? process.argv.slice(2)
   : ['postroom-nimble:4k', 'postroom-kev:4k', 'postroom-d3:4k', 'postroom-d1:4k']
-const tags = listTags()
+const tags = await listTags()
 const names = new Map(tags.map(tag => [tag.id, tag.name]))
 const reportPath = '.data/benchmarks/classification.json'
 const summaries: any[] = existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, 'utf8')).models : []
 mkdirSync('.data/benchmarks', { recursive: true, mode: 0o700 })
 for (const model of models) {
-  const settings = { ...aiSettings(), enabled: true, engine: 'decision' as const, model }
+  const settings = { ...(await aiSettings()), enabled: true, engine: 'decision' as const, model }
   console.log(JSON.stringify({ model, status: 'benchmarking', examples: examples.length }))
   const warmStart = performance.now()
   try {

@@ -1,12 +1,8 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { rmSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import { databasePath } from '../server/lib/config'
 import { credentials } from '../server/lib/accounts'
 import {
   aiConnectionSettings,
-  aiUsageSummary,
   clearAIConnection,
   normalizeModel,
   providerModels,
@@ -14,6 +10,7 @@ import {
   saveAIConnection,
   stopRemoteAI,
 } from '../server/lib/ai-provider'
+import { aiUsageSummary } from '../server/lib/ai-usage'
 import { aiSettings, aiSettingsSchema, classifyMail, saveAISettings } from '../server/lib/ai'
 import { embeddingIndex, embeddingSettings, embeddingSettingsSchema } from '../server/lib/embedding-config'
 import { embed } from '../server/lib/embeddings'
@@ -26,7 +23,6 @@ import {
   readableCharacters,
   valueFrontier,
 } from '../shared/ai-providers'
-
 const KEY = 'rqsty-sk-test-key-1234'
 const requestyModel = {
   id: 'google/gemini-2.5-flash-lite',
@@ -44,7 +40,11 @@ const requestyModel = {
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- request bodies are inspected loosely
 type Body = any
-type Call = { url: string; headers: Record<string, string>; body: Body }
+type Call = {
+  url: string
+  headers: Record<string, string>
+  body: Body
+}
 let calls: Call[] = []
 function stubProvider(reply: (url: string, body: Body) => unknown) {
   calls = []
@@ -58,17 +58,14 @@ function stubProvider(reply: (url: string, body: Body) => unknown) {
     }),
   )
 }
-
-beforeEach(() => {
-  db().exec('DELETE FROM ai_requests')
-  clearAIConnection()
+beforeEach(async () => {
+  await db().exec('DELETE FROM ai_requests')
+  await clearAIConnection()
 })
-afterEach(() => vi.unstubAllGlobals())
-afterAll(() => {
-  db().close()
-  rmSync(dirname(databasePath), { recursive: true, force: true })
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
-
 describe('provider models', () => {
   it('reads Requesty prices and privacy facts, and OpenRouter pricing strings', () => {
     expect(normalizeModel(requestyModel)).toMatchObject({
@@ -101,9 +98,8 @@ describe('provider models', () => {
     ).toEqual(['Kept 30 days', 'Trains on data'])
   })
 })
-
 describe('embedding models', () => {
-  it('reads Requesty embedding prices and attaches published scores across providers', () => {
+  it('reads Requesty embedding prices and attaches published scores across providers', async () => {
     const model = normalizeModel({
       id: 'nebius/Qwen/Qwen3-Embedding-8B',
       api: 'embedding',
@@ -116,14 +112,14 @@ describe('embedding models', () => {
     })
     expect(embeddingModelFacts('vertex/google/gemini-embedding-2')).toBeNull()
     expect(modelBenchmark('decision', 'cloudflare/clef')).toEqual({ score: 94.3, benchmark: 'Banking77' })
-    expect(normalizeModel({ id: 'cloudflare/clef-flash', api: 'decision' }).context).toBe(24_576)
-    expect(readableCharacters(65_536, 6)).toBeGreaterThan(200_000)
-    const settings = aiSettings()
+    expect(normalizeModel({ id: 'cloudflare/clef-flash', api: 'decision' }).context).toBe(24576)
+    expect(readableCharacters(65536, 6)).toBeGreaterThan(200000)
+    const settings = await aiSettings()
     expect(
-      aiSettingsSchema.safeParse({ ...settings, provider: 'openai', maxCharacters: 96_000 }).success,
+      aiSettingsSchema.safeParse({ ...settings, provider: 'openai', maxCharacters: 96000 }).success,
     ).toBe(true)
     expect(
-      aiSettingsSchema.safeParse({ ...settings, provider: 'ollama', maxCharacters: 24_000 }).success,
+      aiSettingsSchema.safeParse({ ...settings, provider: 'ollama', maxCharacters: 24000 }).success,
     ).toBe(false)
     expect(modelBenchmark('decision', 'melious/clef-flash')).toBeNull()
     expect(modelBenchmark('decision', 'perplexity/pplx-decider-v1.1-27b')).toBeNull()
@@ -131,7 +127,6 @@ describe('embedding models', () => {
       benchmark: 'MMTEB',
     })
   })
-
   it('ranks the value frontier first, then by score, then unscored by price', () => {
     const models = [
       { id: 'pricey-best', inputPrice: 0.15, score: 70 },
@@ -150,15 +145,14 @@ describe('embedding models', () => {
     ])
   })
 })
-
 describe('provider connection', () => {
   it('stores the key encrypted, never returns it, and keeps it only for the same host', async () => {
     stubProvider(() => ({}))
     await saveAIConnection({ baseUrl: 'https://router.requesty.ai/v1/', apiKey: KEY })
     expect(calls[0]!.url).toBe('https://router.requesty.ai/v1/models')
     expect(calls[0]!.headers.Authorization).toBe(`Bearer ${KEY}`)
-    expect(credentials().ai).toEqual({ baseUrl: 'https://router.requesty.ai/v1', apiKey: KEY })
-    const settings = aiConnectionSettings()
+    expect((await credentials()).ai).toEqual({ baseUrl: 'https://router.requesty.ai/v1', apiKey: KEY })
+    const settings = await aiConnectionSettings()
     expect(JSON.stringify(settings)).not.toContain(KEY)
     expect(settings).toMatchObject({
       configured: true,
@@ -166,17 +160,15 @@ describe('provider connection', () => {
       keyHint: '…1234',
       host: 'router.requesty.ai',
     })
-
     // A blank key keeps the saved one for the same host…
     await saveAIConnection({ baseUrl: 'https://router.requesty.ai/v1' })
-    expect(credentials().ai!.apiKey).toBe(KEY)
+    expect((await credentials()).ai!.apiKey).toBe(KEY)
     // …but never follows the address to another host.
     await expect(saveAIConnection({ baseUrl: 'https://openrouter.ai/api/v1' })).rejects.toMatchObject({
       statusCode: 400,
     })
-    expect(credentials().ai!.baseUrl).toBe('https://router.requesty.ai/v1')
+    expect((await credentials()).ai!.baseUrl).toBe('https://router.requesty.ai/v1')
   })
-
   it('refuses hosts the instance has not approved and plain http', async () => {
     stubProvider(() => ({}))
     for (const baseUrl of [
@@ -189,18 +181,21 @@ describe('provider connection', () => {
     expect(calls).toHaveLength(0)
   })
 })
-
 describe('remote classification and embeddings', () => {
   beforeEach(async () => {
     stubProvider(() => ({}))
     await saveAIConnection({ baseUrl: 'https://router.requesty.ai/v1', apiKey: KEY })
-    if (!listTags().length) {
-      saveTag({ name: 'Receipts', description: 'Purchases and receipts', color: 'emerald', bundle: true })
+    if (!(await listTags()).length) {
+      await saveTag({
+        name: 'Receipts',
+        description: 'Purchases and receipts',
+        color: 'emerald',
+        bundle: true,
+      })
     }
   })
-
-  it('keeps the Ollama cloud guard for local models only', () => {
-    const settings = aiSettings()
+  it('keeps the Ollama cloud guard for local models only', async () => {
+    const settings = await aiSettings()
     expect(
       aiSettingsSchema.safeParse({ ...settings, provider: 'ollama', model: 'gpt-oss:cloud' }).success,
     ).toBe(false)
@@ -213,9 +208,8 @@ describe('remote classification and embeddings', () => {
       }).success,
     ).toBe(true)
   })
-
   it('sends decision models to System One and prices the reported tokens', async () => {
-    const tag = listTags()[0]!
+    const tag = (await listTags())[0]!
     calls = []
     vi.stubGlobal(
       'fetch',
@@ -233,7 +227,7 @@ describe('remote classification and embeddings', () => {
         return new Response(
           JSON.stringify({
             answers: Object.fromEntries(
-              listTags().map(item => [
+              (await listTags()).map(item => [
                 `tag_${item.id}`,
                 { type: 'noul', noul: item.id === tag.id ? 0.91 : 0.1 },
               ]),
@@ -244,7 +238,7 @@ describe('remote classification and embeddings', () => {
       }),
     )
     const settings = {
-      ...aiSettings(),
+      ...(await aiSettings()),
       provider: 'openai' as const,
       engine: 'decision' as const,
       model: 'cloudflare/clef-flash',
@@ -256,15 +250,14 @@ describe('remote classification and embeddings', () => {
     expect(decision.url).toBe('https://router.requesty.ai/v1/systemone')
     expect(decision.body.questions[`tag_${tag.id}`].type).toBe('noul')
     expect(decision.body.state.body).toBe('Paid')
-    expect(aiUsageSummary().recent[0]).toMatchObject({ inputTokens: 1000, cost: 0.00009 })
+    expect((await aiUsageSummary()).recent[0]).toMatchObject({ inputTokens: 1000, cost: 0.00009 })
     expect((await providerModels(undefined, false, 'decision'))[0]).toMatchObject({
       kind: 'decision',
       inputPrice: 0.09,
     })
   })
-
   it('classifies through chat completions with a JSON schema and logs tokens and cost', async () => {
-    const tag = listTags()[0]!
+    const tag = (await listTags())[0]!
     stubProvider(() => ({
       choices: [
         {
@@ -276,8 +269,8 @@ describe('remote classification and embeddings', () => {
       ],
       usage: { prompt_tokens: 812, completion_tokens: 40, cost: 0.000097 },
     }))
-    const settings = saveAISettings({
-      ...aiSettings(),
+    const settings = await saveAISettings({
+      ...(await aiSettings()),
       provider: 'openai',
       engine: 'chat',
       model: requestyModel.id,
@@ -292,7 +285,7 @@ describe('remote classification and embeddings', () => {
     expect(chat.body.messages[1].content).toContain('Paid 250 DKK')
     // No Ollama call is made for a remote model.
     expect(calls.some(call => call.url.includes('/api/'))).toBe(false)
-    const usage = aiUsageSummary()
+    const usage = await aiUsageSummary()
     expect(usage.recent[0]).toMatchObject({
       purpose: 'classify',
       provider: 'router.requesty.ai',
@@ -303,7 +296,6 @@ describe('remote classification and embeddings', () => {
     })
     expect(usage.day.cost).toBeCloseTo(0.000097)
   })
-
   it('logs failures without the key and reports them in plain terms', async () => {
     vi.stubGlobal(
       'fetch',
@@ -311,28 +303,29 @@ describe('remote classification and embeddings', () => {
         async () => new Response(JSON.stringify({ error: { message: `bad key ${KEY}` } }), { status: 401 }),
       ),
     )
-    const settings = { ...aiSettings(), provider: 'openai' as const, engine: 'chat' as const }
+    const settings = { ...(await aiSettings()), provider: 'openai' as const, engine: 'chat' as const }
     await expect(classifyMail({ sender: '', subject: '', text: '' }, settings, 'test')).rejects.toThrow(
       /router\.requesty\.ai returned HTTP 401/,
     )
-    const [row] = aiUsageSummary().recent
+    const [row] = (await aiUsageSummary()).recent
     expect(row).toMatchObject({ purpose: 'test', ok: 0 })
     expect(row!.error).not.toContain(KEY)
   })
-
   it('embeds through /embeddings in index order and keeps the Ollama index key unchanged', async () => {
-    const ollamaKey = embeddingIndex(
-      embeddingSettingsSchema.parse({ ...embeddingSettings(), provider: 'ollama' }),
+    const ollamaKey = (
+      await embeddingIndex(
+        embeddingSettingsSchema.parse({ ...(await embeddingSettings()), provider: 'ollama' }),
+      )
     ).key
     expect(ollamaKey.startsWith('ollama:')).toBe(true)
     const settings = embeddingSettingsSchema.parse({
-      ...embeddingSettings(),
+      ...(await embeddingSettings()),
       enabled: true,
       provider: 'openai',
       model: 'openai/text-embedding-3-small',
       dimensions: 32,
     })
-    expect(embeddingIndex(settings).key.startsWith('openai:')).toBe(true)
+    expect((await embeddingIndex(settings)).key.startsWith('openai:')).toBe(true)
     stubProvider(() => ({
       data: [
         { index: 1, embedding: [0, 2, ...Array(30).fill(0)] },
@@ -344,9 +337,8 @@ describe('remote classification and embeddings', () => {
     expect(first![0]).toBeCloseTo(0.6)
     expect(second![1]).toBeCloseTo(1)
     expect(calls[0]!.body).toMatchObject({ model: 'openai/text-embedding-3-small', dimensions: 32 })
-    expect(aiUsageSummary().recent[0]).toMatchObject({ purpose: 'embed', items: 2, inputTokens: 9 })
+    expect((await aiUsageSummary()).recent[0]).toMatchObject({ purpose: 'embed', items: 2, inputTokens: 9 })
   })
-
   it('tells a timeout apart from a shutdown', async () => {
     const hang = vi.fn(
       (_url: string, options: RequestInit) =>
@@ -358,11 +350,10 @@ describe('remote classification and embeddings', () => {
     await expect(remote('/embeddings', { input: ['x'] }, 20)).rejects.toThrow(
       /did not answer within 0\.02 seconds/,
     )
-    const pending = remote('/embeddings', { input: ['x'] }, 60_000)
+    const pending = remote('/embeddings', { input: ['x'] }, 60000)
     stopRemoteAI()
     await expect(pending).rejects.toThrow(/Postroom restarted/)
   })
-
   it('caches the model list per address', async () => {
     stubProvider(() => ({}))
     await providerModels()

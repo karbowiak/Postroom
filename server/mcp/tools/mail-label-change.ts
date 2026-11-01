@@ -16,8 +16,8 @@ export default defineMcpTool({
   handler: async input => {
     const denied = mcpScopeDenied('mail.write')
     if (denied) return denied
-    const result = changeTags(input)
-    void withAccount(currentAccount()!.id, () => processKeywords()).catch(() => {})
+    const result = await changeTags(input)
+    void withAccount((await currentAccount())!.id, async () => await processKeywords()).catch(() => {})
     return toolResult(result)
   },
 })

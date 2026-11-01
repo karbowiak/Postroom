@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { calendarEvents } from '../../lib/dav'
-export default defineEventHandler(event => {
+export default defineEventHandler(async event => {
   const id = validateInput(
     z
       .string()
@@ -19,9 +19,9 @@ export default defineEventHandler(event => {
         : timestamp + 'Z',
   )
   if (!Number.isFinite(+center)) throw createError({ statusCode: 400, message: 'Invalid event timestamp' })
-  const result = calendarEvents(
-    new Date(+center - 3 * 86400_000).toISOString(),
-    new Date(+center + 3 * 86400_000).toISOString(),
+  const result = await calendarEvents(
+    new Date(+center - 3 * 86400000).toISOString(),
+    new Date(+center + 3 * 86400000).toISOString(),
     '',
     undefined,
     1000,

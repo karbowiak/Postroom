@@ -216,7 +216,7 @@ function runTone(run: SyncRun) {
             @click="showAllRuns = !showAllRuns"
             >{{ showAllRuns ? 'Show fewer' : `Show ${runGroups.length - ACTIVITY_PREVIEW} more` }}</UButton
           >
-          <div v-else class="pane-empty">
+          <div v-if="!runGroups.length" class="pane-empty">
             <UIcon name="i-lucide-history" />
             <h2>No runs yet</h2>
             <p>Use Sync now above to start the first run.</p>
@@ -304,6 +304,7 @@ function runTone(run: SyncRun) {
 
 .stat-detail {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
   font-size: 12px;
@@ -403,6 +404,48 @@ function runTone(run: SyncRun) {
   margin-top: 4px;
 }
 
+.dashboard-header > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Phones: name, status and time on top, the detail on its own line below. Shared by mail actions. */
+@media (width <= 640px) {
+  .run-item {
+    grid-template-areas:
+      'icon name status end'
+      '. detail detail detail';
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding-block: 6px;
+  }
+
+  .run-item > :nth-child(1) {
+    grid-area: icon;
+  }
+
+  .run-item > :nth-child(2) {
+    grid-area: name;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-item > :nth-child(3) {
+    grid-area: status;
+    justify-self: start;
+  }
+
+  .run-item > :nth-child(4) {
+    grid-area: detail;
+  }
+
+  .run-item > :nth-child(5) {
+    grid-area: end;
+  }
+}
+
 .queue-stack {
   display: grid;
   gap: var(--pane-gap);
@@ -458,7 +501,27 @@ function runTone(run: SyncRun) {
 
 @media (width <= 1000px) {
   .activity-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width < 700px) {
+  .run-item {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding-block: 10px;
+  }
+
+  .run-detail {
+    grid-column: 2 / -1;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .run-item time {
+    grid-column: 2 / -1;
+    justify-self: end;
   }
 }
 </style>

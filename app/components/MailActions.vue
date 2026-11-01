@@ -163,7 +163,18 @@ const secondary = computed<Action[]>(() => [
         },
       ]),
 ])
+const visibleReplies = computed(() => (collapsed.value ? replies.value.slice(0, 1) : replies.value))
+const visibleFiling = computed(() => (collapsed.value ? filing.value.slice(0, 2) : filing.value))
 const overflow = computed(() => [
+  ...(collapsed.value
+    ? [
+        [...replies.value.slice(1), ...filing.value.slice(2), ...readState.value].map(action => ({
+          label: action.label,
+          icon: action.icon,
+          onSelect: action.run,
+        })),
+      ]
+    : []),
   secondary.value.map(action => ({ label: action.label, icon: action.icon, onSelect: action.run })),
 ])
 
@@ -179,7 +190,7 @@ function move() {
   <div ref="root" :class="['mail-actions', `labels-${labels}`]" role="group" aria-label="Mail actions">
     <div v-if="replies.length" class="mail-action-group" role="group" aria-label="Reply">
       <UButton
-        v-for="(action, index) in replies"
+        v-for="(action, index) in visibleReplies"
         :key="action.key"
         :icon="action.icon"
         :variant="index === 0 ? 'soft' : 'ghost'"
@@ -196,7 +207,7 @@ function move() {
 
     <div class="mail-action-group" role="group" aria-label="File and mark">
       <UButton
-        v-for="action in filing"
+        v-for="action in visibleFiling"
         :key="action.key"
         :icon="action.icon"
         variant="ghost"
@@ -239,7 +250,7 @@ function move() {
         </template>
       </UPopover>
       <UButton
-        v-for="action in readState"
+        v-for="action in collapsed ? [] : readState"
         :key="action.key"
         :icon="action.icon"
         variant="ghost"

@@ -13,6 +13,6 @@ export default defineMcpTool({
   handler: async input => {
     const denied = mcpScopeDenied('mail.send')
     if (denied) return denied
-    return toolResult(cancelSend(input.id))
+    return toolResult(await cancelSend(input.id))
   },
 })

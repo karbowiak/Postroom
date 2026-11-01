@@ -13,7 +13,7 @@ export default defineMcpTool({
   handler: async input => {
     const denied = mcpScopeDenied('mail.send')
     if (denied) return denied
-    const saved = getDraft(input.id)
+    const saved = await getDraft(input.id)
     for (const key of [
       'to',
       'cc',
@@ -28,6 +28,6 @@ export default defineMcpTool({
         throw new Error('The draft differs from the approved send payload. Read and review it again.')
       }
     }
-    return toolResult(queueSend(input.id, input.revision))
+    return toolResult(await queueSend(input.id, input.revision))
   },
 })

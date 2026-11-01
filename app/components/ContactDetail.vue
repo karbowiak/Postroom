@@ -465,7 +465,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 
 .cd-heading {
   flex: 1;
-  min-width: 220px;
+  min-width: min(100%, 220px);
   padding-bottom: 6px;
 }
 

@@ -6,7 +6,6 @@ import { createError } from 'h3'
 import { config } from './config'
 import { publicAddress } from './mail-render/external'
 import { serverHost } from './server-identity'
-
 function privateServers() {
   const configured = [config.IMAP_HOST, ...(config.POSTROOM_PRIVATE_SERVERS || '').split(',')]
   if (config.NEXTCLOUD_URL) configured.push(new URL(config.NEXTCLOUD_URL).hostname)
@@ -46,7 +45,7 @@ export async function resolvedServerAddresses(host: string) {
 }
 // Validate inside the actual socket DNS lookup, so a check followed by a second
 // DNS lookup cannot be used to rebind a public hostname to an internal service.
-export const serverLookup: LookupFunction = (host, options, callback) => {
+export const serverLookup: LookupFunction = async (host, options, callback) => {
   void resolvedServerAddresses(host)
     .then(addresses => {
       if (options.all) callback(null, addresses)
@@ -102,7 +101,7 @@ async function requestProvider(request: Request): Promise<Response> {
         lookup: serverLookup,
         rejectUnauthorized: true,
         minVersion: 'TLSv1.2',
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(30000)]),
       },
       incoming => {
         const chunks: Buffer[] = []

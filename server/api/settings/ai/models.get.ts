@@ -3,7 +3,6 @@ import { aiSettings, ollamaModels, ollamaUrlSchema } from '../../../lib/ai'
 import { providerModels } from '../../../lib/ai-provider'
 import { safeError } from '../../../lib/db'
 import type { ProviderModel } from '../../../../shared/ai-providers'
-
 const querySchema = z.object({
   provider: z.enum(['ollama', 'openai']).default('ollama'),
   kind: z.enum(['chat', 'decision', 'embedding', 'any']).default('any'),
@@ -30,7 +29,7 @@ export default defineEventHandler(async event => {
   try {
     const models: ProviderModel[] =
       query.provider === 'ollama'
-        ? await ollamaModels({ baseUrl: query.baseUrl || aiSettings().baseUrl }, query.kind)
+        ? await ollamaModels({ baseUrl: query.baseUrl || (await aiSettings()).baseUrl }, query.kind)
         : query.kind === 'decision' || query.kind === 'embedding'
           ? await remoteList(query.kind, query.fresh)
           : await chatList(query.kind, query.fresh)

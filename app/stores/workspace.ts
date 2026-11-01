@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { MailCollection } from '../../shared/mail-folders'
+import type { LiveSubscription } from '../../shared/live'
 export const initialMailContext = () => ({
   folder: 'INBOX',
   collection: undefined as MailCollection | undefined,
@@ -24,6 +25,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const lastMailPath = ref('/mail/inbox')
   const mailContext = ref(initialMailContext())
   const bundleReturn = ref<MailViewSnapshot | null>(null)
+  const subscriptions = ref<Record<LiveSubscription, number>>({ system: 0, 'ai-usage': 0 })
   function reset() {
     accountId.value = ''
     socketState.value = 'offline'
@@ -32,6 +34,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     lastMailPath.value = '/mail/inbox'
     mailContext.value = initialMailContext()
     bundleReturn.value = null
+    subscriptions.value = { system: 0, 'ai-usage': 0 }
   }
   return {
     accountId,
@@ -41,6 +44,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     lastMailPath,
     mailContext,
     bundleReturn,
+    subscriptions,
     reset,
   }
 })

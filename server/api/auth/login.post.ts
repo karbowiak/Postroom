@@ -6,9 +6,8 @@ import { parseMailServer } from '../../lib/server-identity'
 import { withAccount } from '../../lib/account-context'
 import { startAccountLive } from '../../lib/live-mail'
 import { runAccountTask } from '../../lib/account-tasks'
-
 export default defineEventHandler(async event => {
-  rateLimit(event, 'login', 10)
+  await rateLimit(event, 'login', 10)
   const body = validateInput(
     z.object({
       email: z.email(),
@@ -33,18 +32,22 @@ export default defineEventHandler(async event => {
       message: 'Mail login failed. Check your server, email and password.',
     })
   }
-  const account = registerAccount({
+  const account = await registerAccount({
     ...server,
     user: body.email,
     password: body.password,
   })
-  createSession(event, account, body.remember)
-  startAccountLive(account.id)
+  await createSession(event, account, body.remember)
+  await startAccountLive(account.id)
   event.waitUntil(
-    withAccount(account.id, () =>
-      Promise.allSettled(
-        ['sync:mail', 'sync:dav', 'embeddings:process', 'ai:classify'].map(task => runAccountTask(task)),
-      ),
+    withAccount(
+      account.id,
+      async () =>
+        await Promise.allSettled(
+          ['sync:mail', 'sync:dav', 'embeddings:process', 'ai:classify'].map(
+            async task => await runAccountTask(task),
+          ),
+        ),
     ),
   )
   return { email: account.email }

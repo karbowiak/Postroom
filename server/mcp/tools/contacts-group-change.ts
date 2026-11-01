@@ -3,7 +3,6 @@ import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { objectId, etag } from '../../lib/mcp-schemas'
 import { changeContactGroup } from '../../lib/mcp-contacts'
-
 export default defineMcpTool({
   name: 'contacts_group_change',
   title: 'Add or remove contact group membership',
@@ -18,5 +17,6 @@ export default defineMcpTool({
     group: z.string().trim().min(1).max(200),
     action: z.enum(['add', 'remove']),
   },
-  handler: p => scopedResult('contacts.write', () => changeContactGroup(p.contacts, p.group, p.action)),
+  handler: async p =>
+    await scopedResult('contacts.write', async () => await changeContactGroup(p.contacts, p.group, p.action)),
 })

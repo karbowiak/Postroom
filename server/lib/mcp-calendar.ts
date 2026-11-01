@@ -11,7 +11,6 @@ import {
 } from './calendar-write'
 import { putDavObject, readDavObject, requireDavVersion } from './mcp-dav'
 import { davUpdate } from './dav-write'
-
 const extras = {
   recurrence: z
     .string()
@@ -53,7 +52,6 @@ const extras = {
 export const mcpEventCreateSchema = eventCreateSchema.extend(extras)
 export const mcpEventPatchSchema = z.object({ ...eventPatchSchema.shape, ...extras }).partial()
 type Extras = z.infer<typeof mcpEventPatchSchema>
-
 function replaceProperty(event: ICAL.Component, name: string, value: unknown) {
   if (value === undefined) return
   event.removeAllProperties(name)
@@ -120,10 +118,9 @@ function parse(data: string) {
   }
   return { root, master }
 }
-
 function assertSeriesOccurrence(master: ICAL.Component, when: ICAL.Time) {
   const iterator = new ICAL.Event(master).iterator()
-  for (let index = 0; index < 100_000; index++) {
+  for (let index = 0; index < 100000; index++) {
     const next = iterator.next()
     if (!next || next.compare(when) > 0) {
       throw createError({
@@ -196,26 +193,24 @@ function patchInstance(data: string, patch: Extras, occurrence: string) {
   root.addSubcomponent(changed)
   return root.toString()
 }
-
 export function patchMcpEvent(data: string, patch: Extras, occurrence?: string) {
   if (!Object.keys(patch).length) {
     throw createError({ statusCode: 400, message: 'Provide at least one field to change.' })
   }
   return occurrence ? patchInstance(data, patch, occurrence) : patchSeries(data, patch)
 }
-
 export async function createMcpEvent(input: z.infer<typeof mcpEventCreateSchema>) {
   const { root, master } = parse(buildEventIcs(input))
   applyExtras(master, input)
-  return putDavObject('calendar', { collectionId: input.calendarId, data: root.toString() })
+  return await putDavObject('calendar', { collectionId: input.calendarId, data: root.toString() })
 }
 export async function updateMcpEvent(id: number, etag: string, patch: Extras, occurrence?: string) {
-  const row = requireDavVersion('calendar', id, etag)
+  const row = await requireDavVersion('calendar', id, etag)
   await davUpdate('calendar', row, patchMcpEvent(row.data, patch, occurrence))
-  return readDavObject('calendar', id)
+  return await readDavObject('calendar', id)
 }
 export async function deleteMcpEvent(id: number, etag: string, occurrence?: string) {
-  const row = requireDavVersion('calendar', id, etag)
+  const row = await requireDavVersion('calendar', id, etag)
   if (occurrence && !new ICAL.Event(parse(row.data).master).isRecurring()) {
     throw createError({
       statusCode: 400,

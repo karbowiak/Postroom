@@ -17,6 +17,7 @@ const emit = defineEmits<{
   queue: [queue: 'drafts' | 'outbox']
   /** Mail dropped on a folder (path) or on a standard mailbox (role). */
   drop: [target: { path?: string; role?: MailRole }, ids: number[]]
+  newFolder: []
 }>()
 /** Standard mailboxes that accept dropped mail; Sent, Drafts and Outbox do not. */
 const dropRoles: MailRole[] = ['junk', 'trash', 'archive']
@@ -98,6 +99,7 @@ function choose(role: MailRole) {
   />
   <div class="folder-tree-row">
     <span class="folder-disclosure-spacer" /><button
+      data-mailbox-all
       :class="['side-nav-item', 'tone-blue', { active: !filtered && !folder && !collection && !queue }]"
       @click="emit('folder', '')"
     >
@@ -154,13 +156,33 @@ function choose(role: MailRole) {
       /></template>
     </li>
   </ul>
-  <template v-if="otherFolders.length"
-    ><p class="side-nav-section">Folders</p>
-    <FolderTree
-      :nodes="otherFolders"
-      :active="filtered || collection || queue ? '' : folder"
-      @select="emit('folder', $event)"
-      @drop="(path, ids) => emit('drop', { path }, ids)"
-  /></template>
+  <div class="side-nav-section folder-section-heading">
+    <span>Folders</span
+    ><UButton
+      icon="i-lucide-folder-plus"
+      variant="ghost"
+      color="neutral"
+      size="xs"
+      aria-label="New folder"
+      title="New folder"
+      @click="emit('newFolder')"
+    />
+  </div>
+  <FolderTree
+    v-if="otherFolders.length"
+    :nodes="otherFolders"
+    :active="filtered || collection || queue ? '' : folder"
+    @select="emit('folder', $event)"
+    @drop="(path, ids) => emit('drop', { path }, ids)"
+  />
   <slot />
 </template>
+
+<style scoped>
+.folder-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 0;
+}
+</style>

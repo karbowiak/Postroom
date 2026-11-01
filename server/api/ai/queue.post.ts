@@ -10,7 +10,9 @@ export default defineEventHandler(async event => {
     await readBody(event),
   )
   const result =
-    'messageIds' in input ? enqueueClassification(input.messageIds) : queueRecentMail(input.recent)
+    'messageIds' in input
+      ? await enqueueClassification(input.messageIds)
+      : await queueRecentMail(input.recent)
   event.waitUntil(runAccountTask('ai:classify'))
   return result
 })

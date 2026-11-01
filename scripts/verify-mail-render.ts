@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
 import { authDb, registerAccount, digest, type Account } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { simpleParser } from 'mailparser'
 import { cacheParsedMail } from '../server/lib/mail-render/cache'
 import { Window } from 'happy-dom'
+import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+
+await initializeScriptDatabase()
 
 // Synthetic tenants only: no real sender grants, IMAP writes or external assets.
-const base = 'http://localhost:3010'
+const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
 const suffix = randomUUID()
 const accounts: Account[] = []
 const tokens = new Map<string, string>()
+const messageIds = new Map<string, number>()
 async function add(label: string) {
-  const account = registerAccount({
+  const account = await registerAccount({
     host: '127.0.0.1',
     port: 1,
     user: `render-${label}-${suffix}@example.test`,
@@ -23,23 +26,24 @@ async function add(label: string) {
   accounts.push(account)
   const token = randomUUID()
   tokens.set(account.id, token)
-  authDb()
+  await authDb()
     .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
     .run(digest(token), account.id, account.email, Date.now() + 60_000)
   await withAccount(account.id, async () => {
     const mailbox = Number(
-      db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run().lastInsertRowid,
+      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
     )
-    db()
+    const message = await db()
       .prepare(
         "INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,?,'now','Plain original',?,'now')",
       )
       .run(mailbox, label, hash(label))
+    messageIds.set(account.id, message.lastInsertRowid)
     const parsed = await simpleParser(
       `From: "Trusted looking name" <news@example.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<table><tr><td>${label} private content<img src="https://assets.example.test/image.png"></td></tr></table><script>parent.document.cookie</script>`,
       { skipImageLinks: true, skipTextToHtml: true },
     )
-    await cacheParsedMail(1, parsed)
+    await cacheParsedMail(message.lastInsertRowid, parsed)
   })
   return account
 }
@@ -50,16 +54,19 @@ async function request(
   body: unknown = {},
   origin = base,
 ) {
-  return fetch(base + path, {
-    method,
-    headers: {
-      ...(account ? { Cookie: `imapmcp_session=${tokens.get(account.id)}` } : {}),
-      Origin: origin,
-      'Content-Type': 'application/json',
+  return fetch(
+    base + (account ? path.replace(/\/mail\/1(?=\/|$)/, '/mail/' + messageIds.get(account.id)) : path),
+    {
+      method,
+      headers: {
+        ...(account ? { Cookie: `imapmcp_session=${tokens.get(account.id)}` } : {}),
+        Origin: origin,
+        'Content-Type': 'application/json',
+      },
+      ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(30_000),
     },
-    ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(30_000),
-  })
+  )
 }
 async function ok(account: Account, path: string, method = 'POST', body: unknown = {}) {
   const response = await request(account, path, method, body)
@@ -82,10 +89,10 @@ async function assertReadability(source: string) {
   // serialized function differently from the CLI. No email resources are loaded.
   const browser = new Window()
   const document = browser.document
-  const frames: FrameRequestCallback[] = []
+  const frames: ((timestamp: number) => void)[] = []
   browser.requestAnimationFrame = callback => {
     frames.push(callback)
-    return frames.length
+    return {} as ReturnType<typeof browser.requestAnimationFrame>
   }
   document.documentElement.style.cssText =
     '--postroom-canvas:#121212;--postroom-ink:#eff0f1;--postroom-link:#93bbff;background-color:#121212'
@@ -162,14 +169,7 @@ try {
   )
 } finally {
   for (const account of accounts) {
-    withAccount(account.id, () => db().close())
-    authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-    for (const path of [
-      account.database_path,
-      account.database_path + '-wal',
-      account.database_path + '-shm',
-    ]) {
-      rmSync(path, { force: true })
-    }
+    await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
   }
+  await closePostgres()
 }

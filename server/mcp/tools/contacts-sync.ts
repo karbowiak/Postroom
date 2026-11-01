@@ -8,5 +8,5 @@ export default defineMcpTool({
     'Refresh the local DAV cache before searching recently changed contacts. Reads configured address books/calendars without changing the server. Returns sync metadata; inspect errors before claiming complete results.',
   ...toolHints('contacts.read'),
   inputSchema: {},
-  handler: () => scopedResult('contacts.read', () => syncDav()),
+  handler: async () => await scopedResult('contacts.read', async () => await syncDav()),
 })

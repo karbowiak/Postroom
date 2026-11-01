@@ -9,7 +9,6 @@ import { providerUrl, assertServerHost } from './outbound-servers'
 import { mailPreferences } from './mail-preferences'
 import type { DavConnection, GroupwareConnection } from '../../shared/connections'
 import { clearGroupwareDefault } from './groupware-preferences'
-
 const davSchema = z.object({
   url: z.string().url().max(2048),
   user: z.string().trim().min(1).max(254),
@@ -29,9 +28,9 @@ export const smtpSchema = z.object({
   user: z.string().trim().max(254).default(''),
   password: z.string().max(1024).optional(),
 })
-export function smtpCredentials() {
-  const saved = credentials()
-  const port = mailPreferences().smtpPort
+export async function smtpCredentials() {
+  const saved = await credentials()
+  const port = (await mailPreferences()).smtpPort
   const smtp = saved.smtp || {
     ...saved.mail,
     port,
@@ -40,9 +39,9 @@ export function smtpCredentials() {
   }
   return smtp.useMailCredentials ? { ...smtp, user: saved.mail.user, password: saved.mail.password } : smtp
 }
-export function connectionSettings() {
-  const saved = credentials()
-  const smtp = smtpCredentials()
+export async function connectionSettings() {
+  const saved = await credentials()
+  const smtp = await smtpCredentials()
   return {
     mail: {
       host: saved.mail.host,
@@ -63,12 +62,12 @@ export function connectionSettings() {
 function summary(value: DavConnection | null) {
   return value ? { url: value.url, user: value.user, hasPassword: !!value.password } : null
 }
-export function groupwareSettings() {
-  const saved = groupwareConnection()
+export async function groupwareSettings() {
+  const saved = await groupwareConnection()
   return {
     provider: saved?.provider || 'generic',
     configured: !!saved,
-    user: currentAccount()!.email,
+    user: (await currentAccount())!.email,
     nextcloud: summary(saved?.provider === 'nextcloud' ? saved.nextcloud : null),
     caldav: summary(saved?.provider === 'generic' ? saved.caldav : null),
     carddav: summary(saved?.provider === 'generic' ? saved.carddav : null),
@@ -89,8 +88,8 @@ function resolveDav(input: z.infer<typeof davSchema>, prior: DavConnection | nul
   }
   return { url, user: input.user, password }
 }
-export function resolveGroupware(input: z.infer<typeof groupwareSchema>): GroupwareConnection {
-  const prior = groupwareConnection()
+export async function resolveGroupware(input: z.infer<typeof groupwareSchema>): Promise<GroupwareConnection> {
+  const prior = await groupwareConnection()
   if (input.provider === 'nextcloud') {
     return {
       provider: 'nextcloud',
@@ -109,7 +108,7 @@ export async function testGroupware(connection: GroupwareConnection) {
   try {
     results = await Promise.all(
       (['caldav', 'carddav'] as const).map(async kind => {
-        const saved = davCredentials(kind, connection)
+        const saved = await davCredentials(kind, connection)
         if (!saved) return 0
         const client = await davClient(kind, saved)
         return (kind === 'caldav' ? await client.fetchCalendars() : await client.fetchAddressBooks()).length
@@ -118,37 +117,37 @@ export async function testGroupware(connection: GroupwareConnection) {
   } catch (error) {
     let message = error instanceof Error ? error.message : 'Connection failed.'
     for (const kind of ['caldav', 'carddav'] as const) {
-      const password = davCredentials(kind, connection)?.password
+      const password = (await davCredentials(kind, connection))?.password
       if (password) message = message.replaceAll(password, '[redacted]')
     }
     throw createError({ statusCode: 400, message: safeError(new Error(message)) })
   }
   return { calendars: results[0]!, addressBooks: results[1]! }
 }
-export function saveGroupware(connection: GroupwareConnection | null) {
-  const saved = credentials()
-  const prior = groupwareConnection(saved)
-  transaction(() => {
+export async function saveGroupware(connection: GroupwareConnection | null) {
+  const saved = await credentials()
+  const prior = await groupwareConnection(saved)
+  await transaction(async () => {
     for (const [kind, service] of [
       ['calendar', 'caldav'],
       ['contacts', 'carddav'],
     ] as const) {
-      const old = davCredentials(service, prior)
-      const next = davCredentials(service, connection)
+      const old = await davCredentials(service, prior)
+      const next = await davCredentials(service, connection)
       if (prior?.provider !== connection?.provider || old?.url !== next?.url || old?.user !== next?.user) {
-        db().prepare('DELETE FROM dav_collections WHERE kind=?').run(kind)
-        clearGroupwareDefault(kind)
+        await db().prepare('DELETE FROM dav_collections WHERE kind=?').run(kind)
+        await clearGroupwareDefault(kind)
       }
     }
-    saveCredentials(currentAccount()!.id, { ...saved, nextcloud: null, groupware: connection })
+    await saveCredentials((await currentAccount())!.id, { ...saved, nextcloud: null, groupware: connection })
   })
   clearDavCache()
-  publishEvent('settings', { section: 'groupware' })
-  publishEvent('sync', { source: 'groupware', state: 'success' })
-  return groupwareSettings()
+  await publishEvent('settings', { section: 'groupware' })
+  await publishEvent('sync', { source: 'groupware', state: 'success' })
+  return await groupwareSettings()
 }
-export function saveSmtp(input: z.infer<typeof smtpSchema>) {
-  const saved = credentials()
+export async function saveSmtp(input: z.infer<typeof smtpSchema>) {
+  const saved = await credentials()
   const host = assertServerHost(input.host)
   const prior = saved.smtp
   const password = input.useMailCredentials
@@ -157,7 +156,7 @@ export function saveSmtp(input: z.infer<typeof smtpSchema>) {
   if (!input.useMailCredentials && (!input.user || !password)) {
     throw createError({ statusCode: 400, message: 'Enter an SMTP username and password.' })
   }
-  saveCredentials(currentAccount()!.id, { ...saved, smtp: { ...input, host, password } })
-  publishEvent('settings', { section: 'mail' })
-  return connectionSettings()
+  await saveCredentials((await currentAccount())!.id, { ...saved, smtp: { ...input, host, password } })
+  await publishEvent('settings', { section: 'mail' })
+  return await connectionSettings()
 }

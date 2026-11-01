@@ -5,16 +5,21 @@ import { parseVcard, readFields, unescapeText, serializeVcard, type VcardLine } 
 import { contactPatchSchema, updateContact } from './contacts-write'
 import { readDavObject, requireDavVersion } from './mcp-dav'
 import { davUpdate } from './dav-write'
-
-type CardRow = { id: number; collectionId: number; addressBook: string; etag: string | null; data: string }
-function cards(addressBookId?: number) {
-  return db()
+type CardRow = {
+  id: number
+  collectionId: number
+  addressBook: string
+  etag: string | null
+  data: string
+}
+async function cards(addressBookId?: number) {
+  return (await db()
     .prepare(
-      `SELECT o.id,o.collection_id AS collectionId,c.name AS addressBook,o.etag,o.data
+      `SELECT o.id,o.collection_id AS "collectionId",c.name AS "addressBook",o.etag,o.data
     FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id
-    WHERE c.kind='contacts' AND (? IS NULL OR c.id=?) ORDER BY o.id`,
+    WHERE c.kind='contacts' AND (?::bigint IS NULL OR c.id=?) ORDER BY o.id`,
     )
-    .all(addressBookId ?? null, addressBookId ?? null) as CardRow[]
+    .all(addressBookId ?? null, addressBookId ?? null)) as CardRow[]
 }
 function summary(row: CardRow) {
   const lines = parseVcard(row.data)
@@ -36,7 +41,7 @@ function summary(row: CardRow) {
     fields,
   }
 }
-export function searchContacts(
+export async function searchContacts(
   query: string,
   addressBookId: number | undefined,
   group: string | undefined,
@@ -45,7 +50,7 @@ export function searchContacts(
 ) {
   const malformedObjectIds: number[] = []
   const contacts = []
-  for (const row of cards(addressBookId)) {
+  for (const row of await cards(addressBookId)) {
     try {
       const item = summary(row)
       if (group && !item.groups.some(value => value.toLowerCase() === group.toLowerCase())) continue
@@ -67,13 +72,13 @@ export async function updateVersionedContact(
   etag: string,
   patch: z.infer<typeof contactPatchSchema>,
 ) {
-  requireDavVersion('contacts', id, etag)
+  await requireDavVersion('contacts', id, etag)
   await updateContact(id, contactPatchSchema.parse(patch))
-  return readDavObject('contacts', id)
+  return await readDavObject('contacts', id)
 }
-export function contactGroups(addressBookId?: number) {
+export async function contactGroups(addressBookId?: number) {
   const groups = new Map<string, Set<number>>()
-  for (const row of cards(addressBookId)) {
+  for (const row of await cards(addressBookId)) {
     for (const name of summary(row).groups) {
       const ids = groups.get(name) || new Set<number>()
       ids.add(row.id)
@@ -86,9 +91,19 @@ export function contactGroups(addressBookId?: number) {
       .sort((a, b) => a.name.localeCompare(b.name)),
   }
 }
-export function duplicateContacts(addressBookId: number | undefined, limit: number, offset: number) {
-  const candidates = new Map<string, Map<number, { id: number; name: string; etag: string | null }>>()
-  for (const row of cards(addressBookId)) {
+export async function duplicateContacts(addressBookId: number | undefined, limit: number, offset: number) {
+  const candidates = new Map<
+    string,
+    Map<
+      number,
+      {
+        id: number
+        name: string
+        etag: string | null
+      }
+    >
+  >()
+  for (const row of await cards(addressBookId)) {
     const card = summary(row)
     const keys = [
       ...card.emails.map(value => `email:${value.toLowerCase().trim()}`),
@@ -136,7 +151,10 @@ function groupCard(data: string, group: string, action: 'add' | 'remove') {
   return serializeVcard(next)
 }
 export async function changeContactGroup(
-  contacts: { id: number; etag: string }[],
+  contacts: {
+    id: number
+    etag: string
+  }[],
   group: string,
   action: 'add' | 'remove',
 ) {
@@ -144,10 +162,13 @@ export async function changeContactGroup(
     throw createError({ statusCode: 400, message: 'Choose distinct contacts.' })
   }
   const updatedIds: number[] = []
-  const failures: { id: number; error: string }[] = []
+  const failures: {
+    id: number
+    error: string
+  }[] = []
   for (const item of contacts) {
     try {
-      const row = requireDavVersion('contacts', item.id, item.etag)
+      const row = await requireDavVersion('contacts', item.id, item.etag)
       await davUpdate('contacts', row, groupCard(row.data, group, action))
       updatedIds.push(item.id)
     } catch (error) {

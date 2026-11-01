@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 const route = useRoute()
 const { data: defaults } = await useFetch('/api/auth/options')
 const server = ref(defaults.value?.server || '')
@@ -20,8 +21,7 @@ async function login() {
     const next = typeof route.query.next === 'string' ? route.query.next : '/'
     await navigateTo(next.startsWith('/') && !next.startsWith('//') ? next : '/')
   } catch (e: unknown) {
-    error.value =
-      (e as { data?: { message?: string } }).data?.message || 'Could not sign in. Please try again.'
+    error.value = requestErrorMessage(e, 'Could not sign in. Please try again.')
   } finally {
     pending.value = false
   }

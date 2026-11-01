@@ -2,6 +2,9 @@
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
 import { mailActionFeedback } from '~/utils/mail-action-feedback'
+import type { FolderSource } from '~/utils/folders'
+import type { FolderDialogMode } from '~/components/FolderDialog.vue'
+import '~/assets/responsive.css'
 definePageMeta({ path: '/:workspace(.*)*', key: 'workspace' })
 if (!parseWorkspacePath(useRoute().path)) throw createError({ statusCode: 404, message: 'Page not found' })
 const mailClock = useMailClock()
@@ -246,6 +249,12 @@ const selectionItems = computed(() => [
 
 /** Messages the open right-click menu applies to. */
 const contextIds = ref<number[]>([])
+/** Only message rows open the mail menu; right-clicks on gaps, headers and empty space keep the browser menu. */
+function pickMessage(event: MouseEvent) {
+  if ((event.target as HTMLElement).closest('.message-list-row')) return
+  contextIds.value = []
+  event.stopPropagation()
+}
 async function replyTo(id: number, mode: 'reply' | 'reply-all' | 'forward') {
   await read(id)
   await compose(mode)
@@ -341,6 +350,9 @@ const folderContextItems = computed(() => {
     ?.closest('.folder-tree-row')
     ?.querySelector<HTMLButtonElement>('.folder-disclosure')
   const canReceive = !!target.path || ['junk', 'trash', 'archive'].includes(target.role || '')
+  const box = mailboxes.value.find(item => item.path === target.path)
+  // Inbox and special-use folders are managed by the server and Settings → Mail, not here.
+  const ordinary = !!box && !box.special_use && box.path.toLowerCase() !== 'inbox'
   return [
     [
       { label: 'Open', icon: 'i-lucide-folder-open', onSelect: open },
@@ -372,6 +384,28 @@ const folderContextItems = computed(() => {
       ? [
           [
             {
+              label: 'New subfolder…',
+              icon: 'i-lucide-folder-plus',
+              onSelect: () => editFolder('create', target.path),
+            },
+            ...(ordinary
+              ? [
+                  {
+                    label: 'Rename…',
+                    icon: 'i-lucide-pencil',
+                    onSelect: () => editFolder('rename', target.path),
+                  },
+                  {
+                    label: 'Delete…',
+                    icon: 'i-lucide-trash-2',
+                    color: 'error' as const,
+                    onSelect: () => editFolder('delete', target.path),
+                  },
+                ]
+              : []),
+          ],
+          [
+            {
               label: 'Copy folder path',
               icon: 'i-lucide-copy',
               onSelect: () => void navigator.clipboard.writeText(target.path!).catch(() => {}),
@@ -381,6 +415,25 @@ const folderContextItems = computed(() => {
       : []),
   ]
 })
+
+const mailboxes = computed<FolderSource[]>(() => status.value?.mail.mailboxes || [])
+const folderDialog = ref<{ open: boolean; mode: FolderDialogMode; path?: string }>({
+  open: false,
+  mode: 'create',
+})
+function editFolder(mode: FolderDialogMode, path?: string) {
+  folderDialog.value = { open: true, mode, path }
+}
+async function folderEdited(path: string | null) {
+  const { mode, path: previous } = folderDialog.value
+  await refreshStatus()
+  // Follow a renamed folder; leave a deleted one (or one inside it) for the Inbox.
+  if (mode === 'rename' && path && previous && folder.value === previous) {
+    chooseFolder(path)
+  } else if (mode === 'delete' && folder.value && !mailboxes.value.some(box => box.path === folder.value)) {
+    chooseFolder('INBOX')
+  }
+}
 
 async function compose(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new') {
   composeBusy.value = true
@@ -427,6 +480,29 @@ function adjacentMessage(direction: number) {
 }
 
 const searchPanel = useTemplateRef<{ show: () => void }>('searchPanel')
+const navigationPanel = useTemplateRef<{ show: () => void }>('navigationPanel')
+const workspaceStore = useWorkspaceStore()
+const currentRoute = useRoute()
+const mailPanes = useTemplateRef<HTMLElement>('mailPanes')
+useViewportSegments(mailPanes)
+const primaryDestinations = computed(() =>
+  primaryNav.map(item => ({
+    ...item,
+    to: item.id === 'mail' ? workspaceStore.lastMailPath : workspacePath(item.id),
+  })),
+)
+const secondaryDestinations = computed(() =>
+  secondaryNav.map(item => ({ ...item, to: workspacePath(item.id) })),
+)
+const mobileBackLabel = computed(() =>
+  view.value === 'mail' && (message.value || parseWorkspacePath(currentRoute.path)?.mail?.queueItem)
+    ? 'Back to message list'
+    : undefined,
+)
+function mobileBack() {
+  if (queue.value) void navigateTo(mailBundlePath(tagFilter.value, mailQueuePath(queue.value)))
+  else void closeMessage()
+}
 const helpOpen = ref(false)
 const inMail = () => view.value === 'mail'
 const go = (path: string) => () => void navigateTo(path)
@@ -465,41 +541,82 @@ function onMailShortcut(key: MailShortcutKey) {
 </script>
 
 <template>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="topbar-start">
-        <NuxtLink to="/" class="brand"><span>Postroom</span></NuxtLink>
-        <nav class="primary-nav" aria-label="Mail, calendar and contacts">
-          <NuxtLink
-            v-for="item in primaryNav"
-            :key="item.id"
-            :to="workspacePath(item.id)"
-            :class="['nav-link', { active: view === item.id }]"
-            :aria-current="view === item.id ? 'page' : undefined"
-            ><UIcon :name="item.icon" />{{ item.label }}</NuxtLink
-          >
-        </nav>
-      </div>
-      <ArchiveSearch ref="searchPanel" :view="view" @navigate="navigateSearch" @help="helpOpen = true" />
-      <nav class="secondary-nav" aria-label="Application">
-        <NuxtLink
-          v-for="item in secondaryNav"
-          :key="item.id"
-          :to="workspacePath(item.id)"
-          :class="['nav-link', { active: view === item.id }]"
-          :aria-current="view === item.id ? 'page' : undefined"
-          ><UIcon :name="item.icon" /><span class="nav-label">{{ item.label }}</span></NuxtLink
-        >
-        <UColorModeButton />
+  <div class="app-shell adaptive-shell">
+    <WorkspaceNavigation
+      ref="navigationPanel"
+      :active="view"
+      :title="view === 'mail' ? collectionTitle : title"
+      :primary="primaryDestinations"
+      :secondary="secondaryDestinations"
+      :back-label="mobileBackLabel"
+      :account="status?.account.email"
+      @back="mobileBack"
+      @sign-out="logout"
+    >
+      <template #search
+        ><ArchiveSearch ref="searchPanel" :view="view" @navigate="navigateSearch" @help="helpOpen = true"
+      /></template>
+      <template #mobile-actions>
+        <template v-if="message">
+          <UButton
+            icon="i-lucide-chevron-up"
+            variant="ghost"
+            color="neutral"
+            aria-label="Previous message"
+            :disabled="loading || messageIndex <= 0"
+            @click="adjacentMessage(-1)"
+          />
+          <UButton
+            icon="i-lucide-chevron-down"
+            variant="ghost"
+            color="neutral"
+            aria-label="Next message"
+            :disabled="loading || messageIndex < 0 || messageIndex >= (result?.messages?.length || 0) - 1"
+            @click="adjacentMessage(1)"
+          />
+        </template>
         <UButton
-          icon="i-lucide-log-out"
-          aria-label="Sign out"
-          variant="ghost"
-          color="neutral"
-          @click="logout"
+          v-else-if="view === 'mail'"
+          icon="i-lucide-square-pen"
+          variant="soft"
+          aria-label="Compose message"
+          :loading="composeBusy"
+          @click="compose()"
         />
-      </nav>
-    </header>
+      </template>
+      <template v-if="view === 'mail'" #folders>
+        <MailSidebar
+          :boxes="status?.mail.mailboxes || []"
+          :groups="status?.mail.collections"
+          :total="status?.mail.messages || 0"
+          :folder="folder"
+          :collection="queue ? undefined : collection"
+          :queue="queue"
+          :filtered="!!(keywordFilter || mailTab === 'review')"
+          @folder="chooseFolder"
+          @collection="chooseCollection"
+          @queue="chooseQueue"
+          @drop="dropMail"
+          @new-folder="editFolder('create')"
+        />
+        <details v-if="tagData?.serverKeywords.length" class="server-keyword-nav">
+          <summary>Server keywords</summary>
+          <button
+            v-for="item in tagData.serverKeywords"
+            :key="item.keyword"
+            data-server-keyword
+            :class="['side-nav-item', { active: keywordFilter === item.keyword }]"
+            @click="chooseKeyword(item.keyword)"
+          >
+            <UIcon name="i-lucide-tag" /><span class="side-nav-name">{{ item.keyword }}</span
+            ><span class="side-nav-count">{{ item.count.toLocaleString('en-GB') }}</span>
+          </button>
+        </details>
+        <p v-if="!status?.mail.mailboxes.length" class="side-nav-section">
+          Folders appear after the first connection.
+        </p>
+      </template>
+    </WorkspaceNavigation>
     <MailComposer
       ref="composerComponent"
       v-model:open="composerOpen"
@@ -507,6 +624,13 @@ function onMailShortcut(key: MailShortcutKey) {
       :sender="status?.account.email"
       :signature="mailPreferences?.signature"
       @changed="draftRefresh++"
+    />
+    <FolderDialog
+      v-model:open="folderDialog.open"
+      :mode="folderDialog.mode"
+      :folder="mailboxes.find(box => box.path === folderDialog.path) || null"
+      :boxes="mailboxes"
+      @done="folderEdited"
     />
     <MailInspector v-model:open="inspectorOpen" :message-id="message?.id || null" />
     <ShortcutHelp v-model:open="helpOpen" />
@@ -552,21 +676,41 @@ function onMailShortcut(key: MailShortcutKey) {
         </button>
       </nav>
       <span class="toolbar-spacer" />
-      <UButton icon="i-lucide-square-pen" variant="soft" :loading="composeBusy" @click="compose()"
-        >Compose</UButton
+      <UButton
+        class="page-compose"
+        icon="i-lucide-square-pen"
+        aria-label="Compose message"
+        title="Compose message"
+        variant="soft"
+        :loading="composeBusy"
+        @click="compose()"
+        ><span class="page-action-label">Compose</span></UButton
       >
       <UButton
         icon="i-lucide-refresh-cw"
         aria-label="Refresh mail results"
+        title="Refresh mail results"
+        class="page-refresh"
         variant="ghost"
         color="neutral"
         :loading="loading"
         @click="refreshMail"
-        >Refresh</UButton
+        ><span class="page-action-label">Refresh</span></UButton
       >
     </div>
 
     <div :class="['workspace', { 'with-folders': view === 'mail', 'reading-message': !!message }]">
+      <MailFolderRail
+        v-if="view === 'mail'"
+        :folder="folder"
+        :collection="collection"
+        :queue="queue"
+        @inbox="chooseFolder('INBOX')"
+        @all="chooseFolder('')"
+        @collection="chooseCollection"
+        @queue="chooseQueue"
+        @folders="navigationPanel?.show()"
+      />
       <aside v-if="view === 'mail'" class="side-nav" aria-label="Mail folders">
         <div class="mail-sidebar-context" @contextmenu.capture="pickFolder">
           <UContextMenu :items="folderContextItems">
@@ -583,6 +727,7 @@ function onMailShortcut(key: MailShortcutKey) {
                 @collection="chooseCollection"
                 @queue="chooseQueue"
                 @drop="dropMail"
+                @new-folder="editFolder('create')"
               />
             </div>
           </UContextMenu>
@@ -630,8 +775,13 @@ function onMailShortcut(key: MailShortcutKey) {
               aria-label="Mail folder"
               class="mobile-only" /></template
         ></MailQueueView>
-        <div v-else-if="view === 'mail'" class="pane-layout mail-panes">
-          <section class="pane mail-list-pane" aria-label="Message list" :aria-busy="loading">
+        <div v-else-if="view === 'mail'" ref="mailPanes" class="pane-layout mail-panes">
+          <section
+            class="pane mail-list-pane"
+            aria-label="Message list"
+            :aria-busy="loading"
+            @contextmenu.capture="pickMessage"
+          >
             <header class="pane-header">
               <div class="pane-title">
                 <h1>{{ collectionTitle }}</h1>

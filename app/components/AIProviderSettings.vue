@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { aiPresets } from '../../shared/ai-providers'
-import { useVisibleInterval } from '../composables/useVisibleInterval'
+import { useAccountQuery } from '../composables/useAccountQuery'
+import { useLiveSubscription } from '../composables/useLiveSubscription'
+import type { AIUsage } from '../../shared/live'
+import { formatDateTime } from '../utils/dates'
 
 type Connection = {
   baseUrl: string
@@ -10,33 +13,14 @@ type Connection = {
   host: string
   origins: string[]
 }
-type Totals = { requests: number; failed: number; inputTokens: number; outputTokens: number; cost: number }
-type Usage = {
-  day: Totals
-  month: Totals
-  models: (Omit<Totals, 'failed'> & { provider: string; model: string; purpose: string; lastAt: number })[]
-  recent: {
-    id: number
-    createdAt: number
-    purpose: string
-    provider: string
-    model: string
-    items: number
-    inputTokens: number | null
-    outputTokens: number | null
-    cost: number | null
-    durationMs: number
-    ok: number
-    error: string | null
-  }[]
-}
-
 const toast = useToast()
 const { data: connection, refresh: refreshConnection } = await useFetch<Connection>(
   '/api/settings/ai/connection',
 )
-const { data: usage, refresh: refreshUsage } = await useFetch<Usage>('/api/settings/ai/usage')
-useVisibleInterval(() => refreshUsage(), 10_000, false)
+const usageQuery = useAccountQuery('ai-usage', request => request<AIUsage>('/api/settings/ai/usage'))
+const usage = usageQuery.data
+useLiveSubscription('ai-usage')
+await usageQuery.refresh()
 
 const CUSTOM = '__custom'
 const draft = reactive({ baseUrl: connection.value?.baseUrl || (aiPresets[0].baseUrl as string), apiKey: '' })
@@ -98,12 +82,7 @@ function money(value: number | null) {
   return value < 0.01 ? `$${value.toFixed(5)}` : `$${value.toFixed(value < 1 ? 4 : 2)}`
 }
 function time(value: number) {
-  return new Date(value).toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return formatDateTime(new Date(value).toJSON() || '')
 }
 const purposes: Record<string, string> = {
   classify: 'Tagging',
@@ -199,7 +178,7 @@ const purposes: Record<string, string> = {
 
       <template v-if="usage?.models.length">
         <h3 class="setting-group-title">By model · 30 days</h3>
-        <div class="ai-table-wrap">
+        <div class="ai-table-wrap" role="region" aria-label="AI usage by model" tabindex="0">
           <table class="ai-table">
             <thead>
               <tr>
@@ -228,7 +207,7 @@ const purposes: Record<string, string> = {
 
       <h3 class="setting-group-title">Recent requests</h3>
       <p v-if="!usage?.recent.length" class="settings-note muted">No model requests yet.</p>
-      <div v-else class="ai-table-wrap">
+      <div v-else class="ai-table-wrap" role="region" aria-label="Recent AI requests" tabindex="0">
         <table class="ai-table">
           <thead>
             <tr>
@@ -272,7 +251,7 @@ const purposes: Record<string, string> = {
 
 .ai-usage-totals {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 12px;
   margin: 8px 0 12px;
 }

@@ -1,4 +1,5 @@
 import { useQuery, useQueryCache } from '@pinia/colada'
+import { requestErrorMessage } from '~/utils/request-error'
 import type { SearchTarget } from '~/types/search'
 import {
   workspacePath,
@@ -8,12 +9,13 @@ import {
   mailCollectionPath,
   mailQueuePath,
   parseWorkspacePath,
+  type WorkspaceRoute,
 } from '~/utils/workspace-routes'
 import { mailRoleLabels, type MailCollection } from '../../shared/mail-folders'
 import { folderTree } from '~/utils/folders'
 import type { MailActionResult } from '../../shared/mail'
-import { useVisibleInterval } from './useVisibleInterval'
 import { clearNotificationDevice } from '~/utils/notifications'
+import { nextMailAfterFiling } from '~/utils/mail-reader'
 
 export interface MailReaderSnapshot {
   id: number | null
@@ -21,6 +23,7 @@ export interface MailReaderSnapshot {
   messageIds: number[]
   context: string
 }
+type MailRoute = NonNullable<WorkspaceRoute['mail']>
 
 export async function useWorkspace() {
   const route = useRoute()
@@ -236,11 +239,92 @@ export async function useWorkspace() {
     try {
       const response = await fetchResults()
       if (current === sequence) result.value = response
-    } catch (e: any) {
-      if (current === sequence) loadError.value = e.data?.message || 'Could not load results. Try again.'
+    } catch (e) {
+      if (current === sequence) loadError.value = requestErrorMessage(e, 'Could not load results. Try again.')
     } finally {
       if (current === sequence) loading.value = false
     }
+  }
+  function restoreBundleContext(mail: MailRoute) {
+    const restore =
+      tagFilter.value &&
+      !mail.tagId &&
+      readingPath !== route.fullPath &&
+      store.bundleReturn?.path === route.fullPath
+        ? store.bundleReturn
+        : null
+    if (restore) {
+      const context = restore.context
+      folder.value = context.folder
+      collection.value = context.collection
+      search.value = context.search
+      mode.value = context.mode
+      offset.value = context.offset
+      mailTab.value = context.mailTab
+      tagFilter.value = context.tagFilter
+      keywordFilter.value = context.keywordFilter
+      store.lastMailPath = restore.listPath
+    }
+    return !!restore
+  }
+  async function refreshMailList(current: number) {
+    const response = await fetchResults()
+    if (current === sequence) result.value = response
+  }
+  async function openMessageRoute(mail: MailRoute, current: number, initial: boolean, restored: boolean) {
+    const entry = await request<any>(`/api/mail/${mail.id}`)
+    if (current !== sequence) return
+    message.value = entry
+    tagFilter.value = mail.tagId
+    if (!initial && !restored) store.lastMailPath = mailBundlePath(mail.tagId, store.lastMailPath)
+    if (initial && !restored) {
+      store.lastMailPath = mailBundlePath(mail.tagId, mailFolderPath(entry.folder))
+      folder.value = entry.folder
+      collection.value = undefined
+      keywordFilter.value = ''
+      mailTab.value = 'all'
+      offset.value = 0
+      search.value = ''
+    }
+    saveContext()
+    await refreshMailList(current)
+  }
+  async function openListRoute(mail: MailRoute, current: number, initial: boolean, restored: boolean) {
+    const returningToList =
+      restored ||
+      (!!message.value && store.lastMailPath === route.fullPath) ||
+      (!initial &&
+        mailBundlePath(undefined, store.lastMailPath) === mailBundlePath(undefined, route.fullPath))
+    const changedBundle = tagFilter.value !== mail.tagId
+    message.value = null
+    if (!returningToList) {
+      folder.value = mail.folder || ''
+      collection.value = mail.collection
+      keywordFilter.value = mail.keyword || ''
+      mailTab.value = mail.kind === 'review' ? 'review' : 'all'
+      offset.value = 0
+      search.value = typeof route.query.q === 'string' ? route.query.q : ''
+      mode.value =
+        route.query.mode === 'semantic' || route.query.mode === 'hybrid' ? route.query.mode : 'keyword'
+    }
+    tagFilter.value = mail.tagId
+    if (changedBundle && !restored) offset.value = 0
+    store.lastMailPath = route.fullPath
+    saveContext()
+    await refreshMailList(current)
+  }
+  async function openMailRoute(mail: MailRoute, current: number, initial: boolean) {
+    const restored = restoreBundleContext(mail)
+    if (mail.kind === 'queue') {
+      tagFilter.value = mail.tagId
+      message.value = null
+      result.value = null
+      store.watchedFolder =
+        status.value?.mail.collections?.find((group: any) => group.role === mail.queue)?.path || 'INBOX'
+      return
+    }
+    if (mail.kind === 'message') await openMessageRoute(mail, current, initial, restored)
+    else await openListRoute(mail, current, initial, restored)
   }
   async function transition(initial = false) {
     navigation++
@@ -254,78 +338,7 @@ export async function useWorkspace() {
     loading.value = true
     try {
       if (target.view === 'mail') {
-        const mail = target.mail!
-        const restore =
-          tagFilter.value &&
-          !mail.tagId &&
-          readingPath !== route.fullPath &&
-          store.bundleReturn?.path === route.fullPath
-            ? store.bundleReturn
-            : null
-        if (restore) {
-          const context = restore.context
-          folder.value = context.folder
-          collection.value = context.collection
-          search.value = context.search
-          mode.value = context.mode
-          offset.value = context.offset
-          mailTab.value = context.mailTab
-          tagFilter.value = context.tagFilter
-          keywordFilter.value = context.keywordFilter
-          store.lastMailPath = restore.listPath
-        }
-        if (mail.kind === 'queue') {
-          tagFilter.value = mail.tagId
-          message.value = null
-          result.value = null
-          store.watchedFolder =
-            status.value?.mail.collections?.find((group: any) => group.role === mail.queue)?.path || 'INBOX'
-          return
-        }
-        if (mail.kind === 'message') {
-          loading.value = true
-          const entry = await request<any>(`/api/mail/${mail.id}`)
-          if (current !== sequence) return
-          message.value = entry
-          tagFilter.value = mail.tagId
-          if (!initial && !restore) store.lastMailPath = mailBundlePath(mail.tagId, store.lastMailPath)
-          if (initial && !restore) {
-            store.lastMailPath = mailBundlePath(mail.tagId, mailFolderPath(entry.folder))
-            folder.value = entry.folder
-            collection.value = undefined
-            keywordFilter.value = ''
-            mailTab.value = 'all'
-            offset.value = 0
-            search.value = ''
-          }
-          saveContext()
-          const response = await fetchResults()
-          if (current === sequence) result.value = response
-        } else {
-          const returningToList =
-            !!restore ||
-            (!!message.value && store.lastMailPath === route.fullPath) ||
-            (!initial &&
-              mailBundlePath(undefined, store.lastMailPath) === mailBundlePath(undefined, route.fullPath))
-          const changedBundle = tagFilter.value !== mail.tagId
-          message.value = null
-          if (!returningToList) {
-            folder.value = mail.folder || ''
-            collection.value = mail.collection
-            keywordFilter.value = mail.keyword || ''
-            mailTab.value = mail.kind === 'review' ? 'review' : 'all'
-            offset.value = 0
-            search.value = typeof route.query.q === 'string' ? route.query.q : ''
-            mode.value =
-              route.query.mode === 'semantic' || route.query.mode === 'hybrid' ? route.query.mode : 'keyword'
-          }
-          tagFilter.value = mail.tagId
-          if (changedBundle && !restore) offset.value = 0
-          store.lastMailPath = route.fullPath
-          saveContext()
-          const response = await fetchResults()
-          if (current === sequence) result.value = response
-        }
+        await openMailRoute(target.mail!, current, initial)
       } else {
         message.value = null
         search.value = typeof route.query.q === 'string' ? route.query.q : ''
@@ -335,10 +348,10 @@ export async function useWorkspace() {
           if (current === sequence) detail.value = entry
         }
       }
-    } catch (e: any) {
+    } catch (e) {
       if (current === sequence) {
         message.value = null
-        loadError.value = e.data?.message || 'This item could not be loaded.'
+        loadError.value = requestErrorMessage(e, 'This item could not be loaded.')
       }
     } finally {
       if (current === sequence) {
@@ -476,25 +489,12 @@ export async function useWorkspace() {
         }
         if (currentReader()) {
           result.value = rows
-          const remaining = new Set<number>(rows.messages.map((row: { id: number }) => row.id))
-          const index = reader.messageIds.indexOf(reader.id!)
-          const available = (id: number) => remaining.has(id) && !moved.has(id)
-          const following = index < 0 ? reader.messageIds : reader.messageIds.slice(index + 1)
-          const previous = index < 0 ? undefined : reader.messageIds.slice(0, index).reverse().find(available)
-          const anchor = rows.messages.findIndex((row: { id: number }) => row.id === previous)
-          // A later page can fill the gap when the last visible message is filed.
-          const newlyVisible = previousPage
-            ? undefined
-            : rows.messages
-                .slice(anchor + 1)
-                .find((row: { id: number }) => row.id !== reader.id && !moved.has(row.id))?.id
-          const next =
-            following.find(available) ??
-            newlyVisible ??
-            previous ??
-            (previousPage ? [...rows.messages].reverse() : rows.messages).find(
-              (row: { id: number }) => row.id !== reader.id && !moved.has(row.id),
-            )?.id
+          const next = nextMailAfterFiling(
+            { id: reader.id!, messageIds: reader.messageIds },
+            rows.messages.map((row: { id: number }) => row.id),
+            moved,
+            previousPage,
+          )
           // Replace the filed message so Back cannot immediately reopen it.
           await router.replace(
             next !== undefined
@@ -528,8 +528,8 @@ export async function useWorkspace() {
         description: response.skipped ? `${response.skipped} junk messages skipped.` : undefined,
       })
       await refreshTags()
-    } catch (e: any) {
-      toast.add({ title: e.data?.message || 'Could not queue classification', color: 'error' })
+    } catch (e) {
+      toast.add({ title: requestErrorMessage(e, 'Could not queue classification'), color: 'error' })
     } finally {
       suggesting.value = false
     }
@@ -587,7 +587,14 @@ export async function useWorkspace() {
     toast.add({ title: 'Failed embedding jobs queued again' })
   }
   async function logout() {
-    await $fetch('/api/auth/logout', { method: 'POST' })
+    live.pause()
+    try {
+      await $fetch('/api/auth/logout', { method: 'POST', timeout: 10_000, retry: 0 })
+    } catch (error) {
+      live.resume()
+      toast.add({ title: requestErrorMessage(error, 'Could not sign out. Try again.'), color: 'error' })
+      return
+    }
     if (import.meta.client) await clearNotificationDevice().catch(() => {})
     for (const entry of cache.getEntries({ key: [accountId] })) {
       cache.cancel(entry)
@@ -617,11 +624,11 @@ export async function useWorkspace() {
       await refreshAnnotations().catch(() => {})
     }
   })
-  const mailLiveHealthy = computed(() => status.value?.mail.live.idling && live.socketState === 'live')
+  const mailLiveHealthy = computed(() => status.value?.mail.live.idling && live.state.socketState === 'live')
   const mailLiveLabel = computed(() =>
     mailLiveHealthy.value
       ? 'Mail live'
-      : live.socketState === 'reconnecting'
+      : live.state.socketState === 'reconnecting'
         ? 'Mail updates reconnecting'
         : status.value?.mail.live.state === 'polling'
           ? 'Mail polling'
@@ -631,18 +638,7 @@ export async function useWorkspace() {
   )
   const mailLiveTitle = computed(
     () =>
-      `IMAP: ${status.value?.mail.live.state || 'connecting'} · Browser updates: ${live.socketState}. Inbox and viewed folders listen for changes; all folders reconcile every five minutes.`,
-  )
-  useVisibleInterval(
-    () => {
-      if (live.socketState !== 'live') {
-        void refreshStatus()
-        void refreshTags()
-        if (view.value === 'mail') void refreshAnnotations().catch(() => {})
-      }
-    },
-    30_000,
-    false,
+      `IMAP: ${status.value?.mail.live.state || 'connecting'} · Browser updates: ${live.state.socketState}. Inbox and viewed folders listen for changes; all folders reconcile every five minutes.`,
   )
   const { data: initial, error: initialError } = await useAsyncData(
     `workspace:${accountId}:${route.fullPath}`,

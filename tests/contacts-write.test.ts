@@ -1,8 +1,5 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { rmSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import { databasePath } from '../server/lib/config'
 import { clearDavCache, contactCard, contactPhoto, listContacts } from '../server/lib/dav'
 import {
   buildVcard,
@@ -15,7 +12,6 @@ import {
 } from '../server/lib/contacts-write'
 import { parseVcard, readFields } from '../server/lib/vcard'
 import type { ContactField } from '../shared/contact-fields'
-
 const client = vi.hoisted(() => ({
   createObject: vi.fn(),
   updateObject: vi.fn(),
@@ -27,7 +23,6 @@ vi.mock('../server/lib/dav', async importOriginal => ({
   ...(await importOriginal<typeof import('../server/lib/dav')>()),
   davClient: async () => client,
 }))
-
 const reply = (status: number, etag?: string) =>
   new Response(null, { status, headers: etag ? { ETag: etag } : {} })
 const existing = [
@@ -59,35 +54,35 @@ const field = (name: string, value: string[], extra: Partial<ContactField> = {})
   ...extra,
 })
 const fieldsOf = (card: string) => readFields(parseVcard(card))
-
 let bookId = 0
-beforeEach(() => {
-  db().prepare('DELETE FROM dav_collections').run()
+beforeEach(async () => {
+  await db().prepare('DELETE FROM dav_collections').run()
   clearDavCache()
   for (const fn of Object.values(client)) fn.mockReset()
   bookId = Number(
-    db()
-      .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-      .run('contacts', 'https://cloud.test/dav/book/', 'Friends').lastInsertRowid,
+    (
+      await db()
+        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
+        .run('contacts', 'https://cloud.test/dav/book/', 'Friends')
+    ).lastInsertRowid,
   )
 })
-afterAll(() => {
-  db().close()
-  rmSync(dirname(databasePath), { recursive: true, force: true })
-})
-
-function seed(data = existing) {
+async function seed(data = existing) {
   return Number(
-    db()
-      .prepare('INSERT INTO dav_objects(collection_id,url,etag,data,synced_at) VALUES(?,?,?,?,?)')
-      .run(bookId, 'https://cloud.test/dav/book/ada-1.vcf', '"v1"', data, '2026-01-01T00:00:00Z')
-      .lastInsertRowid,
+    (
+      await db()
+        .prepare('INSERT INTO dav_objects(collection_id,url,etag,data,synced_at) VALUES(?,?,?,?,?)')
+        .run(bookId, 'https://cloud.test/dav/book/ada-1.vcf', '"v1"', data, '2026-01-01T00:00:00Z')
+    ).lastInsertRowid,
   )
 }
-const row = (id: number) =>
-  db().prepare('SELECT etag,data FROM dav_objects WHERE id=?').get(id) as
-    { etag: string; data: string } | undefined
-
+const row = async (id: number) =>
+  (await db().prepare('SELECT etag,data FROM dav_objects WHERE id=?').get(id)) as
+    | {
+        etag: string
+        data: string
+      }
+    | undefined
 describe('vCard fields', () => {
   it('reads typed, labelled, structured and date fields, hiding identity and photo lines', () => {
     const fields = fieldsOf(existing)
@@ -111,12 +106,10 @@ describe('vCard fields', () => {
     expect(fields.find(item => item.name === 'note')!.value).toEqual(['Line one\nLine, two'])
     expect(fields.find(item => item.name === 'org')!.value).toEqual(['Analytical', 'Engines'])
   })
-
   it('writes an unchanged field list back byte for byte, apart from REV', () => {
     const card = patchVcard(existing, { fields: fieldsOf(existing) })
     expect(card.replace(/REV:.*\r\n/, '')).toBe(`${existing}\r\n`)
   })
-
   it('edits, removes and adds fields, keeping parameters and labels in step', () => {
     const fields = fieldsOf(existing)
       .filter(item => item.value[0] !== 'old@example.test')
@@ -147,7 +140,6 @@ describe('vCard fields', () => {
       expect(card).toContain(kept)
     }
   })
-
   it('composes FN from the structured name, and gives a company an empty N', () => {
     const person = buildVcard(
       {
@@ -168,27 +160,24 @@ describe('vCard fields', () => {
     expect(company).toContain('N:;;;;')
     expect(() => buildVcard({ displayName: '', fields: [], photo: null }, 'u3')).toThrow(/name/)
   })
-
-  it('stores a photo inline, reads it back and removes it', () => {
+  it('stores a photo inline, reads it back and removes it', async () => {
     const card = patchVcard(existing, { photo: 'data:image/png;base64,iVBORw0KGgo=' })
     expect(card).toContain('PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgo=')
     expect(card).not.toContain('AAAA')
     expect(patchVcard(existing, { photo: null })).not.toContain('PHOTO')
-    const id = seed(card)
-    const photo = contactPhoto(id)!
+    const id = await seed(card)
+    const photo = (await contactPhoto(id))!
     expect(photo.type).toBe('image/png')
     expect(photo.bytes.subarray(1, 4).toString()).toBe('PNG')
-    expect(listContacts().contacts[0]).toMatchObject({ hasPhoto: true, version: '"v1"' })
+    expect((await listContacts()).contacts[0]).toMatchObject({ hasPhoto: true, version: '"v1"' })
   })
-
-  it('ignores remote photo URLs so the server never fetches them', () => {
-    const id = seed(
+  it('ignores remote photo URLs so the server never fetches them', async () => {
+    const id = await seed(
       existing.replace('PHOTO;ENCODING=b;TYPE=JPEG:AAAA', 'PHOTO;VALUE=uri:https://evil.test/x.jpg'),
     )
-    expect(contactPhoto(id)).toBeNull()
-    expect(listContacts().contacts[0]!.hasPhoto).toBe(false)
+    expect(await contactPhoto(id)).toBeNull()
+    expect((await listContacts()).contacts[0]!.hasPhoto).toBe(false)
   })
-
   it('validates input', () => {
     expect(contactCreateSchema.safeParse({ addressBookId: 1 }).success).toBe(true)
     expect(contactPatchSchema.safeParse({ fields: [field('x-<script>', ['x'])] }).success).toBe(false)
@@ -199,7 +188,6 @@ describe('vCard fields', () => {
     expect(contactPatchSchema.safeParse({ photo: 'data:text/html;base64,AAAA' }).success).toBe(false)
   })
 })
-
 describe('contact writes', () => {
   it('creates with If-None-Match and returns the full card', async () => {
     client.createObject.mockResolvedValue(reply(201, '"n1"'))
@@ -222,34 +210,31 @@ describe('contact writes', () => {
     })
     expect(contact.fields.find(item => item.name === 'email')).toMatchObject({ types: ['work'] })
   })
-
   it('updates with If-Match and refreshes the cached contact', async () => {
-    const id = seed()
-    expect(listContacts().contacts[0]!.name).toBe('Ada Lovelace')
+    const id = await seed()
+    expect((await listContacts()).contacts[0]!.name).toBe('Ada Lovelace')
     client.updateObject.mockResolvedValue(reply(204, '"v2"'))
     const contact = await updateContact(id, { displayName: 'Ada King' })
     expect(client.updateObject).toHaveBeenCalledWith(expect.objectContaining({ etag: '"v1"' }))
     expect(contact.name).toBe('Ada King')
-    expect(contactCard(id)!.fields).toHaveLength(11)
-    expect(listContacts().contacts[0]!.name).toBe('Ada King')
-    expect(row(id)).toMatchObject({ etag: '"v2"' })
+    expect((await contactCard(id))!.fields).toHaveLength(11)
+    expect((await listContacts()).contacts[0]!.name).toBe('Ada King')
+    expect(await row(id)).toMatchObject({ etag: '"v2"' })
   })
-
   it('reports a conflict in contact terms', async () => {
-    const id = seed()
+    const id = await seed()
     client.updateObject.mockResolvedValue(reply(412))
     await expect(updateContact(id, { displayName: 'x' })).rejects.toMatchObject({
       statusCode: 409,
       message: 'This contact changed on the server. Reload and try again.',
     })
-    expect(row(id)).toMatchObject({ etag: '"v1"' })
+    expect(await row(id)).toMatchObject({ etag: '"v1"' })
   })
-
   it('deletes remotely and locally, and rejects an unknown address book', async () => {
-    const id = seed()
+    const id = await seed()
     client.deleteObject.mockResolvedValue(reply(204))
     await expect(deleteContact(id)).resolves.toEqual({ ok: true })
-    expect(row(id)).toBeFalsy()
+    expect(await row(id)).toBeFalsy()
     await expect(
       createContact({ addressBookId: 9999, displayName: 'x', fields: [], photo: null }),
     ).rejects.toMatchObject({ statusCode: 404, message: 'Address book not found' })

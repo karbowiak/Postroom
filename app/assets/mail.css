@@ -277,13 +277,16 @@
 .message-list-heading {
   display: flex;
   gap: 8px;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   width: 100%;
   line-height: 20px;
 }
 
+/* The sender gives way first, so tags and the date always sit together on one line. */
 .message-list-heading strong {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 14px;
@@ -297,9 +300,11 @@
 
 .message-list-meta {
   display: inline-flex;
-  flex-shrink: 0;
-  gap: 8px;
-  align-items: flex-start;
+  flex-shrink: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  max-width: 60%;
   font-size: 12px;
   color: var(--muted);
 }
@@ -344,16 +349,17 @@
 
 .message-list-tags {
   display: inline-flex;
-  flex-wrap: wrap;
   gap: 3px;
   justify-content: flex-end;
-  max-width: 140px;
-  padding-block: 1px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .message-list-tag {
+  flex-shrink: 1;
   gap: 3px;
-  max-width: 100%;
+  min-width: 0;
+  max-width: 120px;
   line-height: 16px;
 }
 
@@ -367,26 +373,6 @@
   outline-offset: -1px;
 }
 
-.message-list-tags.tag-stack {
-  flex-direction: column;
-  gap: 0;
-  align-items: flex-start;
-  max-width: 104px;
-  padding-right: 8px;
-}
-
-.tag-stack .message-list-tag {
-  position: relative;
-  padding-block: 2px;
-  margin-left: calc(var(--tag-order) * 2px);
-  line-height: 16px;
-  border: 1px solid color-mix(in sRGB, var(--tag-ink) 20%, transparent);
-}
-
-.tag-stack .message-list-tag + .message-list-tag {
-  margin-top: -3px;
-}
-
 .message-list-received {
   flex-shrink: 0;
   text-align: right;
@@ -395,24 +381,13 @@
 .received-summary {
   display: inline-flex;
   gap: 4px;
-  align-items: flex-start;
-}
-
-.received-summary > .iconify {
-  margin-top: 4px;
+  align-items: center;
 }
 
 .message-list-received time {
-  display: flex;
-  flex-direction: column;
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
+  line-height: 20px;
   white-space: nowrap;
-}
-
-.received-detail {
-  font-size: 11px;
-  line-height: 15px;
 }
 
 /* ── Reader ───────────────────────────────────────────────────────────── */
@@ -492,14 +467,17 @@
 
 .reader-tag {
   gap: 3px;
-  max-width: 220px;
+  max-width: 100%;
   padding: 2px 3px 2px 7px;
 }
 
+/* Chips wrap to a new line rather than squeezing their label; only a very long name truncates. */
 .reader-tag > span {
-  min-width: 0;
+  flex-shrink: 0;
+  max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .reader-tag-remove {

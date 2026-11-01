@@ -13,7 +13,7 @@ export default defineMcpTool({
   handler: async input => {
     const denied = mcpScopeDenied('mail.write')
     if (denied) return denied
-    const result = saveTag(input)
+    const result = await saveTag(input)
     return toolResult(result)
   },
 })

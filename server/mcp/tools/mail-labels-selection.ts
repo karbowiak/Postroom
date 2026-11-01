@@ -3,7 +3,6 @@ import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { objectId } from '../../lib/mcp-schemas'
 import { mailLabels, mailCollectionNames } from '../../lib/mcp-mail'
-
 export default defineMcpTool({
   name: 'mail_labels_selection',
   title: 'Inspect labels in the current mailbox',
@@ -15,5 +14,5 @@ export default defineMcpTool({
     collection: z.enum(mailCollectionNames).optional(),
     messageIds: z.array(objectId).min(1).max(100).optional(),
   },
-  handler: p => scopedResult('mail.read', () => mailLabels(p)),
+  handler: async p => await scopedResult('mail.read', async () => await mailLabels(p)),
 })

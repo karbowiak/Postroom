@@ -1,5 +1,6 @@
 // Explicit setup command for the models used by the local comparison.
 // Aliases reuse existing weight blobs and cap context for the 6 GB deployment target.
+export {}
 const models = [
   { source: 'nimble-v3:9b-q4_K_M', alias: 'postroom-nimble:4k' },
   { source: 'kev:4b-q4_K_M', alias: 'postroom-kev:4k' },

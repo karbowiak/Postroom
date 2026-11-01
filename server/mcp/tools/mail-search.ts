@@ -4,7 +4,6 @@ import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { searchMail } from '../../lib/search'
 import { rolePaths } from '../../lib/mail-collections'
 import { mailCollectionNames } from '../../lib/mcp-mail'
-
 const hints = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read'] }] },
@@ -46,6 +45,8 @@ export default defineMcpTool({
     if (denied) return denied
     const { collection, ...query } = input
     if (collection && input.folder) throw new Error('Choose folder or collection, not both.')
-    return result(await searchMail({ ...query, ...(collection ? { folders: rolePaths(collection) } : {}) }))
+    return result(
+      await searchMail({ ...query, ...(collection ? { folders: await rolePaths(collection) } : {}) }),
+    )
   },
 })

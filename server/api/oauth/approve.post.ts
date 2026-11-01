@@ -3,15 +3,15 @@ import { validateAuthorization, issueCode, supportedScopes } from '../../lib/oau
 import { requireSession } from '../../lib/auth'
 export default defineEventHandler(async event => {
   const body = await readBody(event)
-  const request = validateAuthorization(body)
+  const request = await validateAuthorization(body)
   const granted = validateInput(z.array(z.enum(supportedScopes)).min(1), body.grantedScopes)
   if (granted.some(scope => !request.scope.split(' ').includes(scope))) {
     throw createError({ statusCode: 400, message: 'Cannot grant permissions the client did not request.' })
   }
   return {
-    redirect: issueCode(
+    redirect: await issueCode(
       { ...request, scope: [...new Set(granted)].sort().join(' ') },
-      requireSession(event).accountId,
+      (await requireSession(event)).accountId,
     ),
   }
 })

@@ -1,2 +1,2 @@
 import { aiConnectionSettings } from '../../../lib/ai-provider'
-export default defineEventHandler(() => aiConnectionSettings())
+export default defineEventHandler(async () => await aiConnectionSettings())

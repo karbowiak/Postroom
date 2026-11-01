@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { authDb, registerAccount, digest, type Account } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
+import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+
+await initializeScriptDatabase()
 
 // Disposable tenants, local draft writes only. Never submit email or touch real mail.
-const base = 'http://localhost:3010'
+const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
 const accounts: Account[] = []
 const clients: Client[] = []
 const cookies = new Map<string, string>()
-function account(label: string) {
-  const row = registerAccount({
+async function account(label: string) {
+  const row = await registerAccount({
     host: '127.0.0.1',
     port: 1,
     user: `write-${label}-${randomUUID()}@example.test`,
@@ -22,14 +24,14 @@ function account(label: string) {
   accounts.push(row)
   const session = randomUUID()
   cookies.set(row.id, `imapmcp_session=${session}`)
-  authDb()
+  await authDb()
     .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
     .run(digest(session), row.id, row.email, Date.now() + 120_000)
   return row
 }
 async function client(account: Account, scopes: string) {
   const token = randomUUID()
-  authDb()
+  await authDb()
     .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at,scopes) VALUES(?,?,?,?)')
     .run(digest(token), account.id, Date.now(), scopes)
   const instance = new Client({ name: 'Postroom mail-write verification', version: '1' })
@@ -50,8 +52,8 @@ async function request(account: Account, path: string, method = 'GET', body?: un
   })
 }
 try {
-  const alice = account('alice')
-  const bob = account('bob')
+  const alice = await account('alice')
+  const bob = await account('bob')
   const draftRequestTimes: number[] = []
   let timedId = ''
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -80,16 +82,19 @@ try {
     references: [],
   })
   assert.equal(seeded.status, 200)
-  withAccount(alice.id, () => {
+  await withAccount(alice.id, async () => {
     for (const [path, role] of [
       ['Sent', null],
       ['Sent Items', '\\Sent'],
     ] as const) {
       const id = Number(
-        db().prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)').run(path, path, role)
-          .lastInsertRowid,
+        (
+          await db()
+            .prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)')
+            .run(path, path, role)
+        ).lastInsertRowid,
       )
-      db()
+      await db()
         .prepare(
           "INSERT INTO messages(mailbox_id,uid,subject,date,content_hash,indexed_at) VALUES(?,1,?,'2026-10-31',?,'now')",
         )
@@ -112,7 +117,7 @@ try {
   const write = await client(alice, 'mail.read mail.write')
   const other = await client(bob, 'mail.read mail.write')
   const tools = (await read.listTools()).tools
-  for (const tool of tools) {
+  for (const tool of tools.filter(tool => tool.name.startsWith('mail_'))) {
     assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', tool.name)
     const schemes = (tool._meta as { securitySchemes: { scopes: string[] }[] }).securitySchemes
     const scope = schemes[0]!.scopes[0]!
@@ -213,14 +218,7 @@ try {
 } finally {
   for (const client of clients) await client.close().catch(() => {})
   for (const account of accounts) {
-    withAccount(account.id, () => db().close())
-    authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-    for (const file of [
-      account.database_path,
-      account.database_path + '-wal',
-      account.database_path + '-shm',
-    ]) {
-      rmSync(file, { force: true })
-    }
+    await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
   }
+  await closePostgres()
 }

@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parse } from 'dotenv'
 import {
   assertBudget,
   assertComplexityFile,
@@ -38,13 +39,18 @@ function checkSnapshot(cwd: string, oid: string, destinations: Set<string | null
     })
     if (unpack.error) throw unpack.error
     if (unpack.status !== 0) throw new Error('Could not unpack the committed snapshot.')
+    // The archive contains no .env. Pass only the database test bootstrap values;
+    // globalSetup always creates and drops its own disposable database.
+    const envPath = join(cwd, '.env')
+    const local = existsSync(envPath) ? parse(readFileSync(envPath, 'utf8')) : {}
     const env: NodeJS.ProcessEnv = {
       ...process.env,
+      DATABASE_ADMIN_URL: process.env.DATABASE_ADMIN_URL || local.DATABASE_ADMIN_URL,
+      POSTROOM_DATABASE_PASSWORD: process.env.POSTROOM_DATABASE_PASSWORD || local.POSTROOM_DATABASE_PASSWORD,
       CI: 'true',
       POSTROOM_SKIP_HOOK_INSTALL: '1',
       SYNC_ON_START: 'false',
       QUALITY_BASE_REF: '',
-      DATABASE_PATH: join(directory, '.data/quality.sqlite'),
       PUBLIC_URL: 'http://localhost:3010',
       IMAP_HOST: '',
       IMAP_USER: '',

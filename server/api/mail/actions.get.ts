@@ -1,2 +1,2 @@
 import { mailActionHistory } from '../../lib/mail-actions'
-export default defineEventHandler(() => ({ actions: mailActionHistory() }))
+export default defineEventHandler(async () => ({ actions: await mailActionHistory() }))

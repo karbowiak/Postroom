@@ -2,7 +2,6 @@ import { mcpScopeDenied } from '../../lib/mcp-scopes'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { getMail } from '../../lib/search'
-
 const hints = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read'] }] },
@@ -20,11 +19,11 @@ export default defineMcpTool({
   inputSchema: {
     id: z.number().int().positive(),
     offset: z.number().int().min(0).default(0),
-    length: z.number().int().min(1).max(40_000).default(20_000),
+    length: z.number().int().min(1).max(40000).default(20000),
   },
-  handler: ({ id, offset, length }) => {
+  handler: async ({ id, offset, length }) => {
     const denied = mcpScopeDenied('mail.read')
     if (denied) return denied
-    return result(getMail(id, offset, length))
+    return result(await getMail(id, offset, length))
   },
 })

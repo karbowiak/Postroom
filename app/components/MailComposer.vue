@@ -23,10 +23,14 @@ const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const editable = computed(() => row.value?.state === 'draft')
 function focusComposer(event?: Event) {
   event?.preventDefault()
-  void nextTick(() => {
+  const focus = () => {
     const target = recipients(form.to).length ? 'compose-body' : 'compose-to'
-    document.getElementById(target)?.focus()
-  })
+    const control = document.getElementById(target) || document.getElementById('compose-heading')
+    control?.focus()
+  }
+  // Move focus before the background is hidden, even while the draft is loading.
+  focus()
+  void nextTick(focus)
 }
 let revision = 0
 let version = 0
@@ -365,7 +369,7 @@ onBeforeUnmount(() => {
     "
   >
     <template #title
-      ><span class="composer-heading"
+      ><span id="compose-heading" class="composer-heading" tabindex="-1"
         ><UIcon name="i-lucide-square-pen" /><span>New message</span
         ><span
           class="composer-heading-status"
@@ -643,6 +647,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex: 1;
   flex-direction: column;
+
+  /* Without this a long unbroken sender address sets the form's width and pushes Cc/Bcc off a phone screen. */
+  min-width: 0;
   min-height: 100%;
 }
 
@@ -657,6 +664,7 @@ onBeforeUnmount(() => {
 }
 
 .composer-envelope {
+  min-width: 0;
   padding-inline: 24px;
 }
 

@@ -354,6 +354,7 @@ async function destroy(occurrence: boolean) {
 .cal-dialog-panel {
   width: min(960px, calc(100vw - 24px));
   max-width: 960px;
+  container-type: inline-size;
 }
 
 .cal-dialog-header {
@@ -399,7 +400,9 @@ async function destroy(occurrence: boolean) {
 
 .cal-dialog-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
+  min-width: 0;
   padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -423,10 +426,16 @@ async function destroy(occurrence: boolean) {
 }
 
 .cal-dialog-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
   gap: 14px;
   align-items: flex-start;
   padding: 10px 0;
+}
+
+.cal-dialog-row > :not(.iconify) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cal-dialog-row > .iconify {
@@ -455,6 +464,7 @@ async function destroy(occurrence: boolean) {
   display: inline-flex;
   gap: 8px;
   align-items: center;
+  min-height: 44px;
   font-size: 13px;
   color: var(--ui-text);
 }
@@ -469,6 +479,8 @@ async function destroy(occurrence: boolean) {
 
 .cal-dialog-description {
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 180px;
   padding: 10px 12px;
   font-family: var(--reading-font);
@@ -488,6 +500,7 @@ async function destroy(occurrence: boolean) {
 
 .cal-dialog-aside {
   align-self: start;
+  min-width: 0;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -519,6 +532,7 @@ async function destroy(occurrence: boolean) {
   gap: 6px;
   align-items: center;
   color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
 }
 
 .cal-dialog-map {
@@ -545,9 +559,31 @@ async function destroy(occurrence: boolean) {
   margin-top: 2px;
 }
 
-@media (width <= 760px) {
+@container (width <= 760px) {
   .cal-dialog-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (width <= 480px) {
+  .cal-dialog-panel .cal-dialog-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .cal-dialog-panel .cal-dialog-heading-wrap {
+    grid-area: 1 / 1;
+  }
+
+  .cal-dialog-panel .cal-dialog-header > button {
+    grid-area: 1 / 2;
+  }
+
+  .cal-dialog-panel .cal-dialog-actions {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: flex-end;
   }
 }
 </style>

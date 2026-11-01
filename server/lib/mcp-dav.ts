@@ -6,30 +6,27 @@ import { contactCard } from './dav'
 import { davCreate, davDelete, davObject, davUpdate, type DavKind } from './dav-write'
 import { parseVcard, readFields } from './vcard'
 import { creationCollectionId, preferredCollectionId } from './groupware-preferences'
-
-export function davCollections(kind: DavKind) {
+export async function davCollections(kind: DavKind) {
   return {
-    defaultCollectionId: preferredCollectionId(kind),
-    collections: db()
+    defaultCollectionId: await preferredCollectionId(kind),
+    collections: await db()
       .prepare(
-        `SELECT c.id,c.name,c.synced_at,COUNT(o.id) AS objectCount FROM dav_collections c
-     LEFT JOIN dav_objects o ON o.collection_id=c.id WHERE c.kind=? GROUP BY c.id ORDER BY c.name,c.id`,
+        `SELECT c.id,c.name,c.synced_at,COUNT(o.id) AS "objectCount" FROM dav_collections c
+     LEFT JOIN dav_objects o ON o.account_id=c.account_id AND o.collection_id=c.id WHERE c.kind=? GROUP BY c.account_id,c.id ORDER BY c.name,c.id`,
       )
       .all(kind),
   }
 }
-
-export function readDavObject(kind: DavKind, id: number) {
-  const row = davObject(id, kind)
+export async function readDavObject(kind: DavKind, id: number) {
+  const row = await davObject(id, kind)
   const metadata = { id: row.id, collectionId: row.collection_id, etag: row.etag, data: row.data }
   if (kind === 'contacts') {
-    return { ...metadata, contact: contactCard(id), fields: readFields(parseVcard(row.data)) }
+    return { ...metadata, contact: await contactCard(id), fields: readFields(parseVcard(row.data)) }
   }
   return { ...metadata, components: new ICAL.Component(ICAL.parse(row.data)).toJSON() }
 }
-
-export function requireDavVersion(kind: DavKind, id: number, etag: string) {
-  const row = davObject(id, kind)
+export async function requireDavVersion(kind: DavKind, id: number, etag: string) {
+  const row = await davObject(id, kind)
   if (!row.etag || row.etag !== etag) {
     throw createError({
       statusCode: 409,
@@ -38,7 +35,6 @@ export function requireDavVersion(kind: DavKind, id: number, etag: string) {
   }
   return row
 }
-
 export function validateDavData(kind: DavKind, data: string, previous?: string) {
   if (kind === 'calendar') {
     const root = new ICAL.Component(ICAL.parse(data))
@@ -80,19 +76,23 @@ export function validateDavData(kind: DavKind, data: string, previous?: string) 
     throw createError({ statusCode: 400, message: 'Preserve the existing contact UID.' })
   }
 }
-
 export async function putDavObject(
   kind: DavKind,
-  input: { collectionId?: number; id?: number; etag?: string; data: string },
+  input: {
+    collectionId?: number
+    id?: number
+    etag?: string
+    data: string
+  },
 ) {
   if (input.id) {
     if (!input.etag || input.collectionId) {
       throw createError({ statusCode: 400, message: 'Updates require id and etag; omit collectionId.' })
     }
-    const row = requireDavVersion(kind, input.id, input.etag)
+    const row = await requireDavVersion(kind, input.id, input.etag)
     validateDavData(kind, input.data, row.data)
     await davUpdate(kind, row, input.data)
-    return readDavObject(kind, row.id)
+    return await readDavObject(kind, row.id)
   }
   if (input.etag) {
     throw createError({ statusCode: 400, message: 'Creation must omit id and etag.' })
@@ -100,19 +100,17 @@ export async function putDavObject(
   validateDavData(kind, input.data)
   const id = await davCreate(
     kind,
-    creationCollectionId(kind, input.collectionId),
+    await creationCollectionId(kind, input.collectionId),
     `${randomUUID()}.${kind === 'calendar' ? 'ics' : 'vcf'}`,
     input.data,
   )
-  return readDavObject(kind, id)
+  return await readDavObject(kind, id)
 }
-
 export async function deleteDavObject(kind: DavKind, id: number, etag: string) {
-  await davDelete(kind, requireDavVersion(kind, id, etag))
+  await davDelete(kind, await requireDavVersion(kind, id, etag))
   return { deleted: true, id }
 }
-
-export function searchDavObjects(
+export async function searchDavObjects(
   kind: DavKind,
   query: string,
   collectionId: number | undefined,
@@ -120,20 +118,22 @@ export function searchDavObjects(
   offset: number,
 ) {
   const needle = `%${query.toLowerCase().replace(/[\\%_]/g, match => `\\${match}`)}%`
-  const where = `c.kind=? AND (? IS NULL OR c.id=?) AND o.search_text LIKE ? ESCAPE '\\'`
+  const where = `c.kind=? AND (?::bigint IS NULL OR c.id=?) AND o.search_text LIKE ? ESCAPE '\\'`
   const params = [kind, collectionId ?? null, collectionId ?? null, needle]
-  const rows = db()
+  const rows = await db()
     .prepare(
-      `SELECT o.id,o.etag,c.id AS collectionId,c.name AS collection,o.synced_at FROM dav_objects o
+      `SELECT o.id,o.etag,c.id AS "collectionId",c.name AS collection,o.synced_at FROM dav_objects o
     JOIN dav_collections c ON c.id=o.collection_id WHERE ${where} ORDER BY o.id LIMIT ? OFFSET ?`,
     )
     .all(...params, limit, offset)
   const total = (
-    db()
+    (await db()
       .prepare(
         `SELECT COUNT(*) AS n FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id WHERE ${where}`,
       )
-      .get(...params) as { n: number }
+      .get(...params)) as {
+      n: number
+    }
   ).n
   return { objects: rows, total, nextOffset: offset + limit < total ? offset + limit : null }
 }

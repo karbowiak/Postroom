@@ -11,9 +11,9 @@ export default defineMcpTool({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read'] }] },
   inputSchema: { id: z.string().uuid().optional() },
-  handler: input => {
+  handler: async input => {
     const denied = mcpScopeDenied('mail.read')
     if (denied) return denied
-    return toolResult(input.id ? getMailAction(input.id) : { actions: mailActionHistory() })
+    return toolResult(input.id ? await getMailAction(input.id) : { actions: await mailActionHistory() })
   },
 })

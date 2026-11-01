@@ -29,6 +29,15 @@ describe('Workspace locations and folder hierarchy', () => {
     expect(parseWorkspacePath('/mail/folder/Sent')?.mail?.folder).toBe('Sent')
   })
   it('uses unambiguous message and collection paths', () => {
+    for (const path of [
+      '/mail/9007199254740993',
+      '/mail/bundle/9007199254740993/inbox',
+      '/mail/outbox/mail/9007199254740993',
+      '/mail/constructor',
+      '/mail/__proto__',
+    ]) {
+      expect(parseWorkspacePath(path)).toBeNull()
+    }
     expect(parseWorkspacePath('/mail/42')).toEqual({ view: 'mail', mail: { kind: 'message', id: 42 } })
     expect(parseWorkspacePath('/mail/folder/42')).toEqual({
       view: 'mail',
