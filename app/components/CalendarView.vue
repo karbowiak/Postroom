@@ -217,6 +217,10 @@ function expand(event: CalendarEvent) {
   peek.value = null
   dialogEvent.value = event
   dialogOpen.value = true
+  // An open event has its own address, so it can be linked, reloaded or bookmarked.
+  if (entityId.value !== event.id) {
+    void router.replace({ path: `/calendar/${encodeURIComponent(event.id)}`, query: route.query })
+  }
 }
 const dialogAllDay = ref(false)
 const dialogTime = ref<string | undefined>()
@@ -232,11 +236,13 @@ async function deleteFromPeek(occurrence: boolean) {
   const event = peek.value?.event
   if (event && (await remove(event, occurrence))) peek.value = null
 }
-// Deep links (search results) open the event in the dialog.
+// Deep links (search results, reloads, bookmarks) open the event in the dialog.
 watch(
   () => props.detail,
   event => {
     if (!event || event.id !== entityId.value) return
+    // Already open: this is the reload that follows opening it from the calendar.
+    if (dialogOpen.value && dialogEvent.value?.id === event.id) return
     const day = eventMoment(event.start).day
     selectedDay.value = day
     month.value = day.slice(0, 7)

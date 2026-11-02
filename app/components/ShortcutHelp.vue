@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { shortcuts, type ShortcutGroup } from '~/composables/useHotkeys'
+import { useModifierKey } from '~/composables/useModifierKey'
 
 const open = defineModel<boolean>('open', { default: false })
-const mod = ref('Ctrl')
-onMounted(() => {
-  mod.value = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
-})
+const mod = useModifierKey()
 
 const names: Record<string, string> = {
   Escape: 'Esc',

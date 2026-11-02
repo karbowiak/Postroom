@@ -26,7 +26,10 @@ withDefaults(defineProps<{ part?: 'profile' | 'security' | 'sessions' }>(), {
   part: 'profile',
 })
 const emit = defineEmits<{ signOut: [] }>()
-const { data: profile, refetch } = useAccountQuery('account', request => request<Profile>('/api/account'), 0)
+const profileQuery = useAccountQuery('account', request => request<Profile>('/api/account'), 0)
+const { data: profile, refetch } = profileQuery
+// Loaded before rendering, so the server sends the form already filled in.
+await profileQuery.refresh()
 const toast = useToast()
 const busy = ref('')
 const error = ref('')
@@ -193,7 +196,8 @@ function downloadCodes() {
 }
 
 // Passkeys
-const passkeysSupported = ref(false)
+// Nearly every browser supports passkeys; assume so for the first paint and correct it after mount.
+const passkeysSupported = ref(true)
 onMounted(() => (passkeysSupported.value = browserSupportsWebAuthn()))
 const passkeyName = ref('')
 const addPasskey = () =>

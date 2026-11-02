@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuery, useQueryCache } from '@pinia/colada'
 import {
   type AIProvider,
   type ProviderModel,
@@ -21,9 +22,6 @@ const props = defineProps<{
 const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ info: [model: ProviderModel | null] }>()
 
-const models = ref<ProviderModel[]>([])
-const loading = ref(false)
-const error = ref('')
 const search = ref('')
 const scored = computed(() => props.kind === 'embedding' || props.kind === 'decision')
 const sort = ref<'name' | 'price' | 'score' | 'value'>(scored.value ? 'value' : 'name')
@@ -46,34 +44,48 @@ const filters = reactive({
 const remote = computed(() => props.provider === 'openai')
 const LIMIT = 150
 
-async function load(fresh = false) {
-  loading.value = true
-  error.value = ''
+type ModelList = { models: ProviderModel[]; error: string | null }
+const request = useRequestFetch()
+const queryCache = useQueryCache()
+const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
+const listQuery = (fresh?: boolean) => ({
+  provider: props.provider,
+  kind: props.kind === 'decision' ? 'decision' : props.kind,
+  baseUrl: remote.value ? undefined : props.baseUrl,
+  fresh: fresh || undefined,
+})
+const key = () => [session.value?.user?.accountId || '', 'ai-models', JSON.stringify(listQuery())]
+// Listed on the server too, so the picker renders with the page instead of growing after it.
+const modelsQuery = useQuery({
+  key,
+  query: () => request<ModelList>('/api/settings/ai/models', { query: listQuery() }),
+  staleTime: 60_000,
+})
+const refreshing = ref(false)
+const models = computed(() => modelsQuery.data.value?.models || [])
+const loading = computed(() => refreshing.value || modelsQuery.asyncStatus.value === 'loading')
+const error = computed(() =>
+  modelsQuery.error.value
+    ? (modelsQuery.error.value as { data?: { message?: string } }).data?.message || 'Could not list models.'
+    : modelsQuery.data.value?.error || '',
+)
+/** The refresh button skips the server's model cache. */
+async function refreshModels() {
+  refreshing.value = true
   try {
-    const result = await $fetch<{ models: ProviderModel[]; error: string | null }>(
-      '/api/settings/ai/models',
-      {
-        query: {
-          provider: props.provider,
-          kind: props.kind === 'decision' ? 'decision' : props.kind,
-          baseUrl: remote.value ? undefined : props.baseUrl,
-          fresh: fresh || undefined,
-        },
-      },
+    queryCache.setQueryData(
+      key(),
+      await $fetch<ModelList>('/api/settings/ai/models', { query: listQuery(true) }),
     )
-    models.value = result.models
-    error.value = result.error || ''
   } catch (e: unknown) {
-    error.value = (e as { data?: { message?: string } }).data?.message || 'Could not list models.'
+    queryCache.setQueryData(key(), {
+      models: models.value,
+      error: (e as { data?: { message?: string } }).data?.message || 'Could not list models.',
+    })
   } finally {
-    loading.value = false
+    refreshing.value = false
   }
 }
-watch(
-  () => [props.provider, props.kind, props.baseUrl],
-  () => void load(),
-  { immediate: true },
-)
 
 const selected = computed(() => models.value.find(item => item.id === model.value) || null)
 watch(selected, value => emit('info', value), { immediate: true })
@@ -98,10 +110,11 @@ const matches = computed(() => {
   return list
 })
 const frontier = computed(() => valueFrontier(matches.value))
-// Not on the first load: opening Settings must never change a saved model behind your back.
-let loads = 0
+// Only after an engine or address switch: opening Settings must never change a saved model behind your back.
+const openedWith = JSON.stringify(key())
 watch(models, list => {
-  if (loads++ === 0 || !props.autoSelect || !list.length || list.some(item => item.id === model.value)) return
+  if (JSON.stringify(key()) === openedWith || !props.autoSelect || !list.length) return
+  if (list.some(item => item.id === model.value)) return
   const first = matches.value[0] ?? list[0]
   if (first) model.value = first.id
 })
@@ -133,7 +146,7 @@ function size(bytes?: number) {
         color="neutral"
         :loading="loading"
         aria-label="Refresh model list"
-        @click="load(true)"
+        @click="refreshModels"
       />
     </div>
     <div v-if="remote && knowsPrivacy" class="model-picker-filters">

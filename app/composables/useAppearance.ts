@@ -9,6 +9,7 @@ import {
 } from '#shared/appearance'
 import { schemeStylesheet } from '#shared/schemes'
 import { createLatestQueue } from '~/utils/latest-queue'
+import { interfaceFontFiles } from '~/utils/font-files'
 
 // One save queue per browser tab; edits only happen client-side.
 let queue: ReturnType<typeof createLatestQueue<Appearance, { settings: Appearance }>> | undefined
@@ -94,6 +95,14 @@ export function useAppearanceHead(appearance: Ref<Appearance>) {
           .join('; '),
       },
       style: [{ key: 'postroom-scheme', innerHTML: schemeStylesheet(value.schemeDark, value.schemeLight) }],
+      link: interfaceFontFiles[value.font].map(href => ({
+        key: `font-${href}`,
+        rel: 'preload',
+        as: 'font',
+        type: 'font/woff2',
+        href,
+        crossorigin: '',
+      })),
     }
   })
 }

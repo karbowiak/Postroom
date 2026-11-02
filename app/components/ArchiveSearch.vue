@@ -4,6 +4,7 @@ import type { SearchTarget } from '~/types/search'
 import { calendarHue, eventMoment, shortDay, todayKey } from '~/utils/calendar'
 import { mailListDate, mailSender } from '~/utils/mail-presentation'
 import { personHue, personInitials } from '~/utils/people'
+import { useModifierKey } from '~/composables/useModifierKey'
 
 type Kind = 'mail' | 'contacts' | 'calendar'
 type Mode = 'keyword' | 'semantic' | 'hybrid'
@@ -45,7 +46,7 @@ const totals = ref<Partial<Record<Kind, number>>>({})
 const warnings = ref<string[]>([])
 const recent = ref<string[]>([])
 const input = useTemplateRef<HTMLInputElement>('searchInput')
-const mod = ref('Ctrl')
+const mod = useModifierKey()
 
 const scopes = [
   { label: 'All', value: 'all', icon: 'i-lucide-layers' },
@@ -95,7 +96,6 @@ function shortcut(event: KeyboardEvent) {
   }
 }
 onMounted(() => {
-  mod.value = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
   window.addEventListener('keydown', shortcut)
   try {
     recent.value = JSON.parse(localStorage.getItem(recentKey) || '[]').slice(0, 5)

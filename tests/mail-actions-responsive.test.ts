@@ -5,24 +5,10 @@ import * as vue from 'vue'
 import MailActions from '../app/components/MailActions.vue'
 
 afterEach(() => vi.unstubAllGlobals())
-it('retains all actions in a narrow reader and restores the full toolbar when widened', async () => {
-  for (const name of ['ref', 'computed', 'onMounted', 'onBeforeUnmount', 'useTemplateRef'] as const) {
-    vi.stubGlobal(name, vue[name])
-  }
-  let resize: (entries: { contentRect: { width: number } }[]) => void = () => {}
-  const disconnect = vi.fn()
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: typeof resize) {
-        resize = callback
-      }
-      observe() {
-        resize([{ contentRect: { width: 290 } }])
-      }
-      disconnect = disconnect
-    },
-  )
+// Container queries choose between the inline actions and "More" by width, so the server can send
+// the final layout; both are always rendered and the narrow-only ones are marked for CSS.
+it('renders every action inline and keeps the folding ones reachable from More', async () => {
+  for (const name of ['ref', 'computed'] as const) vi.stubGlobal(name, vue[name])
   const Button = vue.defineComponent({
     setup:
       (_, { attrs, slots }) =>
@@ -42,29 +28,26 @@ it('retains all actions in a narrow reader and restores the full toolbar when wi
       stubs: { UButton: Button, UDropdownMenu: Menu, UPopover: true, USelect: true, MailTagMenu: true },
     },
   })
-  await vue.nextTick()
-  const menu = wrapper.findComponent(Menu)
-  const entries = menu.props('items').flat() as { label: string; onSelect: () => void }[]
-  expect(entries.map(item => item.label)).toEqual(
-    expect.arrayContaining([
-      'Reply all',
-      'Forward',
-      'Junk',
-      'Mark unread',
-      'Flag',
-      'Suggest labels with AI',
-      'Inspect message',
-    ]),
-  )
-  expect(wrapper.findAll('[aria-label="Reply all"]')).toHaveLength(0)
+  const folding = wrapper.findAll('.mail-action-collapsible').map(node => node.attributes('aria-label'))
+  expect(folding).toEqual([
+    'Reply all',
+    'Forward',
+    'Junk',
+    'Mark unread',
+    'Flag',
+    'Suggest labels with AI',
+    'Inspect message',
+  ])
+  expect(wrapper.find('[aria-label="Reply"]').classes()).not.toContain('mail-action-collapsible')
+  expect(wrapper.find('button[aria-label="More actions"]').classes()).toContain('mail-action-more')
+
+  const entries = wrapper.findComponent(Menu).props('items').flat() as {
+    label: string
+    onSelect: () => void
+  }[]
+  expect(entries.map(item => item.label)).toEqual(folding)
   entries.find(item => item.label === 'Reply all')!.onSelect()
   expect(wrapper.emitted('compose')).toEqual([['reply-all']])
   entries.find(item => item.label === 'Mark unread')!.onSelect()
   expect(wrapper.emitted('action')).toEqual([['unread']])
-  resize([{ contentRect: { width: 950 } }])
-  await vue.nextTick()
-  expect(wrapper.findAll('[aria-label="Reply all"]')).toHaveLength(1)
-  expect(wrapper.classes()).toContain('labels-all')
-  wrapper.unmount()
-  expect(disconnect).toHaveBeenCalled()
 })

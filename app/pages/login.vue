@@ -46,7 +46,8 @@ const remember = ref(false)
 const pending = ref(false)
 const error = ref('')
 const challenge = ref('')
-const passkeys = ref(false)
+// Assume support for the first paint, so the passkey button doesn't pop in; corrected after mount.
+const passkeys = ref(true)
 onMounted(() => (passkeys.value = browserSupportsWebAuthn()))
 
 const heading = computed(() => {

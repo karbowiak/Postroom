@@ -81,6 +81,8 @@ const searchCalls = () => fetchMock.mock.calls.filter(call => call[1]?.query?.qu
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('$fetch', fetchMock)
+  vi.stubGlobal('useRequestHeaders', () => ({}))
+  vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
   fetchMock.mockReset()
   document.body.innerHTML = ''
 })

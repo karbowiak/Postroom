@@ -13,6 +13,9 @@ export default defineNuxtConfig({
     },
   },
   ui: { fonts: false },
+  // Bundle every icon the app names, so icons that first render on the client (menus, live states)
+  // don't wait on the icon API and pop in. Names also live in TypeScript (sections, presets).
+  icon: { clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}', 'shared/**/*.ts'] } } },
   colorMode: { preference: 'system', fallback: 'dark' },
   app: {
     head: {

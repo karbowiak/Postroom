@@ -26,23 +26,8 @@ const seen = computed(() => props.flags?.includes('\\Seen'))
 const flagged = computed(() => props.flags?.includes('\\Flagged'))
 const inJunk = computed(() => /junk|spam/i.test(props.folder || ''))
 
-// The bar measures itself: less-used actions fold into "More" first, then labels drop to icons.
-const root = useTemplateRef<HTMLElement>('root')
-const width = ref(Number.POSITIVE_INFINITY)
-let observer: ResizeObserver | undefined
-onMounted(() => {
-  observer = new ResizeObserver(([entry]) => {
-    width.value = entry!.contentRect.width
-  })
-  if (root.value) observer.observe(root.value)
-})
-onBeforeUnmount(() => observer?.disconnect())
-// The reader pane is often only 450–850px wide, so labels are a luxury: all of them when the
-// bar is wide, then just Reply, then none once even that would crowd the navigation.
-const collapsed = computed(() => width.value < (props.bulk ? 420 : 480))
-const labels = computed(() =>
-  width.value >= (props.bulk ? 700 : 860) ? 'all' : width.value >= 480 ? 'reply' : 'none',
-)
+// Every action renders; container queries (below) fold less-used ones into "More" and drop labels
+// as the bar narrows. CSS rather than a measurement, so the server already sends the right layout.
 
 const replies = computed<Action[]>(() =>
   props.bulk
@@ -163,20 +148,12 @@ const secondary = computed<Action[]>(() => [
         },
       ]),
 ])
-const visibleReplies = computed(() => (collapsed.value ? replies.value.slice(0, 1) : replies.value))
-const visibleFiling = computed(() => (collapsed.value ? filing.value.slice(0, 2) : filing.value))
-const overflow = computed(() => [
-  ...(collapsed.value
-    ? [
-        [...replies.value.slice(1), ...filing.value.slice(2), ...readState.value].map(action => ({
-          label: action.label,
-          icon: action.icon,
-          onSelect: action.run,
-        })),
-      ]
-    : []),
-  secondary.value.map(action => ({ label: action.label, icon: action.icon, onSelect: action.run })),
-])
+/** Shown only once the bar is too narrow: the actions that fold away, then the less-used ones. */
+const overflow = computed(() =>
+  [[...replies.value.slice(1), ...filing.value.slice(2), ...readState.value], secondary.value].map(group =>
+    group.map(action => ({ label: action.label, icon: action.icon, onSelect: action.run })),
+  ),
+)
 
 function move() {
   if (!destination.value) return
@@ -187,124 +164,128 @@ function move() {
 </script>
 
 <template>
-  <div ref="root" :class="['mail-actions', `labels-${labels}`]" role="group" aria-label="Mail actions">
-    <div v-if="replies.length" class="mail-action-group" role="group" aria-label="Reply">
-      <UButton
-        v-for="(action, index) in visibleReplies"
-        :key="action.key"
-        :icon="action.icon"
-        :variant="index === 0 ? 'soft' : 'ghost'"
-        :color="index === 0 ? 'primary' : 'neutral'"
-        :class="['mail-action', { primary: index === 0 }]"
-        :data-tone="action.tone"
-        :title="action.label"
-        :aria-label="action.label"
-        :disabled="busy"
-        @click="action.run"
-        ><span class="mail-action-label">{{ action.label }}</span></UButton
-      >
-    </div>
-
-    <div class="mail-action-group" role="group" aria-label="File and mark">
-      <UButton
-        v-for="action in visibleFiling"
-        :key="action.key"
-        :icon="action.icon"
-        variant="ghost"
-        color="neutral"
-        class="mail-action"
-        :data-tone="action.tone"
-        :title="action.label"
-        :aria-label="action.label"
-        :disabled="busy"
-        @click="action.run"
-        ><span class="mail-action-label">{{ action.label }}</span></UButton
-      >
-      <UPopover v-model:open="moving">
+  <div :class="['mail-actions', { bulk }]" role="group" aria-label="Mail actions">
+    <div class="mail-actions-bar">
+      <div v-if="replies.length" class="mail-action-group" role="group" aria-label="Reply">
         <UButton
-          icon="i-lucide-folder-input"
+          v-for="(action, index) in replies"
+          :key="action.key"
+          :icon="action.icon"
+          :variant="index === 0 ? 'soft' : 'ghost'"
+          :color="index === 0 ? 'primary' : 'neutral'"
+          :class="['mail-action', index === 0 ? 'primary' : 'mail-action-collapsible']"
+          :data-tone="action.tone"
+          :title="action.label"
+          :aria-label="action.label"
+          :disabled="busy"
+          @click="action.run"
+          ><span class="mail-action-label">{{ action.label }}</span></UButton
+        >
+      </div>
+
+      <div class="mail-action-group" role="group" aria-label="File and mark">
+        <UButton
+          v-for="(action, index) in filing"
+          :key="action.key"
+          :icon="action.icon"
           variant="ghost"
           color="neutral"
-          class="mail-action"
-          data-tone="cyan"
-          title="Move to folder"
-          aria-label="Move to folder"
+          :class="['mail-action', { 'mail-action-collapsible': index >= 2 }]"
+          :data-tone="action.tone"
+          :title="action.label"
+          :aria-label="action.label"
           :disabled="busy"
-          ><span class="mail-action-label">Move</span></UButton
+          @click="action.run"
+          ><span class="mail-action-label">{{ action.label }}</span></UButton
         >
-        <template #content>
-          <form class="mail-move-menu" @submit.prevent="move">
-            <UFormField label="Move to">
-              <USelectMenu
-                v-model="destination"
-                :items="folders.filter(item => item.value !== '__all__' && item.value !== folder)"
-                value-key="value"
-                placeholder="Find a folder"
-                class="w-full"
-              />
-            </UFormField>
-            <UButton type="submit" icon="i-lucide-folder-input" :disabled="!destination">
-              Move {{ messageIds.length > 1 ? `${messageIds.length} messages` : 'message' }}
-            </UButton>
-          </form>
-        </template>
-      </UPopover>
-      <UButton
-        v-for="action in collapsed ? [] : readState"
-        :key="action.key"
-        :icon="action.icon"
-        variant="ghost"
-        color="neutral"
-        class="mail-action"
-        :data-tone="action.tone"
-        :title="action.label"
-        :aria-label="action.label"
-        :disabled="busy"
-        @click="action.run"
-        ><span class="mail-action-label">{{ action.label }}</span></UButton
-      >
-    </div>
+        <UPopover v-model:open="moving">
+          <UButton
+            icon="i-lucide-folder-input"
+            variant="ghost"
+            color="neutral"
+            class="mail-action"
+            data-tone="cyan"
+            title="Move to folder"
+            aria-label="Move to folder"
+            :disabled="busy"
+            ><span class="mail-action-label">Move</span></UButton
+          >
+          <template #content>
+            <form class="mail-move-menu" @submit.prevent="move">
+              <UFormField label="Move to">
+                <USelectMenu
+                  v-model="destination"
+                  :items="folders.filter(item => item.value !== '__all__' && item.value !== folder)"
+                  value-key="value"
+                  placeholder="Find a folder"
+                  class="w-full"
+                />
+              </UFormField>
+              <UButton type="submit" icon="i-lucide-folder-input" :disabled="!destination">
+                Move {{ messageIds.length > 1 ? `${messageIds.length} messages` : 'message' }}
+              </UButton>
+            </form>
+          </template>
+        </UPopover>
+        <UButton
+          v-for="action in readState"
+          :key="action.key"
+          :icon="action.icon"
+          variant="ghost"
+          color="neutral"
+          class="mail-action mail-action-collapsible"
+          :data-tone="action.tone"
+          :title="action.label"
+          :aria-label="action.label"
+          :disabled="busy"
+          @click="action.run"
+          ><span class="mail-action-label">{{ action.label }}</span></UButton
+        >
+      </div>
 
-    <div class="mail-action-group mail-action-secondary" role="group" aria-label="More actions">
-      <MailTagMenu :message-ids="messageIds" :tags="tags" @changed="emit('changed')" />
-      <template v-if="!collapsed">
+      <div class="mail-action-group mail-action-secondary" role="group" aria-label="More actions">
+        <MailTagMenu :message-ids="messageIds" :tags="tags" @changed="emit('changed')" />
         <UButton
           v-for="action in secondary"
           :key="action.key"
           :icon="action.icon"
           variant="ghost"
           color="neutral"
-          class="mail-action"
+          class="mail-action mail-action-collapsible"
           :data-tone="action.tone"
           :title="action.label"
           :aria-label="action.label"
           :disabled="busy"
           @click="action.run"
         />
-      </template>
-      <UDropdownMenu v-else :items="overflow" :content="{ align: 'end' }">
-        <UButton
-          icon="i-lucide-ellipsis"
-          variant="ghost"
-          color="neutral"
-          class="mail-action"
-          data-tone="neutral"
-          title="More actions"
-          aria-label="More actions"
-          :disabled="busy"
-        />
-      </UDropdownMenu>
+        <UDropdownMenu :items="overflow" :content="{ align: 'end' }">
+          <UButton
+            icon="i-lucide-ellipsis"
+            variant="ghost"
+            color="neutral"
+            class="mail-action mail-action-more"
+            data-tone="neutral"
+            title="More actions"
+            aria-label="More actions"
+            :disabled="busy"
+          />
+        </UDropdownMenu>
+      </div>
     </div>
   </div>
 </template>
 
 <style>
 .mail-actions {
-  display: flex;
   flex: 1;
+  min-width: 0;
+  container: mail-actions / inline-size;
+}
+
+.mail-actions-bar {
+  display: flex;
   gap: 6px 12px;
   align-items: center;
-  min-width: 0;
 }
 
 .mail-action-group {
@@ -326,22 +307,62 @@ function move() {
   border-left: 0;
 }
 
-/* Icon-only mode is denser so the bar fits narrow reader panes beside the navigation. */
-.mail-actions.labels-none {
-  gap: 6px;
-}
-
-.mail-actions.labels-none .mail-action {
-  padding-inline: 5px;
-}
-
-.mail-actions.labels-none .mail-action-group + .mail-action-group {
-  padding-left: 6px;
-}
-
-.mail-actions.labels-reply .mail-action:not(.primary) .mail-action-label,
-.mail-actions.labels-none .mail-action-label {
+.mail-action-more {
   display: none;
+}
+
+/*
+ * The reader pane is often only 450–850px wide, so labels are a luxury: all of them when the bar
+ * is wide, then just Reply, then none once even that would crowd the navigation. Narrower still,
+ * the actions marked collapsible move into "More".
+ */
+@container mail-actions (width < 860px) {
+  .mail-actions:not(.bulk) .mail-action:not(.primary) .mail-action-label {
+    display: none;
+  }
+}
+
+@container mail-actions (width < 700px) {
+  .mail-actions.bulk .mail-action-label {
+    display: none;
+  }
+}
+
+/* Icon-only mode is denser so the bar fits narrow reader panes beside the navigation. */
+@container mail-actions (width < 480px) {
+  .mail-actions .mail-action-label {
+    display: none;
+  }
+
+  .mail-actions-bar {
+    gap: 6px;
+  }
+
+  .mail-actions .mail-action {
+    padding-inline: 5px;
+  }
+
+  .mail-actions .mail-action-group + .mail-action-group {
+    padding-left: 6px;
+  }
+
+  .mail-actions:not(.bulk) .mail-action-collapsible {
+    display: none;
+  }
+
+  .mail-actions:not(.bulk) .mail-action-more {
+    display: inline-flex;
+  }
+}
+
+@container mail-actions (width < 420px) {
+  .mail-actions.bulk .mail-action-collapsible {
+    display: none;
+  }
+
+  .mail-actions.bulk .mail-action-more {
+    display: inline-flex;
+  }
 }
 
 /* Each action's icon carries its meaning colour from the scheme palette; hover tints the button. */

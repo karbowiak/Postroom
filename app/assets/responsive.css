@@ -551,14 +551,16 @@
     min-height: 44px;
   }
 
-  .adaptive-shell .mail-actions.labels-none {
-    flex-wrap: nowrap;
-    gap: 2px;
-  }
+  @container mail-actions (width < 480px) {
+    .adaptive-shell .mail-actions-bar {
+      flex-wrap: nowrap;
+      gap: 2px;
+    }
 
-  .adaptive-shell .mail-actions.labels-none .mail-action-group + .mail-action-group {
-    padding-left: 2px;
-    border-left: 0;
+    .adaptive-shell .mail-actions .mail-action-group + .mail-action-group {
+      padding-left: 2px;
+      border-left: 0;
+    }
   }
 
   .adaptive-shell .reading-queue-item .mail-reader-navigation {

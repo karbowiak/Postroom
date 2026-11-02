@@ -4,6 +4,8 @@ import { mount } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import ActivityView from '../app/components/ActivityView.vue'
 
+vi.mock('../app/composables/useAccountQuery', () => ({ useAccountQuery: () => ({ data: ref(null) }) }))
+
 afterEach(() => vi.unstubAllGlobals())
 const run = (id: number) => ({
   id,
@@ -15,7 +17,6 @@ const run = (id: number) => ({
 function activity(runs = [run(1)]) {
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('ref', ref)
-  vi.stubGlobal('useFetch', () => ({ data: ref(null) }))
   return mount(ActivityView, {
     props: { status: { runs } },
     global: {

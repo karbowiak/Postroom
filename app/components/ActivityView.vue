@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { formatDateTime } from '~/utils/dates'
 import { ACTIVITY_PREVIEW, collapse, money, shortTime } from '~/utils/activity'
+import { useAccountQuery } from '../composables/useAccountQuery'
+import type { AIUsage } from '../../shared/live'
 
 type QueueCounts = Partial<Record<'queued' | 'running' | 'retry' | 'failed' | 'done' | 'cancelled', number>>
 type SyncRun = {
@@ -62,11 +64,7 @@ const visibleRuns = computed(() =>
   showAllRuns.value ? runGroups.value : runGroups.value.slice(0, ACTIVITY_PREVIEW),
 )
 
-type Totals = { requests: number; failed: number; inputTokens: number; outputTokens: number; cost: number }
-const { data: aiUsage } = useFetch<{ day: Totals; month: Totals; models: { provider: string }[] }>(
-  '/api/settings/ai/usage',
-  { server: false },
-)
+const { data: aiUsage } = useAccountQuery('ai-usage', request => request<AIUsage>('/api/settings/ai/usage'))
 const remoteAI = computed(() => aiUsage.value?.models.some(model => model.provider !== 'ollama') ?? false)
 function runIcon(run: SyncRun) {
   if (run.status === 'running') return 'i-lucide-loader-circle'

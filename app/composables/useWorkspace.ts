@@ -657,7 +657,11 @@ export async function useWorkspace() {
       await refreshAnnotations().catch(() => {})
     }
   })
-  const mailLiveHealthy = computed(() => status.value?.mail.live.idling && live.state.socketState === 'live')
+  // The first browser connection (also during server rendering) counts as live, so the status bar
+  // doesn't change width the moment it lands; a failure shows as reconnecting.
+  const mailLiveHealthy = computed(
+    () => status.value?.mail.live.idling && ['live', 'connecting'].includes(live.state.socketState),
+  )
   const mailLiveLabel = computed(() =>
     mailLiveHealthy.value
       ? 'Mail live'

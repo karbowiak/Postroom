@@ -14,6 +14,8 @@ const query = useQuery({
   query: () => request('/api/settings/groupware/preferences'),
   staleTime: 30_000,
 })
+// Loaded before rendering, so the server sends the form already filled in.
+await query.refresh()
 const form = ref<GroupwarePreferences>({ ...defaultGroupwarePreferences })
 watch(
   query.data,

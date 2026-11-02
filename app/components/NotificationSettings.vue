@@ -16,8 +16,8 @@ onMounted(() => {
         Get notified when unread mail arrives in your Inbox, even when Postroom is closed. Other folders stay
         quiet.
       </p>
-      <p v-if="!state.ready" role="status" class="muted">Checking notification support…</p>
-      <template v-else-if="!state.supported">
+      <!-- Until this browser is checked, the form renders disabled in place so nothing jumps. -->
+      <template v-if="state.ready && !state.supported">
         <UAlert
           color="neutral"
           title="Push notifications aren’t available here"
@@ -28,7 +28,11 @@ onMounted(() => {
         <div class="setting-row">
           <div class="setting-copy">
             <strong>{{
-              state.enabled && state.permission === 'granted' ? 'Notifications enabled' : 'Notifications off'
+              !state.ready
+                ? 'Checking this browser…'
+                : state.enabled && state.permission === 'granted'
+                  ? 'Notifications enabled'
+                  : 'Notifications off'
             }}</strong>
             <span>{{
               state.permission === 'denied'
@@ -39,7 +43,7 @@ onMounted(() => {
           <UButton v-if="state.enabled" variant="soft" color="neutral" :loading="state.busy" @click="disable"
             >Disable notifications</UButton
           >
-          <UButton v-else :loading="state.busy" icon="i-lucide-bell" @click="enable"
+          <UButton v-else :loading="state.busy" :disabled="!state.ready" icon="i-lucide-bell" @click="enable"
             >Enable notifications</UButton
           >
         </div>

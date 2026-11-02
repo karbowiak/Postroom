@@ -1,13 +1,17 @@
 // Screenshots of the running dev server for visual review.
 //
 //   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone] [--mail-accounts=2]
-//                              [--scheme=dark|light] [--base=http://localhost:3010]
+//                              [--scheme=dark|light] [--base=http://localhost:3010] [--shifts]
+//
+// --shifts also saves each page as the server sent it (<name>-ssr.png/.html/.txt, JavaScript off) next
+// to the hydrated <name>.txt, and logs layout shifts and hydration warnings. Diff the two .txt files to
+// find content that only appears after load; point --base at a production build for real timings.
 //
 // Registers a disposable tenant with synthetic mail, calendar and contacts, signs in with a short-lived
 // session, photographs each page with playwright-core, then deletes the tenant. It never touches real
 // accounts. Chromium comes from PLAYWRIGHT_CHROMIUM or the newest cached chromium-* in ms-playwright.
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright-core'
 import { authDb, credentials, registerAccount, digest, saveCredentials } from '../server/lib/accounts'
@@ -43,6 +47,8 @@ const base = flag('base') || 'http://localhost:3010'
 const pageFilter = flag('page')?.split(',')
 const viewportFilter = flag('viewport')
 const schemeFilter = flag('scheme')
+/** --shifts: also photograph the server-rendered page with JavaScript off, and log layout shifts. */
+const shifts = process.argv.includes('--shifts')
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
 
@@ -531,7 +537,31 @@ async function seedAIRequests() {
   }
 }
 
+type ShiftSource = { node: Node | null; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }
+type LayoutShift = PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: ShiftSource[] }
+/** Runs in the page: logs each layout shift not caused by input, with what moved and where. */
+function logLayoutShifts() {
+  const describe = (node: Node | null) => {
+    if (!(node instanceof Element)) return node?.nodeName.toLowerCase() || '?'
+    const classes = typeof node.className === 'string' ? node.className.trim().split(/\s+/).slice(0, 3) : []
+    return [node.nodeName.toLowerCase() + (node.id ? `#${node.id}` : ''), ...classes].join('.')
+  }
+  const rect = (box: DOMRectReadOnly) =>
+    `${Math.round(box.y)},${Math.round(box.x)} h${Math.round(box.height)}`
+  new PerformanceObserver(list => {
+    for (const entry of list.getEntries() as LayoutShift[]) {
+      if (entry.hadRecentInput) continue
+      const sources = (entry.sources || []).map(
+        source => `${describe(source.node)} ${rect(source.previousRect)}→${rect(source.currentRect)}`,
+      )
+      console.log(`shift ${entry.value.toFixed(4)} @${Math.round(entry.startTime)}ms ${sources.join(' | ')}`)
+    }
+  }).observe({ type: 'layout-shift', buffered: true })
+}
+/** Set per shot with --shifts: photographs the first page a shot opens as the server sent it. */
+let serverRendered: ((path: string) => Promise<void>) | null = null
 async function open(page: Page, path: string) {
+  await serverRendered?.(path)
   await page.goto(base + path, { waitUntil: 'load' })
   await page.waitForTimeout(1500)
 }
@@ -568,12 +598,38 @@ const shots: Shot[] = [
       await page.waitForTimeout(1200)
     },
   },
+  {
+    // Reloads an open contact's own address: it must render in place, without shifting.
+    page: 'contact-reload',
+    run: async page => {
+      await open(page, '/contacts')
+      await page.click('[data-contact]:has-text("Ada Lovelace")')
+      await page.waitForTimeout(800)
+      console.log('reload', page.url())
+      await open(page, new URL(page.url()).pathname)
+    },
+  },
+  {
+    page: 'event-reload',
+    run: async page => {
+      await open(page, '/calendar')
+      await page.locator('.cal-chip').first().click()
+      await page.waitForTimeout(400)
+      await page.getByRole('button', { name: 'Open event' }).click()
+      await page.waitForTimeout(800)
+      console.log('reload', page.url())
+      await open(page, new URL(page.url()).pathname)
+    },
+  },
   { page: 'settings', run: async page => await open(page, '/settings/profile') },
   {
     page: 'system',
     run: page => open(page, '/settings/system').then(() => page.waitForTimeout(1500)),
   },
   { page: 'security', run: async page => await open(page, '/settings/security') },
+  { page: 'notifications', run: async page => await open(page, '/settings/notifications') },
+  { page: 'privacy', run: async page => await open(page, '/settings/privacy') },
+  { page: 'search-settings', run: async page => await open(page, '/settings/search') },
   { page: 'sessions', run: async page => await open(page, '/settings/sessions') },
   { page: 'accounts', run: async page => await open(page, '/settings/accounts') },
   {
@@ -870,6 +926,28 @@ try {
           const page = await context.newPage()
           const name = `${viewport}-${shot.page}-${scheme}`
           page.on('pageerror', error => console.log('pageerror', name, error.message))
+          if (shifts) {
+            serverRendered = async path => {
+              const ssr = await browser.newContext({
+                viewport: size,
+                colorScheme: scheme,
+                javaScriptEnabled: false,
+              })
+              await ssr.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
+              const still = await ssr.newPage()
+              await still.goto(base + path, { waitUntil: 'load' })
+              await still.screenshot({ path: join(outDir, `${name}-ssr.png`) })
+              writeFileSync(join(outDir, `${name}-ssr.html`), await still.content())
+              writeFileSync(join(outDir, `${name}-ssr.txt`), await still.locator('body').innerText())
+              await ssr.close()
+              serverRendered = null
+            }
+            page.on('console', message => {
+              const text = message.text()
+              if (text.startsWith('shift ') || /hydration/i.test(text)) console.log(name, text.slice(0, 300))
+            })
+            await page.addInitScript(logLayoutShifts)
+          }
           try {
             await shot.run(page, ctx)
           } catch (error) {
@@ -877,6 +955,7 @@ try {
             console.log('failed', name, error instanceof Error ? error.message.split('\n')[0] : error)
           }
           await page.screenshot({ path: join(outDir, `${name}.png`) })
+          if (shifts) writeFileSync(join(outDir, `${name}.txt`), await page.locator('body').innerText())
           await context.close()
           console.log(name)
         }

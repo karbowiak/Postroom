@@ -2,6 +2,7 @@
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
 import type { SystemInfo } from '../utils/system-info'
+import { formatFullDateTime } from '../utils/dates'
 import type { InstanceUsage } from '../../shared/system-info'
 
 type Status = {
@@ -31,10 +32,8 @@ useLiveSubscription('system')
 const number = (value?: number | null) => (value == null ? '—' : value.toLocaleString('en-GB'))
 const milliseconds = (value?: number | null) =>
   value == null ? '—' : value.toFixed(value < 1 ? 2 : 1) + ' ms'
-const timestamp = (value?: string | null) =>
-  value
-    ? new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-    : 'Not recorded'
+// The same text on the server and in the browser, whose date libraries punctuate differently.
+const timestamp = (value?: string | null) => (value ? formatFullDateTime(value) : 'Not recorded')
 function bytes(value = 0) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   let size = value

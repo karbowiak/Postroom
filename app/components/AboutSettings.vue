@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { SystemInfo } from '../utils/system-info'
+import { useAccountQuery } from '../composables/useAccountQuery'
 
-const { data: info } = useFetch<SystemInfo>('/api/system', { server: false })
+const { data: info } = useAccountQuery('system-info', request => request<SystemInfo>('/api/system'))
 
 const features = [
   {

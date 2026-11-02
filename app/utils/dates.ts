@@ -31,6 +31,10 @@ export function formatDate(value: string) {
   const p = parts(value)
   return p ? `${p.day} ${p.month} ${p.year}` : 'Unknown date'
 }
+export function formatFullDateTime(value: string) {
+  const p = parts(value)
+  return p ? `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}` : 'Unknown date'
+}
 export function formatDateTime(value: string) {
   const p = parts(value)
   return p ? `${p.day} ${p.month}, ${p.hour}:${p.minute}` : 'Unknown date'
