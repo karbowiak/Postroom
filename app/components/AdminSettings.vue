@@ -35,6 +35,8 @@ type Overview = {
   signup: 'invite' | 'open'
 }
 
+/** Users (with invites and sign-up) or the audit log. */
+withDefaults(defineProps<{ part?: 'users' | 'audit' }>(), { part: 'users' })
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const me = computed(() => session.value?.user?.accountId)
 const overviewQuery = useAccountQuery(
@@ -255,7 +257,7 @@ const tiles = computed(() => {
   <div class="settings-stack admin-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <div class="admin-tiles">
+    <div v-if="part === 'users'" class="admin-tiles">
       <div v-for="tile in tiles" :key="tile.label" :class="['admin-tile', `tone-${tile.tone}`]">
         <span class="admin-tile-label"><UIcon :name="tile.icon" />{{ tile.label }}</span>
         <strong>{{ (tile.value ?? 0).toLocaleString('en-GB') }}</strong>
@@ -263,7 +265,7 @@ const tiles = computed(() => {
       </div>
     </div>
 
-    <section class="setting-group" aria-labelledby="admin-users">
+    <section v-if="part === 'users'" class="setting-group" aria-labelledby="admin-users">
       <h3 id="admin-users" class="setting-group-title">Users</h3>
       <p class="settings-note muted">
         Administrators manage accounts and invites. They cannot read anyone else's mail, calendars or
@@ -360,7 +362,7 @@ const tiles = computed(() => {
       </form>
     </section>
 
-    <section class="setting-group" aria-labelledby="admin-invites">
+    <section v-if="part === 'users'" class="setting-group" aria-labelledby="admin-invites">
       <h3 id="admin-invites" class="setting-group-title">Invites</h3>
       <div class="setting-row">
         <div class="setting-copy">
@@ -461,7 +463,7 @@ const tiles = computed(() => {
       </ul>
     </section>
 
-    <section class="setting-group" aria-labelledby="admin-audit">
+    <section v-if="part === 'audit'" class="setting-group" aria-labelledby="admin-audit">
       <h3 id="admin-audit" class="setting-group-title">Audit log</h3>
       <p class="settings-note muted">Changes to users, invites and sign-up, newest first.</p>
       <ol v-if="audit?.length" class="admin-audit">

@@ -78,11 +78,20 @@ describe('Private page metadata', () => {
         description: section.description,
       })
     }
-    expect(pageMetadata('/settings', { section: 'connections' })).toEqual(
-      pageMetadata('/settings', { section: 'mail' }),
-    )
+    // Links from before the menu was regrouped land on the page that now holds that content.
+    for (const [old, now] of [
+      ['connections', 'accounts'],
+      ['mail', 'accounts'],
+      ['groupware', 'accounts'],
+      ['account', 'profile'],
+      ['appearance', 'profile'],
+      ['general', 'system'],
+      ['admin', 'users'],
+    ]) {
+      expect(pageMetadata('/settings', { section: old })).toEqual(pageMetadata('/settings', { section: now }))
+    }
     for (const section of [undefined, 'not-a-section', ['mail', 'privacy']]) {
-      expect(pageMetadata('/settings', { section }).title).toBe('Account · Settings')
+      expect(pageMetadata('/settings', { section }).title).toBe('Profile · Settings')
     }
   })
 
@@ -148,8 +157,8 @@ describe('Private page metadata', () => {
       ['/mail/inbox', 'Inbox'],
       ['/calendar', 'Calendar'],
       ['/contacts/42', 'Contact'],
-      ['/settings?section=mail', 'Mail · Settings'],
-      ['/settings?section=groupware', 'Groupware · Settings'],
+      ['/settings?section=mail', 'Accounts · Settings'],
+      ['/settings?section=privacy', 'Privacy · Settings'],
       ['/connect', 'MCP'],
       ['/activity', 'Activity'],
       ['/login?next=/mail/42', 'Sign in'],

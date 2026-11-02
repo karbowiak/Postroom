@@ -21,6 +21,11 @@ type Profile = {
   passkeys: { id: string; name: string; synced: boolean; createdAt: number; lastUsedAt: number | null }[]
 }
 
+/** Which page of the User settings this renders. */
+withDefaults(defineProps<{ part?: 'profile' | 'security' | 'sessions' }>(), {
+  part: 'profile',
+})
+const emit = defineEmits<{ signOut: [] }>()
 const { data: profile, refetch } = useAccountQuery('account', request => request<Profile>('/api/account'), 0)
 const toast = useToast()
 const busy = ref('')
@@ -252,7 +257,7 @@ const removePasskey = (id: string) =>
   <div class="settings-stack account-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <section class="setting-group settings-form" aria-labelledby="account-profile">
+    <section v-if="part === 'profile'" class="setting-group settings-form" aria-labelledby="account-profile">
       <h3 id="account-profile" class="setting-group-title">Profile</h3>
       <dl class="setting-facts">
         <dt>Email</dt>
@@ -306,7 +311,11 @@ const removePasskey = (id: string) =>
       </form>
     </section>
 
-    <section class="setting-group settings-form" aria-labelledby="account-password">
+    <section
+      v-if="part === 'security'"
+      class="setting-group settings-form"
+      aria-labelledby="account-password"
+    >
       <h3 id="account-password" class="setting-group-title">Password</h3>
       <UAlert
         v-if="profile && !profile.hasPassword"
@@ -358,7 +367,7 @@ const removePasskey = (id: string) =>
       </form>
     </section>
 
-    <section class="setting-group" aria-labelledby="account-totp">
+    <section v-if="part === 'security'" class="setting-group" aria-labelledby="account-totp">
       <h3 id="account-totp" class="setting-group-title">Two-step sign-in</h3>
       <div v-if="recoveryCodes.length" class="recovery-codes">
         <UAlert
@@ -463,7 +472,7 @@ const removePasskey = (id: string) =>
       </form>
     </section>
 
-    <section class="setting-group" aria-labelledby="account-passkeys">
+    <section v-if="part === 'security'" class="setting-group" aria-labelledby="account-passkeys">
       <h3 id="account-passkeys" class="setting-group-title">Passkeys</h3>
       <p class="settings-note muted">
         Sign in with Face ID, Touch ID, Windows Hello or a security key, without typing a password or a code.
@@ -523,7 +532,7 @@ const removePasskey = (id: string) =>
       <p v-if="!passkeysSupported" class="settings-note muted">This browser does not support passkeys.</p>
     </section>
 
-    <section class="setting-group" aria-labelledby="account-sessions">
+    <section v-if="part === 'sessions'" class="setting-group" aria-labelledby="account-sessions">
       <h3 id="account-sessions" class="setting-group-title">Signed-in browsers</h3>
       <ul class="session-list">
         <li v-for="item in sessions" :key="item.id">
@@ -565,6 +574,18 @@ const removePasskey = (id: string) =>
         @click="endOthers"
         >Sign out everywhere else</UButton
       >
+    </section>
+    <section v-if="part === 'sessions'" class="setting-group" aria-labelledby="account-this-browser">
+      <h3 id="account-this-browser" class="setting-group-title">This browser</h3>
+      <div class="setting-row">
+        <div class="setting-copy">
+          <strong>{{ profile?.email }}</strong>
+          <span>Signed in to Postroom on this browser.</span>
+        </div>
+        <UButton variant="soft" color="neutral" icon="i-lucide-log-out" @click="emit('signOut')"
+          >Sign out</UButton
+        >
+      </div>
     </section>
   </div>
 </template>

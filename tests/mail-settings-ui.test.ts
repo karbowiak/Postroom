@@ -205,10 +205,10 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
 describe('Mail settings', () => {
   it('opens each settings section at the top while retaining scroll in the current section', async () => {
     const app = await settings()
-    await app.section('Groupware')
+    await app.section('Accounts')
     const previous = wrapper!.get('.pane-scroll').element
     previous.scrollTop = 320
-    await app.section('Groupware')
+    await app.section('Accounts')
     expect(wrapper!.get('.pane-scroll').element).toBe(previous)
     expect(previous.scrollTop).toBe(320)
     await app.section('Notifications')
@@ -219,7 +219,7 @@ describe('Mail settings', () => {
   })
   it('saves groupware defaults and intervals, and clears defaults with valid select sentinels', async () => {
     const app = await settings()
-    await app.section('Groupware')
+    await app.section('Accounts')
     const preferences = wrapper!.getComponent(GroupwarePreferences)
     const selects = preferences.findAllComponents(SelectRoot)
     expect(selects).toHaveLength(3)
@@ -243,14 +243,13 @@ describe('Mail settings', () => {
     })
     expect(app.errors).toEqual([])
   })
-  it('opens Mail and then Groupware repeatedly, listing accounts and adding one by type', async () => {
+  it('opens Accounts repeatedly, listing mail and groupware accounts and adding one by type', async () => {
     const app = await settings()
     for (let i = 0; i < 3; i++) {
-      await app.section('Mail')
+      await app.section('Accounts')
       expect(wrapper!.text()).toContain('Reading')
       expect(wrapper!.text()).toContain('Work mail')
       expect(wrapper!.text()).toContain('imap.example.test:993')
-      await app.section('Groupware')
       const groupware = wrapper!.getComponent(GroupwareSettings)
       expect(groupware.text()).toContain('Work calendars')
       expect(groupware.text()).toContain('2 calendars')
@@ -263,13 +262,14 @@ describe('Mail settings', () => {
       await groupware.findAll('.gw-kind')[0]!.trigger('click')
       expect(groupware.text()).toContain('Connect Nextcloud')
       expect(groupware.text()).toContain('Create an app password in Nextcloud')
+      await app.section('Notifications')
     }
     expect(app.errors).toEqual([])
   })
 
   it('saves detected folders as empty paths and allows choosing and clearing an override', async () => {
     const app = await settings({ archive: 'Archive' })
-    await app.section('Mail')
+    await app.section('Accounts')
     const archive = wrapper!.get('[data-field="Archive"]').getComponent(SelectRoot)
     expect(archive.props('modelValue')).toBe('Archive')
     archive.vm.$emit('update:modelValue', 0)

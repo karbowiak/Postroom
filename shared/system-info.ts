@@ -56,3 +56,21 @@ export type SystemInfo = {
   >
   stack: { name: string; version: string | null }[]
 }
+
+/** Administration → System: the database as a whole and each user's share. */
+export interface InstanceUsage {
+  database: number
+  totals: { users: number; messages: number; accounts: number }
+  users: {
+    id: string
+    email: string
+    name: string | null
+    role: string
+    disabled: boolean
+    messages: number
+    mailAccounts: number
+    groupwareAccounts: number
+    items: number
+    storage: number
+  }[]
+}

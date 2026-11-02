@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import SystemSettings from '../app/components/SystemSettings.vue'
 import { accountQueries } from './ui-queries'
 
@@ -50,14 +50,37 @@ const info = {
     migrations: { applied: 2, pending: 0, lastAppliedAt: null },
   },
 }
-function render(data: typeof info | null = info, error: Error | null = null) {
+const usage = {
+  database: 6 * 1024 ** 3,
+  totals: { users: 2, messages: 75_240, accounts: 3 },
+  users: [
+    {
+      id: 'fixture',
+      email: 'fixture@example.test',
+      name: 'Ada',
+      role: 'admin',
+      disabled: false,
+      messages: 75_234,
+      mailAccounts: 1,
+      groupwareAccounts: 1,
+      items: 126,
+      storage: 2048,
+    },
+  ],
+}
+function render(
+  data: typeof info | null = info,
+  error: Error | null = null,
+  scope: 'user' | 'admin' = 'user',
+) {
   vi.stubGlobal('computed', computed)
+  vi.stubGlobal('ref', ref)
   refresh.mockImplementation(() =>
     error ? Promise.reject(error) : data ? Promise.resolve(data) : new Promise(() => {}),
   )
-  const queries = accountQueries(data ? { 'system-info': data } : {}, refresh)
+  const queries = accountQueries(data ? { 'system-info': data, 'admin-system': usage } : {}, refresh)
   wrapper = mount(SystemSettings, {
-    props: { status: { account: { id: 'fixture', email: 'fixture@example.test' } } },
+    props: { status: { account: { id: 'fixture', email: 'fixture@example.test' } }, scope },
     global: {
       plugins: queries.plugins,
       stubs: {
@@ -75,14 +98,21 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe('System settings', () => {
-  it('shows concise account storage and activity without manual refresh or global counters', () => {
+  it('shows a user their own storage and index, without server internals or manual refresh', () => {
     const view = render()
     expect(view.text()).toContain('Your account')
     expect(view.text()).toContain('Estimated account usage.')
+    expect(view.text()).not.toMatch(/Connection pool|database activity|Usage by user|Uptime|Refresh/i)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+  it('shows administrators the whole server and each user’s share', () => {
+    const view = render(info, null, 'admin')
+    expect(view.text()).toContain('Usage by user')
+    expect(view.text()).toContain('75,234')
+    expect(view.text()).toContain('6.0 GB')
     expect(view.text()).toContain('Your database activity')
     expect(view.text()).toContain('42')
-    expect(view.text()).not.toMatch(/shared|across accounts|write-ahead|Refresh|cache hits|Transactions/i)
-    expect(refresh).not.toHaveBeenCalled()
+    expect(view.text()).not.toContain('Estimated account usage.')
   })
   it('shows loading instead of zero-valued usage, with a retry if loading fails', async () => {
     const loading = render(null)

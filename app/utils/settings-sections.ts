@@ -1,34 +1,46 @@
+/** The settings menu: you, your settings, administration (admins only), and About at the very bottom. */
+export const settingsGroups = [
+  { value: 'user', label: 'User' },
+  { value: 'settings', label: 'Settings' },
+  { value: 'admin', label: 'Administration' },
+] as const
+
 export const settingsSections = [
   {
-    value: 'account',
-    label: 'Account',
+    value: 'profile',
+    group: 'user',
+    label: 'Profile',
     icon: 'i-lucide-circle-user-round',
     tone: 'emerald',
-    description: 'Your name, password, two-step sign-in and passkeys.',
+    description: 'Your name and email, how Postroom looks, and the data stored for you.',
   },
   {
-    value: 'appearance',
-    label: 'Appearance',
-    icon: 'i-lucide-palette',
-    tone: 'violet',
-    description: 'Colours, text size and layout. Saved to your account and applied on every device.',
+    value: 'security',
+    group: 'user',
+    label: 'Security',
+    icon: 'i-lucide-key-round',
+    tone: 'amber',
+    description: 'Your password, two-step sign-in and passkeys.',
   },
   {
-    value: 'mail',
-    label: 'Mail',
-    icon: 'i-lucide-mail',
+    value: 'sessions',
+    group: 'user',
+    label: 'Sessions',
+    icon: 'i-lucide-monitor-smartphone',
+    tone: 'sky',
+    description: 'Browsers signed in to your account.',
+  },
+  {
+    value: 'accounts',
+    group: 'settings',
+    label: 'Accounts',
+    icon: 'i-lucide-at-sign',
     tone: 'blue',
-    description: 'Connections, reading, server labels, special folders and outgoing mail.',
-  },
-  {
-    value: 'groupware',
-    label: 'Groupware',
-    icon: 'i-lucide-calendar-days',
-    tone: 'emerald',
-    description: 'Calendars and contacts from Nextcloud or any CalDAV and CardDAV provider.',
+    description: 'Mail, calendars and contacts from your providers, and how Postroom handles them.',
   },
   {
     value: 'notifications',
+    group: 'settings',
     label: 'Notifications',
     icon: 'i-lucide-bell',
     tone: 'blue',
@@ -36,6 +48,7 @@ export const settingsSections = [
   },
   {
     value: 'privacy',
+    group: 'settings',
     label: 'Privacy',
     icon: 'i-lucide-shield-check',
     tone: 'sky',
@@ -43,6 +56,7 @@ export const settingsSections = [
   },
   {
     value: 'ai-provider',
+    group: 'settings',
     label: 'AI provider',
     icon: 'i-lucide-cloud',
     tone: 'violet',
@@ -51,6 +65,7 @@ export const settingsSections = [
   },
   {
     value: 'ai',
+    group: 'settings',
     label: 'AI tagging',
     icon: 'i-lucide-sparkles',
     tone: 'amber',
@@ -58,6 +73,7 @@ export const settingsSections = [
   },
   {
     value: 'search',
+    group: 'settings',
     label: 'Semantic search',
     icon: 'i-lucide-brain-circuit',
     tone: 'blue',
@@ -65,28 +81,39 @@ export const settingsSections = [
   },
   {
     value: 'tags',
+    group: 'settings',
     label: 'Tags & bundles',
     icon: 'i-lucide-tags',
     tone: 'rose',
     description: 'Labels mirrored to your mail server. Bundles appear as shortcuts above the message list.',
   },
   {
-    value: 'general',
+    value: 'system',
+    group: 'admin',
     label: 'System',
     icon: 'i-lucide-hard-drive',
     tone: 'neutral',
-    description: 'Storage, the local index, background work, the server and your session.',
+    description: 'The database, background work, the server and how much each user stores.',
   },
   {
-    value: 'admin',
-    label: 'Administration',
-    icon: 'i-lucide-shield',
+    value: 'users',
+    group: 'admin',
+    label: 'Users',
+    icon: 'i-lucide-users',
     tone: 'rose',
-    description: 'Users, invites and sign-up for this Postroom. Visible to administrators only.',
-    adminOnly: true,
+    description: 'Users, invites and sign-up for this Postroom.',
+  },
+  {
+    value: 'audit',
+    group: 'admin',
+    label: 'Audit log',
+    icon: 'i-lucide-scroll-text',
+    tone: 'neutral',
+    description: 'Sign-ins, account changes and administrative actions.',
   },
   {
     value: 'about',
+    group: 'about',
     label: 'About',
     icon: 'i-lucide-info',
     tone: 'emerald',
@@ -94,9 +121,19 @@ export const settingsSections = [
   },
 ] as const
 
+export type SettingsSection = (typeof settingsSections)[number]
+
+/** Links from before the menu was regrouped still land on the page that holds that content. */
+const renamed: Record<string, SettingsSection['value']> = {
+  account: 'profile',
+  appearance: 'profile',
+  mail: 'accounts',
+  groupware: 'accounts',
+  connections: 'accounts',
+  general: 'system',
+  admin: 'users',
+}
 export function settingsSection(value: unknown) {
-  return (
-    settingsSections.find(section => section.value === (value === 'connections' ? 'mail' : value)) ||
-    settingsSections[0]
-  )
+  const name = typeof value === 'string' ? renamed[value] || value : value
+  return settingsSections.find(section => section.value === name) || settingsSections[0]
 }

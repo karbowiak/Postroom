@@ -568,18 +568,18 @@ const shots: Shot[] = [
       await page.waitForTimeout(1200)
     },
   },
-  { page: 'settings', run: async page => await open(page, '/settings?section=appearance') },
+  { page: 'settings', run: async page => await open(page, '/settings?section=profile') },
   {
     page: 'system',
-    run: page => open(page, '/settings?section=general').then(() => page.waitForTimeout(1500)),
+    run: page => open(page, '/settings?section=system').then(() => page.waitForTimeout(1500)),
   },
-  { page: 'account', run: async page => await open(page, '/settings?section=account') },
-  { page: 'groupware', run: async page => await open(page, '/settings?section=groupware') },
-  { page: 'mail-settings', run: async page => await open(page, '/settings?section=mail') },
+  { page: 'security', run: async page => await open(page, '/settings?section=security') },
+  { page: 'sessions', run: async page => await open(page, '/settings?section=sessions') },
+  { page: 'accounts', run: async page => await open(page, '/settings?section=accounts') },
   {
     page: 'groupware-add',
     run: async page => {
-      await open(page, '/settings?section=groupware')
+      await open(page, '/settings?section=accounts')
       await page.locator('.gw-add').click()
       await page.waitForTimeout(300)
     },
@@ -587,13 +587,14 @@ const shots: Shot[] = [
   {
     page: 'groupware-form',
     run: async page => {
-      await open(page, '/settings?section=groupware')
+      await open(page, '/settings?section=accounts')
       await page.locator('.gw-add').click()
       await page.locator('.gw-kind', { hasText: 'CardDAV' }).click()
       await page.waitForTimeout(300)
     },
   },
-  { page: 'admin', run: async page => await open(page, '/settings?section=admin') },
+  { page: 'users', run: async page => await open(page, '/settings?section=users') },
+  { page: 'audit', run: async page => await open(page, '/settings?section=audit') },
   {
     page: 'login',
     run: async page => {
@@ -604,7 +605,7 @@ const shots: Shot[] = [
   {
     page: 'system-queue',
     run: async page => {
-      await open(page, '/settings?section=general')
+      await open(page, '/settings?section=system')
       await page.locator('#system-queue').scrollIntoViewIfNeeded()
       await page.waitForTimeout(400)
     },
@@ -612,7 +613,7 @@ const shots: Shot[] = [
   {
     page: 'system-database',
     run: async page => {
-      await open(page, '/settings?section=general')
+      await open(page, '/settings?section=system')
       const panel = page.locator('[aria-labelledby="system-postgres"]')
       await panel.waitFor({ state: 'visible' })
       await panel.locator('summary').click()

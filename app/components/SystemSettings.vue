@@ -2,6 +2,7 @@
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
 import type { SystemInfo } from '../utils/system-info'
+import type { InstanceUsage } from '../../shared/system-info'
 
 type Status = {
   account?: { id?: string; email?: string }
@@ -10,8 +11,15 @@ type Status = {
   schedules?: { mail?: string; groupware?: string; embeddings?: string }
 }
 
-defineProps<{ status?: Status | null }>()
-const emit = defineEmits<{ signOut: [] }>()
+/** 'user': your own data, under Profile. 'admin': the whole server, under Administration → System. */
+const props = withDefaults(defineProps<{ status?: Status | null; scope?: 'user' | 'admin' }>(), {
+  status: null,
+  scope: 'user',
+})
+const admin = props.scope === 'admin'
+const usage = admin
+  ? useAccountQuery('admin-system', request => request<InstanceUsage>('/api/admin/system')).data
+  : ref<InstanceUsage | null>(null)
 const {
   data: info,
   refetch: refresh,
@@ -78,8 +86,64 @@ const storage = computed(() => {
       >
     </div>
     <p v-else-if="!info" role="status" class="settings-note">Loading system information…</p>
-    <template v-if="info">
+    <template v-if="info && admin">
       <div class="system-tiles">
+        <div class="system-tile tone-emerald">
+          <span class="system-tile-label"><UIcon name="i-lucide-users" />Users</span>
+          <strong>{{ number(usage?.totals.users) }}</strong>
+          <span>{{ number(usage?.totals.accounts) }} connected accounts</span>
+        </div>
+        <div class="system-tile tone-blue">
+          <span class="system-tile-label"><UIcon name="i-lucide-mail" />Mail</span>
+          <strong>{{ number(usage?.totals.messages) }}</strong>
+          <span>messages across all users</span>
+        </div>
+        <div class="system-tile tone-violet">
+          <span class="system-tile-label"><UIcon name="i-lucide-database" />Database</span>
+          <strong>{{ bytes(usage?.database) }}</strong>
+          <span>PostgreSQL on disk</span>
+        </div>
+        <div class="system-tile tone-amber">
+          <span class="system-tile-label"><UIcon name="i-lucide-activity" />Uptime</span>
+          <strong>{{ duration(info?.runtime.uptime) }}</strong>
+          <span>{{ info?.runtime.name }} {{ info?.runtime.version }}</span>
+        </div>
+      </div>
+
+      <section v-if="usage" class="setting-group" aria-labelledby="system-users">
+        <h3 id="system-users" class="setting-group-title">Usage by user</h3>
+        <div class="usage-table-wrap">
+          <table class="usage-table">
+            <thead>
+              <tr>
+                <th scope="col">User</th>
+                <th scope="col">Accounts</th>
+                <th scope="col">Messages</th>
+                <th scope="col">Events &amp; contacts</th>
+                <th scope="col">Storage</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="user in usage.users" :key="user.id" :class="{ muted: user.disabled }">
+                <th scope="row">
+                  {{ user.name || user.email
+                  }}<span v-if="user.name" class="muted usage-email">{{ user.email }}</span>
+                </th>
+                <td>{{ number(user.mailAccounts + user.groupwareAccounts) }}</td>
+                <td>{{ number(user.messages) }}</td>
+                <td>{{ number(user.items) }}</td>
+                <td>{{ bytes(user.storage) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="settings-note muted">
+          Storage is estimated per user; the database also holds shared indexes.
+        </p>
+      </section>
+    </template>
+    <template v-if="info">
+      <div v-if="!admin" class="system-tiles">
         <div class="system-tile tone-emerald">
           <span class="system-tile-label"><UIcon name="i-lucide-mail" />Mail index</span>
           <strong>{{ number(info?.counts.messages) }}</strong>
@@ -104,14 +168,9 @@ const storage = computed(() => {
           <strong>{{ bytes(info.storage.database) }}</strong>
           <span>Your account</span>
         </div>
-        <div class="system-tile tone-amber">
-          <span class="system-tile-label"><UIcon name="i-lucide-activity" />Uptime</span>
-          <strong>{{ duration(info?.runtime.uptime) }}</strong>
-          <span>{{ info?.runtime.name }} {{ info?.runtime.version }}</span>
-        </div>
       </div>
 
-      <section class="setting-group" aria-labelledby="system-storage">
+      <section v-if="!admin" class="setting-group" aria-labelledby="system-storage">
         <h3 id="system-storage" class="setting-group-title">Storage</h3>
         <div class="storage-bar" aria-hidden="true">
           <span
@@ -130,7 +189,7 @@ const storage = computed(() => {
         <p class="settings-note muted">Estimated account usage.</p>
       </section>
 
-      <section class="setting-group" aria-labelledby="system-postgres">
+      <section v-if="admin" class="setting-group" aria-labelledby="system-postgres">
         <h3 id="system-postgres" class="setting-group-title">
           PostgreSQL <span class="muted">{{ info.postgres.version }}</span>
         </h3>
@@ -191,7 +250,7 @@ const storage = computed(() => {
         </details>
       </section>
 
-      <div class="system-grid">
+      <div v-if="!admin" class="system-grid">
         <section class="setting-group" aria-labelledby="system-index">
           <h3 id="system-index" class="setting-group-title">Index &amp; AI</h3>
           <dl class="setting-facts">
@@ -242,9 +301,9 @@ const storage = computed(() => {
         </section>
       </div>
 
-      <QueueHealth :groupware-schedule="status?.schedules?.groupware" />
+      <QueueHealth v-if="admin" :groupware-schedule="status?.schedules?.groupware" />
 
-      <section class="setting-group" aria-labelledby="system-runtime">
+      <section v-if="admin" class="setting-group" aria-labelledby="system-runtime">
         <h3 id="system-runtime" class="setting-group-title">Server</h3>
         <dl class="setting-facts">
           <dt>Runtime</dt>
@@ -270,22 +329,49 @@ const storage = computed(() => {
         </dl>
       </section>
     </template>
-    <section class="setting-group" aria-labelledby="system-session">
-      <h3 id="system-session" class="setting-group-title">Session</h3>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>{{ status?.account?.email }}</strong>
-          <span>Signed in to Postroom on this browser.</span>
-        </div>
-        <UButton variant="soft" color="neutral" icon="i-lucide-log-out" @click="emit('signOut')"
-          >Sign out</UButton
-        >
-      </div>
-    </section>
   </div>
 </template>
 
 <style scoped>
+.usage-table-wrap {
+  overflow-x: auto;
+}
+
+.usage-table {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: 8px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.usage-table th:first-child {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.usage-table thead th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.usage-email {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .system-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));

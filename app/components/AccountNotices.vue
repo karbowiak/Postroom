@@ -28,7 +28,7 @@ const notice = computed(() => {
       icon: 'i-lucide-plug',
       text: 'Connect your mailbox to start indexing your mail.',
       action: 'Connect mailbox',
-      to: '/settings?section=mail',
+      to: '/settings?section=accounts',
       dismissible: false,
     }
   }
@@ -37,7 +37,7 @@ const notice = computed(() => {
       icon: 'i-lucide-key-round',
       text: 'Postroom has its own sign-in now. Set a password; signing in with your mailbox then stops.',
       action: 'Set a password',
-      to: '/settings?section=account',
+      to: '/settings?section=security',
       dismissible: true,
     }
   }
