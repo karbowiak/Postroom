@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createECDH, randomBytes } from 'node:crypto'
+import { createECDH, randomBytes, randomUUID } from 'node:crypto'
 import type { ImapFlow } from 'imapflow'
 import { authDb, registerAccount, digest } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
@@ -249,6 +249,34 @@ describe('Mailbox flag reconciliation', () => {
         .prepare('SELECT flags FROM messages WHERE mailbox_id=? AND uid=1')
         .one<{ flags: string }>(mailbox)
       expect(JSON.parse(row.flags)).toEqual(['\\Seen'])
+    }))
+  it('drops messages deleted on the server while other mail actions are in flight', async () =>
+    await asAccount(async () => {
+      await db().prepare('DELETE FROM messages WHERE mailbox_id=?').run(mailbox)
+      for (const uid of [1, 2, 3]) await add(uid)
+      await db().prepare('UPDATE mailboxes SET uid_validity=? WHERE id=?').run('21', mailbox)
+      const pending = await db()
+        .prepare('SELECT id FROM messages WHERE mailbox_id=? AND uid=2')
+        .one<{ id: number }>(mailbox)
+      // A move of message 2 is still running, so its disappearance is that move, not a deletion.
+      await db()
+        .prepare(
+          "INSERT INTO mail_actions(id,request_key,kind,state,payload,created_at) VALUES(?,?,'move','running',?,?)",
+        )
+        .run(randomUUID(), randomUUID(), JSON.stringify({ messageIds: [Number(pending.id)] }), Date.now())
+      const client = {
+        mailbox: { uidValidity: 21n, exists: 1 },
+        getMailboxLock: async () => ({ release() {} }),
+        search: async () => [1],
+        async *fetch() {
+          yield { uid: 1, flags: new Set() }
+        },
+      }
+      await syncMailbox(client as unknown as ImapFlow, 'INBOX')
+      const left = await db()
+        .prepare('SELECT uid FROM messages WHERE mailbox_id=? ORDER BY uid')
+        .all<{ uid: number }>(mailbox)
+      expect(left.map(row => Number(row.uid))).toEqual([1, 2])
     }))
 })
 describe('Web Push delivery', () => {

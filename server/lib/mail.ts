@@ -148,7 +148,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
                 .prepare(
                   "SELECT 1 FROM mail_actions a,jsonb_array_elements_text(a.payload->'messageIds') j WHERE a.state IN ('running','uncertain') AND a.kind IN ('move','archive','trash','junk','not-junk') AND a.created_at>? AND j.value=?",
                 )
-                .get(Date.now() - 86400000, row.id)
+                .get(Date.now() - 86400000, String(row.id))
             ) {
               continue
             }
