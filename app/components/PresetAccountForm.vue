@@ -45,7 +45,12 @@ async function save() {
   <form class="service-form settings-form" @submit.prevent="save">
     <p v-if="preset.note" class="settings-note muted">
       {{ preset.note }}
-      <a v-if="preset.appPasswords" :href="preset.appPasswords" target="_blank" rel="noopener noreferrer"
+      <a
+        v-if="preset.appPasswords"
+        class="preset-link"
+        :href="preset.appPasswords"
+        target="_blank"
+        rel="noopener noreferrer"
         >Create an app password</a
       >
     </p>
@@ -70,3 +75,10 @@ async function save() {
     </div>
   </form>
 </template>
+
+<style scoped>
+.preset-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+</style>
