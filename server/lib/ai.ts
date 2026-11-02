@@ -1,5 +1,14 @@
 import { z } from 'zod'
-import { randomUUID } from 'node:crypto'
+import {
+  cancelWork,
+  claimWork,
+  enqueueWork,
+  failWork,
+  finishWork,
+  holdWork,
+  workCounts,
+  type WorkItem,
+} from './work-items'
 import { createError } from 'h3'
 import { db, hash, safeError, transaction, withLease } from './db'
 import { identitySQL, mailIdentities } from './mail-identity'
@@ -472,15 +481,7 @@ export async function classifyMail(
 }
 export async function classificationStatus() {
   const eligible = await classificationEligibility()
-  const queue = { queued: 0, running: 0, retry: 0, failed: 0, done: 0, cancelled: 0 }
-  for (const row of (await db()
-    .prepare('SELECT state,COUNT(*) AS n FROM classification_jobs GROUP BY state')
-    .all()) as {
-    state: keyof typeof queue
-    n: number
-  }[]) {
-    queue[row.state] = row.n
-  }
+  const queue = await workCounts('classify')
   return {
     queue,
     review: (
@@ -495,7 +496,7 @@ export async function classificationStatus() {
     ).n,
     recent: (await db()
       .prepare(
-        'SELECT id,state,attempts,error,created_at,completed_at FROM classification_jobs ORDER BY id DESC LIMIT 8',
+        "SELECT id,state,attempts,error,created_at,completed_at FROM work_items WHERE kind='classify' ORDER BY id DESC LIMIT 8",
       )
       .all()) as {
       id: number
@@ -530,17 +531,18 @@ export async function enqueueClassification(messageIds: number[], settings?: AIS
         }[]
       ).map(row => row.id),
     )
-    for (const identity of new Set(identities.filter((_identity, index) => allowed.has(ids[index]!)))) {
-      queued += (
-        await db()
-          .prepare(
-            `INSERT INTO classification_jobs(identity,revision,available_at,created_at) VALUES(?,?,?,?)
-      ON CONFLICT(account_id,identity,revision) DO UPDATE SET state='queued',attempts=0,error=NULL,available_at=excluded.available_at,completed_at=NULL
-      WHERE classification_jobs.state IN ('failed','cancelled')`,
-          )
-          .run(identity, revision, now, now)
-      ).changes
-    }
+    const wanted = new Set(identities.filter((_identity, index) => allowed.has(ids[index]!)))
+    // Once per message and classifier revision; a failed or cancelled one starts over.
+    queued += await enqueueWork(
+      'classify',
+      [...wanted].map(identity => ({
+        key: `${revision}:${identity}`,
+        scope: revision,
+        subject: identity,
+        at: now,
+      })),
+      'stopped',
+    )
     if (queued) await publishEvent('classification', { state: 'queued', count: queued })
     return { queued, skipped: ids.length - allowed.size }
   })
@@ -552,7 +554,8 @@ export async function queueRecentMail(limit: number) {
   const rows = (await db()
     .prepare(
       `SELECT min(m.id) AS id FROM messages m WHERE ${eligible.sql} AND NOT EXISTS(
-      SELECT 1 FROM classification_jobs j WHERE j.identity=${identitySQL()} AND j.revision=? AND j.state NOT IN ('failed','cancelled'))
+      SELECT 1 FROM work_items j WHERE j.kind='classify' AND j.scope=? AND j.subject=${identitySQL()}
+      AND j.state NOT IN ('failed','cancelled'))
     GROUP BY ${identitySQL()} ORDER BY max(m.date) DESC LIMIT ?`,
     )
     .all(...eligible.params, revision, limit)) as {
@@ -563,51 +566,23 @@ export async function queueRecentMail(limit: number) {
     settings,
   )
 }
-export interface ClassificationJob {
-  id: number
-  identity: string
-  revision: string
-  attempts: number
-  lease_token: string
-}
+/** A message to tag: its identity (`subject`) under one classifier revision (`scope`). */
+export type ClassificationJob = WorkItem & { identity: string; revision: string }
 export async function cancelIneligibleClassifications() {
   const eligible = await classificationEligibility()
-  const changes = (
-    await db()
-      .prepare(
-        `UPDATE classification_jobs SET state='cancelled',
-    error='Excluded from AI tagging: junk or no eligible indexed copy',lease_token=NULL,lease_until=NULL,completed_at=?
-    WHERE state IN ('queued','retry','failed','running') AND NOT EXISTS(
-      SELECT 1 FROM messages m WHERE ${identitySQL()}=classification_jobs.identity AND ${eligible.sql})`,
-      )
-      .run(Date.now(), ...eligible.params)
-  ).changes
+  const changes = await cancelWork(
+    'classify',
+    `NOT EXISTS(SELECT 1 FROM messages m WHERE ${identitySQL()}=work_items.subject AND ${eligible.sql})`,
+    eligible.params,
+    'Excluded from AI tagging: junk or no eligible indexed copy',
+  )
   if (changes) await publishEvent('classification', { state: 'cancelled', count: changes })
   return changes
 }
 export async function claimClassification(): Promise<ClassificationJob | undefined> {
-  return await transaction(async () => {
-    await cancelIneligibleClassifications()
-    const now = Date.now()
-    await db()
-      .prepare(
-        "UPDATE classification_jobs SET state='failed',error='Worker lease expired after three attempts',lease_token=NULL,lease_until=NULL WHERE state='running' AND lease_until<? AND attempts>=3",
-      )
-      .run(now)
-    const row = (await db()
-      .prepare(
-        `SELECT * FROM classification_jobs WHERE attempts<3 AND ((state IN ('queued','retry') AND available_at<=?) OR (state='running' AND lease_until<?)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`,
-      )
-      .get(now, now)) as ClassificationJob | undefined
-    if (!row) return
-    const token = randomUUID()
-    await db()
-      .prepare(
-        "UPDATE classification_jobs SET state='running',attempts=attempts+1,lease_token=?,lease_until=? WHERE id=?",
-      )
-      .run(token, now + 120000, row.id)
-    return { ...row, attempts: row.attempts + 1, lease_token: token }
-  })
+  await cancelIneligibleClassifications()
+  const [item] = await claimWork('classify', 1)
+  return item && { ...item, identity: item.subject, revision: item.scope }
 }
 export async function finishClassification(
   job: ClassificationJob,
@@ -617,9 +592,7 @@ export async function finishClassification(
 ) {
   return await transaction(async () => {
     const live = await db()
-      .prepare(
-        "SELECT 1 FROM classification_jobs WHERE id=? AND state='running' AND lease_token=? AND lease_until>?",
-      )
+      .prepare("SELECT 1 FROM work_items WHERE id=? AND state='running' AND lease_token=? AND lease_until>?")
       .get(job.id, job.lease_token, Date.now())
     if (!live) return false
     const eligible = await classificationEligibility()
@@ -627,11 +600,7 @@ export async function finishClassification(
       .prepare(`SELECT 1 FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`)
       .get(job.identity, ...eligible.params)
     if (!indexed || !(await aiSettings()).enabled || (await classifierRevision()) !== job.revision) {
-      await db()
-        .prepare(
-          "UPDATE classification_jobs SET state='cancelled',lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=?",
-        )
-        .run(Date.now(), job.id)
+      await finishWork([job], 'cancelled')
       return false
     }
     const tags = await tagDefinitions()
@@ -658,11 +627,7 @@ export async function finishClassification(
         suggestion.reason,
       )
     }
-    await db()
-      .prepare(
-        "UPDATE classification_jobs SET state='done',error=NULL,lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=?",
-      )
-      .run(Date.now(), job.id)
+    await finishWork([job])
     await publishEvent('classification', { state: 'done' })
     return true
   })
@@ -690,11 +655,8 @@ async function classifyJob(job: ClassificationJob, mail: Mail, settings: AISetti
 }
 export async function processClassifications() {
   return await withLease('ai:classification', async () => {
-    await db()
-      .prepare(
-        "UPDATE classification_jobs SET state='cancelled',error=NULL,lease_token=NULL,lease_until=NULL,completed_at=? WHERE revision!=? AND state IN ('queued','retry','failed')",
-      )
-      .run(Date.now(), await classifierRevision())
+    // Work for an older classifier (other tags, model or instructions) no longer applies.
+    await cancelWork('classify', "scope<>? AND state<>'running'", [await classifierRevision()], null)
     const started = Date.now()
     // Model calls are slow and may cost money, so a run makes at most three; memory hits are free.
     let processed = 0
@@ -706,22 +668,13 @@ export async function processClassifications() {
       if (!job) break
       await publishEvent('classification', { state: 'working' })
       const stopHeartbeat = startPolling(
-        () =>
-          db()
-            .prepare(
-              "UPDATE classification_jobs SET lease_until=? WHERE id=? AND state='running' AND lease_token=?",
-            )
-            .run(Date.now() + 120000, job.id, job.lease_token),
+        () => holdWork([job]),
         20000,
         error => console.error('[classification lease]', safeError(error)),
       )
       try {
         if (job.revision !== (await classifierRevision(settings))) {
-          await db()
-            .prepare(
-              "UPDATE classification_jobs SET state='cancelled',lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=? AND lease_token=?",
-            )
-            .run(Date.now(), job.id, job.lease_token)
+          await finishWork([job], 'cancelled')
           continue
         }
         const eligible = await classificationEligibility()
@@ -737,27 +690,13 @@ export async function processClassifications() {
             }
           | undefined
         if (!mail) {
-          await db()
-            .prepare(
-              "UPDATE classification_jobs SET state='cancelled',error='Message no longer in local index',lease_until=NULL,lease_token=NULL,completed_at=? WHERE id=? AND lease_token=?",
-            )
-            .run(Date.now(), job.id, job.lease_token)
+          await finishWork([job], 'cancelled', 'Message no longer in local index')
           continue
         }
         if (await classifyJob(job, mail, settings)) modelCalls++
         processed++
       } catch (error) {
-        await db()
-          .prepare(
-            "UPDATE classification_jobs SET state=?,error=?,available_at=?,lease_until=NULL,lease_token=NULL WHERE id=? AND state='running' AND lease_token=?",
-          )
-          .run(
-            job.attempts >= 3 ? 'failed' : 'retry',
-            safeError(error),
-            Date.now() + 30000 * 2 ** (job.attempts - 1),
-            job.id,
-            job.lease_token,
-          )
+        await failWork([job], safeError(error))
         break
       } finally {
         await stopHeartbeat()

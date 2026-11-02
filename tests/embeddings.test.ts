@@ -12,7 +12,7 @@ import { embed, processEmbeddings } from '../server/lib/embeddings'
 import { claimJobs, completeJob, indexChunks } from '../server/lib/queue'
 import { changeTags, listTags } from '../server/lib/tags'
 beforeEach(async () => {
-  await db().exec('DELETE FROM mailboxes; DELETE FROM mail_annotations; DELETE FROM classification_jobs;')
+  await db().exec('DELETE FROM mailboxes; DELETE FROM mail_annotations; DELETE FROM work_items;')
   await saveEmbeddingSettings({ ...(await embeddingSettings()), enabled: true, dimensions: 32 }, true)
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -34,7 +34,7 @@ describe('Ollama embeddings', () => {
   // Includes a 70k-row fixture and two backfills; allow for the two-core CI runner.
   it('backfills a large corpus with a compact database summary rather than materializing every job ID', async () => {
     const id = await message()
-    await db().prepare('DELETE FROM jobs').run()
+    await db().prepare("DELETE FROM work_items WHERE kind='embed'").run()
     await db()
       .prepare(
         `INSERT INTO chunks(message_id,ordinal,text,content_hash)
@@ -43,18 +43,20 @@ describe('Ollama embeddings', () => {
       .run(id)
     expect(await backfillEmbeddings()).toEqual({ queued: 70001 })
     expect(await backfillEmbeddings()).toEqual({ queued: 0 })
-    expect((await db().prepare('SELECT count(*) AS n FROM jobs').one<{ n: number }>()).n).toBe(70001)
+    expect(
+      (await db().prepare("SELECT count(*) AS n FROM work_items WHERE kind='embed'").one<{ n: number }>()).n,
+    ).toBe(70001)
   }, 30000)
   it('backfills bounded, idempotent batches and skips writes when durable work already exists', async () => {
     await message()
-    await db().prepare('DELETE FROM jobs').run()
+    await db().prepare("DELETE FROM work_items WHERE kind='embed'").run()
     const first = await backfillEmbeddingBatch(0, 1)
     expect(first).toMatchObject({ queued: 1, done: false })
     expect(await backfillEmbeddingBatch(first.cursor, 1)).toMatchObject({ queued: 0, done: true })
   })
   it('backfills independently of another row writer', async () => {
     await message()
-    await db().prepare('DELETE FROM jobs').run()
+    await db().prepare("DELETE FROM work_items WHERE kind='embed'").run()
     const { postgres } = await import('../server/lib/postgres')
     const { currentAccount } = await import('../server/lib/accounts')
     const account = (await currentAccount())!

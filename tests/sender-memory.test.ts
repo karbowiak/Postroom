@@ -49,13 +49,7 @@ const annotation = async (id: number) =>
 beforeEach(
   async () =>
     await transaction(async () => {
-      for (const table of [
-        'classification_jobs',
-        'annotation_events',
-        'mail_annotations',
-        'messages',
-        'mailboxes',
-      ]) {
+      for (const table of ['work_items', 'annotation_events', 'mail_annotations', 'messages', 'mailboxes']) {
         await db().prepare(`DELETE FROM ${table}`).run()
       }
       await saveAISettings({

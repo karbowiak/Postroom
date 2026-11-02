@@ -65,8 +65,8 @@ try {
   }
   await target`INSERT INTO app.chunks(account_id,id,message_id,ordinal,text,content_hash)
   SELECT account_id,id,id,0,'Synthetic queue chunk',content_hash FROM app.messages WHERE id<=200000`
-  await target`INSERT INTO app.jobs(account_id,job_key,chunk_id,model,state,available_at,created_at)
-  SELECT account_id,'benchmark:'||id,id,'benchmark',CASE WHEN mod(id,5)<3 THEN 'done' ELSE 'queued' END,1,1 FROM app.chunks`
+  await target`INSERT INTO app.work_items(account_id,kind,item_key,scope,ref,state,available_at,created_at,updated_at)
+  SELECT account_id,'embed','benchmark:'||id,'benchmark',id,CASE WHEN mod(id,5)<3 THEN 'done' ELSE 'queued' END,1,1,1 FROM app.chunks`
   await target.unsafe('VACUUM(ANALYZE,FREEZE,INDEX_CLEANUP OFF)')
   console.log(JSON.stringify({ seedMs: Math.round(performance.now() - started) }))
   for (const number of [1, 2, 3]) {
@@ -93,7 +93,7 @@ try {
         {
           name: 'ready-queue',
           query:
-            "SELECT id FROM app.jobs WHERE model='benchmark' AND state IN('queued','retry') AND available_at<=2 ORDER BY available_at,id LIMIT 32",
+            "SELECT id FROM app.work_items WHERE kind='embed' AND scope='benchmark' AND state IN('queued','retry') AND available_at<=2 ORDER BY available_at,id LIMIT 32",
         },
       ]
       for (const query of queries) {

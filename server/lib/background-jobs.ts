@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { accountContext, withAccount } from './account-context'
 import { currentAccount, listAccounts } from './accounts'
+import { workDue } from './work-items'
 import { db, safeError } from './db'
 import { accountJobKey, defineJob, enqueue, isPending, lastFinished, RetryLater } from './job-queue'
 import { syncMail } from './mail'
@@ -58,12 +59,7 @@ const jobs = {
     due: async () => {
       const settings = await embeddingSettings()
       if (!settings.enabled) return false
-      const { key } = await embeddingIndex(settings)
-      return await ready(
-        "jobs WHERE state IN ('queued','retry') AND model=? AND available_at<=?",
-        key,
-        Date.now(),
-      )
+      return await workDue('embed', (await embeddingIndex(settings)).key)
     },
     drain: true,
   },
@@ -72,18 +68,12 @@ const jobs = {
     run: async () => await processClassifications(),
     due: async () => {
       if (!(await aiSettings()).enabled) return false
-      return await ready(
-        "classification_jobs WHERE state IN ('queued','retry') AND attempts<3 AND available_at<=? AND revision=?",
-        Date.now(),
-        await classifierRevision(),
-      )
+      return await workDue('classify', await classifierRevision())
     },
   },
   'mail:keywords': {
     run: async () => await processKeywords(),
-    due: async () =>
-      (await mailPreferences()).mirrorLabels &&
-      (await ready("mail_keyword_jobs WHERE state IN ('queued','retry') AND available_at<=?", Date.now())),
+    due: async () => (await mailPreferences()).mirrorLabels && (await workDue('mirror')),
     drain: true,
   },
   'mail:outbox': {

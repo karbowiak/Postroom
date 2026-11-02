@@ -62,12 +62,12 @@ export async function backfillEmbeddingBatch(afterId = 0, limit = 500) {
     .prepare(
       `WITH missing AS MATERIALIZED (
       SELECT c.id FROM chunks c WHERE c.id>?
-      AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.job_key=? || ':' || c.id)
+      AND NOT EXISTS(SELECT 1 FROM work_items w WHERE w.kind='embed' AND w.scope=? AND w.ref=c.id)
       AND NOT EXISTS(SELECT 1 FROM embeddings e WHERE e.chunk_id=c.id AND e.index_key=?)
       ORDER BY c.id LIMIT ?
-    ), inserted AS (INSERT INTO jobs(job_key,chunk_id,model,available_at,created_at)
-    SELECT ? || ':' || id,id,?,?,? FROM missing
-    ON CONFLICT(account_id,job_key) DO NOTHING RETURNING chunk_id)
+    ), inserted AS (INSERT INTO work_items(kind,item_key,scope,ref,available_at,created_at,updated_at)
+    SELECT 'embed',? || ':' || id,?,id,?,?,? FROM missing
+    ON CONFLICT(account_id,kind,item_key) DO NOTHING RETURNING ref)
     SELECT (SELECT count(*) FROM inserted) AS queued,
       coalesce((SELECT max(id) FROM missing),?::bigint) AS cursor,
       (SELECT count(*) FROM missing) < ?::bigint AS done`,
@@ -79,6 +79,7 @@ export async function backfillEmbeddingBatch(afterId = 0, limit = 500) {
       batchLimit,
       index.key,
       index.key,
+      Date.now(),
       Date.now(),
       Date.now(),
       afterId,
@@ -97,7 +98,7 @@ export async function saveEmbeddingSettings(input: EmbeddingSettings, rebuild = 
     }
     if (rebuild) {
       registered.clear()
-      await db().prepare('DELETE FROM jobs').run()
+      await db().prepare("DELETE FROM work_items WHERE kind='embed'").run()
       await db().prepare('DELETE FROM embedding_indexes').run()
       await db().prepare('UPDATE chunks SET embedded_model=NULL').run()
     }
@@ -136,7 +137,9 @@ export async function embeddingPace(settings?: EmbeddingSettings) {
   }
   const queued = (
     (await db()
-      .prepare("SELECT COUNT(*) AS n FROM jobs WHERE state IN ('queued','retry','running')")
+      .prepare(
+        "SELECT COUNT(*) AS n FROM work_items WHERE kind='embed' AND state IN ('queued','retry','running')",
+      )
       .get()) as {
       n: number
     }

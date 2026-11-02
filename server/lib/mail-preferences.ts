@@ -59,9 +59,12 @@ export async function saveMailPreferences(input: unknown) {
   if (value.mirrorLabels) {
     await db()
       .prepare(
-        "INSERT INTO mail_keyword_jobs(identity,tag_id,available_at,updated_at) SELECT identity,tag_id,?,? FROM mail_annotations WHERE state='accepted' ON CONFLICT(account_id,identity,tag_id) DO UPDATE SET state='queued',attempts=0,available_at=excluded.available_at,error=NULL,updated_at=GREATEST(mail_keyword_jobs.updated_at+1,excluded.updated_at)",
+        `INSERT INTO work_items(kind,item_key,ref,subject,available_at,created_at,updated_at)
+        SELECT 'mirror',tag_id || ':' || identity,tag_id,identity,?,?,? FROM mail_annotations WHERE state='accepted'
+        ON CONFLICT(account_id,kind,item_key) DO UPDATE SET state='queued',attempts=0,error=NULL,lease_token=NULL,
+        lease_until=NULL,completed_at=NULL,available_at=excluded.available_at,updated_at=excluded.updated_at`,
       )
-      .run(Date.now(), Date.now())
+      .run(Date.now(), Date.now(), Date.now())
   }
   await publishEvent('settings', { section: 'mail' })
   return value

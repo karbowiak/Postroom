@@ -1,14 +1,11 @@
-import { db } from '../../lib/db'
-import { embeddingIndex } from '../../lib/embedding-config'
-import { publishEvent } from '../../lib/events'
-export default defineEventHandler(async () => {
-  const retried = (
-    await db()
-      .prepare(
-        `UPDATE jobs SET state='queued',attempts=0,error=NULL,available_at=? WHERE model=? AND state='failed'`,
-      )
-      .run(Date.now(), (await embeddingIndex()).key)
-  ).changes
-  if (retried) await publishEvent('embeddings', { state: 'queued', count: retried })
-  return { retried }
+import { z } from 'zod'
+import { retryFailedWork } from '../../lib/work-retry'
+import { workKinds } from '../../../shared/work-items'
+/** Starts failed work items over: one kind, or embeddings when no kind is named. */
+export default defineEventHandler(async event => {
+  const body = validateInput(
+    z.object({ kind: z.enum(workKinds).default('embed') }),
+    (await readBody(event).catch(() => undefined)) ?? {},
+  )
+  return { retried: await retryFailedWork(body.kind) }
 })

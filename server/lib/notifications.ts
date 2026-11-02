@@ -4,6 +4,7 @@ import { createError } from 'h3'
 import { authDb, currentAccount, forTaskAccounts } from './accounts'
 import { db, withLease, safeError } from './db'
 import { startPolling } from './polling'
+import { claimWork, failWork, finishWork } from './work-items'
 import { subscriptions, vapidDetails, type StoredPushSubscription } from './push-subscriptions'
 import { notificationDeviceActive } from './live-socket'
 type Payload = {
@@ -83,28 +84,37 @@ export async function testPush(id: string, send: PushSender = webpush.sendNotifi
     throw createError({ statusCode: 502, message: result.message + ' Try the test again.' })
   }
 }
+/** Claims due deliveries with their arrival: the message and how long the alert stays relevant. */
+async function claimDeliveries() {
+  const items = await claimWork('notify', 20)
+  if (!items.length) return []
+  const arrivals = await db()
+    .prepare(
+      `SELECT id,message_id,created_at,expires_at FROM mail_arrivals WHERE id IN (${items.map(() => '?').join(',')})`,
+    )
+    .all<{ id: string; message_id: number | null; created_at: number; expires_at: number }>(
+      ...items.map(item => item.subject),
+    )
+  const byId = new Map(arrivals.map(arrival => [arrival.id, arrival]))
+  return items.map(item => {
+    const arrival = byId.get(item.subject)
+    return {
+      ...item,
+      message_id: arrival?.message_id ?? null,
+      created_at: arrival?.created_at ?? 0,
+      expires_at: arrival?.expires_at ?? 0,
+    }
+  })
+}
 export async function processNotifications(send: PushSender = webpush.sendNotification) {
   return await withLease('notifications:send', async () => {
     const accountId = (await currentAccount())!.id
-    const rows = (await db()
-      .prepare(
-        `SELECT d.*,a.message_id,a.created_at,a.expires_at
-      FROM push_deliveries d JOIN mail_arrivals a ON a.id=d.arrival_id
-      WHERE d.state IN ('queued','sending') AND d.available_at<=? ORDER BY a.created_at LIMIT 20`,
-      )
-      .all(Date.now())) as {
-      arrival_id: string
-      subscription_id: string
-      attempts: number
-      message_id: number | null
-      created_at: number
-      expires_at: number
-    }[]
+    const rows = await claimDeliveries()
     const devices = new Map((await subscriptions()).map(row => [row.id, row]))
     for (let offset = 0; offset < rows.length; offset += 4) {
       await Promise.all(
         rows.slice(offset, offset + 4).map(async row => {
-          const sub = devices.get(row.subscription_id)
+          const sub = devices.get(row.detail)
           const message = row.message_id
             ? ((await db()
                 .prepare(
@@ -130,21 +140,15 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
             ) ||
             (!sub.always_notify && (await notificationDeviceActive(accountId, sub.id)))
           ) {
-            await db()
-              .prepare("UPDATE push_deliveries SET state='skipped' WHERE arrival_id=? AND subscription_id=?")
-              .run(row.arrival_id, row.subscription_id)
+            // Read, moved, expired or seen on an active device: nothing to send.
+            await finishWork([row], 'cancelled')
             return
           }
-          await db()
-            .prepare(
-              "UPDATE push_deliveries SET state='sending',attempts=attempts+1,available_at=? WHERE arrival_id=? AND subscription_id=?",
-            )
-            .run(Date.now() + 60000, row.arrival_id, row.subscription_id)
           try {
             await deliver(
               sub,
               {
-                id: row.arrival_id,
+                id: row.subject,
                 accountId,
                 title: sub.preview ? message.sender.slice(0, 120) || 'New mail' : 'Postroom',
                 body: sub.preview
@@ -155,11 +159,7 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
               },
               send,
             )
-            await db()
-              .prepare(
-                "UPDATE push_deliveries SET state='sent',error=NULL WHERE arrival_id=? AND subscription_id=?",
-              )
-              .run(row.arrival_id, row.subscription_id)
+            await finishWork([row])
           } catch (error) {
             const { status, message: detail } = deliveryError(error)
             if ([404, 410].includes(status)) {
@@ -171,18 +171,8 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
                 .prepare('UPDATE push_subscriptions SET last_error=? WHERE id=? AND account_id=?')
                 .run(detail, sub.id, accountId)
             }
-            const retry = (!status || status === 429 || status >= 500) && row.attempts < 4
-            await db()
-              .prepare(
-                'UPDATE push_deliveries SET state=?,error=?,available_at=? WHERE arrival_id=? AND subscription_id=?',
-              )
-              .run(
-                retry ? 'queued' : 'failed',
-                detail,
-                Date.now() + Math.min(300000, 5000 * 2 ** row.attempts),
-                row.arrival_id,
-                sub.id,
-              )
+            // Only network and server errors are worth retrying; the push service refused the rest.
+            await failWork([row], detail, !!status && status !== 429 && status < 500)
           }
         }),
       )

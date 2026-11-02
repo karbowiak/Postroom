@@ -70,7 +70,6 @@ const {
   navigateSearch,
   readMore,
   sync,
-  retry,
   logout,
   page,
   workspacePath,
@@ -1081,7 +1080,6 @@ function onMailShortcut(key: MailShortcutKey) {
           v-else-if="view === 'activity'"
           :status="status"
           :syncing="syncPending"
-          @retry="retry"
           @sync="sync"
           @open-draft="openDraft"
         />

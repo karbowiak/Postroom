@@ -283,10 +283,12 @@ describe('Label definition removal', () => {
       ).lastInsertRowid,
     )
     await db()
-      .prepare('INSERT INTO mail_keyword_jobs(identity,tag_id,available_at,updated_at) VALUES(?,?,0,0)')
-      .run('fixture', id)
+      .prepare(
+        "INSERT INTO work_items(kind,item_key,ref,subject,available_at,created_at,updated_at) VALUES('mirror',?,?,'fixture',0,0,0)",
+      )
+      .run(`${id}:fixture`, id)
     await expect(async () => await deleteUnusedLabel(id)).rejects.toThrow(/mirroring/)
-    await db().prepare('DELETE FROM mail_keyword_jobs WHERE tag_id=?').run(id)
+    await db().prepare("DELETE FROM work_items WHERE kind='mirror' AND ref=?").run(id)
     expect(await deleteUnusedLabel(id)).toEqual({ deleted: true, id })
   })
 })

@@ -47,7 +47,7 @@ async function mail(body = 'mail body', messageId = '<stable@example.test>', fol
 beforeEach(
   async () =>
     await transaction(async () => {
-      for (const table of ['classification_jobs', 'annotation_events', 'mail_annotations', 'mailboxes']) {
+      for (const table of ['work_items', 'annotation_events', 'mail_annotations', 'mailboxes']) {
         await db().prepare(`DELETE FROM ${table}`).run()
       }
       await saveAISettings({
@@ -168,7 +168,7 @@ describe('Classification queue and human decisions', () => {
     ).map(row => row.id)
     expect(await enqueueClassification(ids)).toEqual({ queued: 1, skipped: 3 })
     expect((await claimClassification())?.identity).toBe(await mailIdentity(clean))
-    await db().exec('DELETE FROM classification_jobs')
+    await db().exec('DELETE FROM work_items')
     expect((await queueRecentMail(1)).queued).toBe(1)
     expect((await claimClassification())?.identity).toBe(await mailIdentity(clean))
   })
@@ -181,7 +181,7 @@ describe('Classification queue and human decisions', () => {
     expect(await claimClassification()).toBeUndefined()
     expect(
       (
-        (await db().prepare('SELECT state FROM classification_jobs').get()) as {
+        (await db().prepare("SELECT state FROM work_items WHERE kind='classify'").get()) as {
           state: string
         }
       ).state,
@@ -233,7 +233,7 @@ describe('Classification queue and human decisions', () => {
     expect((await enqueueClassification([first, copy])).queued).toBe(1)
     const old = (await claimClassification())!
     expect(await claimClassification()).toBeUndefined()
-    await db().prepare('UPDATE classification_jobs SET lease_until=0 WHERE id=?').run(old.id)
+    await db().prepare('UPDATE work_items SET lease_until=0 WHERE id=?').run(old.id)
     const replacement = (await claimClassification())!
     expect(replacement.attempts).toBe(2)
     const result = { tags: [{ tagId: tag.id, score: 0.99, reason: 'test' }] }

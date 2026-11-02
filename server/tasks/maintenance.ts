@@ -6,6 +6,7 @@ import { recoverSyncRuns } from '../lib/sync-runs'
 import { expireAIRequests } from '../lib/ai-usage'
 import { pruneJobs, recoverExpiredJobs } from '../lib/job-queue'
 import { expireChallenges } from '../lib/users'
+import { pruneWork } from '../lib/work-items'
 export default defineTask({
   meta: { name: 'maintenance', description: 'Expire auth records and remove orphaned vectors' },
   async run() {
@@ -31,6 +32,7 @@ export default defineTask({
       await db()
         .prepare('DELETE FROM mail_arrivals WHERE expires_at<?')
         .run(now - 7 * 86400000)
+      await pruneWork(now)
       // PostgreSQL autovacuum maintains statistics and reclaims dead rows independently.
     })
     return { result: { ok: true } }

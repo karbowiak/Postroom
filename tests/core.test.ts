@@ -152,7 +152,7 @@ describe('Durable embedding jobs', () => {
     await mail('Queue', 'persistent work')
     const [first] = await claimJobs(1)
     expect(await claimJobs(1)).toHaveLength(0)
-    await db().prepare('UPDATE jobs SET lease_until=0 WHERE id=?').run(first!.id)
+    await db().prepare('UPDATE work_items SET lease_until=0 WHERE id=?').run(first!.id)
     const [second] = await claimJobs(1)
     expect(second!.id).toBe(first!.id)
     expect(second!.attempts).toBe(2)

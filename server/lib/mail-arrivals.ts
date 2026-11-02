@@ -1,4 +1,5 @@
 import { db, hash } from './db'
+import { enqueueWork } from './work-items'
 import { currentAccount } from './accounts'
 import { subscriptions } from './push-subscriptions'
 import { publishEvent } from './events'
@@ -72,12 +73,15 @@ export async function observeMailArrival(input: {
       'INSERT INTO mail_arrivals(id,message_id,created_at,expires_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING',
     )
     .run(id, input.id, now, now + 3600000)
-  for (const sub of await subscriptions()) {
-    await db()
-      .prepare(
-        'INSERT INTO push_deliveries(arrival_id,subscription_id,available_at) VALUES(?,?,?) ON CONFLICT DO NOTHING',
-      )
-      .run(id, sub.id, now + 1500)
-  }
+  // One delivery per device, a moment later so a quick read in another client can still cancel it.
+  await enqueueWork(
+    'notify',
+    (await subscriptions()).map(sub => ({
+      key: `${id}:${sub.id}`,
+      subject: id,
+      detail: sub.id,
+      at: now + 1500,
+    })),
+  )
   await publishEvent('mail', { kind: 'arrived', folder: input.folder, ids: [input.id], notificationId: id })
 }

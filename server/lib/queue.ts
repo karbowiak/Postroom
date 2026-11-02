@@ -1,6 +1,14 @@
-import { randomUUID } from 'node:crypto'
 import { db, hash, transaction } from './db'
 import { ensureEmbeddingIndex, embeddingIndex, type EmbeddingSettings } from './embedding-config'
+import {
+  claimWork,
+  enqueueWork,
+  failWork,
+  finishWork,
+  workCounts,
+  type WorkInput,
+  type WorkItem,
+} from './work-items'
 export function chunkText(text: string, size = 1400, overlap = 160): string[] {
   if (size <= overlap || overlap < 0) throw new Error('Invalid chunk size')
   const normalized = text.replace(/\r\n/g, '\n').trim()
@@ -26,56 +34,47 @@ export async function indexChunks(messageId: number, text: string) {
         .run(...batch.flatMap((chunk, i) => [messageId, start + i, chunk, hash(chunk)]))
     }
     if (index.settings.enabled) {
-      await db()
-        .prepare(
-          `INSERT INTO jobs(job_key,chunk_id,model,available_at,created_at)
-   SELECT ? || ':' || id,id,?,?,? FROM chunks WHERE message_id=?
-   ON CONFLICT(account_id,job_key) DO NOTHING`,
-        )
-        .run(index.key, index.key, Date.now(), Date.now(), messageId)
+      const chunkIds = await db()
+        .prepare('SELECT id FROM chunks WHERE message_id=? ORDER BY ordinal')
+        .all<{ id: number }>(messageId)
+      await enqueueWork(
+        'embed',
+        chunkIds.map(chunk => embedItem(index.key, chunk.id)),
+      )
     }
   })
 }
-export interface Job {
-  id: number
-  chunk_id: number
-  attempts: number
-  lease_token: string
-  text: string
-  content_hash: string
-  model: string
+/** One chunk to embed into one index; the key keeps a chunk queued once per index. */
+export function embedItem(indexKey: string, chunkId: number): WorkInput {
+  return { key: `${indexKey}:${chunkId}`, scope: indexKey, ref: chunkId }
 }
+export type Job = WorkItem & { chunk_id: number; text: string; content_hash: string; model: string }
 export async function claimJobs(limit: number): Promise<Job[]> {
   const index = await ensureEmbeddingIndex()
-  return await transaction(async () => {
-    await db()
-      .prepare(
-        `UPDATE jobs SET state=CASE WHEN attempts>=5 THEN 'failed' ELSE 'retry' END,lease_token=NULL,lease_until=NULL
-    WHERE state='running' AND lease_until<?`,
-      )
-      .run(Date.now())
-    const jobs = (await db()
-      .prepare(
-        `SELECT j.id,j.chunk_id,j.attempts,j.model,c.text,c.content_hash
-    FROM jobs j JOIN chunks c ON c.account_id=j.account_id AND c.id=j.chunk_id
-    WHERE j.model=? AND j.state IN ('queued','retry') AND j.available_at<=?
-    ORDER BY j.available_at,j.id LIMIT ? FOR UPDATE OF j SKIP LOCKED`,
-      )
-      .all<Job>(index.key, Date.now(), limit)) as Job[]
-    if (!jobs.length) return jobs
-    const token = randomUUID()
-    await db()
-      .prepare(
-        `UPDATE jobs SET state='running',attempts=attempts+1,lease_token=?,lease_until=?
-    WHERE id IN (${jobs.map(() => '?').join(',')})`,
-      )
-      .run(token, Date.now() + 300000, ...jobs.map(job => job.id))
-    for (const job of jobs) {
-      job.lease_token = token
-      job.attempts++
+  // Chunks replaced or deleted since they were queued have nothing left to embed; skip past them.
+  for (;;) {
+    const items = await claimWork('embed', limit, index.key)
+    if (!items.length) return []
+    const chunks = await db()
+      .prepare(`SELECT id,text,content_hash FROM chunks WHERE id IN (${items.map(() => '?').join(',')})`)
+      .all<{ id: number; text: string; content_hash: string }>(...items.map(item => item.ref!))
+    const byId = new Map(chunks.map(chunk => [chunk.id, chunk]))
+    const gone = items.filter(item => !byId.has(item.ref!))
+    if (gone.length) await finishWork(gone, 'cancelled', 'The text changed before it was embedded.')
+    const live = items.filter(item => byId.has(item.ref!))
+    if (live.length) {
+      return live.map(item => {
+        const chunk = byId.get(item.ref!)!
+        return {
+          ...item,
+          chunk_id: chunk.id,
+          model: item.scope,
+          text: chunk.text,
+          content_hash: chunk.content_hash,
+        }
+      })
     }
-    return jobs
-  })
+  }
 }
 export async function completeJobs(jobs: Job[], vectors: number[][]) {
   const index = await ensureEmbeddingIndex()
@@ -102,10 +101,10 @@ export async function completeJobs(jobs: Job[], vectors: number[][]) {
         `WITH input AS (
     SELECT * FROM jsonb_to_recordset(?::text::jsonb) AS x(id bigint,token text,hash text,embedding text)
    ),owned AS (
-    SELECT j.id,j.chunk_id,i.embedding FROM input i JOIN jobs j ON j.id=i.id
-    JOIN chunks c ON c.account_id=j.account_id AND c.id=j.chunk_id
-    WHERE j.lease_token=i.token AND j.state='running' AND c.content_hash=i.hash
-    FOR UPDATE OF j
+    SELECT w.id,w.ref AS chunk_id,i.embedding FROM input i JOIN work_items w ON w.id=i.id
+    JOIN chunks c ON c.account_id=w.account_id AND c.id=w.ref
+    WHERE w.kind='embed' AND w.lease_token=i.token AND w.state='running' AND c.content_hash=i.hash
+    FOR UPDATE OF w
    ),vectors AS (
     INSERT INTO embeddings(index_key,chunk_id,dimensions,embedding)
     SELECT ?,chunk_id,?,embedding::vector FROM owned
@@ -113,11 +112,11 @@ export async function completeJobs(jobs: Job[], vectors: number[][]) {
     RETURNING chunk_id
    ),chunks_done AS (
     UPDATE chunks SET embedded_model=? WHERE id IN (SELECT chunk_id FROM vectors) RETURNING id
-   ) UPDATE jobs SET state='done',completed_at=?,lease_until=NULL,lease_token=NULL,error=NULL
-   WHERE id IN (SELECT id FROM owned) AND chunk_id IN (SELECT id FROM chunks_done)
+   ) UPDATE work_items SET state='done',completed_at=?,updated_at=?,lease_until=NULL,lease_token=NULL,error=NULL
+   WHERE id IN (SELECT id FROM owned) AND ref IN (SELECT id FROM chunks_done)
    RETURNING id`,
       )
-      .all(payload, index.key, index.settings.dimensions, index.key, Date.now())
+      .all(payload, index.key, index.settings.dimensions, index.key, Date.now(), Date.now())
     return rows.length
   })
 }
@@ -125,34 +124,12 @@ export async function completeJob(job: Job, vector: number[]) {
   await completeJobs([job], [vector])
 }
 export async function failJob(job: Job, error: string) {
-  await db()
-    .prepare(
-      `UPDATE jobs SET state=?,error=?,available_at=?,lease_until=NULL,lease_token=NULL
-  WHERE id=? AND lease_token=?`,
-    )
-    .run(
-      job.attempts >= 5 ? 'failed' : 'retry',
-      error,
-      Date.now() + Math.min(3600, 15 * 2 ** job.attempts) * 1000,
-      job.id,
-      job.lease_token,
-    )
+  await failWork([job], error)
 }
 export async function queueStatus(settings?: EmbeddingSettings) {
-  const index = await embeddingIndex(settings)
-  const rows = (await db()
-    .prepare('SELECT state,COUNT(*) AS count FROM jobs WHERE model=? GROUP BY state')
-    .all(index.key)) as {
-    state: string
-    count: number
-  }[]
-  const counts: Record<'queued' | 'running' | 'retry' | 'failed' | 'done', number> = {
-    queued: 0,
-    running: 0,
-    retry: 0,
-    failed: 0,
-    done: 0,
-  }
-  for (const row of rows) if (row.state in counts) counts[row.state as keyof typeof counts] = row.count
-  return counts
+  const { queued, running, retry, failed, done } = await workCounts(
+    'embed',
+    (await embeddingIndex(settings)).key,
+  )
+  return { queued, running, retry, failed, done }
 }

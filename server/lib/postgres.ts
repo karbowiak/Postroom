@@ -51,7 +51,7 @@ const identities = new Set([
   'mailboxes',
   'messages',
   'chunks',
-  'jobs',
+  'work_items',
   'dav_collections',
   'groupware_accounts',
   'mail_accounts',
@@ -59,7 +59,6 @@ const identities = new Set([
   'dav_objects',
   'mail_tags',
   'annotation_events',
-  'classification_jobs',
   'ai_requests',
   'live_events',
 ])
@@ -70,7 +69,6 @@ const jsonColumns: Record<string, string[]> = {
   mail_drafts: ['data'],
   mail_actions: ['payload', 'changes', 'failures'],
   mail_render_cache: ['inline_images'],
-  mail_keyword_jobs: ['remove_keywords'],
   live_events: ['payload'],
 }
 export type SqlParameter = string | number | bigint | boolean | Date | Uint8Array | null | undefined

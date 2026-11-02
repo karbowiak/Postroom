@@ -88,7 +88,11 @@ export async function deleteUnusedLabel(id: number) {
       n: number
     }
   ).n
-  const jobs = await db().prepare('SELECT 1 FROM mail_keyword_jobs WHERE tag_id=? LIMIT 1').get(id)
+  const jobs = await db()
+    .prepare(
+      "SELECT 1 FROM work_items WHERE kind='mirror' AND ref=? AND state NOT IN ('done','cancelled') LIMIT 1",
+    )
+    .get(id)
   const remote = await db()
     .prepare(
       'SELECT 1 FROM messages m,jsonb_array_elements_text(m.flags) f JOIN mail_tags t ON t.imap_keyword=f.value WHERE t.id=? LIMIT 1',

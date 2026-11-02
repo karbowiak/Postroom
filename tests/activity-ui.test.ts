@@ -23,6 +23,7 @@ function activity(runs = [run(1)]) {
       stubs: {
         UIcon: true,
         MailWriteActivity: true,
+        QueuedWork: true,
         NuxtLink: { template: '<a><slot /></a>' },
         UButton: { template: '<button><slot /></button>' },
       },

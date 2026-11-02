@@ -23,18 +23,12 @@ type ActivityStatus = {
 }
 
 const props = defineProps<{ status?: ActivityStatus | null; syncing?: boolean }>()
-const emit = defineEmits<{ retry: []; sync: []; openDraft: [id: string] }>()
+const emit = defineEmits<{ sync: []; openDraft: [id: string] }>()
 
-const queueStates = [
-  { key: 'done', label: 'Done', tone: 'emerald' },
-  { key: 'running', label: 'Running', tone: 'sky' },
-  { key: 'queued', label: 'Queued', tone: 'neutral' },
-  { key: 'retry', label: 'Retrying', tone: 'amber' },
-  { key: 'failed', label: 'Failed', tone: 'rose' },
-] as const
+const queueKeys = ['done', 'running', 'queued', 'retry', 'failed'] as const
 
 function total(queue?: QueueCounts) {
-  return queueStates.reduce((sum, state) => sum + (queue?.[state.key] || 0), 0)
+  return queueKeys.reduce((sum, key) => sum + (queue?.[key] || 0), 0)
 }
 function percent(part: number, whole: number) {
   return whole ? Math.min(100, Math.round((part / whole) * 1000) / 10) : 0
@@ -51,10 +45,6 @@ const embeddingProgress = computed(() =>
 const latestDav = computed(() =>
   props.status?.runs?.find(run => ['groupware', 'nextcloud'].includes(run.source)),
 )
-const queues = computed(() => [
-  { title: 'Semantic index', icon: 'i-lucide-brain-circuit', queue: embeddingQueue.value },
-  { title: 'AI tagging', icon: 'i-lucide-sparkles', queue: props.status?.classification?.queue },
-])
 // Identical consecutive runs (same source, status and error) read as one line with a count.
 const runGroups = computed(() =>
   collapse(props.status?.runs || [], run => `${run.source}|${run.status}|${run.error || ''}`),
@@ -225,32 +215,12 @@ function runTone(run: SyncRun) {
 
       <div class="queue-stack">
         <QueueFeed />
-        <section v-for="item in queues" :key="item.title" class="card" :aria-label="`${item.title} queue`">
-          <h2 class="card-title"><UIcon :name="item.icon" />{{ item.title }}</h2>
-          <div class="queue-bar" aria-hidden="true">
-            <span
-              v-for="state in queueStates"
-              :key="state.key"
-              :class="`tone-${state.tone}`"
-              :style="{ flexGrow: item.queue?.[state.key] || 0 }"
-            />
-          </div>
-          <dl class="queue-legend">
-            <div v-for="state in queueStates" :key="state.key" :class="`tone-${state.tone}`">
-              <dt><span class="legend-dot" />{{ state.label }}</dt>
-              <dd>{{ number(item.queue?.[state.key]) }}</dd>
-            </div>
-          </dl>
-          <UButton
-            v-if="item.queue === embeddingQueue && embeddingQueue?.failed"
-            variant="soft"
-            size="sm"
-            icon="i-lucide-rotate-ccw"
-            @click="emit('retry')"
-          >
-            Retry failed jobs
-          </UButton>
-        </section>
+        <QueuedWork
+          :paused="{
+            embed: status?.embeddings?.enabled === false,
+            classify: status?.classification?.enabled === false,
+          }"
+        />
       </div>
     </div>
   </div>
@@ -463,39 +433,6 @@ function runTone(run: SyncRun) {
   flex-basis: 0;
   min-width: 0;
   background: var(--tone);
-}
-
-.queue-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 12px 0 4px;
-}
-
-.queue-legend div {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  font-size: 12px;
-}
-
-.queue-legend dt {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--muted);
-}
-
-.queue-legend dd {
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
-}
-
-.legend-dot {
-  width: 8px;
-  height: 8px;
-  background: var(--tone);
-  border-radius: 50%;
 }
 
 @media (width <= 1000px) {

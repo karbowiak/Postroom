@@ -630,11 +630,6 @@ export async function useWorkspace() {
       syncPending.value = false
     }
   }
-  async function retry() {
-    await $fetch('/api/queue/retry', { method: 'POST' })
-    await refreshStatus()
-    toast.add({ title: 'Failed embedding jobs queued again' })
-  }
   async function logout() {
     live.pause()
     try {
@@ -769,7 +764,6 @@ export async function useWorkspace() {
     navigateSearch,
     readMore,
     sync,
-    retry,
     logout,
     page,
     workspacePath,

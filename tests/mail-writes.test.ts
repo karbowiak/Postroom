@@ -42,7 +42,7 @@ const boxes = ['INBOX', 'Archive', 'Trash', 'Junk', 'Sent', 'Drafts']
 let ids: number[] = []
 async function fixture() {
   await db().exec(
-    "DELETE FROM mailboxes;DELETE FROM mail_actions;DELETE FROM mail_drafts;DELETE FROM mail_annotations;DELETE FROM mail_keyword_jobs;DELETE FROM leases;DELETE FROM app_settings WHERE key='mail.preferences';",
+    "DELETE FROM mailboxes;DELETE FROM mail_actions;DELETE FROM mail_drafts;DELETE FROM mail_annotations;DELETE FROM work_items;DELETE FROM leases;DELETE FROM app_settings WHERE key='mail.preferences';",
   )
   for (const name of boxes) {
     await db()

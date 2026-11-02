@@ -9,10 +9,11 @@ import {
 } from './ai-provider'
 import type { AIUsage } from './ai-usage'
 import { currentAccount } from './accounts'
-import { db, safeError, withLease } from './db'
+import { safeError, withLease } from './db'
 import { type EmbeddingSettings, embeddingSettings, embeddingIndex } from './embedding-config'
 import { type Job, claimJobs, completeJobs, failJob } from './queue'
 import { publishEvent } from './events'
+import { holdWork } from './work-items'
 import { startPolling } from './polling'
 const states = new Map<
   string,
@@ -134,16 +135,8 @@ async function storeBatch(jobs: Job[], vectors: number[][], indexKey: string) {
   return await completeJobs(jobs, vectors)
 }
 function keepLeases(jobs: Job[]) {
-  const owned = JSON.stringify(jobs.map(job => ({ id: job.id, token: job.lease_token })))
   return startPolling(
-    () =>
-      db()
-        .prepare(
-          `UPDATE jobs j SET lease_until=?
-         FROM jsonb_to_recordset(?::text::jsonb) AS owned(id bigint,token text)
-         WHERE j.id=owned.id AND j.lease_token=owned.token AND j.state='running'`,
-        )
-        .run(Date.now() + 300000, owned),
+    () => holdWork(jobs),
     30000,
     error => console.error('[embedding lease]', safeError(error)),
   )

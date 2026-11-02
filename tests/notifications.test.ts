@@ -96,7 +96,7 @@ async function add(
   })
 }
 async function pending() {
-  await db().prepare('UPDATE push_deliveries SET available_at=0').run()
+  await db().prepare("UPDATE work_items SET available_at=0 WHERE kind='notify'").run()
 }
 async function arrivals() {
   return await db().prepare('SELECT * FROM mail_arrivals').all()
@@ -105,7 +105,7 @@ beforeEach(
   async () =>
     await asAccount(async () => {
       await db().exec(
-        'DELETE FROM mailboxes;DELETE FROM mail_arrivals;DELETE FROM mail_notification_seen;DELETE FROM live_events;DELETE FROM leases;',
+        'DELETE FROM mailboxes;DELETE FROM mail_arrivals;DELETE FROM work_items;DELETE FROM mail_notification_seen;DELETE FROM live_events;DELETE FROM leases;',
       )
       await authDb()
         .prepare('DELETE FROM push_subscriptions WHERE account_id IN (?,?)')
@@ -173,7 +173,7 @@ describe('Inbox arrival eligibility', () => {
       expect(await arrivals()).toHaveLength(0)
       await add(11)
       expect(await arrivals()).toHaveLength(1)
-      expect(await db().prepare('SELECT * FROM push_deliveries').all()).toHaveLength(1)
+      expect(await db().prepare("SELECT * FROM work_items WHERE kind='notify'").all()).toHaveLength(1)
     }))
   it('uses the actual sync path without announcing a UIDVALIDITY reset or initial import', async () =>
     await asAccount(async () => {
@@ -320,8 +320,8 @@ describe('Web Push delivery', () => {
       await pending()
       const send = vi.fn().mockRejectedValueOnce({ statusCode: 503 }).mockResolvedValue({ statusCode: 201 })
       await processNotifications(send)
-      expect(await db().prepare('SELECT state,attempts FROM push_deliveries').get()).toEqual({
-        state: 'queued',
+      expect(await db().prepare("SELECT state,attempts FROM work_items WHERE kind='notify'").get()).toEqual({
+        state: 'retry',
         attempts: 1,
       })
       await pending()
@@ -335,7 +335,9 @@ describe('Web Push delivery', () => {
         body: 'New mail in your Inbox.',
       })
       expect(JSON.stringify(payload)).not.toContain('Private')
-      expect(await db().prepare('SELECT state FROM push_deliveries').get()).toEqual({ state: 'sent' })
+      expect(await db().prepare("SELECT state FROM work_items WHERE kind='notify'").get()).toEqual({
+        state: 'done',
+      })
     }))
   it('drops expired subscriptions and does not send queued alerts after revoke or read', async () =>
     await asAccount(async () => {

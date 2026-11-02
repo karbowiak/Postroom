@@ -7,7 +7,15 @@ const groupware = [
   'contacts-books',
   'contacts-card',
 ]
-const mail = ['tags', 'mail-bundles', 'mail-queue', 'mail-queue-item', 'mail-actions', 'mail-drafts']
+const mail = [
+  'tags',
+  'mail-bundles',
+  'mail-queue',
+  'mail-queue-item',
+  'mail-actions',
+  'mail-drafts',
+  'work-items',
+]
 const settings = [
   ...groupware,
   'tags',
@@ -19,12 +27,13 @@ const settings = [
 ]
 const affected: Record<string, string[]> = {
   mail,
-  tags: ['tags', 'mail-bundles', 'sender-memory'],
-  classification: ['tags', 'mail-bundles'],
+  tags: ['tags', 'mail-bundles', 'sender-memory', 'work-items'],
+  classification: ['tags', 'mail-bundles', 'work-items'],
+  embeddings: ['work-items'],
   dav: groupware,
   settings,
   'ai-usage': ['ai-usage'],
-  queue: ['queue'],
+  queue: ['queue', 'work-items'],
   resync: [...new Set(['status', ...settings, ...mail, 'system-info', 'ai-usage', 'queue'])],
 }
 export function affectedLiveQueries(topics: Set<string>) {
