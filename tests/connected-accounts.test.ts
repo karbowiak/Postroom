@@ -6,6 +6,7 @@ import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import {
   attachConnectedAccountsFor,
   connectedAccountViews,
+  moveService,
   removeConnectedAccount,
   renameConnectedAccount,
 } from '../server/lib/connected-accounts'
@@ -43,13 +44,10 @@ describe('connected accounts', () => {
       expect(JSON.stringify(accounts)).not.toMatch(/grouped-password|dav-password/)
     }))
 
-  it('shows one card for a provider that serves mail, calendars and contacts', async () =>
+  it('files a service under another account, and drops the card it leaves empty', async () =>
     asUser(async () => {
       const [mail, cloud] = await connectedAccountViews()
-      await db()
-        .prepare('UPDATE groupware_accounts SET connected_account_id=? WHERE id=?')
-        .run(mail!.id, cloud!.groupware[0]!.id)
-      await db().prepare('DELETE FROM connected_accounts WHERE id=?').run(cloud!.id)
+      await moveService('groupware', cloud!.groupware[0]!.id, mail!.id)
       await renameConnectedAccount(mail!.id, 'Everything')
       const [only, ...rest] = await connectedAccountViews()
       expect(rest).toEqual([])

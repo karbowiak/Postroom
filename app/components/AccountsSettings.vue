@@ -143,6 +143,48 @@ const serviceChoices = [
   { service: 'caldav', label: 'Calendar (CalDAV)' },
   { service: 'carddav', label: 'Contacts (CardDAV)' },
 ] as const
+// ── Moving a service to another account card: drag it there, or use its Move menu ──
+type ServiceRef = { kind: 'mail' | 'groupware'; id: number; from: number }
+const serviceDrag = 'application/x-postroom-service'
+const dropTarget = ref<number | null>(null)
+function dragService(origin: DragEvent, service: ServiceRef) {
+  if (!origin.dataTransfer) return
+  origin.dataTransfer.setData(serviceDrag, JSON.stringify(service))
+  origin.dataTransfer.effectAllowed = 'move'
+}
+function dragOver(origin: DragEvent, account: ConnectedAccountView) {
+  if (!origin.dataTransfer?.types.includes(serviceDrag)) return
+  origin.preventDefault()
+  dropTarget.value = account.id
+}
+function dropService(origin: DragEvent, account: ConnectedAccountView) {
+  dropTarget.value = null
+  const service = JSON.parse(origin.dataTransfer?.getData(serviceDrag) || 'null') as ServiceRef | null
+  if (service && service.from !== account.id) void moveService(service, account)
+}
+async function moveService(service: ServiceRef, account: ConnectedAccountView) {
+  busy.value = `move:${service.kind}:${service.id}`
+  try {
+    await $fetch(`/api/settings/accounts/${account.id}/services`, {
+      method: 'POST',
+      body: { kind: service.kind, id: service.id },
+    })
+    await refresh()
+    toast.add({ title: `Moved to ${account.label}`, icon: 'i-lucide-folder-input' })
+  } catch (caught) {
+    toast.add({ title: requestErrorMessage(caught, 'Could not move this service.'), color: 'error' })
+  } finally {
+    busy.value = ''
+  }
+}
+const moveItems = (service: ServiceRef) =>
+  accounts.value
+    .filter(account => account.id !== service.from)
+    .map(account => ({
+      label: account.label,
+      icon: look(account.provider).icon,
+      onSelect: () => void moveService(service, account),
+    }))
 const isOpen = (kind: string, id?: number) =>
   open.value?.kind === kind &&
   (id === undefined ||
@@ -162,7 +204,15 @@ const isOpen = (kind: string, id?: number) =>
         Connect your mail, calendars and contacts. Each account shows what it covers.
       </p>
       <ul class="account-list">
-        <li v-for="account in accounts" :key="account.id" class="account-card" :data-account="account.id">
+        <li
+          v-for="account in accounts"
+          :key="account.id"
+          :class="['account-card', { 'drop-target': dropTarget === account.id }]"
+          :data-account="account.id"
+          @dragover="dragOver($event, account)"
+          @dragleave.self="dropTarget = null"
+          @drop.prevent="dropService($event, account)"
+        >
           <header class="account-head">
             <span :class="['account-icon', `tone-${look(account.provider).tone}`]"
               ><UIcon :name="look(account.provider).icon"
@@ -212,7 +262,11 @@ const isOpen = (kind: string, id?: number) =>
 
           <ul class="account-services">
             <li v-for="service in account.mail" :key="`mail-${service.id}`">
-              <div class="account-service">
+              <div
+                class="account-service"
+                :draggable="accounts.length > 1"
+                @dragstart="dragService($event, { kind: 'mail', id: service.id, from: account.id })"
+              >
                 <UIcon name="i-lucide-mail" />
                 <span
                   ><strong>Mail</strong> {{ service.email || service.user }} ·
@@ -236,6 +290,20 @@ const isOpen = (kind: string, id?: number) =>
                     >Make default</UButton
                   >
                 </template>
+                <UDropdownMenu
+                  v-if="accounts.length > 1"
+                  :items="moveItems({ kind: 'mail', id: service.id, from: account.id })"
+                >
+                  <UButton
+                    size="sm"
+                    variant="ghost"
+                    color="neutral"
+                    icon="i-lucide-folder-input"
+                    :loading="busy === `move:mail:${service.id}`"
+                    :aria-label="`Move ${service.email || service.user} to another account`"
+                    title="Move to another account, or drag it onto one"
+                  />
+                </UDropdownMenu>
                 <UButton
                   size="sm"
                   variant="ghost"
@@ -253,7 +321,11 @@ const isOpen = (kind: string, id?: number) =>
               />
             </li>
             <li v-for="service in account.groupware" :key="`dav-${service.id}`">
-              <div class="account-service">
+              <div
+                class="account-service"
+                :draggable="accounts.length > 1"
+                @dragstart="dragService($event, { kind: 'groupware', id: service.id, from: account.id })"
+              >
                 <UIcon
                   :name="service.kind === 'carddav' ? 'i-lucide-contact-round' : 'i-lucide-calendar-days'"
                 />
@@ -275,6 +347,20 @@ const isOpen = (kind: string, id?: number) =>
                   :loading="busy === `sync:${service.id}`"
                   @click="syncNow(service)"
                 />
+                <UDropdownMenu
+                  v-if="accounts.length > 1"
+                  :items="moveItems({ kind: 'groupware', id: service.id, from: account.id })"
+                >
+                  <UButton
+                    size="sm"
+                    variant="ghost"
+                    color="neutral"
+                    icon="i-lucide-folder-input"
+                    :loading="busy === `move:groupware:${service.id}`"
+                    :aria-label="`Move ${service.label} to another account`"
+                    title="Move to another account, or drag it onto one"
+                  />
+                </UDropdownMenu>
                 <UButton
                   size="sm"
                   variant="ghost"
@@ -423,6 +509,15 @@ const isOpen = (kind: string, id?: number) =>
   border-radius: var(--radius-card);
 }
 
+.account-card.drop-target {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+
+.account-service[draggable='true'] {
+  cursor: grab;
+}
+
 .account-head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -488,7 +583,9 @@ const isOpen = (kind: string, id?: number) =>
 
 .account-service {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
   gap: 8px;
   align-items: center;
   min-height: 34px;
@@ -641,6 +738,7 @@ const isOpen = (kind: string, id?: number) =>
 @media (width <= 640px) {
   .account-service {
     grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-auto-flow: row;
   }
 
   .account-service > span {

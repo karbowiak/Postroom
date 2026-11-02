@@ -1,3 +1,4 @@
+import { createError } from 'h3'
 import { withAccount } from './account-context'
 import { authDb } from './accounts'
 import { db, safeError, transaction } from './db'
@@ -58,6 +59,33 @@ export async function renameConnectedAccount(id: number, label: string) {
   await db()
     .prepare('UPDATE connected_accounts SET label=?,updated_at=? WHERE id=?')
     .run(label, Date.now(), id)
+  await publishEvent('settings', { section: 'accounts' })
+}
+/**
+ * Files a mail or groupware service under another connected account, e.g. a Nextcloud calendar that
+ * belongs with the mailbox of the same login. An account left without services is removed.
+ */
+export async function moveService(kind: 'mail' | 'groupware', serviceId: number, connectedAccountId: number) {
+  await getConnectedAccount(connectedAccountId)
+  const table = kind === 'mail' ? 'mail_accounts' : 'groupware_accounts'
+  await transaction(async () => {
+    const service = await db()
+      .prepare(`SELECT connected_account_id AS parent FROM ${table} WHERE id=?`)
+      .get<{ parent: number | null }>(serviceId)
+    if (!service) throw createError({ statusCode: 404, message: 'That service no longer exists.' })
+    if (service.parent === connectedAccountId) return
+    await db()
+      .prepare(`UPDATE ${table} SET connected_account_id=? WHERE id=?`)
+      .run(connectedAccountId, serviceId)
+    if (service.parent) {
+      await db()
+        .prepare(
+          `DELETE FROM connected_accounts c WHERE id=? AND NOT EXISTS(SELECT 1 FROM mail_accounts WHERE connected_account_id=c.id)
+          AND NOT EXISTS(SELECT 1 FROM groupware_accounts WHERE connected_account_id=c.id)`,
+        )
+        .run(service.parent)
+    }
+  })
   await publishEvent('settings', { section: 'accounts' })
 }
 /** Removes the account with everything Postroom stored for its services; the servers keep their data. */
