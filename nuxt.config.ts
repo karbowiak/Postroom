@@ -7,6 +7,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   // Keep shared-module paths absolute until Nitro bundles the production server.
   vite: {
+    optimizeDeps: { include: ['@simplewebauthn/browser'] },
     environments: {
       ssr: { build: { rolldownOptions: { makeAbsoluteExternalsRelative: false } } },
     },
