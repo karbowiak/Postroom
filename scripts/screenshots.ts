@@ -1,6 +1,6 @@
 // Screenshots of the running dev server for visual review.
 //
-//   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone]
+//   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone] [--mail-accounts=2]
 //                              [--scheme=dark|light] [--base=http://localhost:3010]
 //
 // Registers a disposable tenant with synthetic mail, calendar and contacts, signs in with a short-lived
@@ -18,6 +18,7 @@ import { mailIdentity } from '../server/lib/mail-identity'
 import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
 import { chromiumExecutable } from './lib/chromium'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
+import { createMailAccount } from '../server/lib/mail-accounts'
 
 await initializeScriptDatabase()
 
@@ -44,6 +45,63 @@ const viewportFilter = flag('viewport')
 const schemeFilter = flag('scheme')
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
+
+/** With --mail-accounts=2: the seeded mail becomes Personal, beside a small Work account. */
+async function seedSecondMailAccount() {
+  const account = (label: string, user: string) =>
+    createMailAccount({
+      label,
+      email: user,
+      host: '127.0.0.1',
+      port: 1,
+      security: 'tls',
+      user,
+      password: 'unused',
+    })
+  const personal = await account('Personal', 'ada@example.test')
+  await db().prepare('UPDATE mailboxes SET mail_account_id=? WHERE mail_account_id IS NULL').run(personal.id)
+  const work = await account('Work', 'ada@engine.example.test')
+  const box = async (path: string, special: string | null) =>
+    Number(
+      (
+        await db()
+          .prepare(
+            'INSERT INTO mailboxes(mail_account_id,path,name,special_use,remote_count,synced_at) VALUES(?,?,?,?,?,?)',
+          )
+          .run(work.id, path, path, special, 2, ago(0))
+      ).lastInsertRowid,
+    )
+  const inbox = await box('INBOX', null)
+  for (const [path, special] of [
+    ['Sent Items', '\\Sent'],
+    ['Archive', '\\Archive'],
+    ['Clients', null],
+  ] as const) {
+    await box(path, special)
+  }
+  for (const [index, [sender, subject]] of [
+    ['Charles Babbage <charles@engine.example.test>', 'Difference engine budget'],
+    ['Mary Somerville <mary@engine.example.test>', 'Translation draft for review'],
+  ].entries()) {
+    await db()
+      .prepare(
+        'INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,text,snippet,flags,content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      )
+      .run(
+        inbox,
+        index + 1,
+        subject,
+        sender,
+        'ada@engine.example.test',
+        ago(index * 3 + 1),
+        subject,
+        subject,
+        '[]',
+        hash(`work-${subject}`),
+        ago(0),
+      )
+  }
+}
 
 async function seed() {
   const ids: Context = { mailId: 0 }
@@ -290,6 +348,7 @@ async function seed() {
   await seedAIRequests()
   await seedTags(ids.mailId)
   await seedActivity(ids.mailId)
+  if (flag('mail-accounts') === '2') await seedSecondMailAccount()
   return ids
 }
 
@@ -516,6 +575,7 @@ const shots: Shot[] = [
   },
   { page: 'account', run: async page => await open(page, '/settings?section=account') },
   { page: 'groupware', run: async page => await open(page, '/settings?section=groupware') },
+  { page: 'mail-settings', run: async page => await open(page, '/settings?section=mail') },
   {
     page: 'groupware-add',
     run: async page => {

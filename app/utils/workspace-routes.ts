@@ -6,6 +6,8 @@ export type WorkspaceRoute = {
   mail?: {
     kind: 'folder' | 'all' | 'keyword' | 'review' | 'message' | 'collection' | 'queue'
     folder?: string
+    /** One mail account's folder or special mailbox; without it, the unified one. */
+    mailAccountId?: number
     id?: number
     tagId?: number
     keyword?: string
@@ -28,12 +30,19 @@ const mailRoutes: Record<string, MailRoute> = {
 export function workspacePath(view: string) {
   return view === 'mail' ? '/mail/inbox' : view === 'mcp' ? '/connect' : `/${view}`
 }
-export function mailFolderPath(folder: string) {
-  return !folder
-    ? '/mail/all'
-    : folder.toLowerCase() === 'inbox'
-      ? '/mail/inbox'
-      : '/mail/folder/' + folder.split('/').map(encodeURIComponent).join('/')
+/** Scopes a mail path to one account: /mail/account/<id>/… */
+function inAccount(path: string, mailAccountId?: number) {
+  return mailAccountId ? path.replace(/^\/mail\//, `/mail/account/${mailAccountId}/`) : path
+}
+export function mailFolderPath(folder: string, mailAccountId?: number) {
+  return inAccount(
+    !folder
+      ? '/mail/all'
+      : folder.toLowerCase() === 'inbox'
+        ? '/mail/inbox'
+        : '/mail/folder/' + folder.split('/').map(encodeURIComponent).join('/'),
+    folder ? mailAccountId : undefined,
+  )
 }
 export function mailMessagePath(id: number) {
   return `/mail/${id}`
@@ -44,8 +53,8 @@ export function mailBundlePath(tagId: number | undefined, path = '/mail/inbox') 
     .replace(/^\/mail(?=[?#]|$)/, '/mail/inbox')
   return tagId ? scope.replace(/^\/mail\//, `/mail/bundle/${tagId}/`) : scope
 }
-export function mailCollectionPath(collection: MailCollection) {
-  return `/mail/${collection === 'trash' ? 'deleted' : collection}`
+export function mailCollectionPath(collection: MailCollection, mailAccountId?: number) {
+  return inAccount(`/mail/${collection === 'trash' ? 'deleted' : collection}`, mailAccountId)
 }
 export function mailQueuePath(queue: 'drafts' | 'outbox', item?: string) {
   if (!item) return `/mail/${queue}`
@@ -71,6 +80,14 @@ function parseMailRoute(part: string | undefined, rest: string[]): MailRoute | n
     if (!tagId || !/^[1-9]\d*$/.test(tagId) || !positiveId(tagId) || scope[0] === 'bundle') return null
     const target = parseWorkspacePath('/mail/' + scope.map(encodeURIComponent).join('/'))
     return target?.mail ? { ...target.mail, tagId: Number(tagId) } : null
+  }
+  if (part === 'account') {
+    const [id, ...scope] = rest
+    if (!id || !positiveId(id) || !scope.length) return null
+    const target = parseMailRoute(scope[0], scope.slice(1))
+    return target && (target.kind === 'folder' || target.kind === 'collection')
+      ? { ...target, mailAccountId: Number(id) }
+      : null
   }
   if (part === 'drafts' || part === 'outbox') return parseQueueRoute(part, rest)
   if (part === 'keyword' && rest.length === 1) return { kind: 'keyword', keyword: rest[0] }

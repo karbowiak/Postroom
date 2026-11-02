@@ -77,7 +77,7 @@
   },
   "app/composables/useWorkspace.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 23
+      "count": 22
     }
   },
   "app/pages/index.vue": {

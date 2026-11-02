@@ -4,7 +4,13 @@ import type { FolderSource } from '~/utils/folders'
 /** Create a folder (optionally inside `folder`), rename `folder`, or delete it with its subfolders. */
 export type FolderDialogMode = 'create' | 'rename' | 'delete'
 
-const props = defineProps<{ mode: FolderDialogMode; folder?: FolderSource | null; boxes: FolderSource[] }>()
+const props = defineProps<{
+  mode: FolderDialogMode
+  folder?: FolderSource | null
+  boxes: FolderSource[]
+  /** The account the folder belongs to, when there are several. */
+  mailAccountId?: number
+}>()
 const emit = defineEmits<{ done: [path: string | null] }>()
 const open = defineModel<boolean>('open', { default: false })
 const toast = useToast()
@@ -70,7 +76,10 @@ async function submit() {
         : props.mode === 'rename'
           ? { action: 'rename', path, destination: target.value }
           : { action: 'delete', path }
-    const result = await $fetch<{ moved?: number }>('/api/mail/folders', { method: 'POST', body })
+    const result = await $fetch<{ moved?: number }>('/api/mail/folders', {
+      method: 'POST',
+      body: { ...body, mailAccountId: props.mailAccountId },
+    })
     toast.add({
       title:
         props.mode === 'create'

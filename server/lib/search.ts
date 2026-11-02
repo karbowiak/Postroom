@@ -12,6 +12,8 @@ export interface MailQuery {
   folders?: string[]
   /** One mail account only; folder paths are then that account's. */
   mailAccountId?: number
+  /** Exact mailboxes, e.g. the ones behind a special mailbox across accounts. */
+  mailboxIds?: number[]
   sender?: string
   after?: string
   before?: string
@@ -30,10 +32,10 @@ export function ftsQuery(query: string) {
     .map(term => "'" + term.replaceAll("'", "''") + "':*")
     .join(' & ')
 }
-const columns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder`
+const columns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder,b.mail_account_id AS "mailAccountId"`
 const pageColumns = `m.id,m.account_id,m.mailbox_id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity`
 const pageResultColumns =
-  'p.id,p.subject,p.sender,p.recipients,p.date,p.snippet,p.flags,p.attachments,p.identity,b.path AS folder'
+  'p.id,p.subject,p.sender,p.recipients,p.date,p.snippet,p.flags,p.attachments,p.identity,b.path AS folder,b.mail_account_id AS "mailAccountId"'
 async function decodeRows(rows: any[]) {
   if (!rows.length) return []
   const identities = [...new Set(rows.map(row => row.identity))]
@@ -71,7 +73,7 @@ async function decodeRows(rows: any[]) {
  * Which mailboxes a query covers: one mail account, one folder or a set of folders. Several accounts
  * can share a path (each has an INBOX), so folders match as sets.
  */
-function mailboxWhere(input: Pick<MailQuery, 'folder' | 'folders' | 'mailAccountId'>) {
+function mailboxWhere(input: Pick<MailQuery, 'folder' | 'folders' | 'mailAccountId' | 'mailboxIds'>) {
   const paths = input.folder ? [input.folder] : input.folders
   const conditions: string[] = []
   const params: (string | number)[] = []
@@ -82,6 +84,12 @@ function mailboxWhere(input: Pick<MailQuery, 'folder' | 'folders' | 'mailAccount
   if (paths) {
     conditions.push(paths.length ? `path IN (${paths.map(() => '?').join(',')})` : 'false')
     params.push(...paths)
+  }
+  if (input.mailboxIds) {
+    conditions.push(
+      input.mailboxIds.length ? `id IN (${input.mailboxIds.map(() => '?').join(',')})` : 'false',
+    )
+    params.push(...input.mailboxIds)
   }
   return { conditions, params }
 }
@@ -182,7 +190,7 @@ async function semanticMatches(
         `SELECT ${columns},min(v.embedding <=> ?::vector) AS distance ${from}
   JOIN chunks c ON c.account_id=m.account_id AND c.message_id=m.id
   JOIN embeddings v ON v.account_id=c.account_id AND v.chunk_id=c.id AND v.index_key=?
-  WHERE true${filter.sql} GROUP BY m.account_id,m.id,b.path ORDER BY distance,m.id LIMIT 200`,
+  WHERE true${filter.sql} GROUP BY m.account_id,m.id,b.path,b.mail_account_id ORDER BY distance,m.id LIMIT 200`,
       )
       .all(encoded, index.key, ...filter.params)
   if (eligible < 5000) return exact()
@@ -209,7 +217,7 @@ async function semanticMatches(
    ) SELECT ${columns},min(v.embedding <=> ?::vector) AS distance
    FROM candidates v JOIN chunks c ON c.id=v.chunk_id JOIN messages m ON m.account_id=c.account_id AND m.id=c.message_id
    JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
-   GROUP BY m.account_id,m.id,b.path ORDER BY distance,m.id LIMIT 200`,
+   GROUP BY m.account_id,m.id,b.path,b.mail_account_id ORDER BY distance,m.id LIMIT 200`,
       )
       .all(account.id, index.key, ...filter.params, encoded, encoded)
   })

@@ -202,7 +202,7 @@ async function run() {
           detail: sender.name,
           meta: row.date ? mailListDate(row.date, now) : row.folder,
           hue: sender.email || sender.name,
-          target: { view: 'mail', id: row.id, folder: row.folder },
+          target: { view: 'mail', id: row.id, folder: row.folder, mailAccountId: row.mailAccountId },
         })
       }
     }

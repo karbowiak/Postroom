@@ -314,7 +314,10 @@ async function handleMessage(client: Client, input: Record<string, unknown>) {
   if (input.type === 'presence') return presence(client, input)
   if (input.type === 'subscribe') return subscribe(client, input)
   if (input.type === 'watch' && typeof input.folder === 'string' && input.folder.length <= 500) {
-    if (!(await watchFolder(client.peer.id, client.accountId, input.folder))) {
+    const mailAccountId = Number.isSafeInteger(input.mailAccountId)
+      ? (input.mailAccountId as number)
+      : undefined
+    if (!(await watchFolder(client.peer.id, client.accountId, input.folder, mailAccountId))) {
       send(client, { type: 'watch-unavailable', folder: input.folder })
     }
     return true

@@ -8,7 +8,8 @@ import { liveMailStatus } from './live-mail'
 import { currentAccount } from './accounts'
 import { groupwareConnection } from './groupware-config'
 import { listGroupwareAccounts, servesCalendar, servesContacts } from './groupware-accounts'
-import { mailRoleGroups } from './mail-collections'
+import { accountRoleGroups, mailRoleGroups } from './mail-collections'
+import { listMailAccounts } from './mail-accounts'
 import { queueCount } from './mail-queue'
 import { groupwarePreferences } from './groupware-preferences'
 import { groupwareScheduleLabel } from '../../shared/groupware'
@@ -16,6 +17,7 @@ import { syncRunHistory } from './sync-runs'
 export type { SyncRun } from './sync-runs'
 export interface MailboxStatus {
   id: number
+  mail_account_id: number | null
   path: string
   name: string
   remote_count: number
@@ -41,6 +43,8 @@ export async function status() {
       `SELECT b.id,b.mail_account_id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path`,
     )
     .all<MailboxStatus>()) as MailboxStatus[]
+  const mailAccounts = await listMailAccounts()
+  const perAccount = await accountRoleGroups(mailboxes)
   const embeddingQueue = await queueStatus(embedding)
   const embeddingRuntime = await embeddingState(account!.id)
   return {
@@ -58,11 +62,18 @@ export async function status() {
           ...group,
           count:
             group.role === 'drafts' || group.role === 'outbox'
-              ? await queueCount(group.role, group.paths)
+              ? await queueCount(group.role, group.ids)
               : group.count,
         })),
       ),
       mailboxes,
+      // Each account's own section of the sidebar: its folders and its special mailboxes.
+      accounts: mailAccounts.map(item => ({
+        id: item.id,
+        label: item.label || item.email || item.user,
+        email: item.email,
+        collections: perAccount.find(entry => entry.mailAccountId === item.id)?.groups || [],
+      })),
     },
     groupware: {
       preferences,

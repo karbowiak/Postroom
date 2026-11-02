@@ -42,6 +42,8 @@ const {
   bundles,
   tagTargets,
   folders,
+  mailAccount,
+  mailAccounts,
   folderChoice,
   folderOptions,
   activeRun,
@@ -119,6 +121,7 @@ async function mailAction(
   destination?: string,
   ids = tagTargets.value,
   offerUndo = true,
+  mailAccountId?: number,
 ) {
   if (!ids.length || actionBusy.value) return
   const reader = captureReader()
@@ -135,7 +138,7 @@ async function mailAction(
   try {
     const result = await $fetch<MailActionResult>('/api/mail/actions', {
       method: 'POST',
-      body: { action, messageIds: ids, folder: destination, requestId: crypto.randomUUID() },
+      body: { action, messageIds: ids, folder: destination, mailAccountId, requestId: crypto.randomUUID() },
       retry: 0,
     })
     if (result.changes.length) {
@@ -315,26 +318,39 @@ const mailContextItems = computed(() => {
 })
 
 /** Dropping on Junk, Trash or Archive uses those actions; Inbox from Junk counts as "not junk". */
-function dropMail(target: { path?: string; role?: string }, ids: number[]) {
+function dropMail(target: { path?: string; role?: string; mailAccountId?: number }, ids: number[]) {
   if (target.role === 'junk' || target.role === 'trash' || target.role === 'archive') {
-    void mailAction(target.role, undefined, ids).catch(() => {})
-  } else if (target.path && target.path !== folder.value) {
+    void mailAction(target.role, undefined, ids, true, target.mailAccountId).catch(() => {})
+  } else if (target.path && (target.path !== folder.value || target.mailAccountId !== mailAccount.value)) {
     const notJunk = target.path.toLowerCase() === 'inbox' && viewingJunk.value
-    void mailAction(notJunk ? 'not-junk' : 'move', notJunk ? undefined : target.path, ids).catch(() => {})
+    void mailAction(
+      notJunk ? 'not-junk' : 'move',
+      notJunk ? undefined : target.path,
+      ids,
+      true,
+      target.mailAccountId,
+    ).catch(() => {})
   }
 }
 
 /** The folder a right-click landed on; right-clicks elsewhere in the sidebar keep the browser menu. */
-const contextFolder = ref<{ path?: string; role?: string; element?: HTMLElement } | null>(null)
+const contextFolder = ref<{
+  path?: string
+  role?: string
+  mailAccountId?: number
+  element?: HTMLElement
+} | null>(null)
 function pickFolder(event: MouseEvent) {
   const element = (event.target as HTMLElement).closest<HTMLElement>('[data-folder-path],[data-folder-role]')
   if (!element) {
     event.stopPropagation()
     return
   }
+  const section = element.closest<HTMLElement>('[data-mail-account]')?.dataset.mailAccount
   contextFolder.value = {
     path: element.dataset.folderPath,
     role: element.dataset.folderRole,
+    mailAccountId: section ? Number(section) : undefined,
     element,
   }
 }
@@ -361,15 +377,15 @@ const folderContextItems = computed(() => {
   if (!target) return []
   const open = () =>
     target.path
-      ? chooseFolder(target.path)
+      ? chooseFolder(target.path, target.mailAccountId)
       : target.role === 'drafts' || target.role === 'outbox'
         ? chooseQueue(target.role)
-        : chooseCollection(target.role as 'sent' | 'junk' | 'trash' | 'archive')
+        : chooseCollection(target.role as 'sent' | 'junk' | 'trash' | 'archive', target.mailAccountId)
   const disclosure = target.element
     ?.closest('.folder-tree-row')
     ?.querySelector<HTMLButtonElement>('.folder-disclosure')
   const canReceive = !!target.path || ['junk', 'trash', 'archive'].includes(target.role || '')
-  const box = mailboxes.value.find(item => item.path === target.path)
+  const box = accountBoxes(target.mailAccountId).find(item => item.path === target.path)
   // Inbox and special-use folders are managed by the server and Settings → Mail, not here.
   const ordinary = !!box && !box.special_use && box.path.toLowerCase() !== 'inbox'
   return [
@@ -394,7 +410,10 @@ const folderContextItems = computed(() => {
             {
               label: `Move ${selected.value.length} selected here`,
               icon: 'i-lucide-folder-input',
-              onSelect: () => dropMail({ path: target.path, role: target.role }, [...selected.value]),
+              onSelect: () =>
+                dropMail({ path: target.path, role: target.role, mailAccountId: target.mailAccountId }, [
+                  ...selected.value,
+                ]),
             },
           ],
         ]
@@ -405,20 +424,20 @@ const folderContextItems = computed(() => {
             {
               label: 'New subfolder…',
               icon: 'i-lucide-folder-plus',
-              onSelect: () => editFolder('create', target.path),
+              onSelect: () => editFolder('create', target.path, target.mailAccountId),
             },
             ...(ordinary
               ? [
                   {
                     label: 'Rename…',
                     icon: 'i-lucide-pencil',
-                    onSelect: () => editFolder('rename', target.path),
+                    onSelect: () => editFolder('rename', target.path, target.mailAccountId),
                   },
                   {
                     label: 'Delete…',
                     icon: 'i-lucide-trash-2',
                     color: 'error' as const,
-                    onSelect: () => editFolder('delete', target.path),
+                    onSelect: () => editFolder('delete', target.path, target.mailAccountId),
                   },
                 ]
               : []),
@@ -435,22 +454,32 @@ const folderContextItems = computed(() => {
   ]
 })
 
-const mailboxes = computed<FolderSource[]>(() => status.value?.mail.mailboxes || [])
-const folderDialog = ref<{ open: boolean; mode: FolderDialogMode; path?: string }>({
+const mailboxes = computed<(FolderSource & { mail_account_id?: number | null })[]>(
+  () => status.value?.mail.mailboxes || [],
+)
+/** One account's folders when there are several (a folder action needs to know which). */
+const accountBoxes = (mailAccountId?: number) =>
+  mailAccountId ? mailboxes.value.filter(box => box.mail_account_id === mailAccountId) : mailboxes.value
+const folderDialog = ref<{ open: boolean; mode: FolderDialogMode; path?: string; mailAccountId?: number }>({
   open: false,
   mode: 'create',
 })
-function editFolder(mode: FolderDialogMode, path?: string) {
-  folderDialog.value = { open: true, mode, path }
+function editFolder(mode: FolderDialogMode, path?: string, mailAccountId?: number) {
+  folderDialog.value = { open: true, mode, path, mailAccountId }
 }
 async function folderEdited(path: string | null) {
-  const { mode, path: previous } = folderDialog.value
+  const { mode, path: previous, mailAccountId } = folderDialog.value
   await refreshStatus()
+  if (mailAccountId !== mailAccount.value) return
   // Follow a renamed folder; leave a deleted one (or one inside it) for the Inbox.
   if (mode === 'rename' && path && previous && folder.value === previous) {
-    chooseFolder(path)
-  } else if (mode === 'delete' && folder.value && !mailboxes.value.some(box => box.path === folder.value)) {
-    chooseFolder('INBOX')
+    chooseFolder(path, mailAccountId)
+  } else if (
+    mode === 'delete' &&
+    folder.value &&
+    !accountBoxes(mailAccountId).some(box => box.path === folder.value)
+  ) {
+    chooseFolder('INBOX', mailAccountId)
   }
 }
 
@@ -632,11 +661,13 @@ function onMailShortcut(key: MailShortcutKey) {
                 :collection="queue ? undefined : collection"
                 :queue="queue"
                 :filtered="!!(keywordFilter || mailTab === 'review')"
+                :accounts="mailAccounts"
+                :mail-account="mailAccount"
                 @folder="chooseFolder"
                 @collection="chooseCollection"
                 @queue="chooseQueue"
                 @drop="dropMail"
-                @new-folder="editFolder('create')"
+                @new-folder="editFolder('create', undefined, $event)"
               />
             </div>
           </UContextMenu>
@@ -670,8 +701,9 @@ function onMailShortcut(key: MailShortcutKey) {
     <FolderDialog
       v-model:open="folderDialog.open"
       :mode="folderDialog.mode"
-      :folder="mailboxes.find(box => box.path === folderDialog.path) || null"
-      :boxes="mailboxes"
+      :folder="accountBoxes(folderDialog.mailAccountId).find(box => box.path === folderDialog.path) || null"
+      :boxes="accountBoxes(folderDialog.mailAccountId)"
+      :mail-account-id="folderDialog.mailAccountId"
       @done="folderEdited"
     />
     <MailInspector v-model:open="inspectorOpen" :message-id="message?.id || null" />
@@ -766,11 +798,13 @@ function onMailShortcut(key: MailShortcutKey) {
                 :collection="queue ? undefined : collection"
                 :queue="queue"
                 :filtered="!!(keywordFilter || mailTab === 'review')"
+                :accounts="mailAccounts"
+                :mail-account="mailAccount"
                 @folder="chooseFolder"
                 @collection="chooseCollection"
                 @queue="chooseQueue"
                 @drop="dropMail"
-                @new-folder="editFolder('create')"
+                @new-folder="editFolder('create', undefined, $event)"
               />
             </div>
           </UContextMenu>

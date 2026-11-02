@@ -4,6 +4,8 @@ import type { MailCollection } from '../../shared/mail-folders'
 import type { LiveSubscription } from '../../shared/live'
 export const initialMailContext = () => ({
   folder: 'INBOX',
+  /** One account's folder or special mailbox; undefined is the unified one. */
+  mailAccountId: undefined as number | undefined,
   collection: undefined as MailCollection | undefined,
   search: '',
   mode: 'keyword' as 'keyword' | 'semantic' | 'hybrid',
@@ -22,6 +24,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const socketState = ref<'connecting' | 'live' | 'reconnecting' | 'offline'>('connecting')
   const lastEventAt = ref<number | null>(null)
   const watchedFolder = ref('INBOX')
+  const watchedMailAccount = ref<number | undefined>()
   const lastMailPath = ref('/mail/inbox')
   const mailContext = ref(initialMailContext())
   const bundleReturn = ref<MailViewSnapshot | null>(null)
@@ -31,6 +34,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     socketState.value = 'offline'
     lastEventAt.value = null
     watchedFolder.value = 'INBOX'
+    watchedMailAccount.value = undefined
     lastMailPath.value = '/mail/inbox'
     mailContext.value = initialMailContext()
     bundleReturn.value = null
@@ -41,6 +45,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     socketState,
     lastEventAt,
     watchedFolder,
+    watchedMailAccount,
     lastMailPath,
     mailContext,
     bundleReturn,

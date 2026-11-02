@@ -82,6 +82,26 @@ describe('Workspace locations and folder hierarchy', () => {
     )
     expect(parseWorkspacePath('/does-not-exist')).toBeNull()
   })
+  it('scopes folders and special mailboxes to one mail account, inside bundles too', () => {
+    expect(mailFolderPath('INBOX', 2)).toBe('/mail/account/2/inbox')
+    expect(mailFolderPath('Work/Projects', 2)).toBe('/mail/account/2/folder/Work/Projects')
+    expect(mailFolderPath('', 2)).toBe('/mail/all')
+    expect(mailCollectionPath('trash', 3)).toBe('/mail/account/3/deleted')
+    expect(parseWorkspacePath('/mail/account/2/folder/Work/Projects')?.mail).toEqual({
+      kind: 'folder',
+      folder: 'Work/Projects',
+      mailAccountId: 2,
+    })
+    expect(parseWorkspacePath(mailBundlePath(4, '/mail/account/3/archive'))?.mail).toEqual({
+      kind: 'collection',
+      collection: 'archive',
+      mailAccountId: 3,
+      tagId: 4,
+    })
+    expect(parseWorkspacePath('/mail/account/2')).toBeNull()
+    expect(parseWorkspacePath('/mail/account/2/drafts')).toBeNull()
+    expect(parseWorkspacePath('/mail/account/0/inbox')).toBeNull()
+  })
   it('includes real and nonselectable parent folders with arbitrary delimiters', () => {
     const tree = folderTree([
       { path: 'Archive/2025/Receipts', name: 'Receipts', indexed: 9, delimiter: '/' },

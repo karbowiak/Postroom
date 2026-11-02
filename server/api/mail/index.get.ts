@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { searchMail } from '../../lib/search'
-import { rolePaths } from '../../lib/mail-collections'
+import { roleMailboxIds } from '../../lib/mail-collections'
 export default defineEventHandler(async event => {
   const boolean = z
     .enum(['true', 'false'])
@@ -11,6 +11,7 @@ export default defineEventHandler(async event => {
       query: z.string().max(1000).optional(),
       mode: z.enum(['keyword', 'semantic', 'hybrid']).optional(),
       folder: z.string().optional(),
+      mailAccountId: z.coerce.number().int().positive().optional(),
       collection: z.enum(['sent', 'junk', 'trash', 'archive']).optional(),
       sender: z.string().optional(),
       after: z.iso.datetime().optional(),
@@ -28,6 +29,8 @@ export default defineEventHandler(async event => {
   )
   return await searchMail({
     ...input,
-    ...(input.collection ? { folder: undefined, folders: await rolePaths(input.collection) } : {}),
+    ...(input.collection
+      ? { folder: undefined, mailboxIds: await roleMailboxIds(input.collection, input.mailAccountId) }
+      : {}),
   })
 })

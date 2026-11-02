@@ -47,18 +47,24 @@ export async function tagDefinitions(): Promise<Tag[]> {
 }
 export async function bundleCounts(scope: {
   folder?: string
-  folders?: string[]
+  /** With a folder: the account it belongs to; alone, all of that account's mail. */
+  mailAccountId?: number
+  mailboxIds?: number[]
   excludeDraftCopies?: boolean
 }) {
   const clauses: string[] = []
-  const params: string[] = []
+  const params: (string | number)[] = []
   if (scope.folder) {
     clauses.push('b.path=?')
     params.push(scope.folder)
   }
-  if (scope.folders) {
-    clauses.push(scope.folders.length ? `b.path IN (${scope.folders.map(() => '?').join(',')})` : 'false')
-    params.push(...scope.folders)
+  if (scope.mailAccountId) {
+    clauses.push('b.mail_account_id=?')
+    params.push(scope.mailAccountId)
+  }
+  if (scope.mailboxIds) {
+    clauses.push(scope.mailboxIds.length ? `b.id IN (${scope.mailboxIds.map(() => '?').join(',')})` : 'false')
+    params.push(...scope.mailboxIds)
   }
   if (scope.excludeDraftCopies) {
     clauses.push(

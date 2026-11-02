@@ -4,44 +4,62 @@ import {
   mailRoleLabels,
   mailRoles,
   resolveMailRoles,
+  type MailRole,
   type MailRoleGroup,
   type RoleMailbox,
 } from '../../shared/mail-folders'
 
-type AccountMailbox = RoleMailbox & { mail_account_id?: number | null }
+type AccountMailbox = RoleMailbox & { id: number; mail_account_id?: number | null }
+/** A special mailbox with the cached mailboxes behind it, so queries never match a path in another account. */
+export type ResolvedRoleGroup = MailRoleGroup & { ids: number[] }
+
 /**
- * The unified special mailboxes (Sent, Junk, Trash…) across every mail account. Each account's folders
- * are resolved with its own saved choices and special-use flags, then merged per role.
+ * Each account's special mailboxes (Sent, Junk, Trash…), resolved with its own saved choices and
+ * special-use flags. Two accounts can name folders alike, so the result carries mailbox ids.
  */
-export async function mailRoleGroups(boxes?: AccountMailbox[]): Promise<MailRoleGroup[]> {
+export async function accountRoleGroups(boxes?: AccountMailbox[]) {
   const all =
     boxes ||
     (await db()
       .prepare(
-        `SELECT b.mail_account_id,b.path,b.name,b.special_use,b.selectable,b.delimiter,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b`,
+        `SELECT b.id,b.mail_account_id,b.path,b.name,b.special_use,b.selectable,b.delimiter,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b`,
       )
       .all<AccountMailbox>())
   const accounts = await listMailAccounts()
   const byAccount = new Map<number | null, AccountMailbox[]>()
   for (const box of all) {
-    const key = box.mail_account_id ?? null
+    const key = box.mail_account_id == null ? null : Number(box.mail_account_id)
     byAccount.set(key, [...(byAccount.get(key) || []), box])
   }
-  const resolved = [...byAccount].map(([id, list]) =>
-    resolveMailRoles(list, accounts.find(account => account.id === id)?.folders || {}),
+  return [...byAccount].map(([mailAccountId, list]) => ({
+    mailAccountId,
+    groups: resolveMailRoles(list, accounts.find(account => account.id === mailAccountId)?.folders || {}).map(
+      (group): ResolvedRoleGroup => ({
+        ...group,
+        ids: list.filter(box => group.paths.includes(box.path)).map(box => Number(box.id)),
+      }),
+    ),
+  }))
+}
+/** The unified special mailboxes across every mail account, or one account's when given. */
+export async function mailRoleGroups(boxes?: AccountMailbox[], mailAccountId?: number) {
+  const resolved = (await accountRoleGroups(boxes)).filter(
+    account => !mailAccountId || account.mailAccountId === mailAccountId,
   )
-  return mailRoles.map((role, index) => {
-    const groups = resolved.map(groupsOfAccount => groupsOfAccount[index]!)
+  return mailRoles.map((role, index): ResolvedRoleGroup => {
+    const groups = resolved.map(account => account.groups[index]!)
     return {
       role,
       label: mailRoleLabels[role],
       path: groups.find(group => group.path)?.path || null,
       paths: [...new Set(groups.flatMap(group => group.paths))],
+      ids: groups.flatMap(group => group.ids),
       count: groups.reduce((sum, group) => sum + group.count, 0),
       unread: groups.reduce((sum, group) => sum + group.unread, 0),
     }
   })
 }
-export async function rolePaths(role: MailRoleGroup['role']) {
-  return (await mailRoleGroups()).find(group => group.role === role)!.paths
+/** The mailboxes behind a special mailbox, across accounts or within one. */
+export async function roleMailboxIds(role: MailRole, mailAccountId?: number) {
+  return (await mailRoleGroups(undefined, mailAccountId)).find(group => group.role === role)!.ids
 }

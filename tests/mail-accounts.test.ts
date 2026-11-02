@@ -6,14 +6,18 @@ import { db, hash } from '../server/lib/db'
 import {
   createMailAccount,
   deleteMailAccount,
+  getMailAccount,
   listMailAccounts,
   mailCredentials,
   withMailAccount,
   type MailAccount,
 } from '../server/lib/mail-accounts'
+import { editMailAccount, mailAccountSummaries } from '../server/lib/mail-account-settings'
+import { smtpCredentials } from '../server/lib/connections'
 import { migrateLegacyMailFor } from '../server/lib/mail-migration'
 import { mailFolder } from '../server/lib/mail-preferences'
-import { mailRoleGroups } from '../server/lib/mail-collections'
+import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'
+import { classificationEligibility } from '../server/lib/mail-classification-scope'
 import { executeMailAction } from '../server/lib/mail-actions'
 
 const user = await registerAccount({
@@ -130,6 +134,83 @@ describe('several mail accounts', () => {
           .mailbox_id
       expect(await location(messages[work.id]!)).toBe(archive[work.id])
       expect(await location(messages[home.id]!)).toBe(archive[home.id])
+    }))
+
+  it('keeps special mailboxes to their own account when folder names overlap', async () =>
+    asUser(async () => {
+      // Work has an ordinary folder called Saved, which is Home's archive.
+      const saved = Number(
+        (
+          await db()
+            .prepare('INSERT INTO mailboxes(mail_account_id,path,name,uid_validity) VALUES(?,?,?,?)')
+            .run(work.id, 'Saved', 'Saved', '7')
+        ).lastInsertRowid,
+      )
+      expect((await roleMailboxIds('archive')).sort()).toEqual([archive[work.id]!, archive[home.id]!].sort())
+      expect(await roleMailboxIds('archive', home.id)).toEqual([archive[home.id]])
+      const eligible = await classificationEligibility()
+      expect(eligible.params).not.toContain(saved)
+    }))
+
+  it('renames an account without re-checking its login, and never shows a password', async () =>
+    asUser(async () => {
+      const renamed = await editMailAccount(home.id, {
+        label: 'Family',
+        email: 'me@home.test',
+        server: 'imap.home.test',
+        port: 993,
+        security: 'tls',
+        user: 'me@home.test',
+      })
+      expect(renamed.label).toBe('Family')
+      expect((await withMailAccount(await getMailAccount(home.id), mailCredentials)).password).toBe(
+        'second-password',
+      )
+      expect(JSON.stringify(await mailAccountSummaries())).not.toContain('second-password')
+      // The outgoing server belongs to the account, with its own login when it needs one.
+      const edited = await editMailAccount(home.id, {
+        label: 'Family',
+        email: 'me@home.test',
+        server: 'imap.home.test',
+        port: 993,
+        security: 'tls',
+        user: 'me@home.test',
+        smtp: {
+          host: 'smtp.home.test',
+          port: 587,
+          security: 'starttls',
+          useMailCredentials: false,
+          user: 'sender@home.test',
+          password: 'smtp-password',
+        },
+      })
+      expect(edited.smtp).toMatchObject({
+        host: 'smtp.home.test',
+        user: 'sender@home.test',
+        hasPassword: true,
+      })
+      expect(await withMailAccount(await getMailAccount(home.id), smtpCredentials)).toMatchObject({
+        password: 'smtp-password',
+      })
+      expect((await withMailAccount(work, smtpCredentials)).host).toBe('mail.example.test')
+    }))
+
+  it('refuses to move mail into another account’s folder', async () =>
+    asUser(async () => {
+      await expect(
+        executeMailAction(
+          {
+            action: 'move',
+            folder: 'INBOX',
+            mailAccountId: home.id,
+            messageIds: [messages[work.id]!],
+            requestId: crypto.randomUUID(),
+          },
+          async () => {
+            throw new Error('No connection should open')
+          },
+        ),
+      ).rejects.toThrow('its own account')
     }))
 
   it('removes an account with its mailboxes, and a restart does not bring it back', async () =>

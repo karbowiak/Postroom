@@ -4,5 +4,6 @@ export interface SearchTarget {
   mode?: 'keyword' | 'semantic' | 'hybrid'
   id?: number | string
   folder?: string
+  mailAccountId?: number
   date?: string
 }

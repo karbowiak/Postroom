@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { requestErrorMessage } from '~/utils/request-error'
 
-/** Connects the account's mailbox, or reconnects it after a mail password change. */
-const props = defineProps<{ server?: string; user?: string; reconnect?: boolean }>()
+/** Connects the first mailbox; later accounts are added in Settings → Mail. */
 const emit = defineEmits<{ connected: [] }>()
 const { data: defaults } = await useFetch<{ server: string }>('/api/auth/options')
 const mailbox = ref({
-  server: props.server || defaults.value?.server || '',
-  user: props.user || '',
+  server: defaults.value?.server || '',
+  user: '',
   password: '',
 })
 const busy = ref(false)
@@ -20,10 +19,7 @@ async function connect() {
     await $fetch('/api/account/mail', { method: 'PUT', body: mailbox.value })
     mailbox.value.password = ''
     await refreshNuxtData('auth-session')
-    toast.add({
-      title: props.reconnect ? 'Mailbox reconnected' : 'Mailbox connected',
-      description: props.reconnect ? undefined : 'Your mail is being indexed now.',
-    })
+    toast.add({ title: 'Mailbox connected', description: 'Your mail is being indexed now.' })
     emit('connected')
   } catch (e) {
     error.value = requestErrorMessage(e, 'Could not connect the mailbox.')
@@ -42,7 +38,6 @@ async function connect() {
         autocomplete="off"
         autocapitalize="none"
         spellcheck="false"
-        :disabled="reconnect"
         class="w-full"
         required
     /></UFormField>
@@ -51,7 +46,6 @@ async function connect() {
         v-model="mailbox.user"
         autocomplete="off"
         placeholder="you@example.com"
-        :disabled="reconnect"
         class="w-full"
         required
     /></UFormField>
@@ -63,9 +57,7 @@ async function connect() {
     </p>
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
     <div class="settings-actions">
-      <UButton type="submit" icon="i-lucide-plug" :loading="busy">{{
-        reconnect ? 'Reconnect' : 'Connect mailbox'
-      }}</UButton>
+      <UButton type="submit" icon="i-lucide-plug" :loading="busy">Connect mailbox</UButton>
     </div>
   </form>
 </template>

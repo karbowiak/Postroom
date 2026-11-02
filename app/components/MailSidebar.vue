@@ -2,23 +2,48 @@
 import { folderTree, type FolderNode, type FolderSource } from '~/utils/folders'
 import { droppedMail, isMailDrag } from '~/utils/mail-drag'
 import { mailRoles, resolveMailRoles, type MailRole, type MailRoleGroup } from '../../shared/mail-folders'
+type AccountBox = FolderSource & { mail_account_id?: number | null }
+type MailAccountSection = { id: number; label: string; collections: MailRoleGroup[] }
 const props = defineProps<{
-  boxes: FolderSource[]
+  boxes: AccountBox[]
   groups?: MailRoleGroup[]
   total: number
   folder: string
   collection?: string
   queue?: string
   filtered?: boolean
+  /** Several accounts: unified mailboxes first, then a section per account (Apple Mail style). */
+  accounts?: MailAccountSection[]
+  /** The account the open folder belongs to; none for the unified mailboxes. */
+  mailAccount?: number
+  /** Set when this sidebar renders one account's section. */
+  section?: number
 }>()
 const emit = defineEmits<{
-  folder: [path: string]
-  collection: [role: 'sent' | 'junk' | 'trash' | 'archive']
+  folder: [path: string, mailAccountId?: number]
+  collection: [role: 'sent' | 'junk' | 'trash' | 'archive', mailAccountId?: number]
   queue: [queue: 'drafts' | 'outbox']
-  /** Mail dropped on a folder (path) or on a standard mailbox (role). */
-  drop: [target: { path?: string; role?: MailRole }, ids: number[]]
-  newFolder: []
+  /** Mail dropped on a folder (path) or on a standard mailbox (role), within an account when given. */
+  drop: [target: { path?: string; role?: MailRole; mailAccountId?: number }, ids: number[]]
+  newFolder: [mailAccountId?: number]
 }>()
+const accountLabel = computed(
+  () => props.accounts?.find(item => item.id === props.section)?.label || 'this account',
+)
+const sections = computed(() => (!props.section && (props.accounts?.length || 0) > 1 ? props.accounts! : []))
+const sectionBoxes = (id: number) => props.boxes.filter(box => box.mail_account_id === id)
+const unifiedInbox = computed(() =>
+  props.boxes
+    .filter(box => box.path.toLowerCase() === 'inbox')
+    .reduce((sum, box) => sum + (box.unread || 0), 0),
+)
+/** Unified mailboxes are active only without an account; a section only for its own account. */
+const here = computed(() => (props.section ? props.mailAccount === props.section : !props.mailAccount))
+const openFolder = computed(() => (here.value ? props.folder : ''))
+/** A section offers its own special mailboxes; Drafts and Outbox stay unified. */
+const shownRoles = computed(() =>
+  props.section ? mailRoles.filter(role => role !== 'drafts' && role !== 'outbox') : mailRoles,
+)
 /** Standard mailboxes that accept dropped mail; Sent, Drafts and Outbox do not. */
 const dropRoles: MailRole[] = ['junk', 'trash', 'archive']
 const dropRole = ref<MailRole | null>(null)
@@ -31,7 +56,7 @@ function roleDragOver(event: DragEvent, role: MailRole) {
 function roleDrop(event: DragEvent, role: MailRole) {
   dropRole.value = null
   const ids = droppedMail(event)
-  if (ids.length && dropRoles.includes(role)) emit('drop', { role }, ids)
+  if (ids.length && dropRoles.includes(role)) emit('drop', { role, mailAccountId: props.section }, ids)
 }
 const expanded = ref<Record<string, boolean>>({})
 const tree = computed(() => folderTree(props.boxes))
@@ -80,24 +105,56 @@ watch(
 function active(group: MailRoleGroup) {
   return (
     !props.filtered &&
-    (props.collection === group.role ||
-      props.queue === group.role ||
-      (!props.collection && !props.queue && group.paths.includes(props.folder)))
+    (props.queue === group.role ||
+      (here.value &&
+        (props.collection === group.role ||
+          (!props.collection && !props.queue && group.paths.includes(props.folder)))))
   )
 }
 function choose(role: MailRole) {
   if (role === 'drafts' || role === 'outbox') emit('queue', role)
-  else emit('collection', role)
+  else emit('collection', role, props.section)
 }
+const selectFolder = (path: string) => emit('folder', path, props.section)
+const dropFolder = (path: string, ids: number[]) => emit('drop', { path, mailAccountId: props.section }, ids)
 </script>
 <template>
+  <template v-if="sections.length">
+    <div class="folder-tree-row">
+      <span class="folder-disclosure-spacer" /><button
+        data-mailbox-inbox
+        :class="[
+          'side-nav-item',
+          'tone-emerald',
+          { active: !filtered && !mailAccount && !collection && !queue && folder.toLowerCase() === 'inbox' },
+        ]"
+        @click="emit('folder', 'INBOX')"
+      >
+        <UIcon name="i-lucide-inbox" /><span class="side-nav-name">Inbox</span
+        ><span v-if="unifiedInbox" class="side-nav-count">{{ unifiedInbox.toLocaleString('en-GB') }}</span>
+      </button>
+    </div>
+  </template>
+  <div v-else-if="section" class="side-nav-section folder-section-heading">
+    <span><slot name="heading" /></span
+    ><UButton
+      icon="i-lucide-folder-plus"
+      variant="ghost"
+      color="neutral"
+      size="xs"
+      :aria-label="`New folder in ${accountLabel}`"
+      title="New folder"
+      @click="emit('newFolder', section)"
+    />
+  </div>
   <FolderTree
+    v-if="!sections.length"
     :nodes="tree.filter(node => node.path.toLowerCase() === 'inbox')"
-    :active="filtered || collection || queue ? '' : folder"
-    @select="emit('folder', $event)"
-    @drop="(path, ids) => emit('drop', { path }, ids)"
+    :active="filtered || collection || queue ? '' : openFolder"
+    @select="selectFolder"
+    @drop="dropFolder"
   />
-  <div class="folder-tree-row">
+  <div v-if="!section" class="folder-tree-row">
     <span class="folder-disclosure-spacer" /><button
       data-mailbox-all
       :class="['side-nav-item', 'tone-blue', { active: !filtered && !folder && !collection && !queue }]"
@@ -108,11 +165,13 @@ function choose(role: MailRole) {
     </button>
   </div>
   <ul class="folder-tree" aria-label="Standard mailboxes">
-    <li v-for="role in mailRoles" :key="role">
-      <template v-for="group in groups.filter(group => group.role === role)" :key="group.role"
+    <li v-for="role in shownRoles" :key="role">
+      <template
+        v-for="group in groups.filter(group => group.role === role && (!section || group.paths.length))"
+        :key="group.role"
         ><div class="folder-tree-row">
           <button
-            v-if="children(group).length"
+            v-if="!sections.length && children(group).length"
             class="folder-disclosure"
             :aria-expanded="!!expanded[role]"
             :aria-label="`${expanded[role] ? 'Collapse' : 'Expand'} ${group.label}`"
@@ -128,9 +187,9 @@ function choose(role: MailRole) {
             :data-folder-role="role"
             :aria-current="active(group) ? 'page' : undefined"
             :title="group.paths.join(', ') || group.label"
-            @dragover="roleDragOver($event, role)"
+            @dragover="sections.length ? undefined : roleDragOver($event, role)"
             @dragleave="dropRole = null"
-            @drop.prevent="roleDrop($event, role)"
+            @drop.prevent="sections.length ? undefined : roleDrop($event, role)"
             @click="choose(role)"
           >
             <UIcon :name="looks[role].icon" /><span class="side-nav-name">{{ group.label }}</span
@@ -149,36 +208,71 @@ function choose(role: MailRole) {
         <FolderTree
           v-if="expanded[role]"
           :nodes="children(group)"
-          :active="folder"
+          :active="openFolder"
           :depth="1"
-          @select="emit('folder', $event)"
-          @drop="(path, ids) => emit('drop', { path }, ids)"
+          @select="selectFolder"
+          @drop="dropFolder"
       /></template>
     </li>
   </ul>
-  <div class="side-nav-section folder-section-heading">
-    <span>Folders</span
-    ><UButton
-      icon="i-lucide-folder-plus"
-      variant="ghost"
-      color="neutral"
-      size="xs"
-      aria-label="New folder"
-      title="New folder"
-      @click="emit('newFolder')"
+  <template v-if="sections.length">
+    <section
+      v-for="account in sections"
+      :key="account.id"
+      class="mail-account-section"
+      :data-mail-account="account.id"
+      :aria-label="account.label"
+    >
+      <MailSidebar
+        :boxes="sectionBoxes(account.id)"
+        :groups="account.collections"
+        :total="0"
+        :folder="folder"
+        :collection="collection"
+        :queue="queue"
+        :filtered="filtered"
+        :accounts="sections"
+        :mail-account="mailAccount"
+        :section="account.id"
+        @folder="(path, id) => emit('folder', path, id)"
+        @collection="(role, id) => emit('collection', role, id)"
+        @queue="emit('queue', $event)"
+        @drop="(target, ids) => emit('drop', target, ids)"
+        @new-folder="emit('newFolder', $event)"
+      >
+        <template #heading>{{ account.label }}</template>
+      </MailSidebar>
+    </section>
+  </template>
+  <template v-else>
+    <div v-if="!section" class="side-nav-section folder-section-heading">
+      <span>Folders</span
+      ><UButton
+        icon="i-lucide-folder-plus"
+        variant="ghost"
+        color="neutral"
+        size="xs"
+        aria-label="New folder"
+        title="New folder"
+        @click="emit('newFolder')"
+      />
+    </div>
+    <FolderTree
+      v-if="otherFolders.length"
+      :nodes="otherFolders"
+      :active="filtered || collection || queue ? '' : openFolder"
+      @select="selectFolder"
+      @drop="dropFolder"
     />
-  </div>
-  <FolderTree
-    v-if="otherFolders.length"
-    :nodes="otherFolders"
-    :active="filtered || collection || queue ? '' : folder"
-    @select="emit('folder', $event)"
-    @drop="(path, ids) => emit('drop', { path }, ids)"
-  />
+  </template>
   <slot />
 </template>
 
 <style scoped>
+.mail-account-section {
+  margin-top: 0.75rem;
+}
+
 .folder-section-heading {
   display: flex;
   align-items: center;

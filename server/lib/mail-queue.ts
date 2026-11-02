@@ -1,10 +1,10 @@
 import { db } from './db'
-import { rolePaths } from './mail-collections'
+import { roleMailboxIds } from './mail-collections'
 import { identitySQL } from './mail-identity'
 import type { MailQueue, MailQueuePage, MailQueueItem } from '../../shared/mail-queue'
-async function queueSource(queue: MailQueue, paths?: string[], tagId?: number) {
-  paths ??= await rolePaths(queue)
-  const remote = paths.length ? `b.path IN (${paths.map(() => '?').join(',')})` : 'false'
+async function queueSource(queue: MailQueue, ids?: number[], tagId?: number) {
+  ids ??= await roleMailboxIds(queue)
+  const remote = ids.length ? `b.id IN (${ids.map(() => '?').join(',')})` : 'false'
   const states = queue === 'drafts' ? "'draft'" : "'queued','sending','uncertain','sent-unfiled'"
   return {
     sql: `SELECT 'draft:'||d.id AS id,'draft' AS kind,d.id AS "draftId",NULL AS "mailId",d.state,d.error,d.warning,
@@ -16,11 +16,11 @@ async function queueSource(queue: MailQueue, paths?: string[], tagId?: number) {
  FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE ${remote}
  ${tagId ? `AND EXISTS(SELECT 1 FROM mail_annotations a WHERE a.identity=${identitySQL()} AND a.tag_id=? AND a.state='accepted')` : ''}
  AND NOT EXISTS(SELECT 1 FROM mail_drafts d WHERE d.message_id=m.message_id OR (d.remote_folder=b.path AND d.remote_uid=m.uid AND d.remote_validity=b.uid_validity))`,
-    params: [...paths, ...(tagId ? [tagId] : [])],
+    params: [...ids, ...(tagId ? [tagId] : [])],
   }
 }
-export async function queueCount(queue: MailQueue, paths?: string[]) {
-  const source = await queueSource(queue, paths)
+export async function queueCount(queue: MailQueue, ids?: number[]) {
+  const source = await queueSource(queue, ids)
   return (
     (await db()
       .prepare(`SELECT count(*) AS n FROM (${source.sql})`)

@@ -73,8 +73,11 @@ describe('Durable local tags', () => {
       (await bundleCounts(scope)).find(row => row.id === tag.id)?.count || 0
     expect(await count({ folder: 'INBOX' })).toBe(1)
     expect(await count({ folder: 'Deleted Items' })).toBe(1)
-    expect(await count({ folders: ['INBOX', 'Archive/2026'] })).toBe(2)
-    expect(await count({ folders: [] })).toBe(0)
+    const boxes = await db()
+      .prepare("SELECT id FROM mailboxes WHERE path IN ('INBOX','Archive/2026')")
+      .all<{ id: number }>()
+    expect(await count({ mailboxIds: boxes.map(box => box.id) })).toBe(2)
+    expect(await count({ mailboxIds: [] })).toBe(0)
     expect(await count({})).toBe(3)
     expect((await searchMail({ tagId: tag.id, folder: 'INBOX' })).messages.map(row => row.id)).toEqual([
       incoming,

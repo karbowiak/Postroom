@@ -11,7 +11,7 @@ import {
 } from '../server/lib/mail-compose'
 import { mailIdentities } from '../server/lib/mail-identity'
 import { mailQueue, queueCount } from '../server/lib/mail-queue'
-import { rolePaths, mailRoleGroups } from '../server/lib/mail-collections'
+import { roleMailboxIds, mailRoleGroups } from '../server/lib/mail-collections'
 import { resolveMailRoles } from '../shared/mail-folders'
 import { searchMail } from '../server/lib/search'
 import { listTags, changeTags, bundleCounts } from '../server/lib/tags'
@@ -164,13 +164,13 @@ describe('Standard mailbox collections', () => {
       await add('Sent', 1, 'Old sent folder')
       await add('Sent Items', 1, 'Canonical sent folder')
       await add('INBOX', 1, 'Private incoming')
-      const rows = await searchMail({ folders: await rolePaths('sent') })
+      const rows = await searchMail({ mailboxIds: await roleMailboxIds('sent') })
       expect(rows.total).toBe(2)
       expect(rows.messages.map(row => row.subject).sort()).toEqual([
         'Canonical sent folder',
         'Old sent folder',
       ])
-      expect((await searchMail({ folders: await rolePaths('junk') })).total).toBe(0)
+      expect((await searchMail({ mailboxIds: await roleMailboxIds('junk') })).total).toBe(0)
       expect((await mailRoleGroups()).find(group => group.role === 'sent')?.path).toBe('Sent Items')
     }))
   it('combines local and server drafts while hiding an uploaded copy of the same draft', async () =>
@@ -222,7 +222,7 @@ describe('Standard mailbox collections', () => {
       expect(filtered.messages[0]?.id).toBe(`mail:${tagged}`)
       expect((await mailQueue('drafts')).total).toBe(3)
       expect(
-        (await bundleCounts({ folders: await rolePaths('drafts'), excludeDraftCopies: true })).find(
+        (await bundleCounts({ mailboxIds: await roleMailboxIds('drafts'), excludeDraftCopies: true })).find(
           row => row.id === tag.id,
         )?.count,
       ).toBe(1)

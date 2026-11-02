@@ -5,7 +5,7 @@ import { mailSource } from './mail-source'
 import { addDraftAttachment, getDraft, draftRow, discardDraft } from './mail-compose'
 import { listTags, bundleCounts, selectionTags, tagSchema, saveTag } from './tags'
 import { keywordStatus } from './mail-keywords'
-import { rolePaths } from './mail-collections'
+import { roleMailboxIds } from './mail-collections'
 import { publishEvent } from './events'
 export const mailCollectionNames = ['sent', 'junk', 'trash', 'archive', 'drafts', 'outbox'] as const
 export async function mailLabels(input: {
@@ -18,7 +18,7 @@ export async function mailLabels(input: {
     counts: await bundleCounts(
       input.collection
         ? {
-            folders: await rolePaths(input.collection),
+            mailboxIds: await roleMailboxIds(input.collection),
             excludeDraftCopies: input.collection === 'drafts' || input.collection === 'outbox',
           }
         : { folder: input.folder },

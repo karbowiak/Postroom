@@ -2,7 +2,7 @@ import { mcpScopeDenied } from '../../lib/mcp-scopes'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { searchMail } from '../../lib/search'
-import { rolePaths } from '../../lib/mail-collections'
+import { roleMailboxIds } from '../../lib/mail-collections'
 import { mailCollectionNames } from '../../lib/mcp-mail'
 const hints = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -46,7 +46,7 @@ export default defineMcpTool({
     const { collection, ...query } = input
     if (collection && input.folder) throw new Error('Choose folder or collection, not both.')
     return result(
-      await searchMail({ ...query, ...(collection ? { folders: await rolePaths(collection) } : {}) }),
+      await searchMail({ ...query, ...(collection ? { mailboxIds: await roleMailboxIds(collection) } : {}) }),
     )
   },
 })

@@ -17,6 +17,7 @@ import {
 import SettingsView from '../app/components/SettingsView.vue'
 import MailSettings from '../app/components/MailSettings.vue'
 import ConnectionSettings from '../app/components/ConnectionSettings.vue'
+import MailAccountSettings from '../app/components/MailAccountSettings.vue'
 import GroupwareSettings from '../app/components/GroupwareSettings.vue'
 import GroupwarePreferences from '../app/components/GroupwarePreferences.vue'
 import { defaultGroupwarePreferences } from '../shared/groupware'
@@ -95,34 +96,56 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
         ? preferences
         : url === '/api/status'
           ? { mail: { mailboxes: [{ path: 'Archive', selectable: true }] } }
-          : url === '/api/settings/groupware'
+          : url === '/api/settings/mail/accounts'
             ? {
                 accounts: [
                   {
                     id: 1,
-                    kind: 'caldav',
-                    label: 'Work calendars',
-                    url: 'https://dav.example.test',
-                    user: 'reader',
-                    syncMinutes: null,
-                    syncedAt: null,
-                    error: null,
-                    calendars: 2,
-                    addressBooks: 0,
+                    label: 'Work mail',
+                    email: 'reader@example.test',
+                    host: 'imap.example.test',
+                    port: 993,
+                    security: 'tls',
+                    user: 'reader@example.test',
+                    smtp: {
+                      host: 'smtp.example.test',
+                      port: 465,
+                      security: 'tls',
+                      user: 'reader@example.test',
+                      useMailCredentials: true,
+                      hasPassword: true,
+                    },
                   },
                 ],
               }
-            : {
-                mail: { user: 'reader@example.test' },
-                smtp: {
-                  host: 'smtp.example.test',
-                  port: 465,
-                  security: 'tls',
-                  useMailCredentials: true,
-                  user: 'reader@example.test',
-                  hasPassword: true,
+            : url === '/api/settings/groupware'
+              ? {
+                  accounts: [
+                    {
+                      id: 1,
+                      kind: 'caldav',
+                      label: 'Work calendars',
+                      url: 'https://dav.example.test',
+                      user: 'reader',
+                      syncMinutes: null,
+                      syncedAt: null,
+                      error: null,
+                      calendars: 2,
+                      addressBooks: 0,
+                    },
+                  ],
+                }
+              : {
+                  mail: { host: 'imap.example.test', user: 'reader@example.test' },
+                  smtp: {
+                    host: 'smtp.example.test',
+                    port: 465,
+                    security: 'tls',
+                    useMailCredentials: true,
+                    user: 'reader@example.test',
+                    hasPassword: true,
+                  },
                 },
-              },
     ),
     error: ref(null),
   }))
@@ -141,7 +164,13 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
       attachTo: document.body,
       global: {
         plugins: [router, createPinia(), PiniaColada],
-        components: { MailSettings, ConnectionSettings, GroupwareSettings, GroupwarePreferences },
+        components: {
+          MailSettings,
+          ConnectionSettings,
+          MailAccountSettings,
+          GroupwareSettings,
+          GroupwarePreferences,
+        },
         stubs: {
           AppearanceSettings: true,
           NotificationSettings: true,
@@ -219,7 +248,8 @@ describe('Mail settings', () => {
     for (let i = 0; i < 3; i++) {
       await app.section('Mail')
       expect(wrapper!.text()).toContain('Reading')
-      expect(wrapper!.text()).toContain('Outgoing mail')
+      expect(wrapper!.text()).toContain('Work mail')
+      expect(wrapper!.text()).toContain('imap.example.test:993')
       await app.section('Groupware')
       const groupware = wrapper!.getComponent(GroupwareSettings)
       expect(groupware.text()).toContain('Work calendars')

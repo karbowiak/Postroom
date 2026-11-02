@@ -135,7 +135,13 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       store.lastEventAt = lastMessage
       if (input.type === 'ready') {
         store.socketState = 'live'
-        socket?.send(JSON.stringify({ type: 'watch', folder: store.watchedFolder }))
+        socket?.send(
+          JSON.stringify({
+            type: 'watch',
+            folder: store.watchedFolder,
+            mailAccountId: store.watchedMailAccount,
+          }),
+        )
         presence()
         subscribe()
         topics.add('resync')
@@ -209,9 +215,11 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     visibility()
   }
   const unwatch = watch(
-    () => store.watchedFolder,
-    folder => {
-      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'watch', folder }))
+    () => [store.watchedFolder, store.watchedMailAccount] as const,
+    ([folder, mailAccountId]) => {
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'watch', folder, mailAccountId }))
+      }
     },
   )
   const unwatchDevice = watch(() => notifications.state.value.id, presence)

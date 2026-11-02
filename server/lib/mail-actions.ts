@@ -15,6 +15,8 @@ export const mailActionSchema = z
     action: z.enum(['read', 'unread', 'flag', 'unflag', 'archive', 'trash', 'junk', 'not-junk', 'move']),
     messageIds: z.array(z.number().int().positive()).min(1).max(100),
     folder: z.string().min(1).max(512).optional(),
+    /** The account the destination folder belongs to; mail moves only within its own account. */
+    mailAccountId: z.number().int().positive().optional(),
     requestId: z.string().uuid(),
   })
   .strict()
@@ -140,6 +142,9 @@ export async function executeMailAction(
   for (const messageId of ids) {
     const owner = (await accountForMessage(messageId))?.id ?? null
     groups.set(owner, [...(groups.get(owner) || []), messageId])
+  }
+  if (input.mailAccountId && [...groups.keys()].some(owner => owner !== input.mailAccountId)) {
+    throw createError({ statusCode: 400, message: 'Mail can only be moved to a folder in its own account.' })
   }
   const targets = new Map<number | null, string | undefined>()
   for (const owner of groups.keys()) {
