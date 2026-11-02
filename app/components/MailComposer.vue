@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { nextTick } from 'vue'
-const props = defineProps<{ draftId: string | null; sender?: string; signature?: string }>()
+type SendingAccount = { id: number; label: string; email: string }
+const props = defineProps<{
+  draftId: string | null
+  sender?: string
+  signature?: string
+  /** Mail accounts to send from; the first is the default. */
+  accounts?: SendingAccount[]
+}>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
@@ -21,6 +28,46 @@ const creating = ref(false)
 const activeId = ref<string | null>(props.draftId)
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const editable = computed(() => row.value?.state === 'draft')
+// Replies go out from the account the message arrived in; new mail from the default (the first).
+const fromAccount = computed<number | undefined>(() => row.value?.mailAccountId ?? props.accounts?.[0]?.id)
+const fromItems = computed(() =>
+  (props.accounts || []).map(account => ({
+    label:
+      account.label && account.label !== account.email
+        ? `${account.label} <${account.email}>`
+        : account.email,
+    value: account.id,
+  })),
+)
+const senderAddress = computed(
+  () => props.accounts?.find(account => account.id === fromAccount.value)?.email || props.sender,
+)
+const switchingFrom = ref(false)
+/** Sends this draft from another account: pending edits are saved first, so the switch cannot race them. */
+async function chooseFrom(mailAccountId: number) {
+  if (mailAccountId === fromAccount.value || (row.value && !editable.value)) return
+  switchingFrom.value = true
+  error.value = ''
+  try {
+    await ensureCreated()
+    await save()
+    const result = await $fetch<{ revision: number; mailAccountId: number | null }>(
+      `/api/mail/drafts/${activeId.value}/account`,
+      {
+        method: 'PUT',
+        body: { mailAccountId, revision },
+      },
+    )
+    revision = result.revision
+    row.value = { ...row.value, revision, mailAccountId: result.mailAccountId }
+    emit('changed')
+  } catch (e) {
+    error.value =
+      (e as { data?: { message?: string } }).data?.message || 'Could not change the sending account.'
+  } finally {
+    switchingFrom.value = false
+  }
+}
 function focusComposer(event?: Event) {
   event?.preventDefault()
   const focus = () => {
@@ -490,7 +537,18 @@ onBeforeUnmount(() => {
           </div>
           <div class="composer-field composer-from">
             <span class="composer-field-label">From</span
-            ><span class="composer-sender">{{ sender || 'Your account' }}</span
+            ><USelect
+              v-if="fromItems.length > 1"
+              :model-value="fromAccount"
+              :items="fromItems"
+              :disabled="(!!row && !editable) || switchingFrom"
+              :loading="switchingFrom"
+              aria-label="Send from"
+              variant="ghost"
+              size="sm"
+              class="composer-from-select"
+              @update:model-value="value => void chooseFrom(Number(value))"
+            /><span v-else class="composer-sender">{{ senderAddress || 'Your account' }}</span
             ><span
               class="composer-signature"
               :title="
@@ -707,6 +765,11 @@ onBeforeUnmount(() => {
 .composer-subject:focus-visible {
   outline: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
   outline-offset: 4px;
+}
+
+.composer-from-select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .composer-sender {

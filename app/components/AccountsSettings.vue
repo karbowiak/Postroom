@@ -70,6 +70,19 @@ async function saved(message: string) {
   toast.add({ title: message, description: 'Synchronizing now.' })
   await Promise.all([refresh(), refreshStatus()])
 }
+/** With several mailboxes, one is the default for new mail. */
+const mailboxCount = computed(() => accounts.value.reduce((sum, account) => sum + account.mail.length, 0))
+async function makeDefault(service: MailServiceSummary) {
+  busy.value = `default:${service.id}`
+  try {
+    await $fetch(`/api/settings/mail/accounts/${service.id}/default`, { method: 'POST' })
+    await Promise.all([refresh(), refreshStatus()])
+  } catch (caught) {
+    toast.add({ title: requestErrorMessage(caught, 'Could not change the default.'), color: 'error' })
+  } finally {
+    busy.value = ''
+  }
+}
 /** The account whose name is being edited, with the draft name. */
 const renaming = reactive({ id: 0, label: '' })
 function startRename(account: ConnectedAccountView) {
@@ -205,6 +218,24 @@ const isOpen = (kind: string, id?: number) =>
                   ><strong>Mail</strong> {{ service.email || service.user }} ·
                   <span class="muted">{{ service.host }}</span></span
                 >
+                <template v-if="mailboxCount > 1">
+                  <UBadge
+                    v-if="service.isDefault"
+                    size="sm"
+                    variant="subtle"
+                    title="New mail is sent from here"
+                    >Default</UBadge
+                  >
+                  <UButton
+                    v-else
+                    size="sm"
+                    variant="ghost"
+                    color="neutral"
+                    :loading="busy === `default:${service.id}`"
+                    @click="makeDefault(service)"
+                    >Make default</UButton
+                  >
+                </template>
                 <UButton
                   size="sm"
                   variant="ghost"

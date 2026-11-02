@@ -12,7 +12,12 @@ import {
   withMailAccount,
   type MailAccount,
 } from '../server/lib/mail-accounts'
-import { editMailAccount, mailAccountSummaries } from '../server/lib/mail-account-settings'
+import {
+  editMailAccount,
+  mailAccountSummaries,
+  makeDefaultMailAccount,
+} from '../server/lib/mail-account-settings'
+import { createDraft, moveDraftToAccount } from '../server/lib/mail-compose'
 import { smtpCredentials } from '../server/lib/connections'
 import { migrateLegacyMailFor } from '../server/lib/mail-migration'
 import { mailFolder } from '../server/lib/mail-preferences'
@@ -211,6 +216,25 @@ describe('several mail accounts', () => {
           },
         ),
       ).rejects.toThrow('its own account')
+    }))
+
+  it('sends a draft from the chosen account, and new mail from the default', async () =>
+    asUser(async () => {
+      const draft = await createDraft('new')
+      expect(draft.mailAccountId).toBe(work.id)
+      const moved = await moveDraftToAccount(draft.id, home.id, draft.revision)
+      expect(moved).toMatchObject({ mailAccountId: home.id, revision: draft.revision + 1 })
+      // A stale revision means the draft changed elsewhere; nothing moves.
+      await expect(moveDraftToAccount(draft.id, work.id, draft.revision)).rejects.toThrow('changed elsewhere')
+      await makeDefaultMailAccount(home.id)
+      expect((await listMailAccounts()).map(account => account.id)).toEqual([home.id, work.id])
+      expect((await createDraft('new')).mailAccountId).toBe(home.id)
+      const summaries = await mailAccountSummaries()
+      expect(summaries.map(item => [item.id, item.isDefault])).toEqual([
+        [home.id, true],
+        [work.id, false],
+      ])
+      await makeDefaultMailAccount(work.id)
     }))
 
   it('removes an account with its mailboxes, and a restart does not bring it back', async () =>

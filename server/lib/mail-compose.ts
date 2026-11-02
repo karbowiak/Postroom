@@ -43,6 +43,7 @@ export const draftSchema = z
   .strict()
 export type DraftInput = z.infer<typeof draftSchema>
 type DraftRow = {
+  mail_account_id: number | null
   warning: string | null
   remote_revision: number
   id: string
@@ -88,6 +89,7 @@ export async function getDraft(id: string) {
     state: row.state,
     error: row.error,
     warning: row.warning,
+    mailAccountId: row.mail_account_id,
     messageId: row.message_id,
     sendAt: row.send_at,
     updatedAt: row.updated_at,
@@ -495,6 +497,66 @@ export async function cancelSend(id: string) {
   await publishEvent('mail', { kind: 'outbox', draftId: id })
   return await getDraft(id)
 }
+/** Removes a draft's saved copy from the Drafts folder of the account it is scoped to. */
+async function deleteRemoteDraft(row: DraftRow) {
+  if (!row.remote_uid || !row.remote_folder) return
+  const client = await imapClient()
+  try {
+    await client.connect()
+    await folderLease([row.remote_folder], async () => {
+      const lock = await client.getMailboxLock(row.remote_folder!, { readOnly: false })
+      try {
+        if (!client.mailbox || client.mailbox.uidValidity.toString() !== row.remote_validity) {
+          throw new Error('The Drafts folder changed; synchronize before discarding.')
+        }
+        if (!client.capabilities.has('UIDPLUS') && !client.capabilities.has('IMAP4rev2')) {
+          throw new Error('Safe draft deletion needs UIDPLUS.')
+        }
+        if (!(await client.messageDelete(row.remote_uid!, { uid: true }))) {
+          throw new Error('The server did not discard this draft. Try again.')
+        }
+        const scope = await mailboxScope()
+        await db()
+          .prepare(
+            `DELETE FROM messages WHERE uid=? AND mailbox_id IN (SELECT id FROM mailboxes WHERE path=? AND uid_validity=? AND ${scope.sql})`,
+          )
+          .run(row.remote_uid, row.remote_folder, row.remote_validity, ...scope.params)
+      } finally {
+        lock.release()
+      }
+    })
+  } finally {
+    await client.logout().catch(() => client.close())
+  }
+}
+/**
+ * Sends an editable draft from another mail account. A copy already saved to the old account's
+ * Drafts folder is removed there; the next save writes it to the new account's Drafts.
+ */
+export async function moveDraftToAccount(id: string, mailAccountId: number, revision: number) {
+  const target = await getMailAccount(mailAccountId)
+  const row = await draftRow(id)
+  if (row.state !== 'draft') {
+    throw createError({ statusCode: 409, message: 'This draft is queued or has already been submitted.' })
+  }
+  if (row.mail_account_id === target.id) return await getDraft(id)
+  await withLease(`mail:draft:${id}`, async () => {
+    await inDraftScope(id, async () => await deleteRemoteDraft(await draftRow(id)))
+    if (
+      !(
+        await db()
+          .prepare(
+            `UPDATE mail_drafts SET mail_account_id=?,remote_uid=NULL,remote_folder=NULL,remote_validity=NULL,
+            revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='draft'`,
+          )
+          .run(target.id, Date.now(), id, revision)
+      ).changes
+    ) {
+      throw createError({ statusCode: 409, message: 'This draft changed elsewhere. Reopen it.' })
+    }
+  })
+  return await getDraft(id)
+}
 export async function discardDraft(id: string) {
   return await inDraftScope(id, async () => await discardDraftInScope(id))
 }
@@ -503,36 +565,7 @@ async function discardDraftInScope(id: string) {
   if (row.state !== 'draft') {
     throw createError({ statusCode: 409, message: 'Only an editable draft can be discarded.' })
   }
-  if (row.remote_uid && row.remote_folder) {
-    const client = await imapClient()
-    try {
-      await client.connect()
-      await folderLease([row.remote_folder], async () => {
-        const lock = await client.getMailboxLock(row.remote_folder!, { readOnly: false })
-        try {
-          if (!client.mailbox || client.mailbox.uidValidity.toString() !== row.remote_validity) {
-            throw new Error('The Drafts folder changed; synchronize before discarding.')
-          }
-          if (!client.capabilities.has('UIDPLUS') && !client.capabilities.has('IMAP4rev2')) {
-            throw new Error('Safe draft deletion needs UIDPLUS.')
-          }
-          if (!(await client.messageDelete(row.remote_uid!, { uid: true }))) {
-            throw new Error('The server did not discard this draft. Try again.')
-          }
-          const scope = await mailboxScope()
-          await db()
-            .prepare(
-              `DELETE FROM messages WHERE uid=? AND mailbox_id IN (SELECT id FROM mailboxes WHERE path=? AND uid_validity=? AND ${scope.sql})`,
-            )
-            .run(row.remote_uid, row.remote_folder, row.remote_validity, ...scope.params)
-        } finally {
-          lock.release()
-        }
-      })
-    } finally {
-      await client.logout().catch(() => client.close())
-    }
-  }
+  await deleteRemoteDraft(row)
   if (
     !(
       await db()

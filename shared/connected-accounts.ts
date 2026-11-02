@@ -109,6 +109,8 @@ export const providerChoices: ConnectedProvider[] = [
 
 export type MailServiceSummary = {
   id: number
+  /** New mail is sent from the default mailbox unless another is chosen. */
+  isDefault: boolean
   label: string
   email: string
   host: string

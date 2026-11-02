@@ -89,6 +89,12 @@ function composer(fetcher: ReturnType<typeof vi.fn>, props: Record<string, unkno
         UTextarea: Area,
         UFormField: Field,
         UIcon: true,
+        USelect: {
+          props: ['modelValue', 'items', 'disabled'],
+          emits: ['update:modelValue'],
+          template:
+            '<select :disabled="disabled" aria-label="Send from" :value="modelValue" @change="$emit(\'update:modelValue\', Number($event.target.value))"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
+        },
         UAlert: { props: ['description'], template: '<div role="alert">{{description}}</div>' },
       },
     },
@@ -184,6 +190,39 @@ describe('Composer editing', () => {
     expect(wrapper!.emitted('update:open')).toBeUndefined()
     expect(wrapper!.text()).toContain('Draft changed in another tab.')
     expect((field('Subject').element as HTMLInputElement).value).toBe('Unsaved edit')
+  })
+  it('saves pending edits, then sends the draft from the chosen account', async () => {
+    const accounts = [
+      { id: 1, label: 'Work', email: 'me@work.test' },
+      { id: 2, label: 'me@home.test', email: 'me@home.test' },
+    ]
+    const calls: [string, unknown][] = []
+    const fetcher = vi.fn(async (url: string, options?: { method?: string; body?: { revision: number } }) => {
+      calls.push([`${options?.method || 'GET'} ${url}`, options?.body])
+      if (url.endsWith('/account')) {
+        return { ...draft, revision: options!.body!.revision + 1, mailAccountId: 2 }
+      }
+      if (options?.method === 'PUT') return { ...draft, revision: options.body!.revision + 1 }
+      return { ...draft, mailAccountId: 1 }
+    })
+    composer(fetcher, { accounts })
+    await flushPromises()
+    const from = wrapper!.get('select[aria-label="Send from"]')
+    expect(from.findAll('option').map(option => option.text())).toEqual([
+      'Work <me@work.test>',
+      'me@home.test',
+    ])
+    expect((from.element as HTMLSelectElement).value).toBe('1')
+    await field('Subject').setValue('Changed before switching')
+    await from.setValue('2')
+    await flushPromises()
+    const writes = calls.filter(([call]) => call.startsWith('PUT'))
+    expect(writes.map(([call]) => call)).toEqual([
+      'PUT /api/mail/drafts/11111111-1111-4111-a111-111111111111',
+      'PUT /api/mail/drafts/11111111-1111-4111-a111-111111111111/account',
+    ])
+    expect(writes[1]![1]).toEqual({ mailAccountId: 2, revision: 2 })
+    expect((wrapper!.get('select[aria-label="Send from"]').element as HTMLSelectElement).value).toBe('2')
   })
   it('does not send when a draft is simply opened and closed', async () => {
     const fetcher = vi.fn(async () => ({ ...draft }))

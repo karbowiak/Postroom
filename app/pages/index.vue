@@ -696,6 +696,7 @@ function onMailShortcut(key: MailShortcutKey) {
       :draft-id="draftId"
       :sender="status?.account.email"
       :signature="mailPreferences?.signature"
+      :accounts="mailAccounts"
       @changed="draftRefresh++"
     />
     <FolderDialog

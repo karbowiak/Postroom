@@ -21,8 +21,12 @@ import { db } from './db'
 import type { MailServiceSummary } from '../../shared/connected-accounts'
 
 /** What the settings page shows of a mail account, with its outgoing server: never its passwords. */
-export async function mailAccountSummary(account: MailAccount): Promise<MailServiceSummary> {
+export async function mailAccountSummary(
+  account: MailAccount,
+  isDefault = false,
+): Promise<MailServiceSummary> {
   return {
+    isDefault,
     folders: Object.fromEntries(Object.entries(account.folders).filter(([, path]) => !!path)) as Record<
       string,
       string
@@ -39,7 +43,10 @@ export async function mailAccountSummary(account: MailAccount): Promise<MailServ
   }
 }
 export async function mailAccountSummaries() {
-  return await Promise.all((await listMailAccounts()).map(mailAccountSummary))
+  // Listed in order, so the first is the default for new mail.
+  return await Promise.all(
+    (await listMailAccounts()).map(async (account, index) => await mailAccountSummary(account, index === 0)),
+  )
 }
 
 export const mailAccountSchema = z.object({
@@ -131,5 +138,14 @@ export async function removeMailAccount(id: number) {
   await getMailAccount(id)
   await deleteMailAccount(id)
   await startAccountLive(userId())
+  await publishEvent('settings', { section: 'mail' })
+}
+/** The default account for new mail is the first; this moves the given one to the front. */
+export async function makeDefaultMailAccount(id: number) {
+  await getMailAccount(id)
+  const order = (await listMailAccounts()).map(account => account.id).filter(other => other !== id)
+  for (const [position, accountId] of [id, ...order].entries()) {
+    await db().prepare('UPDATE mail_accounts SET position=? WHERE id=?').run(position, accountId)
+  }
   await publishEvent('settings', { section: 'mail' })
 }
