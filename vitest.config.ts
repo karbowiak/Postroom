@@ -10,6 +10,9 @@ export default defineConfig({
   plugins: [vue()],
   resolve: { alias: { '~': new URL('./app', import.meta.url).pathname } },
   test: {
+    // Vitest 5's disk cache hands Buffers to Vite's source-map reader during global setup.
+    // In-memory transforms preserve stack traces and work with Bun's PostgreSQL bootstrap.
+    fsModuleCache: false,
     projects: [
       {
         extends: true,

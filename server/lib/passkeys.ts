@@ -6,7 +6,7 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
   type AuthenticationResponseJSON,
-  type AuthenticatorTransportFuture,
+  type AuthenticatorTransport,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server'
 import { authDb, digest, type Account } from './accounts'
@@ -57,7 +57,7 @@ export async function passkeyRegistrationOptions(account: Account & { name?: str
     attestationType: 'none',
     excludeCredentials: existing.map(key => ({
       id: key.id,
-      transports: key.transports ? (key.transports.split(',') as AuthenticatorTransportFuture[]) : undefined,
+      transports: key.transports ? (key.transports.split(',') as AuthenticatorTransport[]) : undefined,
     })),
     authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
   })
@@ -141,9 +141,7 @@ export async function verifyPasskeyLogin(challengeId: string, response: Authenti
         id: key.id,
         publicKey: Buffer.from(key.public_key, 'base64url'),
         counter: key.counter,
-        transports: key.transports
-          ? (key.transports.split(',') as AuthenticatorTransportFuture[])
-          : undefined,
+        transports: key.transports ? (key.transports.split(',') as AuthenticatorTransport[]) : undefined,
       },
     })
   } catch {
