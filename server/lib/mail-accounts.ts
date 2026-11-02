@@ -132,6 +132,13 @@ export async function inMailboxScope<T>(mailboxId: number, work: () => Promise<T
   return account ? await withMailAccount(account, work) : await work()
 }
 /** Runs in the given account, or the current one. */
+/**
+ * Steps into another mail account from inside one, for the few things that span two on purpose
+ * (moving mail between accounts). Everything else stays within one account at a time.
+ */
+export async function inOtherMailAccount<T>(id: number, work: () => Promise<T>) {
+  return await scope.run(await getMailAccount(id), work)
+}
 export async function inMailAccountScope<T>(id: number | undefined, work: () => Promise<T>) {
   if (id) return await withMailAccount(await getMailAccount(id), work)
   const account = await currentMailAccount()

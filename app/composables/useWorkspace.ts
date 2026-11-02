@@ -13,7 +13,7 @@ import {
 } from '~/utils/workspace-routes'
 import { mailRoleLabels, type MailCollection } from '../../shared/mail-folders'
 import { folderTree } from '~/utils/folders'
-import type { MailActionResult } from '../../shared/mail'
+import type { MailActionResult, MailMoveTarget } from '../../shared/mail'
 import { clearNotificationDevice } from '~/utils/notifications'
 import { nextMailAfterFiling } from '~/utils/mail-reader'
 
@@ -123,7 +123,7 @@ export async function useWorkspace() {
   const mailAccounts = computed<{ id: number; label: string; email: string; collections: any[] }[]>(
     () => status.value?.mail.accounts || [],
   )
-  // Move targets: the open account's folders (or the open message's), else every distinct path.
+  // Folder choices: the open account's folders (or the open message's), else every distinct path.
   const folders = computed(() => {
     const scope =
       mailAccounts.value.length > 1 ? mailAccount.value || message.value?.mailAccountId : undefined
@@ -136,6 +136,18 @@ export async function useWorkspace() {
       { label: 'All folders', value: '__all__' },
       ...[...paths].map(path => ({ label: path, value: path })),
     ]
+  })
+  /** Every folder mail can move to; with several accounts, grouped by account (moves cross accounts). */
+  const moveTargets = computed<MailMoveTarget[]>(() => {
+    const boxes: { path: string; selectable: boolean; mail_account_id: number | null }[] = (
+      status.value?.mail.mailboxes || []
+    ).filter((box: { selectable: boolean }) => box.selectable)
+    if (mailAccounts.value.length < 2) return [{ label: '', folders: boxes.map(box => box.path) }]
+    return mailAccounts.value.map(account => ({
+      label: account.label,
+      mailAccountId: account.id,
+      folders: boxes.filter(box => box.mail_account_id === account.id).map(box => box.path),
+    }))
   })
   const tree = computed(() => folderTree(status.value?.mail.mailboxes || []))
   const folderChoice = computed({
@@ -729,6 +741,7 @@ export async function useWorkspace() {
     tagTargets,
     suggesting,
     folders,
+    moveTargets,
     tree,
     folderChoice,
     folderOptions,

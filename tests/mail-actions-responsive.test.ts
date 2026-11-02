@@ -23,7 +23,7 @@ it('renders every action inline and keeps the folding ones reachable from More',
         vue.h('div', slots.default?.()),
   })
   const wrapper = mount(MailActions, {
-    props: { messageIds: [42], flags: ['\\Seen'], folder: 'INBOX', folders: [], tags: [] },
+    props: { messageIds: [42], flags: ['\\Seen'], folder: 'INBOX', targets: [], tags: [] },
     global: {
       stubs: { UButton: Button, UDropdownMenu: Menu, UPopover: true, USelect: true, MailTagMenu: true },
     },

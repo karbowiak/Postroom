@@ -6,6 +6,7 @@ import { db, hash } from '../server/lib/db'
 import {
   createMailAccount,
   deleteMailAccount,
+  accountForMessage,
   getMailAccount,
   listMailAccounts,
   mailCredentials,
@@ -23,7 +24,7 @@ import { migrateLegacyMailFor } from '../server/lib/mail-migration'
 import { mailFolder } from '../server/lib/mail-preferences'
 import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'
 import { classificationEligibility } from '../server/lib/mail-classification-scope'
-import { executeMailAction } from '../server/lib/mail-actions'
+import { executeMailAction, mailLocation, undoMailAction } from '../server/lib/mail-actions'
 import mailSearchTool from '../server/mcp/tools/mail-search'
 import mailFoldersTool from '../server/mcp/tools/mail-folders'
 import mailDraftCreateTool from '../server/mcp/tools/mail-draft-create'
@@ -211,22 +212,84 @@ describe('several mail accounts', () => {
       expect((await withMailAccount(work, smtpCredentials)).host).toBe('mail.example.test')
     }))
 
-  it('refuses to move mail into another account’s folder', async () =>
+  it('moves mail into another account: a copy there, the original in its Trash, and Undo reverses it', async () =>
     asUser(async () => {
-      await expect(
-        executeMailAction(
-          {
-            action: 'move',
-            folder: 'INBOX',
-            mailAccountId: home.id,
-            messageIds: [messages[work.id]!],
-            requestId: crypto.randomUUID(),
-          },
-          async () => {
-            throw new Error('No connection should open')
-          },
-        ),
-      ).rejects.toThrow('its own account')
+      await db()
+        .prepare(
+          "INSERT INTO mailboxes(mail_account_id,path,name,uid_validity,special_use) VALUES(?,'Trash','Trash','7','\\Trash')",
+        )
+        .run(work.id)
+      // One fake server per account, keyed by its login.
+      const servers = new Map<
+        string,
+        { appended: string[][]; moved: [number, string][]; deleted: number[] }
+      >()
+      const makeClient = async () => {
+        const login = (await mailCredentials()).user
+        const server = servers.get(login) || { appended: [], moved: [], deleted: [] }
+        servers.set(login, server)
+        const client = {
+          capabilities: new Set(['MOVE', 'UIDPLUS']),
+          mailbox: null as unknown,
+          connect: vi.fn(async () => {}),
+          logout: vi.fn(async () => {}),
+          close: vi.fn(),
+          status: vi.fn(async () => ({ uidValidity: 7n })),
+          getMailboxLock: vi.fn(async () => {
+            client.mailbox = { uidValidity: 7n }
+            return { release: vi.fn() }
+          }),
+          fetchOne: vi.fn(async (uid: number) => ({
+            uid,
+            flags: new Set(['\\Seen', '$Custom']),
+            source: Buffer.from('Subject: Hello\r\n\r\nBody'),
+            internalDate: new Date('2026-11-01T10:00:00Z'),
+          })),
+          append: vi.fn(async (_folder: string, _source: Buffer, flags: string[]) => {
+            server.appended.push(flags)
+            return { destination: 'INBOX', uid: 90, uidValidity: 7n }
+          }),
+          messageMove: vi.fn(async (uid: number, target: string) => {
+            server.moved.push([uid, target])
+            return { uidMap: new Map([[uid, 60 + server.moved.length]]), uidValidity: 7n }
+          }),
+          messageDelete: vi.fn(async (uid: number) => {
+            server.deleted.push(uid)
+            return true
+          }),
+        }
+        return client as unknown as ImapFlow
+      }
+      const message = messages[work.id]!
+      const start = await mailLocation(message)
+      const result = await executeMailAction(
+        {
+          action: 'move',
+          folder: 'INBOX',
+          mailAccountId: home.id,
+          messageIds: [message],
+          requestId: crypto.randomUUID(),
+        },
+        makeClient,
+      )
+      expect(result.failures).toEqual([])
+      expect(result.state).toBe('done')
+      expect(result.changes[0]!.transfer).toMatchObject({
+        original: { mailAccountId: work.id, folder: 'Trash', uid: 61 },
+        copy: { mailAccountId: home.id, folder: 'INBOX', uid: 90 },
+      })
+      // Only flags every server keeps travel; the copy is confirmed before the original moves.
+      expect(servers.get('me@home.test')!.appended).toEqual([['\\Seen']])
+      expect(servers.get(work.user)!.moved).toEqual([[start.uid, 'Trash']])
+      expect((await accountForMessage(message))?.id).toBe(home.id)
+      expect(await mailLocation(message)).toMatchObject({ path: 'INBOX', uid: 90 })
+
+      const undone = await undoMailAction(result.id, crypto.randomUUID(), makeClient)
+      expect(undone.results.map(item => item.state)).toEqual(['done'])
+      expect(servers.get(work.user)!.moved.at(-1)).toEqual([61, start.path])
+      expect(servers.get('me@home.test')!.deleted).toEqual([90])
+      expect((await accountForMessage(message))?.id).toBe(work.id)
+      expect((await mailLocation(message)).path).toBe(start.path)
     }))
 
   it('sends a draft from the chosen account, and new mail from the default', async () =>

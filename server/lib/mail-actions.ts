@@ -9,13 +9,14 @@ import { publishEvent } from './events'
 import { mailFolder } from './mail-preferences'
 import { accountForMessage, inMailAccountScope, mailboxScope } from './mail-accounts'
 import { folderLeaseName } from './mail-leases'
+import { transferMessage, undoTransfer, UncertainTransfer } from './mail-transfer'
 import type { MailActionChange, MailActionResult } from '../../shared/mail'
 export const mailActionSchema = z
   .object({
     action: z.enum(['read', 'unread', 'flag', 'unflag', 'archive', 'trash', 'junk', 'not-junk', 'move']),
     messageIds: z.array(z.number().int().positive()).min(1).max(100),
     folder: z.string().min(1).max(512).optional(),
-    /** The account the destination folder belongs to; mail moves only within its own account. */
+    /** The account whose folder (or Archive, Trash, Junk) receives the mail; other accounts' mail is copied across. */
     mailAccountId: z.number().int().positive().optional(),
     requestId: z.string().uuid(),
   })
@@ -143,9 +144,11 @@ export async function executeMailAction(
     const owner = (await accountForMessage(messageId))?.id ?? null
     groups.set(owner, [...(groups.get(owner) || []), messageId])
   }
-  if (input.mailAccountId && [...groups.keys()].some(owner => owner !== input.mailAccountId)) {
-    throw createError({ statusCode: 400, message: 'Mail can only be moved to a folder in its own account.' })
-  }
+  // A move into another account's folder copies those messages across instead (see mail-transfer).
+  const transfers = crossAccount(input, groups)
+  const transferTarget = transfers.length
+    ? await inMailAccountScope(input.mailAccountId, async () => await actionTarget(input))
+    : undefined
   const targets = new Map<number | null, string | undefined>()
   for (const owner of groups.keys()) {
     targets.set(owner, await inMailAccountScope(owner ?? undefined, async () => await actionTarget(input)))
@@ -282,12 +285,115 @@ export async function executeMailAction(
       }
     })
   }
+  if (transfers.length) {
+    const moved = await runTransfers(
+      id,
+      transfers,
+      { mailAccountId: input.mailAccountId!, folder: transferTarget! },
+      changes,
+      makeClient,
+    )
+    failures.push(...moved.failures)
+    ambiguous ||= moved.uncertain
+  }
   const state = ambiguous ? 'uncertain' : failures.length ? (changes.length ? 'partial' : 'failed') : 'done'
   await db()
     .prepare('UPDATE mail_actions SET state=?,changes=?,failures=?,error=?,finished_at=? WHERE id=?')
     .run(state, JSON.stringify(changes), JSON.stringify(failures), failures[0]?.error || null, Date.now(), id)
   await publishEvent('mail', { kind: 'action-complete', actionId: id, state })
   return await getMailAction(id)
+}
+/**
+ * Takes the messages of other accounts out of `groups` when the destination is one account's folder
+ * (a chosen one, or its Archive, Trash or Junk): they are copied across instead.
+ */
+function crossAccount(input: MailActionInput, groups: Map<number | null, number[]>) {
+  if (!['move', 'archive', 'trash', 'junk'].includes(input.action) || !input.mailAccountId) return []
+  const moving: number[] = []
+  for (const [owner, messageIds] of groups) {
+    if (owner === input.mailAccountId) continue
+    moving.push(...messageIds)
+    groups.delete(owner)
+  }
+  return moving
+}
+async function runTransfers(
+  actionId: string,
+  messageIds: number[],
+  destination: { mailAccountId: number; folder: string },
+  changes: MailActionChange[],
+  makeClient: () => ImapFlow | Promise<ImapFlow>,
+) {
+  const failures: { id: number; error: string }[] = []
+  let uncertain = false
+  for (const messageId of messageIds) {
+    try {
+      const change = await transferMessage(messageId, destination, makeClient)
+      changes.push(change)
+      await db()
+        .prepare('UPDATE mail_actions SET changes=? WHERE id=?')
+        .run(JSON.stringify(changes), actionId)
+      await publishEvent('mail', { kind: 'action', ids: [messageId], folder: change.after.folder })
+    } catch (error) {
+      uncertain ||= error instanceof UncertainTransfer
+      failures.push({ id: messageId, error: safeError(error) })
+    }
+  }
+  return { failures, uncertain }
+}
+/** A stable request ID per undone message, so retrying an undo never repeats its steps. */
+function undoRequestId(requestId: string, messageId: number) {
+  const digest = hash(`${requestId}:${messageId}`)
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`
+}
+/** Undoes a cross-account move, recorded as its own action like any other undo. */
+async function undoTransferred(
+  change: MailActionChange,
+  requestKey: string,
+  makeClient: () => ImapFlow | Promise<ImapFlow>,
+): Promise<MailActionResult> {
+  const prior = await db().prepare('SELECT * FROM mail_actions WHERE request_key=?').get(requestKey)
+  if (prior) return decodeAction(prior)
+  const id = randomUUID()
+  const payload = {
+    action: 'move',
+    messageIds: [change.id],
+    folder: change.before.folder,
+    mailAccountId: change.before.mailAccountId,
+    requestId: requestKey,
+  }
+  await db()
+    .prepare(
+      "INSERT INTO mail_actions(id,request_key,kind,state,payload,created_at) VALUES(?,?,'move','running',?,?)",
+    )
+    .run(id, requestKey, JSON.stringify(payload), Date.now())
+  let outcome: { state: string; changes: MailActionChange[]; failures: { id: number; error: string }[] }
+  try {
+    outcome = { state: 'done', changes: [await undoTransfer(change, makeClient)], failures: [] }
+  } catch (error) {
+    outcome = { state: 'failed', changes: [], failures: [{ id: change.id, error: safeError(error) }] }
+  }
+  await db()
+    .prepare('UPDATE mail_actions SET state=?,changes=?,failures=?,error=?,finished_at=? WHERE id=?')
+    .run(
+      outcome.state,
+      JSON.stringify(outcome.changes),
+      JSON.stringify(outcome.failures),
+      outcome.failures[0]?.error || null,
+      Date.now(),
+      id,
+    )
+  await publishEvent('mail', { kind: 'action-complete', actionId: id, state: outcome.state })
+  return await getMailAction(id)
+}
+/** Whether a message is still where an action left it: same folder, flags and account. */
+async function stillWhereLeft(change: MailActionChange) {
+  const current = await mailLocation(change.id)
+  return (
+    current.path === change.after.folder &&
+    JSON.stringify(JSON.parse(current.flags).sort()) === JSON.stringify([...change.after.flags].sort()) &&
+    (!change.after.mailAccountId || (await accountForMessage(change.id))?.id === change.after.mailAccountId)
+  )
 }
 export async function undoMailAction(
   id: string,
@@ -304,11 +410,7 @@ export async function undoMailAction(
   }
   // Verify every destination before changing any message. Avoid undoing over a newer action.
   for (const change of original.changes) {
-    const current = await mailLocation(change.id)
-    if (
-      current.path !== change.after.folder ||
-      JSON.stringify(JSON.parse(current.flags).sort()) !== JSON.stringify([...change.after.flags].sort())
-    ) {
+    if (!(await stillWhereLeft(change))) {
       throw createError({
         statusCode: 409,
         message: 'A message changed since this action. Refresh before undoing it.',
@@ -317,6 +419,10 @@ export async function undoMailAction(
   }
   const results: MailActionResult[] = []
   for (const change of original.changes) {
+    if (change.transfer) {
+      results.push(await undoTransferred(change, undoRequestId(requestId, change.id), makeClient))
+      continue
+    }
     if (
       change.before.folder === change.after.folder &&
       JSON.stringify(change.before.flags) === JSON.stringify(change.after.flags)
@@ -339,16 +445,7 @@ export async function undoMailAction(
           action,
           messageIds: [change.id],
           folder: action === 'move' ? change.before.folder : undefined,
-          requestId:
-            hash(`${requestId}:${change.id}`).slice(0, 8) +
-            '-' +
-            hash(`${requestId}:${change.id}`).slice(8, 12) +
-            '-4' +
-            hash(`${requestId}:${change.id}`).slice(13, 16) +
-            '-a' +
-            hash(`${requestId}:${change.id}`).slice(17, 20) +
-            '-' +
-            hash(`${requestId}:${change.id}`).slice(20, 32),
+          requestId: undoRequestId(requestId, change.id),
         },
         makeClient,
         change.after,

@@ -41,7 +41,7 @@ const {
   syncPending,
   bundles,
   tagTargets,
-  folders,
+  moveTargets,
   mailAccount,
   mailAccounts,
   folderChoice,
@@ -214,8 +214,8 @@ async function mailAction(
     actionBusy.value = false
   }
 }
-async function act(action: MailActionKind, destination?: string) {
-  await mailAction(action, destination).catch(() => {})
+async function act(action: MailActionKind, destination?: string, mailAccountId?: number) {
+  await mailAction(action, destination, undefined, true, mailAccountId).catch(() => {})
 }
 // ── Selection, right-click menus and drag and drop ────────────────────────
 type MailRow = { id: number; flags: string[]; attachments?: unknown[] }
@@ -269,8 +269,8 @@ const mailContextItems = computed(() => {
   const targets = rows.value.filter(row => ids.includes(row.id))
   const allSeen = targets.every(row => row.flags.includes('\\Seen'))
   const allFlagged = targets.every(row => row.flags.includes('\\Flagged'))
-  const run = (kind: MailActionKind, destination?: string) => () =>
-    void mailAction(kind, destination, ids).catch(() => {})
+  const run = (kind: MailActionKind, destination?: string, mailAccountId?: number) => () =>
+    void mailAction(kind, destination, ids, true, mailAccountId).catch(() => {})
   const first = ids[0]!
   return [
     ids.length === 1
@@ -302,15 +302,17 @@ const mailContextItems = computed(() => {
       {
         label: 'Move to',
         icon: 'i-lucide-folder-input',
-        children: [
-          folders.value
-            .filter((item: { value: string }) => item.value !== '__all__' && item.value !== folder.value)
-            .map((item: { label: string; value: string }) => ({
-              label: item.label,
+        // With several accounts, a group per account: moving into another one copies mail across.
+        children: moveTargets.value.map(target => [
+          ...(target.label ? [{ type: 'label' as const, label: target.label }] : []),
+          ...target.folders
+            .filter(path => path !== folder.value || target.mailAccountId !== mailAccount.value)
+            .map(path => ({
+              label: path,
               icon: 'i-lucide-folder',
-              onSelect: run('move', item.value),
+              onSelect: run('move', path, target.mailAccountId),
             })),
-        ],
+        ]),
       },
     ],
     [{ label: 'Suggest labels with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
@@ -728,7 +730,8 @@ function onMailShortcut(key: MailShortcutKey) {
         bulk
         :message-ids="selected"
         :folder="folder"
-        :folders="folders"
+        :targets="moveTargets"
+        :mail-account-id="mailAccount"
         :tags="tagData?.tags || []"
         :busy="actionBusy"
         @action="act"
@@ -1000,11 +1003,13 @@ function onMailShortcut(key: MailShortcutKey) {
                 :message-ids="[message.id]"
                 :flags="message.flags"
                 :folder="message.folder"
-                :folders="folders"
+                :targets="moveTargets"
+                :mail-account-id="message.mailAccountId"
                 :tags="tagData?.tags || []"
                 :busy="actionBusy || composeBusy"
                 @action="
-                  (action, destination) => mailAction(action, destination, [message.id]).catch(() => {})
+                  (action, destination, account) =>
+                    mailAction(action, destination, [message.id], true, account).catch(() => {})
                 "
                 @compose="compose"
                 @inspect="inspectorOpen = true"

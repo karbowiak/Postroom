@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MailActionKind } from '../../shared/mail'
+import type { MailActionKind, MailMoveTarget } from '../../shared/mail'
 
 type Tone = 'accent' | 'blue' | 'red' | 'orange' | 'cyan' | 'green' | 'yellow' | 'purple' | 'neutral'
 type Action = { key: string; label: string; icon: string; tone: Tone; run: () => void }
@@ -8,13 +8,16 @@ const props = defineProps<{
   messageIds: number[]
   flags?: string[]
   folder?: string
-  folders: { label: string; value: string }[]
+  /** Where mail can move, per account. */
+  targets: MailMoveTarget[]
+  /** The account the messages are in, when it is one. */
+  mailAccountId?: number
   busy?: boolean
   bulk?: boolean
   tags: { id: number; name: string; color: string }[]
 }>()
 const emit = defineEmits<{
-  action: [kind: MailActionKind, folder?: string]
+  action: [kind: MailActionKind, folder?: string, mailAccountId?: number]
   compose: [mode: 'reply' | 'reply-all' | 'forward']
   inspect: []
   changed: []
@@ -155,9 +158,21 @@ const overflow = computed(() =>
   ),
 )
 
+// Items carry the account and path together; the same path can exist in several accounts.
+const separator = '\u0000'
+type MoveItem = { type?: 'label'; label: string; value?: string }
+const moveItems = computed<MoveItem[][]>(() =>
+  props.targets.map(target => [
+    ...(target.label ? [{ type: 'label' as const, label: target.label }] : []),
+    ...target.folders
+      .filter(path => path !== props.folder || (target.mailAccountId ?? 0) !== (props.mailAccountId ?? 0))
+      .map(path => ({ label: path, value: `${target.mailAccountId ?? ''}${separator}${path}` })),
+  ]),
+)
 function move() {
   if (!destination.value) return
-  emit('action', 'move', destination.value)
+  const [account, path] = destination.value.split(separator)
+  emit('action', 'move', path, account ? Number(account) : undefined)
   moving.value = false
   destination.value = ''
 }
@@ -215,7 +230,7 @@ function move() {
               <UFormField label="Move to">
                 <USelectMenu
                   v-model="destination"
-                  :items="folders.filter(item => item.value !== '__all__' && item.value !== folder)"
+                  :items="moveItems"
                   value-key="value"
                   placeholder="Find a folder"
                   class="w-full"
