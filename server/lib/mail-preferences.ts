@@ -39,8 +39,10 @@ export async function mailPreferences(): Promise<MailPreferences> {
 }
 export async function saveMailPreferences(input: unknown) {
   const value = mailPreferencesSchema.parse(input)
+  // Settings edits each mailbox's folders with the mailbox; only callers that pass folders change them here.
+  const withFolders = !!input && typeof input === 'object' && 'folders' in input
   const scope = await mailboxScope()
-  for (const path of Object.values(value.folders)) {
+  for (const path of withFolders ? Object.values(value.folders) : []) {
     if (
       path &&
       !(await db()
@@ -53,7 +55,7 @@ export async function saveMailPreferences(input: unknown) {
   await writeSetting('mail.preferences', value)
   // Special folders belong to a mail account; these settings edit the current (default) one.
   const account = await currentMailAccount()
-  if (account) await updateMailAccount(account, { folders: value.folders })
+  if (account && withFolders) await updateMailAccount(account, { folders: value.folders })
   if (value.mirrorLabels) {
     await db()
       .prepare(

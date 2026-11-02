@@ -16,10 +16,17 @@ import { startAccountLive } from './live-mail'
 import { queueAccountJob } from './background-jobs'
 import { publishEvent } from './events'
 import { connectionSettings, saveSmtp, smtpSchema } from './connections'
+import { connectedAccountFor } from './connected-account-store'
+import { db } from './db'
+import type { MailServiceSummary } from '../../shared/connected-accounts'
 
 /** What the settings page shows of a mail account, with its outgoing server: never its passwords. */
-export async function mailAccountSummary(account: MailAccount) {
+export async function mailAccountSummary(account: MailAccount): Promise<MailServiceSummary> {
   return {
+    folders: Object.fromEntries(Object.entries(account.folders).filter(([, path]) => !!path)) as Record<
+      string,
+      string
+    >,
     smtp: (await withMailAccount(account, connectionSettings)).smtp,
     id: account.id,
     label: account.label,
@@ -46,6 +53,13 @@ export const mailAccountSchema = z.object({
   password: z.string().min(1).max(1024).optional(),
   /** The outgoing server; left out, a new account sends through its IMAP host with the same login. */
   smtp: smtpSchema.optional(),
+  /** Chosen special folders; a role left out follows the server's special-use flags. */
+  folders: z
+    .partialRecord(z.enum(['archive', 'trash', 'junk', 'sent', 'drafts']), z.string().max(512))
+    .optional(),
+  /** The connected account this mailbox belongs to; a new one is made when left out. */
+  connectedAccountId: z.number().int().positive().optional(),
+  provider: z.enum(['imap', 'icloud', 'fastmail', 'yahoo', 'gmail']).default('imap'),
 })
 type MailAccountInput = z.infer<typeof mailAccountSchema>
 
@@ -77,7 +91,10 @@ export async function addMailAccount(input: MailAccountInput) {
     ...server,
     user: input.user,
     password: input.password,
+    folders: input.folders,
   })
+  const parent = await connectedAccountFor(input.connectedAccountId, input.provider, input.label)
+  await db().prepare('UPDATE mail_accounts SET connected_account_id=? WHERE id=?').run(parent, account.id)
   if (input.smtp) await withMailAccount(account, async () => await saveSmtp(input.smtp!))
   await started()
   return await mailAccountSummary(account)
@@ -102,6 +119,7 @@ export async function editMailAccount(id: number, input: MailAccountInput) {
     ...connection,
     user: input.user,
     password,
+    ...(input.folders ? { folders: input.folders } : {}),
   })
   if (input.smtp) await withMailAccount(updated, async () => await saveSmtp(input.smtp!))
   if (moved) await started()

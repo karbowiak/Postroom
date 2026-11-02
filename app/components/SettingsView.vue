@@ -107,9 +107,7 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
                   part="sessions"
                   @sign-out="emit('signOut')"
                 />
-                <div v-else-if="active.value === 'accounts'" class="settings-stack">
-                  <ConnectionSettings /><GroupwareSettings /><MailSettings />
-                </div>
+                <AccountsSettings v-else-if="active.value === 'accounts'" />
                 <NotificationSettings v-else-if="active.value === 'notifications'" />
                 <div v-else-if="active.value === 'privacy'" class="setting-group">
                   <MailPrivacySettings />

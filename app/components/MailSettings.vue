@@ -2,7 +2,6 @@
 import { requestErrorMessage } from '~/utils/request-error'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
 const { data, error: loadError } = await useFetch('/api/settings/mail')
-const { data: status } = await useFetch<any>('/api/status')
 const form = ref<MailPreferences>({
   ...defaultMailPreferences,
   ...data.value,
@@ -11,21 +10,14 @@ const form = ref<MailPreferences>({
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const roles = ['archive', 'trash', 'junk', 'sent', 'drafts'] as const
-// Select items cannot use ''. A numeric value stays distinct from every folder path.
-const automaticFolder = 0
-const options = computed(() => [
-  { label: 'Detect from server', value: automaticFolder },
-  ...(status.value?.mail.mailboxes || [])
-    .filter((box: any) => box.selectable)
-    .map((box: any) => ({ label: box.path, value: box.path })),
-])
 async function save() {
   busy.value = true
   error.value = ''
   notice.value = ''
   try {
-    form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: form.value })
+    // Special folders are chosen per mailbox, under each account; they are not sent from here.
+    const { folders: _folders, ...preferences } = form.value
+    form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: preferences })
     notice.value = 'Mail settings saved.'
   } catch (e) {
     error.value = requestErrorMessage(e, 'Could not save mail settings.')
@@ -65,21 +57,6 @@ async function save() {
         label="Mirror labels as IMAP keywords"
         description="Accepted labels appear in other mail clients. Changes to known Postroom keywords sync back here; AI suggestions stay local."
       />
-    </section>
-    <section class="setting-group settings-form">
-      <h3 class="setting-group-title">Folders</h3>
-      <p class="muted">Use the server's special folders, or choose where each action puts mail.</p>
-      <div class="settings-form-grid">
-        <UFormField v-for="role in roles" :key="role" :label="role[0]!.toUpperCase() + role.slice(1)"
-          ><USelect
-            :model-value="form.folders[role] || automaticFolder"
-            :items="options"
-            class="w-full"
-            @update:model-value="
-              value => (form.folders[role] = value === automaticFolder ? '' : String(value))
-            "
-        /></UFormField>
-      </div>
     </section>
     <section class="setting-group settings-form">
       <h3 class="setting-group-title">Sending</h3>

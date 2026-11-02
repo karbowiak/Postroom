@@ -45,11 +45,6 @@
       "count": 2
     }
   },
-  "app/components/MailSettings.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "app/components/MailWriteActivity.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3

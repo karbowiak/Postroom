@@ -55,6 +55,7 @@ const identities = new Set([
   'dav_collections',
   'groupware_accounts',
   'mail_accounts',
+  'connected_accounts',
   'dav_objects',
   'mail_tags',
   'annotation_events',

@@ -73,7 +73,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     const [tables] = await sql`
       SELECT count(*)::integer AS count FROM pg_tables WHERE schemaname IN ('auth','app') AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=(quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass AND c.relispartition)
     `
-    expect(tables.count).toBe(46)
+    expect(tables.count).toBe(47)
   })
   it('rejects modified applied migrations', async () => {
     await expect(
@@ -100,7 +100,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
       ON c.oid=(quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass
       WHERE t.schemaname='app' AND c.relrowsecurity AND c.relforcerowsecurity AND NOT c.relispartition
     `
-    expect(tables.count).toBe(30)
+    expect(tables.count).toBe(31)
   })
   it('isolates simultaneous accounts even when their message IDs overlap', async () => {
     const reads = await Promise.all(

@@ -16,9 +16,10 @@ import {
 } from 'reka-ui'
 import SettingsView from '../app/components/SettingsView.vue'
 import MailSettings from '../app/components/MailSettings.vue'
-import ConnectionSettings from '../app/components/ConnectionSettings.vue'
-import MailAccountSettings from '../app/components/MailAccountSettings.vue'
-import GroupwareSettings from '../app/components/GroupwareSettings.vue'
+import AccountsSettings from '../app/components/AccountsSettings.vue'
+import MailServiceForm from '../app/components/MailServiceForm.vue'
+import GroupwareServiceForm from '../app/components/GroupwareServiceForm.vue'
+import PresetAccountForm from '../app/components/PresetAccountForm.vue'
 import GroupwarePreferences from '../app/components/GroupwarePreferences.vue'
 import { defaultGroupwarePreferences } from '../shared/groupware'
 import { defaultMailPreferences, type MailPreferences } from '../shared/mail'
@@ -95,59 +96,73 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
       url === '/api/settings/mail'
         ? preferences
         : url === '/api/status'
-          ? { mail: { mailboxes: [{ path: 'Archive', selectable: true }] } }
-          : url === '/api/settings/mail/accounts'
+          ? { mail: { mailboxes: [{ mail_account_id: 1, path: 'Archive', selectable: true }] } }
+          : url === '/api/settings/accounts'
             ? {
                 accounts: [
                   {
                     id: 1,
+                    provider: 'imap',
                     label: 'Work mail',
-                    email: 'reader@example.test',
-                    host: 'imap.example.test',
-                    port: 993,
-                    security: 'tls',
-                    user: 'reader@example.test',
-                    smtp: {
-                      host: 'smtp.example.test',
-                      port: 465,
-                      security: 'tls',
-                      user: 'reader@example.test',
-                      useMailCredentials: true,
-                      hasPassword: true,
-                    },
+                    mail: [
+                      {
+                        id: 1,
+                        label: 'Work mail',
+                        email: 'reader@example.test',
+                        host: 'imap.example.test',
+                        port: 993,
+                        security: 'tls',
+                        user: 'reader@example.test',
+                        position: 0,
+                        folders: { ...folders },
+                        smtp: {
+                          host: 'smtp.example.test',
+                          port: 465,
+                          security: 'tls',
+                          user: 'reader@example.test',
+                          useMailCredentials: true,
+                          hasPassword: true,
+                        },
+                      },
+                    ],
+                    groupware: [],
+                  },
+                  {
+                    id: 2,
+                    provider: 'caldav',
+                    label: 'Work calendars',
+                    mail: [],
+                    groupware: [
+                      {
+                        id: 1,
+                        kind: 'caldav',
+                        label: 'Work calendars',
+                        url: 'https://dav.example.test',
+                        user: 'reader',
+                        syncMinutes: null,
+                        syncedAt: null,
+                        error: null,
+                        calendars: 2,
+                        addressBooks: 0,
+                      },
+                    ],
                   },
                 ],
               }
-            : url === '/api/settings/groupware'
-              ? {
-                  accounts: [
-                    {
-                      id: 1,
-                      kind: 'caldav',
-                      label: 'Work calendars',
-                      url: 'https://dav.example.test',
-                      user: 'reader',
-                      syncMinutes: null,
-                      syncedAt: null,
-                      error: null,
-                      calendars: 2,
-                      addressBooks: 0,
-                    },
-                  ],
-                }
-              : {
-                  mail: { host: 'imap.example.test', user: 'reader@example.test' },
-                  smtp: {
-                    host: 'smtp.example.test',
-                    port: 465,
-                    security: 'tls',
-                    useMailCredentials: true,
-                    user: 'reader@example.test',
-                    hasPassword: true,
-                  },
+            : {
+                mail: { host: 'imap.example.test', user: 'reader@example.test' },
+                smtp: {
+                  host: 'smtp.example.test',
+                  port: 465,
+                  security: 'tls',
+                  useMailCredentials: true,
+                  user: 'reader@example.test',
+                  hasPassword: true,
                 },
+              },
     ),
     error: ref(null),
+    refresh: vi.fn(),
   }))
   for (const [key, value] of Object.entries({ ref, reactive, computed, watch, useRoute, useRouter })) {
     vi.stubGlobal(key, value)
@@ -166,9 +181,10 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
         plugins: [router, createPinia(), PiniaColada],
         components: {
           MailSettings,
-          ConnectionSettings,
-          MailAccountSettings,
-          GroupwareSettings,
+          AccountsSettings,
+          MailServiceForm,
+          GroupwareServiceForm,
+          PresetAccountForm,
           GroupwarePreferences,
         },
         stubs: {
@@ -188,6 +204,7 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
           USwitch: true,
           UAlert: true,
           UBadge: true,
+          UCheckbox: true,
         },
         config: { errorHandler: error => errors.push(error), warnHandler: () => {} },
       },
@@ -243,51 +260,73 @@ describe('Mail settings', () => {
     })
     expect(app.errors).toEqual([])
   })
-  it('opens Accounts repeatedly, listing mail and groupware accounts and adding one by type', async () => {
+  it('lists every account with what it covers, and adds one by provider', async () => {
     const app = await settings()
     for (let i = 0; i < 3; i++) {
       await app.section('Accounts')
-      expect(wrapper!.text()).toContain('Reading')
-      expect(wrapper!.text()).toContain('Work mail')
-      expect(wrapper!.text()).toContain('imap.example.test:993')
-      const groupware = wrapper!.getComponent(GroupwareSettings)
-      expect(groupware.text()).toContain('Work calendars')
-      expect(groupware.text()).toContain('2 calendars')
-      await groupware.get('.gw-add').trigger('click')
-      expect(groupware.findAll('.gw-kind').map(tile => tile.find('strong').text())).toEqual([
+      const accounts = wrapper!.getComponent(AccountsSettings)
+      expect(accounts.text()).toContain('Reading')
+      const cards = accounts.findAll('.account-card')
+      expect(cards.map(card => card.find('strong').text())).toEqual(['Work mail', 'Work calendars'])
+      expect(cards[0]!.findAll('.account-cover').map(label => label.text())).toEqual(['Mail'])
+      expect(cards[1]!.findAll('.account-cover').map(label => label.text())).toEqual(['Calendar'])
+      expect(cards[0]!.text()).toContain('imap.example.test')
+      expect(cards[1]!.text()).toContain('2 calendars')
+      await accounts.get('.account-add').trigger('click')
+      expect(accounts.findAll('.account-kind').map(tile => tile.find('strong').text())).toEqual([
+        'iCloud',
+        'Fastmail',
+        'Gmail',
+        'Yahoo',
         'Nextcloud',
-        'CalDAV',
-        'CardDAV',
+        'Other mail (IMAP)',
+        'Other calendar (CalDAV)',
+        'Other contacts (CardDAV)',
       ])
-      await groupware.findAll('.gw-kind')[0]!.trigger('click')
-      expect(groupware.text()).toContain('Connect Nextcloud')
-      expect(groupware.text()).toContain('Create an app password in Nextcloud')
+      await accounts.get('[data-provider="nextcloud"]').trigger('click')
+      expect(accounts.text()).toContain('Create an app password in Nextcloud')
+      await accounts.find('.account-panel-head button').trigger('click')
+      await accounts.get('[data-provider="icloud"]').trigger('click')
+      expect(accounts.text()).toContain('app-specific password')
       await app.section('Notifications')
     }
     expect(app.errors).toEqual([])
   })
 
-  it('saves detected folders as empty paths and allows choosing and clearing an override', async () => {
+  it('chooses special folders per mailbox, and keeps them out of the shared mail settings', async () => {
     const app = await settings({ archive: 'Archive' })
     await app.section('Accounts')
-    const archive = wrapper!.get('[data-field="Archive"]').getComponent(SelectRoot)
+    const card = wrapper!.get('.account-card')
+    await card
+      .findAll('button')
+      .find(button => button.text() === 'Edit')!
+      .trigger('click')
+    const archive = card.get('[data-field="Archive"]').getComponent(SelectRoot)
     expect(archive.props('modelValue')).toBe('Archive')
     archive.vm.$emit('update:modelValue', 0)
     await flushPromises()
+    await card.get('form.service-form').trigger('submit')
+    await flushPromises()
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail/accounts/1', {
+      method: 'PUT',
+      body: expect.objectContaining({ folders: { archive: '', trash: '', junk: '', sent: '', drafts: '' } }),
+    })
+    await card
+      .findAll('button')
+      .find(button => button.text() === 'Edit')!
+      .trigger('click')
+    card.get('[data-field="Archive"]').getComponent(SelectRoot).vm.$emit('update:modelValue', 'Archive')
+    await flushPromises()
+    await card.get('form.service-form').trigger('submit')
+    await flushPromises()
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail/accounts/1', {
+      method: 'PUT',
+      body: expect.objectContaining({ folders: expect.objectContaining({ archive: 'Archive' }) }),
+    })
     await wrapper!.get('form.settings-stack').trigger('submit')
     await flushPromises()
-    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', {
-      method: 'PUT',
-      body: { ...defaultMailPreferences, folders: { ...defaultMailPreferences.folders } },
-    })
-    archive.vm.$emit('update:modelValue', 'Archive')
-    await flushPromises()
-    await wrapper!.get('form.settings-stack').trigger('submit')
-    await flushPromises()
-    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', {
-      method: 'PUT',
-      body: { ...defaultMailPreferences, folders: { ...defaultMailPreferences.folders, archive: 'Archive' } },
-    })
+    const { folders: _folders, ...shared } = defaultMailPreferences
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', { method: 'PUT', body: shared })
     expect(app.errors).toEqual([])
   })
 })

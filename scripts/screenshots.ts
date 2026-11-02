@@ -577,19 +577,19 @@ const shots: Shot[] = [
   { page: 'sessions', run: async page => await open(page, '/settings/sessions') },
   { page: 'accounts', run: async page => await open(page, '/settings/accounts') },
   {
-    page: 'groupware-add',
+    page: 'accounts-add',
     run: async page => {
       await open(page, '/settings/accounts')
-      await page.locator('.gw-add').click()
+      await page.locator('.account-add').click()
       await page.waitForTimeout(300)
     },
   },
   {
-    page: 'groupware-form',
+    page: 'accounts-form',
     run: async page => {
       await open(page, '/settings/accounts')
-      await page.locator('.gw-add').click()
-      await page.locator('.gw-kind', { hasText: 'CardDAV' }).click()
+      await page.locator('.account-add').click()
+      await page.locator('[data-provider="icloud"]').click()
       await page.waitForTimeout(300)
     },
   },

@@ -14,6 +14,7 @@ import {
 import { clearDavCache, davClient } from './dav'
 import { davCredentials, groupwareConnection } from './groupware-config'
 import { publishEvent } from './events'
+import { connectedAccountFor } from './connected-account-store'
 import { db, transaction, safeError } from './db'
 import { providerUrl, assertServerHost } from './outbound-servers'
 import { mailPreferences } from './mail-preferences'
@@ -147,6 +148,9 @@ export const groupwareAccountSchema = z.object({
   user: z.string().trim().min(1).max(254),
   password: z.string().max(1024).optional(),
   syncMinutes: z.number().int().min(0).max(1440).nullable().default(null),
+  /** The connected account this belongs to; a new one is made when left out. */
+  connectedAccountId: z.number().int().positive().optional(),
+  provider: z.enum(['nextcloud', 'caldav', 'carddav', 'icloud', 'fastmail']).optional(),
 })
 type AccountInput = z.infer<typeof groupwareAccountSchema>
 const kindLabels = { nextcloud: 'Nextcloud', caldav: 'CalDAV', carddav: 'CardDAV' } as const
@@ -193,6 +197,16 @@ export async function saveGroupwareAccount(input: AccountInput, existingId?: num
         syncMinutes: input.syncMinutes,
       })
     : await createGroupwareAccount({ kind: input.kind, label, ...dav, syncMinutes: input.syncMinutes })
+  if (!existingId) {
+    const parent = await connectedAccountFor(
+      input.connectedAccountId,
+      input.provider || input.kind,
+      input.label,
+    )
+    await db()
+      .prepare('UPDATE groupware_accounts SET connected_account_id=? WHERE id=?')
+      .run(parent, account.id)
+  }
   clearDavCache()
   await publishEvent('settings', { section: 'groupware' })
   return account
