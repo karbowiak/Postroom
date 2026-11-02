@@ -104,6 +104,29 @@ try {
   await first.getByText('Connect your mailbox to start indexing your mail.').waitFor()
   step('the first account is created, signed in and asked to connect a mailbox')
 
+  // Exercise the browser and server WebAuthn packages together without a physical device.
+  const authenticator = await first.context().newCDPSession(first)
+  await authenticator.send('WebAuthn.enable')
+  await authenticator.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+  await first.goto(`${base}/settings?section=account`)
+  await fill(first, 'Name (optional)', 'Test passkey')
+  await first.getByRole('button', { name: 'Add a passkey', exact: true }).click()
+  await first.getByText('Passkey added', { exact: true }).waitFor()
+  await first.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await first.waitForURL(url => url.pathname === '/login')
+  await first.getByRole('button', { name: 'Sign in with a passkey', exact: true }).click()
+  await first.waitForURL(/\/mail/)
+  step('the administrator registers a passkey and signs in with it')
+
   await first.goto(`${base}/settings?section=admin`)
   await first.getByRole('heading', { name: 'Administration' }).waitFor()
   await fill(first, 'Email (optional)', memberEmail)

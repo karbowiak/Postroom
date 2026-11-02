@@ -31,4 +31,8 @@ Dependabot checks Bun, GitHub Actions, the Bun base image and the PostgreSQL Com
 
 Direct pushes remain available. `bun install` installs the repository's existing `.githooks` through `prepare`; use `bun run hooks:install` to repair a local installation. Pre-commit validates staged source. Pre-push installs and checks the committed snapshot in a temporary directory, including disposable database tests. CI repeats those checks independently.
 
+TypeScript 7 provides the native `tsc` executable through the `@typescript/native` alias. Vue and ESLint use the official `@typescript/typescript6` compatibility package through the `typescript` alias, following [Microsoft's side-by-side setup](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-60). This keeps the native compiler current without removing the compiler API those tools require.
+
+Vitest 5.0.5 runs with in-memory transforms. Its filesystem-cache path currently passes a Buffer to Vite's string-based source-map reader during Bun database bootstrap. Disabling `fsModuleCache` avoids that startup error while preserving source maps, mocks and the complete test suite; revisit the setting when upgrading the runner.
+
 The CI Compose override uses a named database volume, keeping pipeline tests out of `.data/postgres`. For a local container smoke check, start a separate Compose project with `.docker/compose.ci.yml`, disposable passwords and a free PostgreSQL host port. Pass its image, network and container-side database URL to `bash scripts/smoke-container.sh`; the script removes only its own application container. Tear down the separate project with `docker compose down --volumes` afterwards.
