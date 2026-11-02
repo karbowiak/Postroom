@@ -293,6 +293,24 @@ describe('Mail settings', () => {
     expect(app.errors).toEqual([])
   })
 
+  it('renames an account from its card', async () => {
+    const app = await settings()
+    await app.section('Accounts')
+    const card = wrapper!.get('.account-card')
+    await card.get('[aria-label="Rename Work mail"]').trigger('click')
+    const input = card.get('.account-rename').findComponent({ name: 'UInput' })
+    expect(input.attributes('modelvalue') ?? input.props('modelValue')).toBe('Work mail')
+    input.vm.$emit('update:modelValue', 'Day job')
+    await card.get('form.account-rename').trigger('submit')
+    await flushPromises()
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/accounts/1', {
+      method: 'PATCH',
+      body: { label: 'Day job' },
+    })
+    expect(card.find('.account-rename').exists()).toBe(false)
+    expect(app.errors).toEqual([])
+  })
+
   it('chooses special folders per mailbox, and keeps them out of the shared mail settings', async () => {
     const app = await settings({ archive: 'Archive' })
     await app.section('Accounts')

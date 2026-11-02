@@ -70,6 +70,26 @@ async function saved(message: string) {
   toast.add({ title: message, description: 'Synchronizing now.' })
   await Promise.all([refresh(), refreshStatus()])
 }
+/** The account whose name is being edited, with the draft name. */
+const renaming = reactive({ id: 0, label: '' })
+function startRename(account: ConnectedAccountView) {
+  Object.assign(renaming, { id: account.id, label: account.label })
+}
+async function rename() {
+  busy.value = `rename:${renaming.id}`
+  try {
+    await $fetch(`/api/settings/accounts/${renaming.id}`, {
+      method: 'PATCH',
+      body: { label: renaming.label },
+    })
+    renaming.id = 0
+    await refresh()
+  } catch (caught) {
+    toast.add({ title: requestErrorMessage(caught, 'Could not rename this account.'), color: 'error' })
+  } finally {
+    busy.value = ''
+  }
+}
 async function remove(account: ConnectedAccountView) {
   busy.value = `remove:${account.id}`
   try {
@@ -135,7 +155,29 @@ const isOpen = (kind: string, id?: number) =>
               ><UIcon :name="look(account.provider).icon"
             /></span>
             <div class="account-copy">
-              <strong>{{ account.label }}</strong>
+              <form v-if="renaming.id === account.id" class="account-rename" @submit.prevent="rename">
+                <UInput
+                  v-model="renaming.label"
+                  size="sm"
+                  maxlength="100"
+                  autofocus
+                  aria-label="Account name"
+                  placeholder="Use the mailbox or server name"
+                  @keydown.esc="renaming.id = 0"
+                />
+                <UButton type="submit" size="sm" :loading="busy === `rename:${account.id}`">Save</UButton>
+                <UButton size="sm" variant="ghost" color="neutral" @click="renaming.id = 0">Cancel</UButton>
+              </form>
+              <strong v-else class="account-title"
+                >{{ account.label
+                }}<UButton
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-lucide-pencil"
+                  :aria-label="`Rename ${account.label}`"
+                  @click="startRename(account)"
+              /></strong>
               <span class="account-covers">
                 <span
                   v-for="item in covers(account)"
@@ -373,6 +415,19 @@ const isOpen = (kind: string, id?: number) =>
   gap: 4px;
   min-width: 0;
   font-size: 14px;
+}
+
+.account-title {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.account-rename {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
 }
 
 .account-covers {
