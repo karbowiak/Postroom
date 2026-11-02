@@ -5,6 +5,7 @@ import { identitySQL } from './mail-identity'
 import { recordAnnotation } from './tags'
 import { mailPreferences } from './mail-preferences'
 import { publishEvent } from './events'
+import { currentMailAccount, inMessageScope } from './mail-accounts'
 import { claimWork, enqueueWork, failWork, finishWork, retryWork } from './work-items'
 export async function ensureTagKeyword(tagId: number) {
   const tag = (await db().prepare('SELECT id,name,imap_keyword FROM mail_tags WHERE id=?').get(tagId)) as {
@@ -127,10 +128,19 @@ export async function processKeywords(makeClient?: () => ImapFlow | Promise<Imap
   return await withLease('mail:keywords', async () => {
     const jobs = await claimWork('mirror', 30)
     if (!jobs.length) return { processed: 0 }
-    const client = await (makeClient || imapClient)()
+    // Copies can sit in different mail accounts: one connection per account, opened when needed.
+    const connections = new Map<number, ImapFlow>()
+    const connection = async () => {
+      const id = (await currentMailAccount())?.id ?? 0
+      if (!connections.has(id)) {
+        const client = await (makeClient || imapClient)()
+        await client.connect()
+        connections.set(id, client)
+      }
+      return connections.get(id)!
+    }
     let processed = 0
     try {
-      await client.connect()
       for (const job of jobs) {
         try {
           const keyword = await ensureTagKeyword(job.ref!)
@@ -143,42 +153,45 @@ export async function processKeywords(makeClient?: () => ImapFlow | Promise<Imap
             throw new Error('The message is not currently indexed. Synchronize to retry label mirroring.')
           }
           for (const copy of copies) {
-            const path = (await mailLocation(copy.id)).path
-            await folderLease([path], async () => {
-              const row = await mailLocation(copy.id)
-              const lock = await client.getMailboxLock(row.path, { readOnly: false })
-              try {
-                verifyMailbox(client, row)
-                const box = client.mailbox
-                if (!box || !(box.permanentFlags?.has('\\*') || box.permanentFlags?.has(keyword))) {
-                  throw new Error('The mail server does not allow this label keyword.')
-                }
-                const wanted = !!(await db()
-                  .prepare(
-                    "SELECT 1 FROM mail_annotations WHERE identity=? AND tag_id=? AND state='accepted'",
-                  )
-                  .get(job.subject, job.ref))
-                const item = await client.fetchOne(row.uid, { flags: true }, { uid: true })
-                if (!item) throw new Error('Message was removed from the mail server.')
-                const flags = [...(item.flags || [])]
-                const existing = flags.find(flag => flag.toLowerCase() === keyword.toLowerCase())
-                if (wanted && !existing) {
-                  if (!(await client.messageFlagsAdd(row.uid, [keyword], { uid: true }))) {
-                    throw new Error('The server rejected this label.')
+            await inMessageScope(copy.id, async () => {
+              const client = await connection()
+              const path = (await mailLocation(copy.id)).path
+              await folderLease([path], async () => {
+                const row = await mailLocation(copy.id)
+                const lock = await client.getMailboxLock(row.path, { readOnly: false })
+                try {
+                  verifyMailbox(client, row)
+                  const box = client.mailbox
+                  if (!box || !(box.permanentFlags?.has('\\*') || box.permanentFlags?.has(keyword))) {
+                    throw new Error('The mail server does not allow this label keyword.')
                   }
-                  flags.push(keyword)
-                } else if (!wanted && existing) {
-                  if (!(await client.messageFlagsRemove(row.uid, [existing], { uid: true }))) {
-                    throw new Error('The server rejected removing this label.')
+                  const wanted = !!(await db()
+                    .prepare(
+                      "SELECT 1 FROM mail_annotations WHERE identity=? AND tag_id=? AND state='accepted'",
+                    )
+                    .get(job.subject, job.ref))
+                  const item = await client.fetchOne(row.uid, { flags: true }, { uid: true })
+                  if (!item) throw new Error('Message was removed from the mail server.')
+                  const flags = [...(item.flags || [])]
+                  const existing = flags.find(flag => flag.toLowerCase() === keyword.toLowerCase())
+                  if (wanted && !existing) {
+                    if (!(await client.messageFlagsAdd(row.uid, [keyword], { uid: true }))) {
+                      throw new Error('The server rejected this label.')
+                    }
+                    flags.push(keyword)
+                  } else if (!wanted && existing) {
+                    if (!(await client.messageFlagsRemove(row.uid, [existing], { uid: true }))) {
+                      throw new Error('The server rejected removing this label.')
+                    }
+                    flags.splice(flags.indexOf(existing), 1)
                   }
-                  flags.splice(flags.indexOf(existing), 1)
+                  await db()
+                    .prepare('UPDATE messages SET flags=? WHERE id=?')
+                    .run(JSON.stringify(flags.sort()), copy.id)
+                } finally {
+                  lock.release()
                 }
-                await db()
-                  .prepare('UPDATE messages SET flags=? WHERE id=?')
-                  .run(JSON.stringify(flags.sort()), copy.id)
-              } finally {
-                lock.release()
-              }
+              })
             })
           }
           processed += (await finishWork([job])).length
@@ -190,7 +203,7 @@ export async function processKeywords(makeClient?: () => ImapFlow | Promise<Imap
       // The connection failed: whatever was not finished retries later.
       await failWork(jobs, safeError(error))
     } finally {
-      await client.logout().catch(() => client.close())
+      for (const client of connections.values()) await client.logout().catch(() => client.close())
     }
     await publishEvent('tags', { kind: 'keywords-synced', processed })
     await publishEvent('mail', { kind: 'keywords-synced' })
