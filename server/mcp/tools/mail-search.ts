@@ -4,6 +4,7 @@ import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { searchMail } from '../../lib/search'
 import { roleMailboxIds } from '../../lib/mail-collections'
 import { mailCollectionNames } from '../../lib/mcp-mail'
+import { mailAccountId } from '../../lib/mcp-schemas'
 const hints = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read'] }] },
@@ -22,6 +23,7 @@ export default defineMcpTool({
     query: z.string().max(1000).optional(),
     mode: z.enum(['keyword', 'semantic', 'hybrid']).default('keyword'),
     folder: z.string().optional(),
+    accountId: mailAccountId,
     collection: z
       .enum(mailCollectionNames)
       .optional()
@@ -43,10 +45,14 @@ export default defineMcpTool({
   handler: async input => {
     const denied = mcpScopeDenied('mail.read')
     if (denied) return denied
-    const { collection, ...query } = input
+    const { collection, accountId, ...query } = input
     if (collection && input.folder) throw new Error('Choose folder or collection, not both.')
     return result(
-      await searchMail({ ...query, ...(collection ? { mailboxIds: await roleMailboxIds(collection) } : {}) }),
+      await searchMail({
+        ...query,
+        mailAccountId: accountId,
+        ...(collection ? { mailboxIds: await roleMailboxIds(collection, accountId) } : {}),
+      }),
     )
   },
 })

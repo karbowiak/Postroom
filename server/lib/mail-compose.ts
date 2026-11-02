@@ -208,6 +208,8 @@ export async function createDraft(
   mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new',
   messageId?: number,
   creationId?: string,
+  /** Send from this mail account instead of the usual one. */
+  mailAccountId?: number,
 ) {
   if (creationId && mode !== 'new') {
     throw createError({ statusCode: 400, message: 'Creation IDs apply to new drafts.' })
@@ -217,7 +219,10 @@ export async function createDraft(
     return await getDraft(id)
   }
   // Replies and forwards go out from the account the message arrived in; new mail from the default.
-  const owner = (messageId && (await accountForMessage(messageId))) || (await currentMailAccount())
+  const owner =
+    (mailAccountId && (await getMailAccount(mailAccountId))) ||
+    (messageId && (await accountForMessage(messageId))) ||
+    (await currentMailAccount())
   return owner
     ? await withMailAccount(owner, async () => await insertDraft(id, mode, messageId, owner.id))
     : await insertDraft(id, mode, messageId, null)

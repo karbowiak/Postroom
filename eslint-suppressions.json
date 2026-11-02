@@ -7,9 +7,6 @@
   "app/components/ArchiveSearch.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
     }
   },
   "app/components/EmbeddingSettings.vue": {
@@ -29,9 +26,6 @@
   },
   "app/components/MailList.vue": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "vue/require-default-prop": {
       "count": 1
     }
   },

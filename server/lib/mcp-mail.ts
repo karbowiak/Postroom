@@ -12,16 +12,18 @@ export async function mailLabels(input: {
   folder?: string
   collection?: (typeof mailCollectionNames)[number]
   messageIds?: number[]
+  /** One mail account's folder or special mailbox; without it, all accounts. */
+  mailAccountId?: number
 }) {
   return {
     tags: await listTags(),
     counts: await bundleCounts(
       input.collection
         ? {
-            mailboxIds: await roleMailboxIds(input.collection),
+            mailboxIds: await roleMailboxIds(input.collection, input.mailAccountId),
             excludeDraftCopies: input.collection === 'drafts' || input.collection === 'outbox',
           }
-        : { folder: input.folder },
+        : { folder: input.folder, mailAccountId: input.mailAccountId },
     ),
     selection: input.messageIds ? await selectionTags(input.messageIds) : undefined,
     mirroring: await keywordStatus(),

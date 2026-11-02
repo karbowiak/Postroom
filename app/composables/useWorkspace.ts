@@ -594,7 +594,11 @@ export async function useWorkspace() {
       query.start = target.date.slice(0, 10)
       query.end = new Date(new Date(query.start).getTime() + 2 * 86400_000).toISOString().slice(0, 10)
     }
-    await router.push({ path: target.view === 'mail' ? '/mail/all' : workspacePath(target.view), query })
+    const path =
+      target.view === 'mail'
+        ? mailFolderPath('', accountScope(target.mailAccountId))
+        : workspacePath(target.view)
+    await router.push({ path, query })
   }
   async function readMore() {
     if (!message.value?.nextOffset) return

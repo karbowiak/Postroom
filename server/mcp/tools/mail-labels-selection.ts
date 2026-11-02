@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
-import { objectId } from '../../lib/mcp-schemas'
+import { mailAccountId, objectId } from '../../lib/mcp-schemas'
 import { mailLabels, mailCollectionNames } from '../../lib/mcp-mail'
 export default defineMcpTool({
   name: 'mail_labels_selection',
@@ -12,7 +12,9 @@ export default defineMcpTool({
   inputSchema: {
     folder: z.string().max(1000).optional(),
     collection: z.enum(mailCollectionNames).optional(),
+    accountId: mailAccountId,
     messageIds: z.array(objectId).min(1).max(100).optional(),
   },
-  handler: async p => await scopedResult('mail.read', async () => await mailLabels(p)),
+  handler: async ({ accountId, ...p }) =>
+    await scopedResult('mail.read', async () => await mailLabels({ ...p, mailAccountId: accountId })),
 })

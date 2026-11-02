@@ -347,6 +347,11 @@
   color: var(--muted);
 }
 
+.preview-account {
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
 .message-list-tags {
   display: inline-flex;
   gap: 3px;

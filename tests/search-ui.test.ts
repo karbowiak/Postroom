@@ -91,9 +91,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
-function create() {
+function create(props: Record<string, unknown> = {}) {
   wrapper = mount(ArchiveSearch, {
-    props: { view: 'mail' },
+    props: { view: 'mail', ...props },
     attachTo: document.body,
     global: {
       stubs: {
@@ -161,6 +161,47 @@ describe('Spotlight search behavior', () => {
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('navigate')?.[0]).toEqual([{ view: 'mail', id: 22, folder: 'Archive' }])
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  })
+  it('narrows mail to one account and names the account of mixed results', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        url === '/api/mail'
+          ? {
+              total: 2,
+              messages: [
+                { ...mailRows[0], mailAccountId: 1 },
+                { ...mailRows[1], mailAccountId: 2 },
+              ],
+              warnings: [],
+            }
+          : response(url),
+      ),
+    )
+    create({
+      mailAccounts: [
+        { id: 1, label: 'Personal', email: 'me@home.test' },
+        { id: 2, label: '', email: 'me@work.test' },
+      ],
+    })
+    await hotkey()
+    await wrapper.get('input').setValue('invoice')
+    await vi.advanceTimersByTimeAsync(450)
+    await flushPromises()
+    expect(searchCalls()[0]![1].query.mailAccountId).toBeUndefined()
+    expect(wrapper.findAll('[role=option]').map(option => option.text())).toEqual([
+      expect.stringContaining('Alex · Personal'),
+      expect.stringContaining('Taylor · me@work.test'),
+    ])
+    const account = wrapper.get('select[aria-label="Mail account"]')
+    expect(account.findAll('option').map(option => option.text())).toEqual([
+      'All accounts',
+      'Personal',
+      'me@work.test',
+    ])
+    await account.setValue('2')
+    await vi.advanceTimersByTimeAsync(450)
+    await flushPromises()
+    expect(searchCalls().at(-3)![1].query.mailAccountId).toBe('2')
   })
   it('discards late responses after the query changes', async () => {
     let resolveOld!: (value: any) => void

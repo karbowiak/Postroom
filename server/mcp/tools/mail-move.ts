@@ -7,13 +7,21 @@ export default defineMcpTool({
   name: 'mail_move',
   title: 'Move, archive, junk or trash mail',
   description:
-    'Move messages within this account. Destination is an existing folder path, or archive/trash/junk/not-junk to use configured special folders. Trash is recoverable, not permanent deletion. Moving into or out of junk can train server spam classification. The response includes partial failures; do not blindly retry an uncertain move.',
+    'Move messages within their own mail account. Destination is an existing folder path, or archive/trash/junk/not-junk to use configured special folders. Trash is recoverable, not permanent deletion. Moving into or out of junk can train server spam classification. The response includes partial failures; do not blindly retry an uncertain move.',
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.write'] }] },
   inputSchema: {
     messageIds: z.array(z.number().int().positive()).min(1).max(100),
     destination: z.string().min(1).max(512),
     requestId: z.string().uuid(),
+    accountId: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'Mail account from mail_folders that owns the destination folder; refuses messages from other accounts.',
+      ),
   },
   handler: async input => {
     const denied = mcpScopeDenied('mail.write')
@@ -26,6 +34,7 @@ export default defineMcpTool({
         messageIds: input.messageIds,
         action: role || 'move',
         folder: role ? undefined : input.destination,
+        mailAccountId: input.accountId,
         requestId: input.requestId,
       }),
     )

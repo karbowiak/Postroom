@@ -1,5 +1,9 @@
 import { z } from 'zod'
 export const objectId = z.number().int().positive()
+/** Mail tools that name folders by path: paths repeat across mail accounts (each has an INBOX). */
+export const mailAccountId = objectId
+  .optional()
+  .describe('Mail account from mail_folders; folder paths are then that account’s. Omit for all accounts.')
 export const etag = z
   .string()
   .min(1)

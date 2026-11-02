@@ -30,7 +30,7 @@ const mailRoutes: Record<string, MailRoute> = {
 export function workspacePath(view: string) {
   return view === 'mail' ? '/mail/inbox' : view === 'mcp' ? '/connect' : `/${view}`
 }
-/** Scopes a mail path to one account: /mail/account/<id>/… */
+/** Scopes a mail path to one account: /mail/account/<id>/…, e.g. /mail/account/2/all for its All mail. */
 function inAccount(path: string, mailAccountId?: number) {
   return mailAccountId ? path.replace(/^\/mail\//, `/mail/account/${mailAccountId}/`) : path
 }
@@ -41,7 +41,7 @@ export function mailFolderPath(folder: string, mailAccountId?: number) {
       : folder.toLowerCase() === 'inbox'
         ? '/mail/inbox'
         : '/mail/folder/' + folder.split('/').map(encodeURIComponent).join('/'),
-    folder ? mailAccountId : undefined,
+    mailAccountId,
   )
 }
 export function mailMessagePath(id: number) {
@@ -85,7 +85,7 @@ function parseMailRoute(part: string | undefined, rest: string[]): MailRoute | n
     const [id, ...scope] = rest
     if (!id || !positiveId(id) || !scope.length) return null
     const target = parseMailRoute(scope[0], scope.slice(1))
-    return target && (target.kind === 'folder' || target.kind === 'collection')
+    return target && ['folder', 'collection', 'all'].includes(target.kind)
       ? { ...target, mailAccountId: Number(id) }
       : null
   }

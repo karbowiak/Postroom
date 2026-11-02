@@ -10,8 +10,10 @@ const props = withDefaults(
     current?: number | string
     referenceTime: number
     selectable?: boolean
+    /** Names of the mail accounts, when a unified list mixes several. */
+    accountLabels?: Record<number, string>
   }>(),
-  { selectable: true },
+  { current: undefined, selectable: true, accountLabels: undefined },
 )
 const emit = defineEmits<{
   read: [id: number | string]
@@ -202,6 +204,8 @@ async function navigate(event: KeyboardEvent, index: number) {
         >
         <span class="message-list-subject">{{ row.subject || '(No subject)' }}</span>
         <span class="message-list-preview"
+          ><span v-if="accountLabels?.[row.mailAccountId]" class="preview-account"
+            >{{ accountLabels[row.mailAccountId] }} · </span
           ><span
             v-if="row.serverKeywords.length"
             class="preview-keyword"

@@ -88,10 +88,12 @@ describe('Workspace locations and folder hierarchy', () => {
     expect(parseWorkspacePath('/settings/Accounts')).toBeNull()
     expect(parseWorkspacePath('/settings/accounts/extra')).toBeNull()
   })
-  it('scopes folders and special mailboxes to one mail account, inside bundles too', () => {
+  it('scopes folders, special mailboxes and All mail to one mail account, inside bundles too', () => {
     expect(mailFolderPath('INBOX', 2)).toBe('/mail/account/2/inbox')
     expect(mailFolderPath('Work/Projects', 2)).toBe('/mail/account/2/folder/Work/Projects')
-    expect(mailFolderPath('', 2)).toBe('/mail/all')
+    expect(mailFolderPath('', 2)).toBe('/mail/account/2/all')
+    expect(mailFolderPath('')).toBe('/mail/all')
+    expect(parseWorkspacePath('/mail/account/2/all')?.mail).toEqual({ kind: 'all', mailAccountId: 2 })
     expect(mailCollectionPath('trash', 3)).toBe('/mail/account/3/deleted')
     expect(parseWorkspacePath('/mail/account/2/folder/Work/Projects')?.mail).toEqual({
       kind: 'folder',

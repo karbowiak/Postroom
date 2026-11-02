@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { manageMailFolder } from '../../lib/mcp-imap'
+import { objectId } from '../../lib/mcp-schemas'
 export default defineMcpTool({
   name: 'mail_folder_manage',
   title: 'Create or rename a mail folder',
@@ -12,7 +13,13 @@ export default defineMcpTool({
     action: z.enum(['create', 'rename']),
     path: z.string().min(1).max(512),
     destination: z.string().min(1).max(512).optional(),
+    accountId: objectId
+      .optional()
+      .describe('Mail account from mail_folders that owns the folder; defaults to the default account.'),
   },
   handler: async p =>
-    await scopedResult('mail.write', async () => await manageMailFolder(p.action, p.path, p.destination)),
+    await scopedResult(
+      'mail.write',
+      async () => await manageMailFolder(p.action, p.path, p.destination, undefined, p.accountId),
+    ),
 })

@@ -458,6 +458,12 @@ const mailboxes = computed<(FolderSource & { mail_account_id?: number | null })[
   () => status.value?.mail.mailboxes || [],
 )
 /** One account's folders when there are several (a folder action needs to know which). */
+/** In unified lists across several mail accounts, each row names its account. */
+const unifiedAccountLabels = computed(() =>
+  mailAccounts.value.length > 1 && !mailAccount.value
+    ? Object.fromEntries(mailAccounts.value.map(account => [account.id, account.label || account.email]))
+    : undefined,
+)
 const accountBoxes = (mailAccountId?: number) =>
   mailAccountId ? mailboxes.value.filter(box => box.mail_account_id === mailAccountId) : mailboxes.value
 const folderDialog = ref<{ open: boolean; mode: FolderDialogMode; path?: string; mailAccountId?: number }>({
@@ -613,6 +619,7 @@ function onMailShortcut(key: MailShortcutKey) {
           ref="searchPanel"
           :view="view"
           :hue-of="hueOf"
+          :mail-accounts="mailAccounts"
           @navigate="navigateSearch"
           @help="helpOpen = true"
       /></template>
@@ -949,6 +956,7 @@ function onMailShortcut(key: MailShortcutKey) {
                 :selected="selected"
                 :current="message?.id"
                 :reference-time="mailClock"
+                :account-labels="unifiedAccountLabels"
                 @read="read(Number($event))"
                 @toggle="toggle(Number($event))"
                 @select="selected = $event"

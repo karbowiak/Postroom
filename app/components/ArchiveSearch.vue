@@ -27,6 +27,8 @@ const props = defineProps<{
   view: string
   /** Event colours matching the calendar views; search falls back to name-based hues without it. */
   hueOf?: (event: { calendar: string; calendarId?: number }) => number
+  /** With several, mail search can narrow to one and results name their account. */
+  mailAccounts?: { id: number; label: string; email: string }[]
 }>()
 const hueOf = (event: { calendar: string; calendarId?: number }) => props.hueOf?.(event)
 const emit = defineEmits<{ navigate: [target: SearchTarget]; help: [] }>()
@@ -35,6 +37,16 @@ const query = ref('')
 const scope = ref<'all' | Kind>('all')
 // Hybrid combines exact words with meaning, so it is the most forgiving default.
 const mode = ref<Mode>('hybrid')
+/** One mail account's id, or 0 for all of them. */
+const mailAccount = ref(0)
+const accountName = (id?: number) => {
+  const account = props.mailAccounts?.find(item => item.id === id)
+  return account ? account.label || account.email : ''
+}
+const accountItems = computed(() => [
+  { label: 'All accounts', value: 0 },
+  ...(props.mailAccounts || []).map(account => ({ label: accountName(account.id), value: account.id })),
+])
 const pending = ref(false)
 const error = ref('')
 const active = ref(-1)
@@ -123,7 +135,7 @@ watch(open, async value => {
     pending.value = false
   }
 })
-watch([query, scope, mode], () => {
+watch([query, scope, mode, mailAccount], () => {
   clearTimeout(timer)
   controller?.abort()
   ++sequence
@@ -140,6 +152,28 @@ watch([query, scope, mode], () => {
   timer = setTimeout(() => void run(), mode.value === 'keyword' ? 220 : 450)
 })
 
+type MailRow = {
+  id: number
+  subject: string
+  sender: string
+  date?: string
+  folder: string
+  mailAccountId?: number
+}
+function mailMatch(row: MailRow, now: number): Match {
+  const sender = mailSender(row.sender)
+  // Across several accounts, each result names the one it is in.
+  const account = accountItems.value.length > 2 && !mailAccount.value ? accountName(row.mailAccountId) : ''
+  return {
+    kind: 'mail',
+    key: `mail-${row.id}`,
+    title: row.subject || '(No subject)',
+    detail: account ? `${sender.name} · ${account}` : sender.name,
+    meta: row.date ? mailListDate(row.date, now) : row.folder,
+    hue: sender.email || sender.name,
+    target: { view: 'mail', id: row.id, folder: row.folder, mailAccountId: row.mailAccountId },
+  }
+}
 async function run() {
   clearTimeout(timer)
   if (!query.value.trim()) return
@@ -154,7 +188,10 @@ async function run() {
   if (searchesMail.value) {
     tasks.push({
       kind: 'mail',
-      request: $fetch<any>('/api/mail', { query: { query: text, mode: mode.value, limit: 6 }, signal }),
+      request: $fetch<any>('/api/mail', {
+        query: { query: text, mode: mode.value, mailAccountId: mailAccount.value || undefined, limit: 6 },
+        signal,
+      }),
     })
   }
   if (scope.value === 'all' || scope.value === 'contacts') {
@@ -192,20 +229,7 @@ async function run() {
     const data = response.value
     counts[kind] = data.total
     for (const warning of data.warnings || []) notes.push(warning)
-    if (kind === 'mail') {
-      for (const row of data.messages) {
-        const sender = mailSender(row.sender)
-        rows.push({
-          kind,
-          key: `mail-${row.id}`,
-          title: row.subject || '(No subject)',
-          detail: sender.name,
-          meta: row.date ? mailListDate(row.date, now) : row.folder,
-          hue: sender.email || sender.name,
-          target: { view: 'mail', id: row.id, folder: row.folder, mailAccountId: row.mailAccountId },
-        })
-      }
-    }
+    if (kind === 'mail') rows.push(...data.messages.map((row: MailRow) => mailMatch(row, now)))
     if (kind === 'contacts') {
       for (const row of data.contacts) {
         const name = row.name || row.organization || row.emails[0] || 'Unnamed contact'
@@ -343,7 +367,12 @@ function enter() {
 }
 function allResults(kind: Kind) {
   remember()
-  go({ view: kind, query: query.value.trim(), mode: mode.value })
+  go({
+    view: kind,
+    query: query.value.trim(),
+    mode: mode.value,
+    mailAccountId: kind === 'mail' ? mailAccount.value || undefined : undefined,
+  })
 }
 function isFirstOfGroup(index: number) {
   return index === 0 || matches.value[index - 1]!.kind !== matches.value[index]!.kind
@@ -443,18 +472,30 @@ function highlight(text: string) {
             }}</span>
           </button>
         </div>
-        <div v-if="searchesMail" class="spotlight-modes" role="group" aria-label="Mail search mode">
-          <button
-            v-for="item in modes"
-            :key="item.value"
-            type="button"
-            :class="{ active: mode === item.value }"
-            :aria-pressed="mode === item.value"
-            :title="`${item.label}: ${item.hint}`"
-            @click="mode = item.value"
-          >
-            <UIcon :name="item.icon" /><span class="spotlight-mode-label">{{ item.label }}</span>
-          </button>
+        <div v-if="searchesMail" class="spotlight-mail-filters">
+          <USelect
+            v-if="accountItems.length > 2"
+            v-model="mailAccount"
+            :items="accountItems"
+            size="sm"
+            variant="soft"
+            icon="i-lucide-at-sign"
+            aria-label="Mail account"
+            class="spotlight-account"
+          />
+          <div class="spotlight-modes" role="group" aria-label="Mail search mode">
+            <button
+              v-for="item in modes"
+              :key="item.value"
+              type="button"
+              :class="{ active: mode === item.value }"
+              :aria-pressed="mode === item.value"
+              :title="`${item.label}: ${item.hint}`"
+              @click="mode = item.value"
+            >
+              <UIcon :name="item.icon" /><span class="spotlight-mode-label">{{ item.label }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -611,7 +652,13 @@ function highlight(text: string) {
         <span><UKbd>↵</UKbd> open</span>
         <span><UKbd>Tab</UKbd> category</span>
         <span class="spotlight-footer-context">
-          {{ props.view === 'mail' && searchesMail ? 'All mail folders' : 'Your whole archive' }}
+          {{
+            searchesMail && mailAccount
+              ? accountName(mailAccount)
+              : props.view === 'mail' && searchesMail
+                ? 'All mail folders'
+                : 'Your whole archive'
+          }}
           · {{ searchesMail ? modes.find(item => item.value === mode)!.label : 'Keyword' }}
         </span>
         <button type="button" class="spotlight-help" @click="showHelp"><UKbd>?</UKbd> shortcuts</button>
@@ -714,6 +761,18 @@ function highlight(text: string) {
 .spotlight-modes {
   display: flex;
   gap: 4px;
+}
+
+.spotlight-mail-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.spotlight-account {
+  max-width: 200px;
+  border-radius: 999px;
 }
 
 .spotlight-scopes button,

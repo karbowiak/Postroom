@@ -18,10 +18,18 @@ export default defineMcpTool({
       .uuid()
       .optional()
       .describe('For new drafts only: reuse this UUID when retrying to avoid duplicate drafts.'),
+    accountId: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'Mail account from mail_folders to send from. Replies default to the receiving account, new mail to the default one.',
+      ),
   },
   handler: async input => {
     const denied = mcpScopeDenied('mail.write')
     if (denied) return denied
-    return toolResult(await createDraft(input.mode, input.messageId, input.creationId))
+    return toolResult(await createDraft(input.mode, input.messageId, input.creationId, input.accountId))
   },
 })

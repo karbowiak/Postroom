@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ImapFlow } from 'imapflow'
 import { credentials, registerAccount } from '../server/lib/accounts'
-import { withAccount } from '../server/lib/account-context'
+import { setRequestAccountResolver, withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import {
   createMailAccount,
@@ -24,6 +24,17 @@ import { mailFolder } from '../server/lib/mail-preferences'
 import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'
 import { classificationEligibility } from '../server/lib/mail-classification-scope'
 import { executeMailAction } from '../server/lib/mail-actions'
+import mailSearchTool from '../server/mcp/tools/mail-search'
+import mailFoldersTool from '../server/mcp/tools/mail-folders'
+import mailDraftCreateTool from '../server/mcp/tools/mail-draft-create'
+
+vi.mock('@nuxtjs/mcp-toolkit/server', () => ({ defineMcpTool: (definition: unknown) => definition }))
+const call = async <T>(tool: unknown, input: Record<string, unknown>) =>
+  (
+    (await (tool as { handler: (input: unknown) => Promise<unknown> }).handler(input)) as {
+      structuredContent: T
+    }
+  ).structuredContent
 
 const user = await registerAccount({
   host: 'mail.example.test',
@@ -236,6 +247,36 @@ describe('several mail accounts', () => {
       ])
       await makeDefaultMailAccount(work.id)
     }))
+
+  it('lets MCP tools list accounts, search one of them and send from one', async () => {
+    // As an MCP request from a client granted mail access.
+    setRequestAccountResolver(() => ({ accountId: user.id, mcpScopes: ['mail.read', 'mail.write'] }))
+    try {
+      const folders = await call<{ accounts: unknown[] }>(mailFoldersTool, {})
+      expect(folders.accounts).toEqual([
+        { id: work.id, label: expect.any(String), email: work.email, default: true },
+        { id: home.id, label: expect.any(String), email: 'me@home.test', default: false },
+      ])
+      expect(JSON.stringify(folders)).not.toContain('password')
+      const search = (accountId?: number) =>
+        call<{ messages: { id: number }[] }>(mailSearchTool, {
+          mode: 'keyword',
+          limit: 30,
+          offset: 0,
+          accountId,
+        })
+      const ids = (found: { messages: { id: number }[] }) => found.messages.map(row => row.id).sort()
+      expect(ids(await search())).toEqual([messages[work.id], messages[home.id]].sort())
+      expect(ids(await search(home.id))).toEqual([messages[home.id]])
+      const draft = await call<{ mailAccountId: number }>(mailDraftCreateTool, {
+        mode: 'new',
+        accountId: home.id,
+      })
+      expect(draft.mailAccountId).toBe(home.id)
+    } finally {
+      setRequestAccountResolver(undefined)
+    }
+  })
 
   it('removes an account with its mailboxes, and a restart does not bring it back', async () =>
     asUser(async () => {
