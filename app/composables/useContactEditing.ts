@@ -90,7 +90,23 @@ export function useContactEditing() {
     }
   }
 
-  return { addressBooks: booksQuery.data, save, remove }
+  /** Moves a contact to another address book, possibly in another account; returns it there. */
+  async function move(contact: Contact, book: { id: number; name: string }): Promise<ContactCard | null> {
+    try {
+      const { contact: moved } = await $fetch<{ contact: ContactCard }>(`/api/contacts/${contact.id}`, {
+        method: 'PATCH',
+        body: { addressBookId: book.id },
+      })
+      await refresh()
+      toast.add({ title: `Moved to ${book.name}`, icon: 'i-lucide-user-check' })
+      return moved
+    } catch (error) {
+      failure(error, 'Could not move the contact.')
+      return null
+    }
+  }
+
+  return { addressBooks: booksQuery.data, save, remove, move }
 }
 
 /** The full card behind a directory entry, fetched when it opens and refreshed after every write. */

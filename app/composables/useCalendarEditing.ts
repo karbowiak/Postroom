@@ -81,5 +81,21 @@ export function useCalendarEditing() {
     }
   }
 
-  return { calendars: calendarsQuery.data, writableCalendars, save, remove }
+  /** Moves the whole event to another calendar, possibly in another account. */
+  async function move(event: CalendarEvent, calendar: { id: number; name: string }) {
+    try {
+      await $fetch(`/api/calendar/events/${event.objectId}`, {
+        method: 'PATCH',
+        body: { calendarId: calendar.id },
+      })
+      await Promise.all([refresh(), cache.invalidateQueries({ key: [accountId, 'calendar-list'] })])
+      toast.add({ title: `Moved to ${calendar.name}`, icon: 'i-lucide-calendar-check' })
+      return true
+    } catch (error) {
+      failure(error, 'Could not move the event.')
+      return false
+    }
+  }
+
+  return { calendars: calendarsQuery.data, writableCalendars, save, remove, move }
 }

@@ -29,7 +29,7 @@ const router = useRouter()
 const request = useRequestFetch()
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const accountId = session.value?.user?.accountId || ''
-const { remove, save } = useCalendarEditing()
+const { remove, save, move } = useCalendarEditing()
 const { calendars: calendarList, hueOf } = useCalendarHues()
 const toast = useToast()
 const today = todayKey()
@@ -293,12 +293,47 @@ function duplicate(event: CalendarEvent) {
     void save({ calendarId, summary: `${summary} (copy)`, location, description, allDay, start, end })
   }
 }
+/** Calendars an event can move to: the writable ones besides its own, by account when there are several. */
+function moveChoices(event: CalendarEvent) {
+  const targets = (calendarList.value || []).filter(item => item.writable && item.id !== event.calendarId)
+  return collectionSections(targets).map(section => [
+    ...(section.label ? [{ type: 'label' as const, label: section.label }] : []),
+    ...section.items.map(item => ({
+      label: item.name,
+      icon: 'i-lucide-calendar',
+      onSelect: () => void move(event, item),
+    })),
+  ])
+}
+// ── Dragging events onto a calendar in the sidebar moves them there ─────
+const eventDrag = 'application/x-postroom-event'
+const dropTarget = ref<number | null>(null)
+function dragEvent(origin: DragEvent, event: CalendarEvent) {
+  if (!origin.dataTransfer) return
+  origin.dataTransfer.setData(eventDrag, event.id)
+  origin.dataTransfer.effectAllowed = 'move'
+}
+function dragOver(origin: DragEvent, calendar: { id: number; writable: boolean }) {
+  if (!calendar.writable || !origin.dataTransfer?.types.includes(eventDrag)) return
+  origin.preventDefault()
+  dropTarget.value = calendar.id
+}
+function dropEvent(origin: DragEvent, calendar: { id: number; name: string; writable: boolean }) {
+  dropTarget.value = null
+  const event = knownEvents.value.get(origin.dataTransfer?.getData(eventDrag) || '')
+  if (!event || !calendar.writable || event.calendarId === calendar.id || !writable(event)) return
+  void move(event, calendar)
+}
 function eventItems(event: CalendarEvent) {
   const editable = writable(event)
+  const destinations = editable ? moveChoices(event) : []
   return [
     [
       { label: 'Open', icon: 'i-lucide-panel-top-open', onSelect: () => expand(event) },
       { label: 'Edit', icon: 'i-lucide-pencil', disabled: !editable, onSelect: () => expand(event) },
+      ...(destinations.some(group => group.length)
+        ? [{ label: 'Move to', icon: 'i-lucide-folder-input', children: destinations }]
+        : []),
       {
         label: 'Duplicate',
         icon: 'i-lucide-copy-plus',
@@ -443,11 +478,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <button
           v-for="calendar in section.items"
           :key="calendar.id"
-          :class="['side-nav-item', 'cal-toggle', { off: hidden.includes(calendar.id) }]"
+          :class="[
+            'side-nav-item',
+            'cal-toggle',
+            { off: hidden.includes(calendar.id), 'drop-target': dropTarget === calendar.id },
+          ]"
           :style="hue(calendar.id)"
           :aria-pressed="!hidden.includes(calendar.id)"
           :title="hidden.includes(calendar.id) ? `Show ${calendar.name}` : `Hide ${calendar.name}`"
           @click="toggleCalendar(calendar.id)"
+          @dragover="dragOver($event, calendar)"
+          @dragleave="dropTarget = null"
+          @drop.prevent="dropEvent($event, calendar)"
         >
           <span class="cal-swatch" aria-hidden="true" />
           <span class="side-nav-name">{{ calendar.name }}</span>
@@ -662,8 +704,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   :style="hue(item.event)"
                   :title="`${item.event.summary || 'Untitled event'} · ${timeRange(item.event)}`"
                   :data-event-id="item.event.id"
+                  :draggable="writable(item.event)"
                   @click="peekAt(item.event, $event)"
                   @dblclick.stop="expand(item.event)"
+                  @dragstart="dragEvent($event, item.event)"
                 >
                   <span class="cal-chip-title">{{ item.event.summary || 'Untitled event' }}</span>
                   <span v-if="item.clock" class="cal-chip-time">{{ item.clock }}</span>
@@ -699,8 +743,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 }"
                 :title="`${bar.event.summary || 'Untitled event'} · ${timeRange(bar.event)}`"
                 :data-event-id="bar.event.id"
+                :draggable="writable(bar.event)"
                 @click="peekAt(bar.event, $event)"
                 @dblclick.stop="expand(bar.event)"
+                @dragstart="dragEvent($event, bar.event)"
               >
                 <span class="cal-chip-title">{{ bar.event.summary || 'Untitled event' }}</span>
                 <span v-if="!bar.event.allDay && !bar.startsBefore" class="cal-chip-time">{{

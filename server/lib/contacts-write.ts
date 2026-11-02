@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { type ContactField, fieldSpec } from '../../shared/contact-fields'
 import { contactCard } from './dav'
 import { davCreate, davDelete, davObject, davUpdate } from './dav-write'
+import { moveDavObject } from './nextcloud-dav'
 import { creationCollectionId } from './groupware-preferences'
 import {
   decodeValue,
@@ -62,7 +63,14 @@ export const contactCreateSchema = z.object({
 })
 // No defaults: a patch only carries what the person edited.
 export const contactPatchSchema = z
-  .object(cardFields)
+  .object({
+    ...cardFields,
+    addressBookId: z
+      .number()
+      .int()
+      .positive()
+      .describe('Move the contact to this address book, in any account.'),
+  })
   .partial()
   .refine(patch => Object.keys(patch).length > 0, { message: 'Nothing to change' })
 export type ContactPatch = z.infer<typeof contactPatchSchema>
@@ -146,9 +154,17 @@ export async function createContact(input: z.infer<typeof contactCreateSchema>) 
   return await readBack(objectId)
 }
 export async function updateContact(objectId: number, patch: ContactPatch) {
-  const row = await davObject(objectId, 'contacts')
-  await davUpdate('contacts', row, patchVcard(row.data, patch))
-  return await readBack(objectId)
+  const { addressBookId, ...changes } = patch
+  let row = await davObject(objectId, 'contacts')
+  if (Object.keys(changes).length) {
+    await davUpdate('contacts', row, patchVcard(row.data, changes))
+    row = await davObject(objectId, 'contacts')
+  }
+  const id =
+    addressBookId && addressBookId !== row.collection_id
+      ? await moveDavObject('contacts', row, addressBookId)
+      : objectId
+  return await readBack(id)
 }
 export async function deleteContact(objectId: number) {
   await davDelete('contacts', await davObject(objectId, 'contacts'))

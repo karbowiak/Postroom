@@ -40,9 +40,15 @@ const moreName = ref(false)
 const picker = ref<HTMLInputElement>()
 const isNew = computed(() => !props.contactId)
 const loading = computed(() => !!props.contactId && !card.value)
-const bookItems = computed(() =>
-  (addressBooks.value || []).map(book => ({ label: book.name, value: book.id })),
-)
+/** With several accounts, same-named address books are told apart by their account. */
+const bookItems = computed(() => {
+  const books = addressBooks.value || []
+  const several = new Set(books.map(book => book.accountId)).size > 1
+  return books.map(book => ({
+    label: several && book.accountLabel ? `${book.name} · ${book.accountLabel}` : book.name,
+    value: book.id,
+  }))
+})
 
 function row(field: Partial<ContactField> & { name: string }): Row {
   const size = shapes[field.name] || 1
@@ -68,7 +74,7 @@ function fromCard(source: ContactCard | null): Form {
   if (!source) rows.push(row({ name: 'email' }), row({ name: 'tel', types: ['cell'] }))
   const displayName = source?.displayName || ''
   return {
-    addressBookId: props.addressBookId || addressBooks.value?.[0]?.id || 0,
+    addressBookId: source?.addressBookId || props.addressBookId || addressBooks.value?.[0]?.id || 0,
     displayName,
     autoName: !displayName || displayName === composed(rows),
     rows,
@@ -245,6 +251,8 @@ function draft(): ContactDraft {
   const name = displayName || composed(value.rows)
   if (name !== card.value.displayName) changed.displayName = displayName
   if (value.photo !== undefined) changed.photo = value.photo
+  // Another address book, possibly in another account: the contact moves there.
+  if (value.addressBookId !== card.value.addressBookId) changed.addressBookId = value.addressBookId
   return changed
 }
 
@@ -381,7 +389,7 @@ async function submit() {
                 @click="moreName = !moreName"
                 >{{ moreName ? 'Fewer name fields' : 'Prefix, middle name, suffix' }}</UButton
               >
-              <label v-if="isNew && bookItems.length > 1" class="contact-editor-book">
+              <label v-if="bookItems.length > 1" class="contact-editor-book">
                 <UIcon name="i-lucide-book-user" />
                 <USelect
                   v-model="form.addressBookId"

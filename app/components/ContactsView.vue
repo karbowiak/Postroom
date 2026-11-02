@@ -135,7 +135,30 @@ function close() {
   void router.push('/contacts')
 }
 
-const { addressBooks, remove } = useContactEditing()
+const { addressBooks, remove, move } = useContactEditing()
+/** Moves a contact; the open one follows to its new id. */
+async function moveTo(contact: Contact, target: { id: number; name: string }) {
+  const moved = await move(contact, target)
+  if (moved && active.value?.id === contact.id) void router.replace(`/contacts/${moved.id}`)
+}
+// ── Dragging people onto an address book in the sidebar moves them there ─
+const contactDrag = 'application/x-postroom-contact'
+const dropTarget = ref<number | null>(null)
+function dragContact(origin: DragEvent, contact: Contact) {
+  if (!origin.dataTransfer) return
+  origin.dataTransfer.setData(contactDrag, String(contact.id))
+  origin.dataTransfer.effectAllowed = 'move'
+}
+function dragOver(origin: DragEvent, target: { id: number }) {
+  if (!origin.dataTransfer?.types.includes(contactDrag)) return
+  origin.preventDefault()
+  dropTarget.value = target.id
+}
+function dropContact(origin: DragEvent, target: { id: number; name: string }) {
+  dropTarget.value = null
+  const contact = all.value.find(item => item.id === Number(origin.dataTransfer?.getData(contactDrag)))
+  if (contact && contact.addressBookId !== target.id) void moveTo(contact, target)
+}
 const editorOpen = ref(false)
 const editing = ref<number | null>(null)
 const activeCard = useContactCard(computed(() => active.value?.id))
@@ -154,7 +177,9 @@ function edit(contact: Contact | null) {
   editorOpen.value = true
 }
 function saved(contact: ContactCard) {
+  // A new contact opens; one moved to another address book has a new id there.
   if (!editing.value) void router.push(`/contacts/${contact.id}`)
+  else if (contact.id !== active.value?.id) void router.replace(`/contacts/${contact.id}`)
 }
 async function destroy(contact: Contact) {
   deleting.value = true
@@ -177,6 +202,24 @@ const contactMenu = computed(() => {
   return [
     [
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => edit(contact) },
+      ...(books.value.length > 1
+        ? [
+            {
+              label: 'Move to',
+              icon: 'i-lucide-folder-input',
+              children: collectionSections(books.value.filter(item => item.id !== contact.addressBookId)).map(
+                section => [
+                  ...(section.label ? [{ type: 'label' as const, label: section.label }] : []),
+                  ...section.items.map(item => ({
+                    label: item.name,
+                    icon: 'i-lucide-book-user',
+                    onSelect: () => void moveTo(contact, item),
+                  })),
+                ],
+              ),
+            },
+          ]
+        : []),
       ...(contact.emails[0]
         ? [
             {
@@ -239,9 +282,16 @@ watch(
         <button
           v-for="item in section.items"
           :key="item.id"
-          :class="['side-nav-item', 'tone-sky', { active: book === item.id }]"
+          :class="[
+            'side-nav-item',
+            'tone-sky',
+            { active: book === item.id, 'drop-target': dropTarget === item.id },
+          ]"
           :aria-current="book === item.id ? 'page' : undefined"
           @click="book = book === item.id ? null : item.id"
+          @dragover="dragOver($event, item)"
+          @dragleave="dropTarget = null"
+          @drop.prevent="dropContact($event, item)"
         >
           <UIcon name="i-lucide-book-user" />
           <span class="side-nav-name">{{ item.name }}</span>
@@ -254,7 +304,7 @@ watch(
       <section class="pane ppl-list" aria-label="People">
         <header class="pane-header">
           <div class="pane-title">
-            <h1>{{ book || 'All contacts' }}</h1>
+            <h1>{{ books.find(item => item.id === book)?.name || 'All contacts' }}</h1>
             <UButton icon="i-lucide-user-plus" size="sm" class="ppl-new" @click="edit(null)">New</UButton>
           </div>
           <div class="pane-subline">
@@ -324,6 +374,8 @@ watch(
                   :data-contact="contact.id"
                   :class="['list-row', 'ppl-row', { active: active?.id === contact.id }]"
                   :aria-current="active?.id === contact.id ? 'page' : undefined"
+                  draggable="true"
+                  @dragstart="dragContact($event, contact)"
                 >
                   <span class="avatar ppl-photo" :style="personHue(displayName(contact))">
                     <img v-if="contact.hasPhoto" :src="contactPhotoUrl(contact)" alt="" loading="lazy" />

@@ -2,8 +2,17 @@ import { createError } from 'h3'
 import ICAL from 'ical.js'
 import { davCredentials, groupwareConnection, requireNextcloud, scopedDavUrl } from './groupware-config'
 import { providerFetch } from './outbound-servers'
+import { db } from './db'
 import { davClient, syncDav } from './dav'
-import { davCollection, davCreate, davDelete, davObject, guardDav, type DavKind } from './dav-write'
+import {
+  davCollection,
+  davCreate,
+  davDelete,
+  davObject,
+  guardDav,
+  type DavKind,
+  type DavObjectRow,
+} from './dav-write'
 import {
   accountForCollection,
   accountForObject,
@@ -511,6 +520,27 @@ export async function restoreCalendarTrash(item: string, etag: string, accountId
     'nextcloud',
     async () => await restoreCalendarTrashInScope(item, etag),
   )
+}
+/**
+ * Moves an event or contact into another calendar or address book, possibly in another account, and
+ * returns its id there.
+ */
+export async function moveDavObject(kind: DavKind, row: DavObjectRow, collectionId: number) {
+  if (!row.etag) {
+    throw createError({ statusCode: 409, message: 'Synchronize before moving this; it has no version yet.' })
+  }
+  const result = await transferDavObject(kind, row.id, row.etag, collectionId, false)
+  if ('objectId' in result && typeof result.objectId === 'number') return result.objectId
+  const moved = await db()
+    .prepare('SELECT id FROM dav_objects WHERE url=?')
+    .get<{ id: number }>('destinationUrl' in result ? String(result.destinationUrl) : '')
+  if (!moved) {
+    throw createError({
+      statusCode: 502,
+      message: 'It moved, but has not appeared in its new place yet. Refresh in a moment.',
+    })
+  }
+  return moved.id
 }
 /**
  * Moves or copies an event or contact. Within one account the server does it (MOVE/COPY). Across
