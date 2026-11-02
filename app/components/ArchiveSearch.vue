@@ -70,7 +70,7 @@ const quickActions = [
   { label: 'Today', icon: 'i-lucide-calendar-check', to: `/calendar?start=${todayKey()}` },
   { label: 'Contacts', icon: 'i-lucide-contact-round', to: '/contacts' },
   { label: 'Activity', icon: 'i-lucide-activity', to: '/activity' },
-  { label: 'Appearance', icon: 'i-lucide-palette', to: '/settings?section=profile' },
+  { label: 'Appearance', icon: 'i-lucide-palette', to: '/settings/profile' },
   { label: 'Connect MCP', icon: 'i-lucide-plug', to: '/connect' },
 ]
 /** The next few events, shown before typing. */

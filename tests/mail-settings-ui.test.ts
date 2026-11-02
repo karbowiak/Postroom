@@ -154,9 +154,9 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
   }
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/settings', component: SettingsView }],
+    routes: [{ path: '/settings/:section?', component: SettingsView }],
   })
-  await router.push('/settings?section=appearance')
+  await router.push('/settings/profile')
   await router.isReady()
   wrapper = mount(
     defineComponent({ setup: () => () => h(Suspense, null, { default: () => h(SettingsView) }) }),

@@ -159,7 +159,7 @@ function runTone(run: SyncRun) {
       </NuxtLink>
       <NuxtLink
         v-if="aiUsage?.month.requests"
-        to="/settings?section=ai-provider"
+        to="/settings/ai-provider"
         class="card stat-card stat-link tone-violet"
       >
         <span class="stat-label"><UIcon name="i-lucide-receipt" />AI spend · 30 days</span>

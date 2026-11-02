@@ -7,6 +7,13 @@ export default defineNuxtRouteMiddleware(async to => {
   if (!['/login', '/oauth/consent'].includes(to.path) && !parseWorkspacePath(to.path)) {
     throw createError({ statusCode: 404, message: 'Page not found' })
   }
+  // Settings pages have their own address; older ?section= links and aliases land on the current one.
+  if (to.path === '/settings' || (to.path.startsWith('/settings/') && typeof to.query.section === 'string')) {
+    const target = settingsPath(typeof to.query.section === 'string' ? to.query.section : '')
+    return navigateTo(target, { replace: true, redirectCode: 302 })
+  }
+  const named = to.path.match(/^\/settings\/([a-z-]+)$/)?.[1]
+  if (named && settingsPath(named) !== to.path) return navigateTo(settingsPath(named), { replace: true })
   if (to.path === '/' || to.path === '/mail') {
     return navigateTo(
       workspacePath(

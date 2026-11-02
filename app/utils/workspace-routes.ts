@@ -115,5 +115,9 @@ export function parseWorkspacePath(path: string): WorkspaceRoute | null {
     return mail ? { view, mail } : null
   }
   if ((view === 'calendar' || view === 'contacts') && segments.length === 2) return { view, entityId: part }
+  // Settings pages: /settings/<section>, e.g. /settings/accounts.
+  if (view === 'settings' && segments.length === 2 && /^[a-z][a-z-]*$/.test(part!)) {
+    return { view, entityId: part }
+  }
   return segments.length === 1 ? { view: view as WorkspaceView } : null
 }

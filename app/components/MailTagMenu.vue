@@ -121,9 +121,7 @@ async function create() {
           >Create “{{ search.trim() }}”</UButton
         >
         <p v-if="error" role="alert" class="error-text">{{ error }}</p>
-        <NuxtLink to="/settings?section=tags" class="tag-menu-settings"
-          >Manage labels &amp; mirroring</NuxtLink
-        >
+        <NuxtLink to="/settings/tags" class="tag-menu-settings">Manage labels &amp; mirroring</NuxtLink>
       </div></template
     >
   </UPopover>

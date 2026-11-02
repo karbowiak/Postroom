@@ -568,18 +568,18 @@ const shots: Shot[] = [
       await page.waitForTimeout(1200)
     },
   },
-  { page: 'settings', run: async page => await open(page, '/settings?section=profile') },
+  { page: 'settings', run: async page => await open(page, '/settings/profile') },
   {
     page: 'system',
-    run: page => open(page, '/settings?section=system').then(() => page.waitForTimeout(1500)),
+    run: page => open(page, '/settings/system').then(() => page.waitForTimeout(1500)),
   },
-  { page: 'security', run: async page => await open(page, '/settings?section=security') },
-  { page: 'sessions', run: async page => await open(page, '/settings?section=sessions') },
-  { page: 'accounts', run: async page => await open(page, '/settings?section=accounts') },
+  { page: 'security', run: async page => await open(page, '/settings/security') },
+  { page: 'sessions', run: async page => await open(page, '/settings/sessions') },
+  { page: 'accounts', run: async page => await open(page, '/settings/accounts') },
   {
     page: 'groupware-add',
     run: async page => {
-      await open(page, '/settings?section=accounts')
+      await open(page, '/settings/accounts')
       await page.locator('.gw-add').click()
       await page.waitForTimeout(300)
     },
@@ -587,14 +587,14 @@ const shots: Shot[] = [
   {
     page: 'groupware-form',
     run: async page => {
-      await open(page, '/settings?section=accounts')
+      await open(page, '/settings/accounts')
       await page.locator('.gw-add').click()
       await page.locator('.gw-kind', { hasText: 'CardDAV' }).click()
       await page.waitForTimeout(300)
     },
   },
-  { page: 'users', run: async page => await open(page, '/settings?section=users') },
-  { page: 'audit', run: async page => await open(page, '/settings?section=audit') },
+  { page: 'users', run: async page => await open(page, '/settings/users') },
+  { page: 'audit', run: async page => await open(page, '/settings/audit') },
   {
     page: 'login',
     run: async page => {
@@ -605,7 +605,7 @@ const shots: Shot[] = [
   {
     page: 'system-queue',
     run: async page => {
-      await open(page, '/settings?section=system')
+      await open(page, '/settings/system')
       await page.locator('#system-queue').scrollIntoViewIfNeeded()
       await page.waitForTimeout(400)
     },
@@ -613,7 +613,7 @@ const shots: Shot[] = [
   {
     page: 'system-database',
     run: async page => {
-      await open(page, '/settings?section=system')
+      await open(page, '/settings/system')
       const panel = page.locator('[aria-labelledby="system-postgres"]')
       await panel.waitFor({ state: 'visible' })
       await panel.locator('summary').click()
@@ -621,13 +621,13 @@ const shots: Shot[] = [
       await page.waitForTimeout(300)
     },
   },
-  { page: 'about', run: page => open(page, '/settings?section=about').then(() => page.waitForTimeout(1500)) },
-  { page: 'tags', run: async page => await open(page, '/settings?section=tags') },
-  { page: 'ai-provider', run: async page => await open(page, '/settings?section=ai-provider') },
+  { page: 'about', run: page => open(page, '/settings/about').then(() => page.waitForTimeout(1500)) },
+  { page: 'tags', run: async page => await open(page, '/settings/tags') },
+  { page: 'ai-provider', run: async page => await open(page, '/settings/ai-provider') },
   {
     page: 'ai-tagging',
     run: async page => {
-      await open(page, '/settings?section=ai')
+      await open(page, '/settings/ai')
       await page.getByRole('combobox').filter({ hasText: 'Local Ollama' }).first().click()
       await page.getByRole('option', { name: /AI provider/ }).click()
       await page.waitForTimeout(2500)
@@ -639,7 +639,7 @@ const shots: Shot[] = [
   {
     page: 'ai-search-rebuild',
     run: async page => {
-      await open(page, '/settings?section=search')
+      await open(page, '/settings/search')
       await page.getByRole('combobox').filter({ hasText: 'Local Ollama' }).first().click()
       await page.getByRole('option', { name: /AI provider/ }).click()
       await page.waitForTimeout(2000)

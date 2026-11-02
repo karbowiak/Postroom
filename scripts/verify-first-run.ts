@@ -117,18 +117,22 @@ try {
       automaticPresenceSimulation: true,
     },
   })
-  await first.goto(`${base}/settings?section=account`)
+  await first.goto(`${base}/settings/security`)
   await fill(first, 'Name (optional)', 'Test passkey')
   await first.getByRole('button', { name: 'Add a passkey', exact: true }).click()
   await first.getByText('Passkey added', { exact: true }).waitFor()
-  await first.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await first.goto(`${base}/settings/sessions`)
+  await first
+    .getByRole('region', { name: 'This browser' })
+    .getByRole('button', { name: 'Sign out', exact: true })
+    .click()
   await first.waitForURL(url => url.pathname === '/login')
   await first.getByRole('button', { name: 'Sign in with a passkey', exact: true }).click()
   await first.waitForURL(/\/mail/)
   step('the administrator registers a passkey and signs in with it')
 
-  await first.goto(`${base}/settings?section=admin`)
-  await first.getByRole('heading', { name: 'Administration' }).waitFor()
+  await first.goto(`${base}/settings/users`)
+  await first.getByRole('heading', { name: 'Users', level: 1 }).waitFor()
   await fill(first, 'Email (optional)', memberEmail)
   await first.getByRole('button', { name: 'Create invite link' }).click()
   const inviteUrl = (await first.locator('.admin-link code').first().textContent())!.trim()
@@ -144,8 +148,8 @@ try {
   await fill(second, 'Password', 'member passphrase one')
   await second.getByRole('button', { name: 'Create account' }).click()
   await second.waitForURL(/\/mail/)
-  await second.goto(`${base}/settings?section=admin`)
-  await second.getByRole('heading', { name: 'Account' }).waitFor()
+  await second.goto(`${base}/settings/users`)
+  await second.getByRole('heading', { name: 'Profile', level: 1 }).waitFor()
   assert.equal(await second.getByText('Administration').count(), 0)
   step('the invited member signs up and does not see Administration')
 
@@ -175,11 +179,11 @@ try {
   await recovering.waitForURL(/\/mail/)
   step('the member resets the password and signs in with the new one')
 
-  await second.goto(`${base}/settings?section=account`)
+  await second.goto(`${base}/settings/profile`)
   await second.waitForURL(/\/login/)
   step('the reset signed out the member’s other browser')
 
-  await first.reload()
+  await first.goto(`${base}/settings/audit`)
   await first.getByText('created a password reset link for').waitFor()
   await first.getByText('reset their password').waitFor()
   step('both show up in the audit log')

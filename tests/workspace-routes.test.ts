@@ -82,6 +82,12 @@ describe('Workspace locations and folder hierarchy', () => {
     )
     expect(parseWorkspacePath('/does-not-exist')).toBeNull()
   })
+  it('gives each settings page its own address', () => {
+    expect(parseWorkspacePath('/settings/accounts')).toEqual({ view: 'settings', entityId: 'accounts' })
+    expect(parseWorkspacePath('/settings')).toEqual({ view: 'settings' })
+    expect(parseWorkspacePath('/settings/Accounts')).toBeNull()
+    expect(parseWorkspacePath('/settings/accounts/extra')).toBeNull()
+  })
   it('scopes folders and special mailboxes to one mail account, inside bundles too', () => {
     expect(mailFolderPath('INBOX', 2)).toBe('/mail/account/2/inbox')
     expect(mailFolderPath('Work/Projects', 2)).toBe('/mail/account/2/folder/Work/Projects')

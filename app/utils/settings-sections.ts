@@ -133,6 +133,8 @@ const renamed: Record<string, SettingsSection['value']> = {
   general: 'system',
   admin: 'users',
 }
+/** The address of a settings page. */
+export const settingsPath = (value: string) => `/settings/${settingsSection(value).value}`
 export function settingsSection(value: unknown) {
   const name = typeof value === 'string' ? renamed[value] || value : value
   return settingsSections.find(section => section.value === name) || settingsSections[0]

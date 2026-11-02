@@ -104,7 +104,7 @@ try {
     if (registration) registrationId = registration.registrationId
   })
   await cdp.send('ServiceWorker.enable')
-  await page.goto(base + '/settings?section=notifications')
+  await page.goto(base + '/settings/notifications')
   await page.getByRole('button', { name: 'Enable notifications', exact: true }).click()
   await page.getByText('Notifications enabled for this browser.', { exact: true }).waitFor()
   const id = hash(subscription.endpoint)
@@ -241,7 +241,7 @@ try {
   await cdp.send('Page.setWebLifecycleState', { state: 'frozen' })
   await cdp.send('Page.setWebLifecycleState', { state: 'active' })
   await page.locator('[title*="Browser updates: live"]').waitFor()
-  await page.goto(base + '/settings?section=notifications')
+  await page.goto(base + '/settings/notifications')
   await page.getByRole('button', { name: 'Disable notifications', exact: true }).click()
   await page.getByText('Notifications disabled for this browser.', { exact: true }).waitFor()
   assert.equal(await authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(id), null)

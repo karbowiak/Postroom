@@ -54,7 +54,7 @@ export function pageMetadata(path: string, query: Record<string, unknown> = {}):
   const route = parseWorkspacePath(path)
   if (!route) return defaultPageMetadata
   if (route.view === 'settings') {
-    const section = settingsSection(query.section)
+    const section = settingsSection(route.entityId ?? query.section)
     return { title: `${section.label} · Settings`, description: section.description }
   }
   if (route.view === 'mail') {

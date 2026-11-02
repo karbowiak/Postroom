@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { settingsGroups, settingsSections, settingsSection } from '../utils/settings-sections'
+import { settingsGroups, settingsPath, settingsSections, settingsSection } from '../utils/settings-sections'
 type SettingsStatus = {
   account?: { email?: string }
   embeddings?: { model?: string; dimensions?: number; provider?: string; error?: string | null }
@@ -26,11 +26,11 @@ const groups = computed(() =>
 const about = settingsSections.find(section => section.value === 'about')!
 const active = computed({
   get: () => {
-    const section = settingsSection(route.query.section)
+    const section = settingsSection(route.path.split('/')[2])
     return sections.value.includes(section) ? section : sections.value[0]!
   },
   set: section => {
-    void router.replace({ query: { ...route.query, section: section.value } })
+    void router.replace(settingsPath(section.value))
   },
 })
 // The phone menu keeps the same groups, with About last.
