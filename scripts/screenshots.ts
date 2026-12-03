@@ -47,15 +47,15 @@ const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOStri
 
 async function seed() {
   const ids: Context = { mailId: 0 }
-  const box = async (path: string, name: string) =>
+  const box = async (path: string, name: string, count = 0) =>
     Number(
       (
         await db()
           .prepare('INSERT INTO mailboxes(path,name,remote_count,synced_at) VALUES(?,?,?,?)')
-          .run(path, name, 6, ago(0))
+          .run(path, name, count, ago(0))
       ).lastInsertRowid,
     )
-  const inbox = await box('INBOX', 'Inbox')
+  const inbox = await box('INBOX', 'Inbox', 6)
   for (const [path, name] of [
     ['Archive', 'Archive'],
     ['Sent', 'Sent'],
@@ -475,6 +475,8 @@ async function seedAIRequests() {
 async function open(page: Page, path: string) {
   await page.goto(base + path, { waitUntil: 'load' })
   await page.waitForTimeout(1500)
+  const notice = page.locator('.account-notice').getByRole('button', { name: 'Not now', exact: true })
+  if (await notice.isVisible()) await notice.click()
 }
 async function spotlight(page: Page, query?: string) {
   await open(page, '/mail/inbox')

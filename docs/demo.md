@@ -20,6 +20,8 @@ Keep the server on loopback. Leave `IMAP_HOST` and `NEXTCLOUD_URL` unset and do 
 bun run dev
 ```
 
+If the environment cannot run the development server (for example, because it disallows Unix sockets), use `bun run build` followed by `bun run start` with the same loopback and database settings. The demo harness also works against that production build.
+
 ## Capture the real UI
 
 Set `PLAYWRIGHT_CHROMIUM` to the path to a local Chromium executable, or run `bunx playwright-core install chromium` first. From another terminal in the same checkout:
@@ -32,3 +34,7 @@ bun run screenshots ./screenshots-demo --base=http://127.0.0.1:3010 \
 Use `--scheme=dark` for dark mode or `--viewport=phone` for compact layouts. The output filenames identify viewport, page and scheme. The harness cleans up the fixture session and tenant on exit; stop the dev server and dispose of the separate database when finished.
 
 The script can capture a page even after a failed interaction, so check the log for `failed` and `pageerror` and inspect each PNG before sharing it. Use Mail, Calendar and Contacts together to show the product; they are not screenshots of a live inbox or a production account.
+
+## Example captures
+
+These images show a disposable workspace populated with fictional fixtures: [Mail](demo-screenshots/mail.png) and [Calendar](demo-screenshots/calendar.png).
