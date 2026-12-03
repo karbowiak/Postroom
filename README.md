@@ -1,8 +1,12 @@
 # Postroom
 
-A multi-user Nuxt/Nitro application exposing locally indexed IMAP mail, CalDAV calendars and CardDAV contacts through authenticated MCP tools. Connect your own IMAP/SMTP servers and either generic DAV providers or Nextcloud. Includes a Nuxt UI web interface with IMAP-verified login, tags, bundles, configurable AI and dark/light mode.
+Postroom is a self-hosted webmail, calendar and contacts workspace with authenticated MCP tools. Connect your own IMAP/SMTP server and CalDAV/CardDAV or Nextcloud; no Google Workspace account is required. Built with Nuxt/Nitro, Bun and PostgreSQL.
 
-Mail opens Inbox by default in three panes: expandable folders, compact message list, and reader. Bundles sit in the contextual toolbar. All/Unread/Starred/Attachments filters apply to the current collection. Rows use sender/subject/two-line previews, cached unread counts, and compact dates; arrow keys navigate messages. Reader details expand from the recipient line, and long links have readable labels with their full destination available on hover. Original message text remains available. Global search is in the navigation: use Ctrl+K or Cmd+K for the spotlight dialog, arrow keys to select a result, Enter to open, and Escape to dismiss. Search supports mail, contacts and calendar events. Authenticated view data is rendered server-side from PostgreSQL and reused during hydration; ordinary page loads do not contact IMAP.
+- **Mail:** three-pane inbox, threaded replies and drafts, tags and bundles, and keyboard navigation.
+- **Calendar and contacts:** browse and edit your connected calendars and address books from the same workspace.
+- **Search and MCP:** search locally indexed mail, events and contacts from the web UI or an authorized MCP client. Local Ollama can add semantic search and mail classification.
+
+[Run locally](#run-locally) · [Capture a synthetic demo](docs/demo.md) · [Connect an MCP client](#connect-an-mcp-client) · [Database operations](docs/database.md)
 
 ## Run locally
 
@@ -16,10 +20,12 @@ docker compose up -d --wait postgres
 # Existing PostgreSQL volumes: bun run db:provision once with DATABASE_ADMIN_URL.
 bun run db:migrate
 # Provider connection details and passwords are entered in the web UI.
-# Start local Ollama 0.40.9+ before preparing these models.
-bun run ai:models postroom-d3:4k postroom-embedding:4k
 bun run dev
 ```
+
+Ollama is optional for basic mail, calendar and contacts. To enable the local AI features, start Ollama 0.40.9+ and run `bun run ai:models postroom-d3:4k postroom-embedding:4k`.
+
+For screenshots without real accounts or provider credentials, use the [synthetic demo guide](docs/demo.md).
 
 Open http://localhost:3010 and enter your IMAP server, email and password. The server field accepts a hostname, `host:port`, `imaps://host` (verified TLS, default 993), or `imap://host` (mandatory STARTTLS, default 143). Successful IMAP login creates or updates that account. Account identity includes server, port, security and the exact login, preventing another mail server from claiming an existing user's index. Existing accounts and sessions migrate without reindexing. SMTP defaults to the same server/login and can be configured independently in **Settings → Mail → Connections**, including a custom port, mandatory TLS/STARTTLS and separate credentials. Sessions contain an account binding and expiry, never credentials.
 
@@ -61,6 +67,8 @@ Use `docker compose pull postgres && docker compose up -d postgres` to refresh t
 Credentials remain AES-256-GCM encrypted and authenticated against their account ID. Preserve `.data/credentials.key` (0600), or supply the same `POSTROOM_MASTER_KEY` through your secret manager. Back up the key and PostgreSQL together; losing the key prevents background credential recovery. The `auth` schema holds the account registry, credentials, sessions and OAuth state; the `app` schema holds account data. Composite account/object keys and forced row-level security isolate users. Every account query runs with transaction-local identity. Runtime startup rejects superuser/BYPASSRLS connections. Only session/token hashes are retained.
 
 Navigation uses `/mail/inbox`, `/mail/all`, `/mail/<message-id>`, `/mail/folder/Archive/2025`, `/mail/bundle/<tag-id>/inbox`, `/contacts/<id>` and `/calendar/<occurrence-id>`. Reserved collection prefixes keep numeric folder names unambiguous. Bundle routes retain both tag and mailbox, including combined mailboxes such as `/mail/bundle/<tag-id>/deleted`. Opening a message creates a browser history entry, and returning to the list preserves its filter and page. Pinia owns workspace state; Pinia Colada caches status/tags with account-prefixed keys and invalidates them from live events. Sign-out clears account caches.
+
+The Inbox uses three panes: expandable folders, a compact message list, and a reader. Open global search with **Ctrl+K / Cmd+K** to find mail, contacts and events. The Inbox shows sender, subject and preview, and rows support keyboard navigation. Authenticated view data is rendered from PostgreSQL; ordinary page loads do not contact IMAP.
 
 The sidebar groups Inbox, All mail, Drafts, Outbox, Sent, Junk, Deleted and Archive together. SPECIAL-USE and configured destinations identify canonical folders; matching aliases such as Sent and Sent Items share one virtual collection, with sending still using the configured or server-designated destination. Nested folders remain expandable. `/mail/sent`, `/mail/junk`, `/mail/deleted` and `/mail/archive` query their matching cached folders. `/mail/drafts` combines local and server drafts, deduplicating uploaded local copies; `/mail/outbox` lists queued, sending, uncertain and unfiled messages. Both use normal message-list and preview panes, with pagination, filtering, live invalidation and stable preview URLs such as `/mail/drafts/<uuid>`.
 
@@ -199,7 +207,7 @@ Use `bun run fix` to apply formatters and lint fixes, review the diff, then stag
 
 `eslint-suppressions.json` records existing `any`, default-prop and complexity findings using ESLint's bulk suppression format; new findings fail. SonarJS rejects duplicated branches and identical function bodies. `quality-complexity.json` additionally caps the highest and total over-limit complexity per file, so increasing an existing function's complexity is caught even if its finding count does not change. The default cognitive complexity limit is 20; tests/fixtures are exempt from the SonarJS maintainability rules. Neither budget may grow relative to the previous commit (commit hook), remote branch (push hook), or PR base / previous pushed revision (CI). Initial adoption is the only bootstrap exception. Run `bun run lint:prune` after reducing existing debt; it only removes unused suppressions and lowers complexity budgets.
 
-The GitHub workflow is `.github/workflows/quality.yml`. After the repository is hosted, require **Code quality** and **Dependency audit** through branch protection. Hooks provide local feedback; required CI checks enforce the committed result even when a local hook is bypassed. This checkout currently has no Git remote, so remote branch protection cannot be enabled here yet. CI actions are pinned to commit SHAs, use read-only repository permissions, and install the Bun version declared in `package.json`. Checks create a disposable PostgreSQL database and do not build production output or contact real mail/Nextcloud/Ollama services. Start PostgreSQL locally and set `DATABASE_ADMIN_URL` plus `POSTROOM_DATABASE_PASSWORD` before running database tests; CI starts its own service.
+The GitHub workflow is `.github/workflows/quality.yml`. After the repository is hosted, require **Code quality** and **Dependency audit** through branch protection. Hooks provide local feedback; required CI checks enforce the committed result even when a local hook is bypassed. CI actions are pinned to commit SHAs, use read-only repository permissions, and install the Bun version declared in `package.json`. Checks create a disposable PostgreSQL database and do not build production output or contact real mail/Nextcloud/Ollama services. Start PostgreSQL locally and set `DATABASE_ADMIN_URL` plus `POSTROOM_DATABASE_PASSWORD` before running database tests; CI starts its own service.
 
 ```sh
 bun run test     # Isolated database, tenant/security, search and history checks
