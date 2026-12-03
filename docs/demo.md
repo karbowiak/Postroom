@@ -31,10 +31,16 @@ bun run screenshots ./screenshots-demo --base=http://127.0.0.1:3010 \
   --page=mail,calendar,contacts --viewport=desktop --scheme=light
 ```
 
-Use `--scheme=dark` for dark mode or `--viewport=phone` for compact layouts. The output filenames identify viewport, page and scheme. The harness cleans up the fixture session and tenant on exit; stop the dev server and dispose of the separate database when finished.
+For matching dark mode captures, repeat the command with `--scheme=dark`. Use `--viewport=phone` for compact layouts. Filenames identify the viewport, page and theme. The harness cleans up the fixture session and tenant on exit; stop the dev server and dispose of the separate database when finished.
 
 The script can capture a page even after a failed interaction, so check the log for `failed` and `pageerror` and inspect each PNG before sharing it. Use Mail, Calendar and Contacts together to show the product; they are not screenshots of a live inbox or a production account.
 
 ## Example captures
 
-These images show a disposable workspace populated with fictional fixtures: [Mail](demo-screenshots/mail.png) and [Calendar](demo-screenshots/calendar.png).
+These screenshots show the same Postroom workspace in both themes. All mail, events and contacts are fictional test fixtures.
+
+| View     | Light mode                                       | Dark mode                                             |
+| -------- | ------------------------------------------------ | ----------------------------------------------------- |
+| Mail     | [Inbox and reader](demo-screenshots/mail.png)    | [Inbox and reader](demo-screenshots/mail-dark.png)    |
+| Calendar | [Month view](demo-screenshots/calendar.png)      | [Month view](demo-screenshots/calendar-dark.png)      |
+| Contacts | [Contact details](demo-screenshots/contacts.png) | [Contact details](demo-screenshots/contacts-dark.png) |
