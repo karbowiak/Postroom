@@ -119,6 +119,9 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[], ca
     live,
     router,
     request,
+    deliver(row: FixtureMessage) {
+      indexed.unshift(row)
+    },
     moveMessageTo(folder: string, id = 1) {
       indexed.find(row => row.id === id)!.folder = folder
     },
@@ -541,6 +544,31 @@ describe('Reader after mail actions', () => {
     await app.state.reconcileMailAction({ changes: [moved(2, 'Archive')] }, reader)
     await flushPromises()
     expect(app.state.message.value?.subject).toBe('Wolt')
+  })
+
+  it('holds new mail from a live refresh while messages are selected', async () => {
+    const app = await create('/mail/inbox', incoming('First', 'Second', 'Third'))
+    app.state.selected.value = [1, 2]
+    app.deliver({ id: 9, subject: 'Arrived', folder: 'INBOX', flags: [], tags: [3] })
+    app.moveMessageTo('Archive', 2)
+    await app.state.refreshAnnotations()
+    expect(app.state.result.value?.messages.map(row => row.id)).toEqual([1, 2, 3])
+    expect(app.state.heldMessages.value).toBe(1)
+    await app.state.showHeldMessages()
+    expect(app.state.result.value?.messages.map(row => row.id)).toEqual([9, 1, 3])
+    expect(app.state.selected.value).toEqual([1])
+    expect(app.state.heldMessages.value).toBe(0)
+
+    app.deliver({ id: 10, subject: 'Later', folder: 'INBOX', flags: [], tags: [3] })
+    await app.state.refreshAnnotations()
+    expect(app.state.heldMessages.value).toBe(1)
+    app.state.selected.value = []
+    await flushPromises()
+    expect(app.state.result.value?.messages[0]?.id).toBe(10)
+    // Without a selection a refresh applies at once.
+    app.deliver({ id: 11, subject: 'Unselected', folder: 'INBOX', flags: [], tags: [3] })
+    await app.state.refreshAnnotations()
+    expect(app.state.result.value?.messages[0]?.id).toBe(11)
   })
 
   it('opens the following page item pulled into the last visible slot', async () => {

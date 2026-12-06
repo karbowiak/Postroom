@@ -1,5 +1,6 @@
 import { useAccountId, useAccountQuery, useStatusQuery, useTagsQuery } from './useAccountQuery'
 import { useQueryCache } from '@pinia/colada'
+import { shallowRef } from 'vue'
 import { requestErrorMessage } from '~/utils/request-error'
 import type { SearchTarget } from '~/types/search'
 import {
@@ -91,6 +92,8 @@ export async function useWorkspace() {
   const loading = ref(false)
   const loadError = ref('')
   const result = ref<MailListResult | null>(null)
+  /** A live refresh with new mail that arrived during a selection, held so rows do not move under it. */
+  const heldResult = shallowRef<MailListResult | null>(null)
   const inboxView = useInboxView()
   /** Cursors of the card pages before the current one; the last is the current page's cursor. */
   const cardCursors = ref<string[]>(ctx.cardCursors)
@@ -338,6 +341,7 @@ export async function useWorkspace() {
       inboxBundles.reset()
     }
     const current = ++sequence
+    heldResult.value = null
     loading.value = true
     loadError.value = ''
     if (view.value === 'mail') saveContext()
@@ -586,6 +590,23 @@ export async function useWorkspace() {
     }
     const rows = await fetchResults()
     if (current !== sequence) return
+    if (selected.value.length && arrivedCount(result.value, rows)) {
+      heldResult.value = rows
+      return
+    }
+    heldResult.value = null
+    await applyRefresh(rows)
+  }
+  /** Shows the held refresh; the selection keeps the messages that are still listed. */
+  async function showHeldMessages() {
+    const rows = heldResult.value
+    if (!rows) return
+    heldResult.value = null
+    const listed = new Set(rows.messages.map(row => row.id))
+    selected.value = selected.value.filter(id => listed.has(id))
+    await applyRefresh(rows)
+  }
+  async function applyRefresh(rows: MailListResult) {
     result.value = rows
     const page = rows.grouped
     if (page) {
@@ -784,6 +805,13 @@ export async function useWorkspace() {
     () => route.fullPath,
     () => void transition(),
   )
+  // Held mail shows as soon as the selection ends.
+  watch(
+    () => selected.value.length,
+    count => {
+      if (!count) void showHeldMessages()
+    },
+  )
   watch(mailTab, () => {
     if (!applying && view.value === 'mail') void load(true)
   })
@@ -861,6 +889,8 @@ export async function useWorkspace() {
     calendarDetail,
     contactDetail,
     selected,
+    heldMessages: computed(() => arrivedCount(result.value, heldResult.value)),
+    showHeldMessages,
     syncPending,
     filterTags,
     inboxView,
@@ -900,4 +930,14 @@ export async function useWorkspace() {
     page,
     workspacePath,
   }
+}
+
+/** How many messages in `next` are not in `current`. */
+export function arrivedCount(
+  current: { messages: { id: number }[] } | null,
+  next: { messages: { id: number }[] } | null,
+) {
+  if (!current || !next) return 0
+  const known = new Set(current.messages.map(row => row.id))
+  return next.messages.filter(row => !known.has(row.id)).length
 }

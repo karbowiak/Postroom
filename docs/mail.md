@@ -156,6 +156,7 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 - The message list header has **Filter by tag**, **Needs review** with its count, and the **Cards** and **Classic** switch. The switch shows in the Inbox only. On a narrow list it is one button that switches to the other view.
 - **Compose** is the round button in the bottom corner of the message list. On a phone it is in the top bar.
 - The bar under the top navigation appears when you select messages, with the actions for the selection.
+- While messages are selected, new mail does not enter the list. A **Show N new messages** button appears above the list instead. The new mail shows when you select it or clear the selection.
 - Cards group mail by day in the Europe/Copenhagen time zone. The classic list shows individual messages.
 - Drafts, Outbox, the other folders, search results and **Needs review** always use the classic list.
 - A message goes in the enabled bundle with the highest priority among its accepted tags. If priorities match, the smaller tag ID wins.

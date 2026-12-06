@@ -49,6 +49,8 @@ const {
   calendarDetail,
   contactDetail,
   selected,
+  heldMessages,
+  showHeldMessages,
   syncPending,
   filterTags,
   inboxView,
@@ -747,6 +749,13 @@ const folderNav = computed(() => ({
                 :description="warning"
               />
             </header>
+            <!-- New mail waits while messages are selected, so rows do not move under the selection. -->
+            <div v-if="heldMessages" class="held-mail" role="status">
+              <UButton icon="i-lucide-arrow-up" size="sm" variant="soft" @click="showHeldMessages()"
+                >Show {{ heldMessages.toLocaleString('en-GB') }} new
+                {{ heldMessages === 1 ? 'message' : 'messages' }}</UButton
+              >
+            </div>
             <div v-if="loading && !result" class="mail-list-loading" aria-label="Loading messages">
               <USkeleton v-for="n in 6" :key="n" class="h-16 w-full" />
             </div>
