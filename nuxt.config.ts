@@ -36,6 +36,16 @@ export default defineNuxtConfig({
             'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content',
         },
       ],
+      // Sets the cascade layer order before any stylesheet names a layer. Otherwise the first layered rule
+      // the browser meets sets it, and a component's `@layer postroom` that arrives before main.css (inlined
+      // in production, swapped in by Vite in dev) puts Postroom's rules below Tailwind's.
+      style: [
+        {
+          key: 'layer-order',
+          innerHTML: '@layer properties, theme, base, components, utilities, postroom;',
+          tagPriority: 'critical',
+        },
+      ],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: '/icons/postroom.svg' },
         { rel: 'manifest', href: '/manifest.webmanifest' },

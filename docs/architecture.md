@@ -36,7 +36,7 @@ flowchart LR
 | `app/components/`           | Views and dialogs for mail, calendar, contacts, files, settings and activity |
 | `app/composables/`          | Workspace state, editing, hotkeys, notifications, session renewal            |
 | `app/stores/`               | Pinia stores for the workspace and appearance                                |
-| `app/assets/`               | Global CSS in the `postroom` cascade layer                                   |
+| `app/assets/`               | Global CSS, see [cascade layers](#stylesheets-and-cascade-layers)            |
 | `shared/`                   | Types and pure functions that the browser and the server both use            |
 | `server/api/`               | HTTP API routes, one file for each route and method                          |
 | `server/lib/`               | Domain logic: mail, DAV, search, AI, queue, sign-in, encryption              |
@@ -50,6 +50,20 @@ flowchart LR
 | `server/database/postgres/` | Numbered migrations                                                          |
 | `scripts/`                  | Checks, database commands, screenshots and verification scripts              |
 | `tests/`                    | Vitest suites for the server and the interface                               |
+
+### Stylesheets and cascade layers
+
+The page loads its CSS in an order that changes: production inlines component styles before `main.css`, and in development Vite replaces each server stylesheet with its own copy at the end of the head. So the rules must not depend on load order.
+
+| Source                                               | Layer                                                    | Wins over                                       |
+| ---------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
+| Tailwind and Nuxt UI                                 | `properties`, `theme`, `base`, `components`, `utilities` | Browser defaults                                |
+| `app/assets/postroom.css`, `@layer postroom` blocks  | `postroom`                                               | Tailwind and Nuxt UI, including utility classes |
+| `responsive.css`, `mail.css`, other component styles | No layer                                                 | All layers                                      |
+
+- `nuxt.config.ts` declares the layer order in the first `<style>` of the head. Do not remove it: without it, the first layered rule that the browser meets sets the order.
+- Add a new layer to that declaration.
+- Two rules without a layer that match the same element with the same specificity depend on load order. Give one of them a higher specificity, or move it into a layer.
 
 ### Request flow
 

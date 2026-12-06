@@ -83,7 +83,7 @@ These rules protect real mail and real accounts. They have no exceptions.
 - A page must render in its final layout on the server. Do not load visible content in `onMounted`.
 - Do not measure width with JavaScript. Use container queries.
 - Fill a form from an awaited query, not after the page shows.
-- Global CSS lives in `app/assets/postroom.css`, in the cascade layer `postroom`.
+- Global CSS lives in `app/assets/postroom.css`, in the cascade layer `postroom`. `nuxt.config.ts` declares the layer order; add a new layer there.
 - Types of API responses come from `app/types/api.ts`, which infers them from the server functions.
 - Use Nuxt UI components and the `i-lucide-*` icons. Name icons in `app/` or `shared/` so the build bundles them.
 - Use `SettingsGroup` and `SettingsRow` for settings sections and fields. Use `useSettingsAction` for saves, errors and refreshes.

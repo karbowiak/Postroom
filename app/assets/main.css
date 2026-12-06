@@ -21,7 +21,8 @@
  * Postroom's own styles sit in a cascade layer after Tailwind's, so they still win over utility
  * classes, while component styles win over them regardless of load order. The server inlines
  * component styles ahead of this stylesheet; without the layer, equal selectors here would win on
- * first paint and lose after hydration, and the page would jump.
+ * first paint and lose after hydration, and the page would jump. The layer order itself is declared
+ * in nuxt.config.ts, ahead of every stylesheet, so a late or duplicate stylesheet cannot change it.
  */
 @import './postroom.css' layer(postroom);
 
