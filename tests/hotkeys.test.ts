@@ -103,6 +103,30 @@ describe('useHotkeys', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
+  it('binds the exclamation key to Move to Junk with the same guards as Trash', () => {
+    const junk = vi.fn()
+    const trash = vi.fn()
+    let hasMailTarget = false
+    const when = () => hasMailTarget
+    setup(bindShortcuts({ junk: { handler: junk, when }, trash: { handler: trash, when } }))
+
+    expect(press('!', { shiftKey: true }).defaultPrevented).toBe(false)
+    expect(press('Delete').defaultPrevented).toBe(false)
+    hasMailTarget = true
+    expect(press('!', { shiftKey: true }).defaultPrevented).toBe(true)
+    expect(press('Delete').defaultPrevented).toBe(true)
+    press('1')
+    press('!', { shiftKey: true, ctrlKey: true })
+    const field = document.body.appendChild(document.createElement('input'))
+    press('!', { shiftKey: true }, field)
+    press('Delete', {}, field)
+    document.body.insertAdjacentHTML('beforeend', '<section role="dialog"></section>')
+    press('!', { shiftKey: true })
+    press('Delete')
+    expect(junk).toHaveBeenCalledOnce()
+    expect(trash).toHaveBeenCalledOnce()
+  })
+
   it('applies the same navigation and dialog guards to validated frame shortcuts', () => {
     const next = vi.fn()
     const close = vi.fn()

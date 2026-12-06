@@ -37,6 +37,7 @@ export const shortcuts = [
   { id: 'close-message', keys: 'Escape', description: 'Close the open message', group: 'Mail' },
   { id: 'trash', keys: 'Delete', description: 'Move to Trash', group: 'Mail' },
   { id: 'trash-backspace', keys: 'Backspace', description: 'Move to Trash', group: 'Mail' },
+  { id: 'junk', keys: '!', description: 'Move to Junk', group: 'Mail' },
   { id: 'search', keys: '/', description: 'Search your archive', group: 'Search' },
   { id: 'search-mod', keys: 'mod+k', description: 'Search your archive', group: 'Search', external: true },
   {

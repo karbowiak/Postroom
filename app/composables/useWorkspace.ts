@@ -14,7 +14,7 @@ import {
 } from '~/utils/workspace-routes'
 import { mailRoleLabels, type MailCollection } from '../../shared/mail-folders'
 import { folderTree } from '~/utils/folders'
-import type { MailActionResult, MailMoveTarget } from '../../shared/mail'
+import type { MailActionResult, MailMoveTarget, MailSummary } from '../../shared/mail'
 import { mailLocationChanged } from '../../shared/mail'
 import { clearNotificationDevice } from '~/utils/notifications'
 import { nextMailAfterFiling } from '~/utils/mail-reader'
@@ -84,6 +84,14 @@ export async function useWorkspace() {
   const loadError = ref('')
   const result = ref<MailSearchResult | null>(null)
   const message = ref<MailMessage | null>(null)
+  const readerSummary = ref<MailSummary | null>(null)
+  const readerError = ref('')
+  const readerId = computed(() => parsed.value?.mail?.id)
+  const readerMessage = computed(() => {
+    if (message.value?.id === readerId.value) return message.value
+    if (readerSummary.value?.id === readerId.value) return readerSummary.value
+    return null
+  })
   const calendarDetail = ref<CalendarEvent | null>(null)
   const contactDetail = ref<ContactCard | null>(null)
   const selected = ref<number[]>([])
@@ -108,7 +116,7 @@ export async function useWorkspace() {
   })
   const activeTag = computed(() => tagData.value?.tags.find(tag => tag.id === tagFilter.value))
   const tagTargets = computed<number[]>(() =>
-    selected.value.length ? selected.value : message.value ? [message.value.id] : [],
+    selected.value.length ? selected.value : readerMessage.value ? [readerMessage.value.id] : [],
   )
   /** Several mail accounts: the sidebar shows unified mailboxes and a section per account. */
   const mailAccounts = computed(() => status.value?.mail.accounts || [])
@@ -212,6 +220,8 @@ export async function useWorkspace() {
   let navigation = 0
   let applying = false
   let readingPath: string | null = null
+  let readerLoad: AbortController | undefined
+  onBeforeUnmount(() => readerLoad?.abort())
   function saveContext() {
     if (queue.value) return
     store.mailContext = {
@@ -299,11 +309,22 @@ export async function useWorkspace() {
     if (current === sequence) result.value = response
   }
   async function openMessageRoute(mail: MailRoute, current: number, initial: boolean, restored: boolean) {
-    const entry = await request(`/api/mail/${mail.id}`)
-    if (current !== sequence) return
-    message.value = entry
+    message.value = null
     tagFilter.value = mail.tagId
     if (!initial && !restored) store.lastMailPath = mailBundlePath(mail.tagId, store.lastMailPath)
+    readerSummary.value = result.value?.messages.find(row => row.id === mail.id) ?? null
+    const controller = new AbortController()
+    readerLoad = controller
+    const entry = await request<MailMessage>(`/api/mail/${mail.id}`, { signal: controller.signal }).catch(
+      error => {
+        if (!controller.signal.aborted) {
+          readerError.value = requestErrorMessage(error, 'This message could not be loaded.')
+        }
+        return null
+      },
+    )
+    if (controller.signal.aborted || !entry) return
+    message.value = entry
     if (initial && !restored) {
       mailAccount.value = accountScope(entry.mailAccountId)
       store.lastMailPath = mailBundlePath(mail.tagId, mailFolderPath(entry.folder, mailAccount.value))
@@ -314,8 +335,10 @@ export async function useWorkspace() {
       offset.value = 0
       search.value = ''
     }
-    saveContext()
-    await refreshMailList(current)
+    if (current === sequence) {
+      saveContext()
+      await refreshMailList(current)
+    }
   }
   async function openListRoute(mail: MailRoute, current: number, initial: boolean, restored: boolean) {
     const returningToList =
@@ -357,6 +380,9 @@ export async function useWorkspace() {
   }
   async function transition(initial = false) {
     navigation++
+    readerLoad?.abort()
+    readerSummary.value = null
+    readerError.value = ''
     const target = parsed.value
     const current = ++sequence
     if (!target) return
@@ -405,7 +431,10 @@ export async function useWorkspace() {
     }
   }
   function closeMessage() {
-    return router.push(store.lastMailPath || mailFolderPath(folder.value, mailAccount.value))
+    return router.push(listPath())
+  }
+  function listPath() {
+    return store.lastMailPath || mailFolderPath(folder.value, mailAccount.value)
   }
   /** A folder, within one account when there are several; the Inbox without one is the unified Inbox. */
   function chooseFolder(path: string, mailAccountId?: number) {
@@ -459,7 +488,7 @@ export async function useWorkspace() {
     const entry = message.value
     if (entry) {
       const fresh = await request(`/api/mail/${entry.id}`)
-      if (message.value?.id === entry.id) {
+      if (current === sequence && message.value?.id === entry.id) {
         message.value = {
           ...message.value,
           tags: fresh.tags,
@@ -488,7 +517,7 @@ export async function useWorkspace() {
   }
   function captureReader(): MailReaderSnapshot {
     return {
-      id: message.value?.id ?? null,
+      id: readerMessage.value?.id ?? null,
       navigation,
       messageIds: result.value?.messages?.map((row: { id: number }) => row.id) || [],
       context: readerContext(),
@@ -498,50 +527,54 @@ export async function useWorkspace() {
     const completed = new Set(outcome.changes.map(change => change.id))
     selected.value = selected.value.filter(id => !completed.has(id))
     const moved = new Set(outcome.changes.filter(mailLocationChanged).map(change => change.id))
-    let context = reader.context
-    const currentReader = () =>
-      reader.id !== null &&
-      reader.navigation === navigation &&
-      message.value?.id === reader.id &&
-      context === readerContext()
-    const movedReader = currentReader() && moved.has(reader.id!)
-    if (movedReader) {
-      let rows = await fetchResults()
-      if (currentReader()) {
-        let previousPage = false
-        if (!rows.messages.length && rows.total > 0 && offset.value > 0) {
-          offset.value = Math.min(offset.value - 50, Math.floor((rows.total - 1) / 50) * 50)
-          context = readerContext()
-          previousPage = true
-          rows = await fetchResults()
-        }
-        if (currentReader()) {
-          result.value = rows
-          const next = nextMailAfterFiling(
-            { id: reader.id!, messageIds: reader.messageIds },
-            rows.messages.map((row: { id: number }) => row.id),
-            moved,
-            previousPage,
-          )
-          // Replace the filed message so Back cannot immediately reopen it.
-          await router.replace(
-            next !== undefined
-              ? mailBundlePath(tagFilter.value, mailMessagePath(next))
-              : store.lastMailPath || mailFolderPath(folder.value, mailAccount.value),
-          )
-        }
-      }
+    if (reader.id !== null && moved.has(reader.id) && isCurrentReader(reader)) {
+      await advanceFiledReader(reader, reader.id, moved)
     } else {
       await refreshAnnotations()
     }
     await Promise.all([refreshStatus(), refreshTags()])
   }
+  function isCurrentReader(reader: MailReaderSnapshot) {
+    return (
+      reader.navigation === navigation && readerId.value === reader.id && reader.context === readerContext()
+    )
+  }
+  async function advanceFiledReader(reader: MailReaderSnapshot, id: number, moved: ReadonlySet<number>) {
+    readerLoad?.abort()
+    readerSummary.value = readerMessage.value
+    message.value = null
+    try {
+      let rows = await fetchResults()
+      if (!isCurrentReader(reader)) return
+      const previousPage = !rows.messages.length && rows.total > 0 && offset.value > 0
+      if (previousPage) {
+        offset.value = Math.min(offset.value - 50, Math.floor((rows.total - 1) / 50) * 50)
+        reader = { ...reader, context: readerContext() }
+        rows = await fetchResults()
+      }
+      if (!isCurrentReader(reader)) return
+      result.value = rows
+      const next = nextMailAfterFiling(
+        { id, messageIds: reader.messageIds },
+        rows.messages.map(row => row.id),
+        moved,
+        previousPage,
+      )
+      // Replace the filed message so Back cannot immediately reopen it.
+      await router.replace(
+        next === undefined ? listPath() : mailBundlePath(tagFilter.value, mailMessagePath(next)),
+      )
+    } catch (error) {
+      if (isCurrentReader(reader)) await router.replace(listPath())
+      throw error
+    }
+  }
   async function reviewTag(tagId: number, action: 'accept' | 'reject' | 'remove') {
-    if (!message.value) return
+    if (!readerMessage.value) return
     try {
       await $fetch('/api/mail/tags', {
         method: 'POST',
-        body: { messageIds: [message.value.id], tagId, action },
+        body: { messageIds: [readerMessage.value.id], tagId, action },
       })
       await tagsChanged()
     } catch {
@@ -600,8 +633,11 @@ export async function useWorkspace() {
   async function readMore() {
     if (!message.value?.nextOffset) return
     const entry = message.value
+    const load = readerLoad
     const next = await request(`/api/mail/${entry.id}`, { query: { offset: entry.nextOffset } })
-    if (message.value?.id === entry.id) message.value = { ...next, text: entry.text + next.text }
+    if (!load?.signal.aborted && readerLoad === load && message.value?.id === entry.id) {
+      message.value = { ...next, text: entry.text + next.text }
+    }
   }
   async function sync() {
     syncPending.value = true
@@ -661,6 +697,7 @@ export async function useWorkspace() {
       return {
         result: result.value,
         message: message.value,
+        readerError: readerError.value,
         calendarDetail: calendarDetail.value,
         contactDetail: contactDetail.value,
       }
@@ -669,6 +706,7 @@ export async function useWorkspace() {
   if (initial.value) {
     result.value = initial.value.result
     message.value = initial.value.message
+    readerError.value = initial.value.readerError
     calendarDetail.value = initial.value.calendarDetail
     contactDetail.value = initial.value.contactDetail
   }
@@ -701,6 +739,9 @@ export async function useWorkspace() {
     loadError,
     result,
     message,
+    readerId,
+    readerMessage,
+    readerError,
     calendarDetail,
     contactDetail,
     selected,

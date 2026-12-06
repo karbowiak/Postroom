@@ -24,7 +24,14 @@ it('renders every action inline and keeps the folding ones reachable from More',
   const wrapper = mount(MailActions, {
     props: { messageIds: [42], flags: ['\\Seen'], folder: 'INBOX', targets: [], tags: [] },
     global: {
-      stubs: { UButton: Button, UDropdownMenu: Menu, UPopover: true, USelect: true, MailTagMenu: true },
+      stubs: {
+        UButton: Button,
+        UDropdownMenu: Menu,
+        UPopover: true,
+        USelectMenu: true,
+        UFormField: true,
+        MailTagMenu: true,
+      },
     },
   })
   await wrapper.get('button[aria-label="Reply"]').trigger('click')
@@ -33,9 +40,9 @@ it('renders every action inline and keeps the folding ones reachable from More',
   for (const [label, event, ...args] of [
     ['Reply all', 'compose', 'reply-all'],
     ['Forward', 'compose', 'forward'],
-    ['Junk', 'action', 'junk'],
-    ['Mark unread', 'action', 'unread'],
-    ['Flag', 'action', 'flag'],
+    ['Junk', 'action', 'junk', [42], undefined, undefined],
+    ['Mark unread', 'action', 'unread', [42], undefined, undefined],
+    ['Flag', 'action', 'flag', [42], undefined, undefined],
     ['Suggest tags with AI', 'suggest'],
     ['Inspect message', 'inspect'],
   ] as const) {

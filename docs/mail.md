@@ -156,6 +156,7 @@ Postroom can send a browser notification for new mail. Turn it on for each brows
 | `k` or `Shift+Up`        | Previous message        |
 | `Escape`                 | Close the open message  |
 | `Delete` or `Backspace`  | Move to Trash           |
+| `!`                      | Move to Junk            |
 | `g` then `i`             | Go to Inbox             |
 | `g` then `a`             | Go to All mail          |
 | `g` then `c`             | Go to Calendar          |

@@ -40,6 +40,9 @@ const {
   loadError,
   result,
   message,
+  readerId,
+  readerMessage,
+  readerError,
   calendarDetail,
   contactDetail,
   selected,
@@ -80,7 +83,9 @@ const toast = useToast()
 const mailPreferencesQuery = useMailPreferences()
 const mailPreferences = mailPreferencesQuery.data
 await mailPreferencesQuery.refresh()
-const actionBusy = ref(false)
+const pendingActionIds = reactive(new Set<number>())
+const readerBusy = computed(() => !!readerMessage.value && pendingActionIds.has(readerMessage.value.id))
+const selectionBusy = computed(() => selected.value.some(id => pendingActionIds.has(id)))
 const composeBusy = ref(false)
 const composerOpen = ref(false)
 const composerComponent = useTemplateRef<{
@@ -96,7 +101,7 @@ function refreshMail() {
 const inspectorOpen = ref(false)
 const renderedId = ref<number | null>(null)
 const readerActive = computed(
-  () => view.value === 'mail' && !composerOpen.value && !inspectorOpen.value && !actionBusy.value,
+  () => view.value === 'mail' && !composerOpen.value && !inspectorOpen.value && !readerBusy.value,
 )
 const markDelay = computed(
   () => mailPreferences.value?.markReadDelay ?? (mailPreferences.value?.markReadDelay === null ? null : 3),
@@ -110,6 +115,11 @@ watch(
     renderedId.value = null
   },
 )
+function mailSubject(id: number) {
+  return readerMessage.value?.id === id
+    ? readerMessage.value.subject
+    : result.value?.messages.find(row => row.id === id)?.subject
+}
 async function mailAction(
   action: MailActionKind,
   destination?: string,
@@ -117,18 +127,13 @@ async function mailAction(
   offerUndo = true,
   mailAccountId?: number,
 ) {
-  if (!ids.length || actionBusy.value) return
+  if (!ids.length || ids.some(id => pendingActionIds.has(id))) return
   const reader = captureReader()
-  const subject =
-    ids.length === 1
-      ? message.value?.id === ids[0]
-        ? message.value?.subject
-        : result.value?.messages?.find((row: { id: number; subject: string }) => row.id === ids[0])?.subject
-      : undefined
-  if (action === 'unread' && message.value && ids.includes(message.value.id)) {
-    autoRead.suppress(message.value.id)
+  const subject = ids.length === 1 ? mailSubject(ids[0]!) : undefined
+  if (action === 'unread' && reader.id !== null && ids.includes(reader.id)) {
+    autoRead.suppress(reader.id)
   }
-  actionBusy.value = true
+  for (const id of ids) pendingActionIds.add(id)
   try {
     const result = await $fetch<MailActionResult>('/api/mail/actions', {
       method: 'POST',
@@ -205,11 +210,11 @@ async function mailAction(
     toast.add({ title: requestErrorMessage(e, 'Mail action failed. Try again.'), color: 'error' })
     throw e
   } finally {
-    actionBusy.value = false
+    for (const id of ids) pendingActionIds.delete(id)
   }
 }
-async function act(action: MailActionKind, destination?: string, mailAccountId?: number) {
-  await mailAction(action, destination, undefined, true, mailAccountId).catch(() => {})
+function act(action: MailActionKind, ids: number[], destination?: string, mailAccountId?: number) {
+  void mailAction(action, destination, ids, true, mailAccountId).catch(() => {})
 }
 // ── Selection, right-click menus and drag and drop ────────────────────────
 const {
@@ -259,7 +264,7 @@ async function compose(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new') 
   composeBusy.value = true
   try {
     draftId.value = null
-    await composerComponent.value?.create(mode, mode === 'new' ? undefined : message.value?.id)
+    await composerComponent.value?.create(mode, mode === 'new' ? undefined : readerMessage.value?.id)
     draftRefresh.value++
   } catch (e) {
     toast.add({ title: requestErrorMessage(e, 'Could not create a draft.'), color: 'error' })
@@ -277,7 +282,7 @@ const activeMailbox = computed(() =>
   ),
 )
 const messageIndex = computed(
-  () => result.value?.messages.findIndex(row => row.id === message.value?.id) ?? -1,
+  () => result.value?.messages.findIndex(row => row.id === readerMessage.value?.id) ?? -1,
 )
 // Long plain-text bodies arrive in chunks; fetch the rest automatically, within a sensible bound.
 const chunkLimit = 8
@@ -324,7 +329,7 @@ const secondaryDestinations = computed(() =>
   secondaryNav.map(item => ({ ...item, to: workspacePath(item.id) })),
 )
 const mobileBackLabel = computed(() =>
-  view.value === 'mail' && (message.value || parseWorkspacePath(currentRoute.path)?.mail?.queueItem)
+  view.value === 'mail' && (readerId.value || parseWorkspacePath(currentRoute.path)?.mail?.queueItem)
     ? 'Back to message list'
     : undefined,
 )
@@ -335,22 +340,24 @@ function mobileBack() {
 const helpOpen = ref(false)
 const inMail = () => view.value === 'mail'
 const go = (path: string) => () => void navigateTo(path)
+function filingShortcut(action: 'trash' | 'junk') {
+  return {
+    when: () => inMail() && tagTargets.value.length > 0,
+    handler: (event: KeyboardEvent) => {
+      if (!event.repeat) act(action, tagTargets.value)
+    },
+  }
+}
 const { handleKeydown } = useHotkeys(
   bindShortcuts({
     // Esc clears a selection first, then closes the open message.
     'close-message': {
       handler: () => (selected.value.length ? (selected.value = []) : void closeMessage()),
-      when: () => inMail() && (!!message.value || selected.value.length > 0),
+      when: () => inMail() && (!!readerMessage.value || selected.value.length > 0),
     },
-    // Delete and Backspace trash the selection, or the open message, with the usual undo toast.
-    trash: {
-      handler: () => void mailAction('trash').catch(() => {}),
-      when: () => inMail() && tagTargets.value.length > 0,
-    },
-    'trash-backspace': {
-      handler: () => void mailAction('trash').catch(() => {}),
-      when: () => inMail() && tagTargets.value.length > 0,
-    },
+    trash: filingShortcut('trash'),
+    'trash-backspace': filingShortcut('trash'),
+    junk: filingShortcut('junk'),
     'next-message': { handler: () => adjacentMessage(1), when: inMail },
     'next-message-arrow': { handler: () => adjacentMessage(1), when: inMail },
     'previous-message': { handler: () => adjacentMessage(-1), when: inMail },
@@ -418,7 +425,7 @@ const folderNav = computed(() => ({
           @help="helpOpen = true"
       /></template>
       <template #mobile-actions>
-        <template v-if="message">
+        <template v-if="readerMessage">
           <UButton
             icon="i-lucide-chevron-up"
             variant="ghost"
@@ -466,7 +473,7 @@ const folderNav = computed(() => ({
       :mail-account-id="folderDialog.mailAccountId"
       @done="folderEdited"
     />
-    <MailInspector v-model:open="inspectorOpen" :message-id="message?.id || null" />
+    <MailInspector v-model:open="inspectorOpen" :message-id="readerMessage?.id || null" />
     <ShortcutHelp v-model:open="helpOpen" />
 
     <AccountNotices :view="view" />
@@ -483,7 +490,7 @@ const folderNav = computed(() => ({
         :targets="moveTargets"
         :mail-account-id="mailAccount"
         :tags="tagData?.tags || []"
-        :busy="actionBusy"
+        :busy="selectionBusy"
         @action="act"
         @changed="tagsChanged"
         @suggest="suggestTags()"
@@ -535,7 +542,7 @@ const folderNav = computed(() => ({
       >
     </div>
 
-    <div :class="['workspace', { 'with-folders': view === 'mail', 'reading-message': !!message }]">
+    <div :class="['workspace', { 'with-folders': view === 'mail', 'reading-message': !!readerId }]">
       <MailFolderRail
         v-if="view === 'mail'"
         :folder="folder"
@@ -665,7 +672,7 @@ const folderNav = computed(() => ({
               <MailList
                 :rows="result.messages"
                 :selected="selected"
-                :current="message?.id"
+                :current="readerMessage?.id"
                 :reference-time="mailClock"
                 :account-labels="unifiedAccountLabels"
                 @read="read(Number($event))"
@@ -693,25 +700,21 @@ const folderNav = computed(() => ({
             />
           </section>
           <section class="pane mail-reader-pane" aria-label="Message reader">
-            <div v-if="message" class="pane-toolbar mail-reader-toolbar">
+            <div v-if="readerMessage" class="pane-toolbar mail-reader-toolbar">
               <MailActions
-                :message-ids="[message.id]"
-                :flags="message.flags"
-                :folder="message.folder"
+                :key="readerMessage.id"
+                :message-ids="[readerMessage.id]"
+                :flags="readerMessage.flags"
+                :folder="readerMessage.folder"
                 :targets="moveTargets"
-                :mail-account-id="message.mailAccountId ?? undefined"
+                :mail-account-id="readerMessage.mailAccountId ?? undefined"
                 :tags="tagData?.tags || []"
-                :busy="actionBusy || composeBusy"
-                @action="
-                  (action, destination, account) =>
-                    mailAction(action, destination, message ? [message.id] : [], true, account).catch(
-                      () => {},
-                    )
-                "
+                :busy="readerBusy || composeBusy"
+                @action="act"
                 @compose="compose"
                 @inspect="inspectorOpen = true"
                 @changed="tagsChanged"
-                @suggest="suggestTags([message.id])"
+                @suggest="suggestTags([readerMessage.id])"
               />
               <nav class="mail-reader-navigation" aria-label="Message navigation">
                 <UButton
@@ -737,9 +740,9 @@ const folderNav = computed(() => ({
                 >
               </nav>
             </div>
-            <article v-if="message" class="pane-scroll">
-              <MailMessageHeader :message="message" @review="reviewTag" />
-              <div class="reader-body-content">
+            <article v-if="readerMessage" class="pane-scroll">
+              <MailMessageHeader :message="readerMessage" @review="reviewTag" />
+              <div v-if="message" class="reader-body-content">
                 <div v-if="message.attachments.length" class="attachments">
                   <UButton
                     v-for="file in message.attachments"
@@ -761,9 +764,12 @@ const folderNav = computed(() => ({
                   @ready="renderedId = $event"
                 />
               </div>
+              <UAlert v-else-if="readerError" color="error" :description="readerError" />
+              <div v-else class="pane-empty" role="status">Loading message…</div>
             </article>
 
-            <div v-if="!message" class="pane-empty">
+            <UAlert v-else-if="readerError" color="error" :description="readerError" />
+            <div v-else class="pane-empty">
               <UIcon name="i-lucide-mail-open" />
               <h2>{{ loading ? 'Loading message…' : 'Select a message' }}</h2>
               <p class="muted">Choose a message from the list to read it here.</p>

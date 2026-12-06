@@ -17,7 +17,7 @@ const props = defineProps<{
   tags: { id: number; name: string; color: string }[]
 }>()
 const emit = defineEmits<{
-  action: [kind: MailActionKind, folder?: string, mailAccountId?: number]
+  action: [kind: MailActionKind, ids: number[], folder?: string, mailAccountId?: number]
   compose: [mode: 'reply' | 'reply-all' | 'forward']
   inspect: []
   changed: []
@@ -28,6 +28,9 @@ const moving = ref(false)
 const seen = computed(() => props.flags?.includes('\\Seen'))
 const flagged = computed(() => props.flags?.includes('\\Flagged'))
 const inJunk = computed(() => /junk|spam/i.test(props.folder || ''))
+function act(kind: MailActionKind, folder?: string, accountId?: number) {
+  emit('action', kind, props.messageIds, folder, accountId)
+}
 
 // Every action renders; container queries (below) fold less-used ones into "More" and drop labels
 // as the bar narrows. CSS rather than a measurement, so the server already sends the right layout.
@@ -65,15 +68,15 @@ const filing = computed<Action[]>(() => [
     label: 'Archive',
     icon: 'i-lucide-archive',
     tone: 'blue',
-    run: () => emit('action', 'archive'),
+    run: () => act('archive'),
   },
-  { key: 'trash', label: 'Trash', icon: 'i-lucide-trash-2', tone: 'red', run: () => emit('action', 'trash') },
+  { key: 'trash', label: 'Trash', icon: 'i-lucide-trash-2', tone: 'red', run: () => act('trash') },
   {
     key: 'junk',
     label: inJunk.value ? 'Not junk' : 'Junk',
     icon: inJunk.value ? 'i-lucide-shield-check' : 'i-lucide-shield-alert',
     tone: 'orange',
-    run: () => emit('action', inJunk.value ? 'not-junk' : 'junk'),
+    run: () => act(inJunk.value ? 'not-junk' : 'junk'),
   },
 ])
 const readState = computed<Action[]>(() =>
@@ -84,14 +87,14 @@ const readState = computed<Action[]>(() =>
           label: 'Read',
           icon: 'i-lucide-mail-open',
           tone: 'green',
-          run: () => emit('action', 'read'),
+          run: () => act('read'),
         },
         {
           key: 'unread',
           label: 'Unread',
           icon: 'i-lucide-mail-plus',
           tone: 'green',
-          run: () => emit('action', 'unread'),
+          run: () => act('unread'),
         },
       ]
     : [
@@ -100,7 +103,7 @@ const readState = computed<Action[]>(() =>
           label: seen.value ? 'Mark unread' : 'Mark read',
           icon: seen.value ? 'i-lucide-mail-plus' : 'i-lucide-mail-open',
           tone: 'green',
-          run: () => emit('action', seen.value ? 'unread' : 'read'),
+          run: () => act(seen.value ? 'unread' : 'read'),
         },
       ],
 )
@@ -113,14 +116,14 @@ const secondary = computed<Action[]>(() => [
           label: 'Flag',
           icon: 'i-lucide-flag',
           tone: 'yellow' as const,
-          run: () => emit('action', 'flag'),
+          run: () => act('flag'),
         },
         {
           key: 'unflag',
           label: 'Remove flag',
           icon: 'i-lucide-flag-off',
           tone: 'yellow' as const,
-          run: () => emit('action', 'unflag'),
+          run: () => act('unflag'),
         },
       ]
     : [
@@ -129,7 +132,7 @@ const secondary = computed<Action[]>(() => [
           label: flagged.value ? 'Remove flag' : 'Flag',
           icon: flagged.value ? 'i-lucide-flag-off' : 'i-lucide-flag',
           tone: 'yellow' as const,
-          run: () => emit('action', flagged.value ? 'unflag' : 'flag'),
+          run: () => act(flagged.value ? 'unflag' : 'flag'),
         },
       ]),
   {
@@ -172,7 +175,7 @@ const moveItems = computed<MoveItem[][]>(() =>
 function move() {
   if (!destination.value) return
   const [account, path] = destination.value.split(separator)
-  emit('action', 'move', path, account ? Number(account) : undefined)
+  act('move', path, account ? Number(account) : undefined)
   moving.value = false
   destination.value = ''
 }

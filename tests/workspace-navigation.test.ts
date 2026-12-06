@@ -6,6 +6,7 @@ import { accountQueries } from './helpers/queries'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, Suspense, watch } from 'vue'
 import { useWorkspace } from '../app/composables/useWorkspace'
 import { useWorkspaceStore } from '../app/stores/workspace'
+import MailActions from '../app/components/MailActions.vue'
 import type { MailActionChange } from '../shared/mail'
 
 let wrapper: VueWrapper
@@ -366,6 +367,62 @@ function incoming(...subjects: string[]): FixtureMessage[] {
 }
 
 describe('Reader after mail actions', () => {
+  it.each([
+    ['Trash', 'Deleted Items'],
+    ['Junk', 'Junk Mail'],
+    ['Archive', 'Archive'],
+  ])('files the selected message with %s while its body is loading', async (label, destination) => {
+    const rows = incoming('Earlier message', 'Loading message', 'Following message')
+    const app = await create('/mail/inbox', rows)
+    await app.state.read(1)
+    await flushPromises()
+    const body = Promise.withResolvers<FixtureMessage>()
+    app.request.mockImplementationOnce(() => body.promise)
+    await app.state.read(2)
+    await flushPromises()
+
+    expect(app.state.readerMessage.value?.subject).toBe('Loading message')
+    expect(app.state.message.value).toBeNull()
+    expect(app.state.tagTargets.value).toEqual([2])
+    const signal = app.request.mock.calls.find(([url]) => url === '/api/mail/2')?.[1]?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+
+    const onAction = vi.fn(async (_kind, ids: number[]) => {
+      const reader = app.state.captureReader()
+      const changes = ids.map(id => {
+        app.moveMessageTo(destination, id)
+        return moved(id, destination)
+      })
+      await app.state.reconcileMailAction({ changes }, reader)
+    })
+    const toolbar = mount(MailActions, {
+      props: { messageIds: [app.state.readerMessage.value!.id], tags: [], targets: [], onAction },
+      global: {
+        stubs: {
+          UButton: { template: '<button><slot /></button>' },
+          UPopover: true,
+          UDropdownMenu: true,
+          MailTagMenu: true,
+        },
+      },
+    })
+    try {
+      await toolbar.get(`button[aria-label="${label}"]`).trigger('click')
+      expect(onAction).toHaveBeenCalledExactlyOnceWith(label.toLowerCase(), [2], undefined, undefined)
+      await onAction.mock.results[0]?.value
+    } finally {
+      toolbar.unmount()
+    }
+    await flushPromises()
+    expect(signal).toHaveProperty('aborted', true)
+    expect(app.router.currentRoute.value.path).toBe('/mail/3')
+
+    body.resolve(rows[1]!)
+    await flushPromises()
+    expect(app.state.message.value?.id).toBe(3)
+    expect(app.state.result.value?.messages.map(row => row.id)).toEqual([1, 3])
+  })
+
   it.each([
     ['archive', 'Archive'],
     ['trash', 'Deleted Items'],
