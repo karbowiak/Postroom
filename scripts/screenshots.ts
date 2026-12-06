@@ -577,7 +577,34 @@ async function spotlight(page: Page, query?: string) {
   }
 }
 
-const shots: Shot[] = [
+// These helpers follow the visible copy of each control across workspace layouts.
+async function openVisibleMailFolder(page: Page, path: string, account: string) {
+  const navigation = page.getByRole('button', { name: 'Open navigation and folders', exact: true })
+  if (await navigation.isVisible()) await navigation.click()
+  const folders = page.locator('[aria-label="Mail folders"]').filter({ visible: true })
+  const section = folders.getByRole('region', { name: account, exact: true })
+  const scope = (await section.count()) ? section : folders
+  const folder = scope.locator('[data-folder-path]').filter({ hasText: path }).filter({ visible: true })
+  await folder.waitFor({ state: 'visible' })
+  await folder.scrollIntoViewIfNeeded()
+  return folder
+}
+
+const fixtureEvent = {
+  day: new Date().toISOString().slice(0, 7) + '-03',
+  summary: 'Design review',
+}
+async function openVisibleCalendarEvent(page: Page, event: typeof fixtureEvent) {
+  const chip = page.locator('.cal-chip').filter({ hasText: event.summary }).filter({ visible: true })
+  if (await chip.count()) return chip
+  await page.locator(`[data-day="${event.day}"] .cal-day-number`).click()
+  const agenda = page.getByRole('region', { name: 'Day agenda', exact: true })
+  const row = agenda.getByRole('button').filter({ hasText: event.summary })
+  await row.waitFor({ state: 'visible' })
+  return row
+}
+
+const shots: (Shot & { applicable?: (viewport: string) => string | null })[] = [
   { page: 'mail', run: async (page, ctx) => await open(page, `/mail/${ctx.mailId}`) },
   { page: 'mail-list', run: async page => await open(page, '/mail/inbox') },
   { page: 'calendar', run: async page => await open(page, '/calendar') },
@@ -615,12 +642,20 @@ const shots: Shot[] = [
     page: 'event-reload',
     run: async page => {
       await open(page, '/calendar')
-      await page.locator('.cal-chip').first().click()
+      const event = await openVisibleCalendarEvent(page, fixtureEvent)
+      const id = await event.getAttribute('data-event-id')
+      if (!id) throw new Error('The fixture event has no ID')
+      await event.click()
       await page.waitForTimeout(400)
       await page.getByRole('button', { name: 'Open event' }).click()
-      await page.waitForTimeout(800)
+      await page.waitForURL(url => url.pathname === `/calendar/${encodeURIComponent(id)}`)
+      const eventPath = new URL(page.url()).pathname
       console.log('reload', page.url())
-      await open(page, new URL(page.url()).pathname)
+      await open(page, eventPath)
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
+      const title = page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true })
+      await title.waitFor()
+      if ((await title.inputValue()) !== fixtureEvent.summary) throw new Error('Reload opened another event')
     },
   },
   { page: 'settings', run: async page => await open(page, '/settings/profile') },
@@ -686,24 +721,15 @@ const shots: Shot[] = [
     page: 'ai-tagging',
     run: async page => {
       await open(page, '/settings/ai')
-      await page.getByRole('combobox').filter({ hasText: 'Local Ollama' }).first().click()
-      await page.getByRole('option', { name: /AI provider/ }).click()
-      await page.waitForTimeout(2500)
-      await page.fill('input[aria-label="Search models"]', 'clef')
-      await page.getByRole('option').first().click()
-      await page.waitForTimeout(500)
+      await page.getByRole('combobox', { name: 'Runs on', exact: true }).waitFor()
     },
   },
   {
     page: 'ai-search-rebuild',
     run: async page => {
       await open(page, '/settings/search')
-      await page.getByRole('combobox').filter({ hasText: 'Local Ollama' }).first().click()
-      await page.getByRole('option', { name: /AI provider/ }).click()
-      await page.waitForTimeout(2000)
-      await page.fill('input[aria-label="Search models"]', 'qwen3')
-      await page.getByRole('option').first().click()
-      await page.waitForTimeout(500)
+      await page.getByRole('spinbutton', { name: 'Vector dimensions', exact: true }).fill('2048')
+      await page.locator('.rebuild-warning').waitFor({ state: 'visible' })
       await page.locator('.rebuild-warning').scrollIntoViewIfNeeded()
     },
   },
@@ -768,7 +794,8 @@ const shots: Shot[] = [
       await page.waitForTimeout(300)
       if (await page.locator('[role="menu"]').count()) throw new Error('Mail menu opened outside a message')
       await page.keyboard.press('Escape')
-      await page.locator('[data-folder-path="Projects"]').click({ button: 'right' })
+      await (await openVisibleMailFolder(page, 'Projects', 'Personal')).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
       await page.waitForTimeout(500)
     },
   },
@@ -776,22 +803,21 @@ const shots: Shot[] = [
     page: 'folder-new',
     run: async page => {
       await open(page, '/mail/inbox')
-      await page.locator('[data-folder-path="Projects"]').click({ button: 'right' })
-      await page.getByText('New subfolder…', { exact: true }).click()
-      await page.keyboard.type('Invoices')
+      await (await openVisibleMailFolder(page, 'Projects', 'Personal')).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
+      await page.getByRole('menuitem', { name: 'New subfolder…', exact: true }).click()
+      await page.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true }).fill('Invoices')
       await page.waitForTimeout(400)
     },
   },
   {
     // Phones: a long press on a folder in the navigation drawer opens the folder menu.
     page: 'folder-press',
+    applicable: viewport =>
+      ['desktop', 'laptop'].includes(viewport) ? 'Long press requires the navigation drawer' : null,
     run: async page => {
       await open(page, '/mail/inbox')
-      await page.getByRole('button', { name: 'Open navigation and folders' }).click()
-      await page.waitForTimeout(500)
-      const target = page
-        .locator('.drawer [data-folder-path="Projects"], [role="dialog"] [data-folder-path="Projects"]')
-        .first()
+      const target = (await (await openVisibleMailFolder(page, 'Projects', 'Personal')).elementHandle())!
       const box = (await target.boundingBox())!
       const point = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }
       const touch = { pointerType: 'touch', isPrimary: true, pointerId: 7, button: 0, ...point }
@@ -802,14 +828,17 @@ const shots: Shot[] = [
       if (!(await page.getByText('Rename…', { exact: true }).count())) {
         throw new Error('Long press did not open the folder menu')
       }
+      await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click({ trial: true })
     },
   },
   {
     page: 'folder-delete',
     run: async page => {
       await open(page, '/mail/inbox')
-      await page.locator('[data-folder-path="Projects"]').click({ button: 'right' })
-      await page.getByText('Delete…', { exact: true }).click()
+      await (await openVisibleMailFolder(page, 'Projects', 'Personal')).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
+      await page.getByRole('menuitem', { name: 'Delete…', exact: true }).click()
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
       await page.waitForTimeout(400)
     },
   },
@@ -817,7 +846,9 @@ const shots: Shot[] = [
     page: 'calendar-peek',
     run: async page => {
       await open(page, '/calendar')
-      await page.locator('.cal-chip').first().click()
+      await (await openVisibleCalendarEvent(page, fixtureEvent)).click()
+      await page.getByRole('article', { name: 'Event', exact: true }).waitFor({ state: 'visible' })
+      await page.getByRole('button', { name: 'Open event', exact: true }).click({ trial: true })
       await page.waitForTimeout(900)
     },
   },
@@ -825,9 +856,10 @@ const shots: Shot[] = [
     page: 'calendar-dialog',
     run: async page => {
       await open(page, '/calendar')
-      await page.locator('.cal-chip').first().click()
+      await (await openVisibleCalendarEvent(page, fixtureEvent)).click()
       await page.waitForTimeout(400)
       await page.getByRole('button', { name: 'Open event' }).click()
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
       await page.waitForTimeout(800)
     },
   },
@@ -843,7 +875,8 @@ const shots: Shot[] = [
     page: 'calendar-context',
     run: async page => {
       await open(page, '/calendar')
-      await page.locator('.cal-chip').first().click({ button: 'right' })
+      await (await openVisibleCalendarEvent(page, fixtureEvent)).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
       await page.waitForTimeout(700)
     },
   },
@@ -875,6 +908,7 @@ const shots: Shot[] = [
   },
 ]
 
+const failures: { scenario: string; viewport: string; scheme: Scheme; error: string }[] = []
 const account = await registerAccount({
   host: '127.0.0.1',
   port: 1,
@@ -910,6 +944,11 @@ await authDb()
   .run(digest(token), account.id, account.email, Date.now() + 15 * 60_000)
 
 try {
+  if (pageFilter?.some(name => !shots.some(shot => shot.page === name))) {
+    throw new Error('Unknown page filter')
+  }
+  if (viewportFilter && !(viewportFilter in viewports)) throw new Error('Unknown viewport filter')
+  if (schemeFilter && !['dark', 'light'].includes(schemeFilter)) throw new Error('Unknown scheme filter')
   const ctx = await withAccount(account.id, seed)
   mkdirSync(outDir, { recursive: true })
   const browser = await chromium.launch({ executablePath: chromiumExecutable() })
@@ -920,6 +959,17 @@ try {
         if (viewportFilter && viewportFilter !== viewport) continue
         for (const shot of shots) {
           if (pageFilter && !pageFilter.includes(shot.page)) continue
+          const name = `${viewport}-${shot.page}-${scheme}`
+          const reason = shot.applicable?.(viewport)
+          if (reason) {
+            console.log('not applicable', name, reason)
+            continue
+          }
+          const recordFailure = (kind: string, error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error)
+            failures.push({ scenario: shot.page, viewport, scheme, error: message })
+            console.log(kind, name, message)
+          }
           const context = await browser.newContext({
             viewport: size,
             colorScheme: scheme,
@@ -927,8 +977,7 @@ try {
           })
           await context.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
           const page = await context.newPage()
-          const name = `${viewport}-${shot.page}-${scheme}`
-          page.on('pageerror', error => console.log('pageerror', name, error.message))
+          page.on('pageerror', error => recordFailure('pageerror', error))
           if (shifts) {
             serverRendered = async path => {
               const ssr = await browser.newContext({
@@ -955,11 +1004,17 @@ try {
             await shot.run(page, ctx)
           } catch (error) {
             // Keep going and capture the page as it was, so a broken step is visible.
-            console.log('failed', name, error instanceof Error ? error.message.split('\n')[0] : error)
+            recordFailure('failed', error)
           }
-          await page.screenshot({ path: join(outDir, `${name}.png`) })
-          if (shifts) writeFileSync(join(outDir, `${name}.txt`), await page.locator('body').innerText())
-          await context.close()
+          try {
+            await page.screenshot({ path: join(outDir, `${name}.png`) })
+            if (shifts) writeFileSync(join(outDir, `${name}.txt`), await page.locator('body').innerText())
+          } catch (error) {
+            recordFailure('failed', error)
+          } finally {
+            serverRendered = null
+            await context.close()
+          }
           console.log(name)
         }
       }
@@ -974,4 +1029,9 @@ try {
 
   console.log('cleaned up', account.id)
   await closePostgres()
+}
+
+if (failures.length) {
+  console.error('Screenshot failures:', JSON.stringify(failures, null, 2))
+  process.exitCode = 1
 }
