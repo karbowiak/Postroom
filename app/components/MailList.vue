@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { startMailDrag } from '~/utils/mail-drag'
 import { mailQueueState } from '../../shared/mail-queue'
 import type { MailQueueItem } from '../../shared/mail-queue'
@@ -12,6 +12,7 @@ import {
   previewKeywords,
 } from '~/utils/mail-presentation'
 import { useNativeMailSwipe, type SwipeMailAction } from '~/composables/useNativeMailSwipe'
+import { useMailListSelection } from '~/composables/useMailListSelection'
 const props = withDefaults(
   defineProps<{
     rows: (MailSummary | MailQueueItem)[]
@@ -40,78 +41,24 @@ onMounted(() => {
   swipeEnabled.value = !!props.nativeSwipe && swipe.supported
 })
 const list = ref<HTMLUListElement>()
-/** Where Shift+click ranges start: the last row clicked with a modifier or checkbox. */
-const anchor = ref<number | null>(null)
 const dragging = ref<number[]>([])
+const selection = useMailListSelection({
+  rows: () => props.rows,
+  selected: () => props.selected,
+  selectable: () => props.selectable,
+  select: ids => emit('select', ids),
+  read: id => emit('read', id),
+  list,
+})
+const { targets, checkboxClick, selectAll, navigate } = selection
 
-function targets(row: { id: number | string }) {
-  const id = Number(row.id)
-  return props.selected.includes(id) ? (props.selected as number[]) : [id]
-}
-function rangeTo(index: number) {
-  const start = anchor.value ?? index
-  const [from, to] = start < index ? [start, index] : [index, start]
-  const range = props.rows.slice(from, to + 1).map(row => Number(row.id))
-  return [...new Set([...(props.selected as number[]), ...range])]
-}
-function toggled(id: number) {
-  const current = props.selected as number[]
-  return current.includes(id) ? current.filter(item => item !== id) : [...current, id]
-}
-/** Plain click opens; Cmd/Ctrl+click toggles; Shift+click selects a range from the anchor. */
 function rowClick(event: MouseEvent, row: { id: number | string }, index: number) {
   if (swipeEnabled.value && swipe.suppressClick(event, Number(row.id))) return
-  if (props.selectable && (event.metaKey || event.ctrlKey)) {
-    emit('select', toggled(Number(row.id)))
-    anchor.value = index
-  } else if (props.selectable && event.shiftKey) {
-    emit('select', rangeTo(index))
-  } else {
-    emit('read', row.id)
-  }
-}
-function checkboxClick(event: MouseEvent, row: { id: number | string }, index: number) {
-  emit('select', event.shiftKey ? rangeTo(index) : toggled(Number(row.id)))
-  if (!event.shiftKey) anchor.value = index
+  selection.rowClick(event, row, index)
 }
 function dragStart(event: DragEvent, row: { id: number | string }) {
   dragging.value = targets(row)
   startMailDrag(event, dragging.value)
-}
-function selectAll(event: KeyboardEvent) {
-  if (!props.selectable || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'a') return
-  event.preventDefault()
-  emit(
-    'select',
-    props.rows.map(row => Number(row.id)),
-  )
-}
-async function navigate(event: KeyboardEvent, index: number) {
-  if (
-    event.altKey ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)
-  ) {
-    return
-  }
-  const next =
-    event.key === 'ArrowDown'
-      ? index + 1
-      : event.key === 'ArrowUp'
-        ? index - 1
-        : event.key === 'Home'
-          ? 0
-          : props.rows.length - 1
-  event.preventDefault()
-  const row = props.rows[Math.max(0, Math.min(next, props.rows.length - 1))]
-  if (!row) return
-  emit('read', row.id)
-  await nextTick()
-  const button = list.value?.querySelector<HTMLButtonElement>(`[data-message-id="${row.id}"]`)
-  button?.focus({ preventScroll: true })
-  button?.scrollIntoView?.({ block: 'nearest' })
 }
 </script>
 <template>
