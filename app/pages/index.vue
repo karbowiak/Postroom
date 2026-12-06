@@ -88,6 +88,9 @@ const {
   workspacePath,
 } = workspace
 const toast = useToast()
+const { data: session } = useNuxtData<{ user?: { mailConnected: boolean } }>('auth-session')
+/** A new user without a mailbox sees how to connect one instead of an empty folder. */
+const mailConnected = computed(() => session.value?.user?.mailConnected !== false)
 const triage = useInboxTriage(() => Promise.all([refreshAnnotations(), refreshStatus(), refreshTags()]))
 const cardPage = computed(() => (cardsActive.value ? result.value?.grouped : undefined))
 const cardTotals = computed(() => cardPageTotals(cardPage.value))
@@ -764,6 +767,12 @@ const folderNav = computed(() => ({
                 @swipe="(action, id) => mailAction(action, undefined, [id]).catch(() => {})"
               />
             </UContextMenu>
+            <div v-else-if="!loading && !loadError && !mailConnected" class="pane-empty">
+              <UIcon mode="svg" name="i-lucide-plug" />
+              <h2>No mailbox connected yet</h2>
+              <p class="muted">Connect a mailbox to bring in your mail. Postroom indexes it here.</p>
+              <UButton to="/settings/accounts" icon="i-lucide-plus">Connect mailbox</UButton>
+            </div>
             <div v-else-if="!loading && !loadError" class="pane-empty">
               <UIcon mode="svg" name="i-lucide-inbox" />
               <h2>{{ search ? 'No matches found' : 'No messages' }}</h2>

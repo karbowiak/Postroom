@@ -42,5 +42,5 @@ defineProps<{
       ><span class="side-nav-count">{{ item.count.toLocaleString('en-GB') }}</span>
     </button>
   </details>
-  <p v-if="!sidebar.boxes.length" class="side-nav-section">Folders appear after the first connection.</p>
+  <p v-if="!sidebar.boxes.length" class="side-nav-note">Folders appear after the first connection.</p>
 </template>

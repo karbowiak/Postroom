@@ -430,9 +430,7 @@ useHotkeys(
           <span class="side-nav-count">{{ calendar.count }}</span>
         </button>
       </template>
-      <p v-if="!calendars.length && !eventsQuery.isPending.value" class="side-nav-section">
-        No calendars yet
-      </p>
+      <p v-if="!calendars.length && !eventsQuery.isPending.value" class="side-nav-note">No calendars yet</p>
       <CalendarMiniMonth
         :month="month"
         :selected="selectedDay"
@@ -477,7 +475,7 @@ useHotkeys(
                           ><UIcon v-if="!hidden.includes(calendar.id)" name="i-lucide-check" />
                         </button>
                       </template>
-                      <p v-if="!calendars.length" class="side-nav-section">No calendars yet</p>
+                      <p v-if="!calendars.length" class="side-nav-note">No calendars yet</p>
                     </div>
                   </template>
                 </UPopover>
