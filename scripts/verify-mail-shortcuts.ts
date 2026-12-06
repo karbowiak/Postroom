@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { chromium, webkit } from 'playwright-core'
+import { chromium, webkit, type Browser } from 'playwright-core'
 
 declare global {
   interface Window {
@@ -22,6 +22,8 @@ const root = resolve(import.meta.dirname, '..')
 const entry = '/@postroom-shortcuts'
 const renders: { shortcutToken: string | null }[] = []
 const network: string[] = []
+// Escaped, unquoted url( forms. The renderer must drop them before and after consent.
+const escapedCss = `<style>.escaped{height:4px;background:u\\72l(https://assets.example.test/escaped-style.png)}</style><div class="escaped"></div><div style="height:4px;background:\\75rl(https://assets.example.test/escaped-attr.png)"></div>`
 const entrySource = `
 import { createApp, defineComponent, h, ref } from 'vue'
 import MailHtmlView from '/app/components/MailHtmlView.vue'
@@ -64,6 +66,7 @@ const server = await createServer({
   configFile: false,
   root,
   cacheDir: join(directory, 'vite'),
+  resolve: { alias: { '~': join(root, 'app') } },
   plugins: [
     vue(),
     {
@@ -76,6 +79,9 @@ const server = await createServer({
           if (path === '/') {
             response.setHeader('Content-Type', 'text/html')
             response.end(`<div id="app"></div><script type="module" src="${entry}"></script>`)
+          } else if (path === '/csp-probe') {
+            response.setHeader('Content-Type', 'text/html')
+            response.end('<!doctype html><title>CSP probe</title>')
           } else if (/^\/api\/mail\/\d+\/render$/.test(path)) {
             const chunks: Buffer[] = []
             for await (const chunk of request) chunks.push(Buffer.from(chunk))
@@ -83,7 +89,7 @@ const server = await createServer({
             const { renderDocument } = await import('../server/lib/mail-render/document')
             const result = await renderDocument(
               {
-                html: `<p id="selectable">Selectable email text for copying.</p><script>window.emailScriptRan=true</script><img src="https://assets.example.test/tracking.png" onerror="window.emailHandlerRan=true">`,
+                html: `<p id="selectable">Selectable email text for copying.</p><script>window.emailScriptRan=true</script><img src="https://assets.example.test/tracking.png" onerror="window.emailHandlerRan=true">${escapedCss}`,
                 senderAddress: null,
                 inlineImages: {},
                 baseUrl: null,
@@ -106,6 +112,53 @@ const server = await createServer({
   server: { host: '127.0.0.1', port: 0 },
   logLevel: 'error',
 })
+
+/**
+ * The frame policy is the second layer behind the CSS rewriter. Feed the browser an escaped,
+ * unquoted url( directly, with no sanitizer: without the policy the browser requests it (CSS
+ * Syntax decodes escapes before it compares with url), and with the policy it does not.
+ */
+async function frameBackstop(browser: Browser, base: string) {
+  const { frameCsp } = await import('../server/lib/mail-render/document')
+  const page = await browser.newPage()
+  try {
+    const requested: string[] = []
+    await page.route('**/*', route => {
+      const url = route.request().url()
+      if (url.startsWith(base + '/')) return route.continue()
+      requested.push(url)
+      return route.abort()
+    })
+    await page.goto(base + '/csp-probe')
+    const body = (host: string) =>
+      `<style>.a{height:8px;background:u\\72l(https://${host}/a.png)}</style><div class="a"></div><div style="height:8px;background:\\75rl(https://${host}/b.png)"></div>`
+    const load = (srcdoc: string) =>
+      page.evaluate(
+        srcdoc =>
+          new Promise<void>(resolve => {
+            const frame = document.createElement('iframe')
+            frame.setAttribute('sandbox', '')
+            frame.onload = () => setTimeout(resolve, 500)
+            frame.srcdoc = srcdoc
+            document.body.append(frame)
+          }),
+        srcdoc,
+      )
+    await load(`<!doctype html><html><head></head><body>${body('unprotected.example.test')}</body></html>`)
+    await load(
+      `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${frameCsp(false)}"></head><body>${body('protected.example.test')}</body></html>`,
+    )
+    const unprotected = requested.filter(url => url.includes('unprotected.example.test')).length
+    assert.ok(unprotected > 0, 'the browser should treat an escaped url( as a url')
+    assert.deepEqual(
+      requested.filter(url => url.includes('protected.example.test') && !url.includes('unprotected')),
+      [],
+    )
+    return { unprotected }
+  } finally {
+    await page.close()
+  }
+}
 
 try {
   await server.listen()
@@ -244,8 +297,14 @@ try {
       assert.equal(await page.locator('iframe').count(), 0)
       assert.deepEqual(errors, [])
       assert.deepEqual(network, [])
+      // Consent loaded the ordinary image; the escaped references never reached the browser.
+      // (The earlier deepEqual narrowed remote to an empty tuple; the route has added to it since.)
+      const loaded: string[] = remote.slice()
+      assert.ok(loaded.some(url => url.includes('/tracking.png')))
+      assert.ok(!loaded.some(url => url.includes('escaped')), loaded.join(', '))
+      const backstop = await frameBackstop(browser, base)
       console.log(
-        `${name} ${browser.version()}: Esc/J/K, copy, selection, stale messages, dialog guards and isolation passed`,
+        `${name} ${browser.version()}: Esc/J/K, copy, selection, stale messages, dialog guards and isolation passed; escaped url( loads without the frame policy (${backstop.unprotected} requests) and is blocked with it`,
       )
     } finally {
       await browser.close()
