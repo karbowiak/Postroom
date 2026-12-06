@@ -42,13 +42,15 @@ A personal token always has the three read scopes. Each user has one personal to
 
 ### Connect ChatGPT
 
-1. In ChatGPT on the web, enable **Developer mode** if your workspace requires it. Open **Plugins**, select **+**, then **Add custom MCP server**.
+1. In ChatGPT on the web, open **Plugins**, select **+**, then **Add custom MCP server**. Your workspace must allow custom MCP servers.
 2. Name it **Postroom** and paste the endpoint from Postroom's **MCP** page. It ends in `/mcp`.
 3. Choose **OAuth** with dynamic client registration. Leave the client ID and secret blank.
-4. Finish creating the plugin, then install it and sign in to Postroom when prompted.
-5. Select the permissions to grant and choose **Allow selected access**. Add the installed plugin to a conversation.
+4. Review the connection prompt, select **Create as a plugin**, then install it and sign in to Postroom when prompted.
+5. Select the permissions to grant and choose **Allow selected access**. In a conversation, type `@` and select Postroom.
 
-See [Add a custom MCP server in ChatGPT](https://developers.openai.com/api/docs/guides/custom-mcp-server).
+In the legacy **Apps** screen, select **Create**, fill in the endpoint and OAuth settings, then select **Scan Tools**. Complete consent and select **Create**.
+
+See [Add a custom MCP server in ChatGPT](https://developers.openai.com/api/docs/guides/custom-mcp-server) and [ChatGPT workspace permissions](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
 ### Connect Claude on the web or in Claude Desktop
 
