@@ -41,14 +41,20 @@ const newLogin = computed(() => {
   }
 })
 /** Sending goes through the mailbox's own login unless it needs a separate one. */
-const outgoing = reactive({
+const originalOutgoing = {
   host: smtp?.host || '',
   port: smtp?.port || 465,
   security: (smtp?.security || 'tls') as ConnectionSecurity,
   separateLogin: smtp ? !smtp.useMailCredentials : false,
   user: smtp && !smtp.useMailCredentials ? smtp.user : '',
   password: '',
-})
+}
+const outgoing = reactive({ ...originalOutgoing })
+const outgoingChanged = computed(() =>
+  (Object.keys(originalOutgoing) as (keyof typeof originalOutgoing)[]).some(
+    key => outgoing[key] !== originalOutgoing[key],
+  ),
+)
 const keepsSmtpPassword = computed(() => !!smtp?.hasPassword && !smtp.useMailCredentials)
 
 const roles = ['archive', 'trash', 'junk', 'sent', 'drafts'] as const
@@ -69,16 +75,17 @@ const folderItems = computed(() => [
 
 function save() {
   // A new mailbox without an outgoing server sends through its IMAP host.
-  const smtpBody = outgoing.host
-    ? {
-        host: outgoing.host,
-        port: outgoing.port,
-        security: outgoing.security,
-        useMailCredentials: !outgoing.separateLogin,
-        user: outgoing.separateLogin ? outgoing.user : '',
-        password: outgoing.separateLogin ? outgoing.password || undefined : undefined,
-      }
-    : undefined
+  const smtpBody =
+    outgoing.host && (!editing.value || outgoingChanged.value)
+      ? {
+          host: outgoing.host,
+          port: outgoing.port,
+          security: outgoing.security,
+          useMailCredentials: !outgoing.separateLogin,
+          user: outgoing.separateLogin ? outgoing.user : '',
+          password: outgoing.separateLogin ? outgoing.password || undefined : undefined,
+        }
+      : undefined
   const body = {
     ...draft,
     password: draft.password || undefined,
