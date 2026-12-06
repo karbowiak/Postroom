@@ -1,2 +1,2 @@
-import { retryKeywords } from '../../../lib/mail-keywords'
+import { retryKeywords } from '../../../lib/work-retry'
 export default defineEventHandler(() => retryKeywords())
