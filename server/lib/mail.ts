@@ -1,6 +1,7 @@
 import { recoverMovedMail } from './mail-recovery'
 import { ImapFlow } from 'imapflow'
 import { simpleParser, type AddressObject } from 'mailparser'
+import { startSyncRun, finishSyncRun } from './sync-runs'
 import { randomUUID } from 'node:crypto'
 import { publishEvent } from './events'
 import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './mail-arrivals'
@@ -255,22 +256,70 @@ export async function syncMailbox(client: ImapFlow, path: string) {
  * Synchronizes mail accounts: the scoped one (a live folder change, an explicit account), or all of
  * them. Each account syncs under its own lease with its own connection.
  */
-export async function syncMail(onlyFolders?: string[]) {
+type MailSyncResult = {
+  processed?: number
+  failures?: number
+  skipped?: boolean
+  error?: string
+  configured?: false
+}
+export async function syncMail(onlyFolders?: string[], job = false): Promise<MailSyncResult> {
   const scoped = scopedMailAccount()
   const accounts = scoped ? [scoped] : await listMailAccounts()
   if (!accounts.length) return { configured: false }
-  // Typed loosely: each run reports processed/failures/skipped, or configured/error.
-  const results: Record<string, unknown>[] = []
+  const results: { accountId: number; outcome: MailSyncResult }[] = []
   for (const account of accounts) {
-    results.push(await withMailAccount(account, async () => await syncAccountMail(account, onlyFolders)))
+    const outcome = await withMailAccount(account, () => syncAccountMail(account, onlyFolders))
+    results.push({ accountId: account.id, outcome })
   }
-  if (results.length === 1) return results[0]!
-  const sum = (key: 'processed' | 'failures') =>
-    results.reduce((total, result) => total + (Number(result[key]) || 0), 0)
+  const errors = results.flatMap(({ accountId, outcome }) =>
+    outcome.error ? [`Mail service ${accountId}: ${outcome.error}`] : [],
+  )
+  if (job && errors.length) throw new Error(errors.join('; '))
+  if (results.length === 1) return results[0]!.outcome
   return {
-    processed: sum('processed'),
-    failures: sum('failures'),
-    skipped: results.some(result => !!result.skipped),
+    processed: results.reduce((sum, { outcome }) => sum + (outcome.processed || 0), 0),
+    failures: results.reduce((sum, { outcome }) => sum + (outcome.failures || Number(!!outcome.error)), 0),
+    skipped: results.some(({ outcome }) => outcome.skipped),
+  }
+}
+async function reconcileFolders(
+  client: ImapFlow,
+  accountId: number,
+  all: Awaited<ReturnType<ImapFlow['list']>>,
+  onlyFolders?: string[],
+) {
+  for (const folder of all) {
+    const selectable = !folder.flags.has('\\Noselect')
+    const remote = !onlyFolders && selectable ? await client.status(folder.path, { messages: true }) : false
+    await db()
+      .prepare(
+        `INSERT INTO mailboxes(mail_account_id,path,name,delimiter,selectable,special_use,remote_count) VALUES(?,?,?,?,?,?,?)
+          ON CONFLICT(account_id,mail_account_id,path) DO UPDATE SET name=excluded.name,delimiter=excluded.delimiter,selectable=excluded.selectable,special_use=excluded.special_use`,
+      )
+      .run(
+        accountId,
+        folder.path,
+        folder.name,
+        folder.delimiter || '/',
+        Number(selectable),
+        folder.specialUse || null,
+        remote ? remote.messages || 0 : 0,
+      )
+    if (remote) {
+      await db()
+        .prepare('UPDATE mailboxes SET remote_count=? WHERE path=? AND mail_account_id=?')
+        .run(remote.messages || 0, folder.path, accountId)
+    }
+  }
+  const paths = new Set(all.map(folder => folder.path))
+  for (const row of (await db()
+    .prepare('SELECT id,path FROM mailboxes WHERE mail_account_id=?')
+    .all(accountId)) as {
+    id: number
+    path: string
+  }[]) {
+    if (!paths.has(row.path)) await db().prepare('DELETE FROM mailboxes WHERE id=?').run(row.id)
   }
 }
 async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
@@ -278,50 +327,16 @@ async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
   return await withLease(
     onlyFolders ? `sync:target:${account.id}:${hash(onlyFolders.join('\n'))}` : `sync:mail:${account.id}`,
     async () => {
-      const client = await imapClient()
+      let client: ImapFlow | undefined
       let processed = 0
-      let failures = 0
+      const failures: string[] = []
       let skipped = false
-      await db()
-        .prepare("INSERT INTO sync_runs(id,source,status,started_at) VALUES(?,'mail','running',?)")
-        .run(runId, new Date().toISOString())
-      await publishEvent('sync', { source: 'mail', state: 'running' })
+      await startSyncRun(runId, 'mail')
       try {
+        client = await imapClient()
         await client.connect()
         const all = await client.list()
-        for (const folder of all) {
-          const selectable = !folder.flags.has('\\Noselect')
-          const remote =
-            !onlyFolders && selectable ? await client.status(folder.path, { messages: true }) : false
-          await db()
-            .prepare(
-              `INSERT INTO mailboxes(mail_account_id,path,name,delimiter,selectable,special_use,remote_count) VALUES(?,?,?,?,?,?,?)
-          ON CONFLICT(account_id,mail_account_id,path) DO UPDATE SET name=excluded.name,delimiter=excluded.delimiter,selectable=excluded.selectable,special_use=excluded.special_use`,
-            )
-            .run(
-              account.id,
-              folder.path,
-              folder.name,
-              folder.delimiter || '/',
-              Number(selectable),
-              folder.specialUse || null,
-              remote ? remote.messages || 0 : 0,
-            )
-          if (remote) {
-            await db()
-              .prepare('UPDATE mailboxes SET remote_count=? WHERE path=? AND mail_account_id=?')
-              .run(remote.messages || 0, folder.path, account.id)
-          }
-        }
-        const paths = new Set(all.map(folder => folder.path))
-        for (const row of (await db()
-          .prepare('SELECT id,path FROM mailboxes WHERE mail_account_id=?')
-          .all(account.id)) as {
-          id: number
-          path: string
-        }[]) {
-          if (!paths.has(row.path)) await db().prepare('DELETE FROM mailboxes WHERE id=?').run(row.id)
-        }
+        await reconcileFolders(client, account.id, all, onlyFolders)
         const folders = all
           .filter(
             folder => !folder.flags.has('\\Noselect') && (!onlyFolders || onlyFolders.includes(folder.path)),
@@ -334,7 +349,7 @@ async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
             if ('skipped' in result) skipped = true
             else processed += result.processed
           } catch (error) {
-            failures++
+            failures.push(`${folder.path}: ${safeError(error)}`)
             await db()
               .prepare('UPDATE mailboxes SET error=? WHERE path=? AND mail_account_id=?')
               .run(safeError(error), folder.path, account.id)
@@ -342,24 +357,16 @@ async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
           }
           await db().prepare('UPDATE sync_runs SET processed=? WHERE id=?').run(processed, runId)
         }
-        await db()
-          .prepare('UPDATE sync_runs SET status=?,finished_at=?,detail=NULL,error=? WHERE id=?')
-          .run(
-            failures ? 'partial' : 'success',
-            new Date().toISOString(),
-            failures ? `${failures} mailbox(es) failed` : null,
-            runId,
-          )
-        await publishEvent('sync', { source: 'mail', state: failures ? 'partial' : 'success', processed })
-        return { processed, failures, skipped }
+        const error = failures.join('; ') || null
+        if (error && failures.length === folders.length) throw new Error(error)
+        await finishSyncRun(runId, 'mail', error ? 'partial' : 'success', processed, error)
+        return { processed, failures: failures.length, skipped }
       } catch (error) {
-        await db()
-          .prepare("UPDATE sync_runs SET status='error',finished_at=?,error=? WHERE id=?")
-          .run(new Date().toISOString(), safeError(error), runId)
-        await publishEvent('sync', { source: 'mail', state: 'error' })
-        return { processed, error: safeError(error) }
+        const message = safeError(error)
+        await finishSyncRun(runId, 'mail', 'error', processed, message)
+        return { processed, error: message }
       } finally {
-        await client.logout().catch(() => client.close())
+        if (client) await client.logout().catch(() => client?.close())
       }
     },
     runId,

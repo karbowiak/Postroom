@@ -1,7 +1,7 @@
 import { createDAVClient } from 'tsdav'
 import { randomUUID } from 'node:crypto'
 import { db, safeError, transaction, withLease } from './db'
-import { publishEvent } from './events'
+import { startSyncRun, finishSyncRun } from './sync-runs'
 import { decodeValue, parseVcard, readFields, unescapeText, type VcardLine } from './vcard'
 import { assertGroupwareCurrent, davCredentials, groupwareFingerprint } from './groupware-config'
 import {
@@ -125,12 +125,7 @@ async function syncAccount(account: GroupwareAccount) {
     `sync:dav:${account.id}`,
     async () => {
       const fingerprint = await groupwareFingerprint()
-      await db()
-        .prepare(
-          `INSERT INTO sync_runs(id,source,status,started_at,detail) VALUES(?,'groupware','running',?,?)`,
-        )
-        .run(id, new Date().toISOString(), account.label)
-      await publishEvent('sync', { source: 'groupware', state: 'running' })
+      await startSyncRun(id, 'groupware', account.label)
       let processed = 0
       const failures: string[] = []
       const services = accountServices(account)
@@ -188,17 +183,9 @@ async function syncAccount(account: GroupwareAccount) {
           failures.push(`${kind}: ${safeError(error)}`)
         }
       }
-      await db()
-        .prepare('UPDATE sync_runs SET status=?,finished_at=?,processed=?,error=? WHERE id=?')
-        .run(
-          failures.length ? 'error' : 'success',
-          new Date().toISOString(),
-          processed,
-          failures.join('; ') || null,
-          id,
-        )
-      await markGroupwareSynced(account.id, failures.join('; ') || null)
-      await publishEvent('sync', { source: 'groupware', state: failures.length ? 'error' : 'success' })
+      const error = failures.join('; ') || null
+      await markGroupwareSynced(account.id, error)
+      await finishSyncRun(id, 'groupware', error ? 'error' : 'success', processed, error)
       return { processed, errors: failures }
       // The run id owns the lease, so an interrupted run can be recognised and closed later.
     },

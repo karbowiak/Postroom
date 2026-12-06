@@ -270,6 +270,8 @@ export function syncDue(account: GroupwareAccount, defaultMinutes: number, now =
 }
 export async function markGroupwareSynced(id: number, error: string | null) {
   await db()
-    .prepare('UPDATE groupware_accounts SET synced_at=?,error=? WHERE id=?')
-    .run(Date.now(), error, id)
+    .prepare(
+      'UPDATE groupware_accounts SET synced_at=CASE WHEN ? THEN synced_at ELSE ? END,error=? WHERE id=?',
+    )
+    .run(!!error, Date.now(), error, id)
 }

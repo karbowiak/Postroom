@@ -37,7 +37,7 @@ const ready = async (sql: string, ...params: (string | number)[]) =>
 
 const jobs = {
   'mail:sync': {
-    run: async () => await syncMail(),
+    run: async () => await syncMail(undefined, true),
     due: async () => {
       if (!(await listMailAccounts()).length) return false
       const last = await lastFinished(accountJobKey('mail:sync', accountId()))
@@ -47,7 +47,14 @@ const jobs = {
   },
   // Runs whichever groupware accounts are due: requested, new, or past their interval.
   'dav:sync': {
-    run: async () => await syncDav({ scheduled: true }),
+    run: async () => {
+      const result = await syncDav({ scheduled: true })
+      const errors = result.accounts?.flatMap(account =>
+        'errors' in account ? account.errors.map(error => `DAV service ${account.accountId}: ${error}`) : [],
+      )
+      if (errors?.length) throw new Error(errors.join('; '))
+      return result
+    },
     due: async () => {
       const minutes = (await groupwarePreferences()).syncIntervalMinutes
       return (await listGroupwareAccounts()).some(account => syncDue(account, minutes))
@@ -107,7 +114,7 @@ for (const [name, job] of Object.entries(accountJobs) as [AccountJobName, Accoun
 defineJob<{ folders: string[]; mailAccountId?: number }>('mail:folders', {
   maxAttempts: 5,
   run: async ({ folders, mailAccountId }) => {
-    const result = await inMailAccountScope(mailAccountId, async () => await syncMail(folders))
+    const result = await inMailAccountScope(mailAccountId, async () => await syncMail(folders, true))
     if (result && typeof result === 'object' && 'skipped' in result && result.skipped) {
       throw new RetryLater(2_000)
     }
