@@ -37,17 +37,17 @@ If the environment cannot run the development server, use `bun run build`, then 
 
 ## Options
 
-| Option              | Values                                                                 | Default                 |
-| ------------------- | ---------------------------------------------------------------------- | ----------------------- |
-| First argument      | Output directory                                                       | `screenshots`           |
-| `--base=`           | Address of the running server                                          | `http://localhost:3010` |
-| `--page=`           | Page names, separated by commas                                        | All pages               |
-| `--viewport=`       | `wide`, `desktop`, `laptop`, `tablet`, `foldable`, `phone` or `narrow` | All viewports           |
-| `--scheme=`         | `light` or `dark`                                                      | Both                    |
-| `--mail-accounts=2` | Adds a second mail account to the synthetic data                       | One mail account        |
-| `--mail-accounts=0` | Keeps the user new: no mailbox and no synthetic data                   | One mail account        |
-| `--check-csp`       | Report browser content security policy violations as capture failures  | Off                     |
-| `--shifts`          | Also saves the server-rendered page and logs layout shifts             | Off                     |
+| Option              | Values                                                                              | Default                 |
+| ------------------- | ----------------------------------------------------------------------------------- | ----------------------- |
+| First argument      | Output directory                                                                    | `screenshots`           |
+| `--base=`           | Address of the running server                                                       | `http://localhost:3010` |
+| `--page=`           | Page names, separated by commas                                                     | All pages               |
+| `--viewport=`       | `wide`, `desktop`, `laptop`, `tablet`, `foldable`, `phone`, `landscape` or `narrow` | All viewports           |
+| `--scheme=`         | `light` or `dark`                                                                   | Both                    |
+| `--mail-accounts=2` | Adds a second mail account to the synthetic data                                    | One mail account        |
+| `--mail-accounts=0` | Keeps the user new: no mailbox and no synthetic data                                | One mail account        |
+| `--check-csp`       | Report browser content security policy violations as capture failures               | Off                     |
+| `--shifts`          | Also saves the server-rendered page and logs layout shifts                          | Off                     |
 
 The file name of each capture has the viewport, the page and the scheme, for example `desktop-mail-dark.png`. The [scenario list](../scripts/lib/screenshot-shots.ts) defines the page names and viewport restrictions.
 
