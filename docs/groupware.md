@@ -32,7 +32,7 @@ Sync interval choices are 1, 5, 15 or 30 minutes, 1 hour, 6 hours, 1 day, or **M
 
 ### Calendar
 
-- The views are **Day**, **Week** and **Month**. On a phone, **3 days** replaces **Week**: it starts at the selected day. **New event** is the + in the top bar. Swipe sideways on the Day or 3 days grid to go to the next or previous days.
+- The views are **Day**, **Week** and **Month**. On a phone, **3 days** replaces **Week**: it starts at the selected day. **New event** is the + in the top bar. Postroom offers **New event** only when a calendar accepts writes. Swipe sideways on the Day or 3 days grid to go to the next or previous days.
 - You can create, edit, duplicate and delete events on a calendar that permits writes.
 - Postroom expands repeating events, with their exceptions and cancelled dates.
 - Postroom keeps the time zone definitions of an event. It also keeps all-day dates and floating times.

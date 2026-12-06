@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMailPreferences } from '~/composables/useAccountQuery'
+import { useCalendarList, useMailPreferences } from '~/composables/useAccountQuery'
 import { useMailMenus } from '~/composables/useMailMenus'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
@@ -395,6 +395,9 @@ function mobileBack() {
 }
 const calendarView = useTemplateRef<{ create: () => void }>('calendarView')
 const contactsView = useTemplateRef<{ create: () => void }>('contactsView')
+const calendarList = useCalendarList()
+// New event waits for a calendar that accepts writes.
+const canCreateEvent = computed(() => (calendarList.data.value || []).some(calendar => calendar.writable))
 const helpOpen = ref(false)
 const inMail = () => view.value === 'mail'
 const go = (path: string) => () => void navigateTo(path)
@@ -511,7 +514,7 @@ const folderNav = computed(() => ({
           @click="compose()"
         />
         <UButton
-          v-else-if="view === 'calendar'"
+          v-else-if="view === 'calendar' && canCreateEvent"
           icon="i-lucide-plus"
           aria-label="New event"
           @click="calendarView?.create()"

@@ -181,7 +181,10 @@ const browsedCalendar = computed(() => {
 })
 const dialogAllDay = ref(false)
 const dialogTime = ref<string | undefined>()
+/** New events need a calendar that accepts writes. */
+const canCreate = computed(() => (calendarList.value || []).some(calendar => calendar.writable))
 function create(day = selectedDay.value, allDay = false, time?: string) {
+  if (!canCreate.value) return
   peek.value = null
   dialogEvent.value = null
   dialogDay.value = day
@@ -506,7 +509,9 @@ useHotkeys(
                   name="i-lucide-loader-circle"
                   class="animate-spin muted"
                 />
-                <UButton class="cal-new" icon="i-lucide-plus" size="sm" @click="create()">New event</UButton>
+                <UButton v-if="canCreate" class="cal-new" icon="i-lucide-plus" size="sm" @click="create()"
+                  >New event</UButton
+                >
                 <!-- Previous, Today and Next wrap together on a narrow phone. -->
                 <span class="cal-step">
                   <UButton
@@ -622,6 +627,7 @@ useHotkeys(
           :pending="eventsQuery.isPending.value"
           :upcoming-pending="upcomingQuery.isPending.value"
           :hue="hue"
+          :can-create="canCreate"
           @create="create"
           @peek="peekAt"
         />

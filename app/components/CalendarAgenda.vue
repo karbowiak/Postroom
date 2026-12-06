@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { dayLabel, shortDay, weekdayOf, type CalendarEvent, type PlacedCalendarEvent } from '~/utils/calendar'
 
-defineProps<{
-  day: string
-  today: string
-  events: PlacedCalendarEvent[]
-  comingUp: [string, PlacedCalendarEvent[]][]
-  pending: boolean
-  upcomingPending: boolean
-  hue: (event: CalendarEvent) => { '--cal-h': number }
-}>()
+withDefaults(
+  defineProps<{
+    day: string
+    today: string
+    events: PlacedCalendarEvent[]
+    comingUp: [string, PlacedCalendarEvent[]][]
+    pending: boolean
+    upcomingPending: boolean
+    hue: (event: CalendarEvent) => { '--cal-h': number }
+    /** False until a writable calendar exists. */
+    canCreate?: boolean
+  }>(),
+  { canCreate: true },
+)
 const emit = defineEmits<{
   peek: [event: CalendarEvent, origin: MouseEvent]
   create: [day: string]
@@ -26,6 +31,7 @@ const emit = defineEmits<{
           <span>{{ dayLabel(day) }}</span>
         </div>
         <UButton
+          v-if="canCreate"
           icon="i-lucide-plus"
           variant="ghost"
           color="neutral"
