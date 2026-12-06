@@ -2,14 +2,18 @@ import sanitizeHtml from 'sanitize-html'
 import { Parser } from 'htmlparser2'
 import * as css from 'css-tree'
 import { randomBytes } from 'node:crypto'
+import { domainToUnicode } from 'node:url'
 import { externalURL } from './external'
 import { safeImage, safeFont } from './media'
 import { cidKey, type RenderMail } from './cache'
 import { mailFrameBridge, mailFrameCspSource } from './bridge'
+import { sanitizeStylesheet, type ResourceKind } from './stylesheet'
 import { publicUrl } from '../config'
 import { schemeFor, type SchemeMode } from '../../../shared/schemes'
+// After consent the browser may load https only: plain http would reach LAN hosts from a
+// loopback development server, and an HTTPS app blocks it as mixed content anyway.
 export function frameCsp(allowExternal = false) {
-  const remote = allowExternal ? ' https: http:' : ''
+  const remote = allowExternal ? ' https:' : ''
   return `default-src 'none'; script-src ${mailFrameCspSource}; script-src-attr 'none'; style-src 'unsafe-inline'${remote}; img-src data:${remote}; font-src data:${remote}; connect-src 'none'; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`
 }
 const blankImage = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
@@ -47,25 +51,63 @@ export function canvasStyles(schemes: MailSchemes = {}) {
   const dark = canvasColors(schemes.dark, 'dark')
   return `html{color-scheme:light dark;--postroom-canvas:${light.canvas};--postroom-ink:${light.ink};--postroom-link:${light.link};background:var(--postroom-canvas)}body{margin:0;padding:16px;color:var(--postroom-ink);background:var(--postroom-canvas);font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:var(--postroom-link);overflow-wrap:anywhere}@media(max-width:600px){body{padding:8px}table{width:100%!important;max-width:100%!important}table,td,th,div{min-width:0!important}img{max-width:100%!important;height:auto!important}}@media(prefers-color-scheme:dark){html{--postroom-canvas:${dark.canvas};--postroom-ink:${dark.ink};--postroom-link:${dark.link}}}`
 }
-type ResourceKind = 'image' | 'font' | 'css'
 type Resource = {
   marker: string
   url: string
   kind: ResourceKind
   external: boolean
 }
+// Upper bound for one rendered document, in bytes. A small message can name one embedded image
+// many times, and each occurrence becomes a full copy, so the size is counted before it is built.
+export const outputBudget = 12 * 1024 * 1024
+export const outputTooLarge = 'This message is too large to show formatted. Showing the text version.'
+/** Replaces each marker with its data, or returns null when the result would exceed the budget. */
+function expand(content: string, marker: RegExp, replacements: Map<string, string>, room: number) {
+  let size = Buffer.byteLength(content)
+  // Data URLs are ASCII, so their length is their size in bytes.
+  for (const [found] of content.matchAll(marker)) {
+    size += (replacements.get(found) ?? blankImage).length - found.length
+  }
+  return size > room ? null : content.replace(marker, found => replacements.get(found) ?? blankImage)
+}
+/** Where a link may go: web, mail and phone addresses without credentials. Null removes the href. */
+function linkDestination(href: string | undefined, base: string | undefined) {
+  if (href?.startsWith('#')) return null
+  try {
+    const url = new URL(href || '', base)
+    const allowed = ['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol)
+    return allowed && !url.username && !url.password ? url : null
+  } catch {
+    return null
+  }
+}
+/**
+ * The real destination replaces the author's title, so the tooltip cannot claim another address.
+ * An internationalized host shows its Unicode form and, in brackets, the punycode the browser uses.
+ */
+function linkTitle(url: URL) {
+  const unicode = url.hostname.split('.').some(label => label.startsWith('xn--'))
+    ? domainToUnicode(url.hostname)
+    : ''
+  if (!unicode || unicode === url.hostname) return url.href
+  const host = url.port ? `${unicode}:${url.port}` : unicode
+  return `${url.href.replace(`//${url.host}`, `//${host}`)} (${url.href})`
+}
 const escape = (value: string) =>
   value.replace(
     /[&<>"']/g,
     char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!,
   )
+/** The document needs the message content only; consent arrives as allowExternal. */
+export type RenderSource = Pick<RenderMail, 'html' | 'inlineImages' | 'baseUrl'>
 export async function renderDocument(
-  mail: RenderMail,
+  mail: RenderSource,
   allowExternal: boolean,
   schemes: MailSchemes = {},
   parentOrigin = publicUrl,
+  budget = outputBudget,
 ) {
-  if (!mail.html) return { document: null, shortcutToken: null, externalCount: 0, failed: 0 }
+  if (!mail.html) return { document: null, shortcutToken: null, externalCount: 0, failed: 0, fallback: null }
   const shortcutToken = randomBytes(16).toString('hex')
   const prefix = randomBytes(16).toString('hex')
   const resources = new Map<string, Resource>()
@@ -73,10 +115,18 @@ export async function renderDocument(
   const replacements = new Map<string, string>()
   let base = mail.baseUrl || undefined
   let skipped = 0
+  let omitted = 0
+  // Every inline image is a short marker until the size is known; expand() writes the data.
+  const markerPrefix = `data:application/x-postroom-${prefix},`
+  const cidMarkers = new Map<string, string>()
   function reference(value: string, kind: ResourceKind, source = base): string {
     if (/^cid:/i.test(value)) {
       const key = cidKey(value)
-      return Object.hasOwn(mail.inlineImages, key) ? mail.inlineImages[key]! : blankImage
+      if (!Object.hasOwn(mail.inlineImages, key)) return blankImage
+      const marker = cidMarkers.get(key) ?? `${markerPrefix}c${cidMarkers.size}x`
+      cidMarkers.set(key, marker)
+      replacements.set(marker, mail.inlineImages[key]!)
+      return marker
     }
     const embedded = /^data:(image\/[a-z0-9.+-]+|font\/woff2?);base64,([a-z0-9+/=\s]+)$/i.exec(value)
     let url: string
@@ -99,71 +149,17 @@ export async function renderDocument(
       skipped++
       return blankImage
     }
-    const marker = `data:application/x-postroom-${prefix},${resources.size}x`
+    const marker = `${markerPrefix}${resources.size}x`
     resources.set(key, { marker, url, kind, external })
     return external ? (allowExternal ? url : blankImage) : marker
   }
   function stylesheet(value: string, source = base, inline = false) {
-    if (value.length > 128 * 1024) return ''
-    try {
-      const ast = css.parse(value, {
-        context: inline ? 'declarationList' : 'stylesheet',
-        parseCustomProperty: true,
-      })
-      css.walk(ast, {
-        enter(
-          this: css.WalkContext,
-          node: css.CssNode,
-          item: css.ListItem<css.CssNode>,
-          list: css.List<css.CssNode>,
-        ) {
-          if (node.type === 'Function' || node.type === 'Atrule') {
-            node.name = css.ident.decode(node.name).toLowerCase()
-          }
-          if (node.type === 'Declaration') node.property = css.ident.decode(node.property)
-          if (
-            node.type === 'Atrule' &&
-            ['import', 'charset', 'namespace'].includes(node.name.toLowerCase())
-          ) {
-            if (node.name.toLowerCase() === 'import' && node.prelude) {
-              const link = css.find(node.prelude, part => part.type === 'Url' || part.type === 'String')
-              if (link && (link.type === 'Url' || link.type === 'String')) {
-                const url = reference(link.value, 'css', source)
-                if (allowExternal && /^https?:/.test(url)) {
-                  link.value = url
-                  return this.skip
-                }
-              }
-            }
-            if (item && list) list.remove(item)
-            return this.skip
-          }
-          if (node.type === 'Declaration' && /^(?:behavior|-moz-binding)$/i.test(node.property)) {
-            if (item && list) list.remove(item)
-            return this.skip
-          }
-          if (node.type === 'Url') {
-            node.value = reference(
-              node.value,
-              this.atrule?.name.toLowerCase() === 'font-face' ? 'font' : 'image',
-              source,
-            )
-          }
-          if (
-            node.type === 'String' &&
-            this.function &&
-            /^(?:url|(?:-webkit-)?image-set)$/i.test(this.function.name)
-          ) {
-            node.value = reference(node.value, this.atrule?.name === 'font-face' ? 'font' : 'image', source)
-          }
-        },
-      })
-      // CSS is emitted only inside controlled style elements/attributes. Escape
-      // raw '<' so CSS strings cannot terminate a style element in the HTML parser.
-      return css.generate(ast).replace(/</g, '\\3c ')
-    } catch {
-      return ''
-    }
+    return sanitizeStylesheet(value, {
+      reference: (url, kind) => reference(url, kind, source),
+      allowExternal,
+      inline,
+      omit: () => omitted++,
+    })
   }
   let inStyle = false
   let style = ''
@@ -325,35 +321,22 @@ export async function renderDocument(
         }
         if (attrs.style) attrs.style = stylesheet(attrs.style, base, true)
         // Legacy HTML background attributes are converted through the same resource path.
+        // css-tree writes the url() so that quotes or brackets in a host cannot end it early.
         if (attrs.background) {
-          attrs.style =
-            (attrs.style || '') + `;background-image:url("${reference(attrs.background, 'image')}")`
+          const url = css.generate({ type: 'Url', value: reference(attrs.background, 'image') })
+          attrs.style = (attrs.style || '') + `;background-image:${url}`
         }
         if (tag === 'img') {
           attrs.src = reference(attrs.src || '', 'image')
           attrs.referrerpolicy = 'no-referrer'
         }
         if (tag === 'a') {
-          if (attrs.href?.startsWith('#')) {
-            delete attrs.href
-          } else {
-            try {
-              const url = new URL(attrs.href || '', base)
-              if (
-                !['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol) ||
-                url.username ||
-                url.password
-              ) {
-                delete attrs.href
-              } else {
-                attrs.href = url.href
-              }
-            } catch {
-              delete attrs.href
-            }
-          }
-          attrs.target = '_blank'
-          attrs.rel = 'noopener noreferrer'
+          // Written in one order, so a second pass gives the same markup.
+          const { href, title, target: _target, rel: _rel, ...rest } = attrs
+          const url = linkDestination(href, base)
+          const link: Record<string, string> = url ? { href: url.href, title: linkTitle(url) } : {}
+          if (!url && title !== undefined) link.title = title
+          return { tagName: tag, attribs: { ...rest, ...link, target: '_blank', rel: 'noopener noreferrer' } }
         }
         return { tagName: tag, attribs: attrs }
       },
@@ -378,10 +361,17 @@ export async function renderDocument(
         }
       }),
   )
-  let content = `${styles.map(style => `<style>${style}</style>`).join('')}${html}`
-  for (const [marker, value] of replacements) content = content.split(marker).join(value)
   const externalCount = [...resources.values()].filter(resource => resource.external).length + skipped
   const bridge = `<script data-postroom-shortcuts="${shortcutToken}" data-postroom-origin="${escape(parentOrigin)}">${mailFrameBridge}</script>`
-  const document = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(frameCsp(allowExternal))}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${canvasStyles(schemes)}</style>${bridge}</head><body>${content}</body></html>`
-  return { document, shortcutToken, externalCount, failed: failed + skipped }
+  const head = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(frameCsp(allowExternal))}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${canvasStyles(schemes)}</style>${bridge}</head><body>`
+  const tail = '</body></html>'
+  const content = expand(
+    `${styles.map(style => `<style>${style}</style>`).join('')}${html}`,
+    new RegExp(`${markerPrefix}c?\\d+x`, 'g'),
+    replacements,
+    budget - Buffer.byteLength(head + tail),
+  )
+  const counts = { externalCount, failed: failed + skipped + omitted }
+  if (content === null) return { document: null, shortcutToken: null, ...counts, fallback: outputTooLarge }
+  return { document: head + content + tail, shortcutToken, ...counts, fallback: null }
 }
