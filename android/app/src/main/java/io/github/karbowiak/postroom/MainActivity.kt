@@ -118,7 +118,7 @@ class MainActivity : BridgeActivity() {
         recreate()
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val path = takeNotificationPath(intent) ?: return
         val server = origin ?: return
