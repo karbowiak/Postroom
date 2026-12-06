@@ -78,6 +78,17 @@ describe('Three-pane mail interaction', () => {
     await wrapper.get('button').trigger('click')
     expect(wrapper.get('pre').text()).toBe(text)
   })
+  it('hides system keywords such as $hasnoattachment in the reader header', () => {
+    const message = { ...rows[0]!, serverKeywords: ['$hasnoattachment', '$Junk', 'Project-X'] }
+    wrapper = mount(MailMessageHeader, { props: { message }, global: { stubs } })
+    expect(wrapper.findAll('.server-keyword').map(chip => chip.text())).toEqual(['Project-X'])
+    wrapper.unmount()
+    wrapper = mount(MailMessageHeader, {
+      props: { message: { ...message, serverKeywords: ['$hasnoattachment'] } },
+      global: { stubs },
+    })
+    expect(wrapper.find('.server-keyword').exists()).toBe(false)
+  })
   it('opens mail separately from bulk selection and shows unread/date states', async () => {
     list()
     expect(wrapper.findAll('.unread-dot')).toHaveLength(1)

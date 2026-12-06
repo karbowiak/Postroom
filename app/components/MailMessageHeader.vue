@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PersonAvatar from './PersonAvatar.vue'
 import { computed, ref, watch } from 'vue'
-import { mailSender, mailHeaderDate } from '~/utils/mail-presentation'
+import { mailSender, mailHeaderDate, previewKeywords } from '~/utils/mail-presentation'
 import type { MailSummary } from '../../shared/mail'
 const props = defineProps<{
   message: Pick<
@@ -15,6 +15,8 @@ const sender = computed(() => mailSender(props.message.sender))
 const tags = computed(() => props.message.tags || [])
 const acceptedTags = computed(() => tags.value.filter(tag => tag.state === 'accepted'))
 const suggestedTags = computed(() => tags.value.filter(tag => tag.state === 'suggested'))
+// System keywords such as $hasnoattachment come from servers and clients; people did not set them.
+const keywords = computed(() => previewKeywords(props.message.serverKeywords || []))
 watch(
   () => props.message.id,
   () => {
@@ -48,7 +50,7 @@ watch(
       <div class="reader-header-aside">
         <div class="reader-header-topline">
           <div
-            v-if="acceptedTags.length || suggestedTags.length || message.serverKeywords?.length"
+            v-if="acceptedTags.length || suggestedTags.length || keywords.length"
             class="reader-header-tags"
             aria-label="Message labels"
           >
@@ -88,13 +90,9 @@ watch(
               >
                 <UIcon name="i-lucide-x" /></button
             ></span>
-            <span
-              v-for="keyword in message.serverKeywords || []"
-              :key="keyword"
-              class="server-keyword"
-              title="Server keyword"
-              >{{ keyword }}</span
-            >
+            <span v-for="keyword in keywords" :key="keyword" class="server-keyword" title="Server keyword">{{
+              keyword
+            }}</span>
           </div>
           <time :datetime="message.date">{{ mailHeaderDate(message.date) }}</time>
         </div>
