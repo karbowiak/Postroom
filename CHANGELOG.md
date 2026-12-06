@@ -4,6 +4,35 @@ This changelog records user-visible changes to Postroom. It follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-06
+
+### Added
+
+- Use the card inbox: mail is grouped by day, and messages that share a tag collapse into one bundle that you can expand. A tag with one message that day shows as an ordinary row.
+- Archive a whole day with **Mark all done**. Postroom shows the exact count first, skips starred mail and offers Undo.
+- Order your tags in **Settings → Tags & bundles**. When a message has several tags, the highest one decides its bundle. Turn **Group in inbox** off for tags that should never bundle.
+- Switch between the card inbox and the classic list from the list header.
+- Open the side menu on a phone by swiping from the left edge.
+- Edit a message's tags on a phone from a tag sheet.
+- See a 3-day calendar view on a phone, and swipe between days.
+- Log MCP and OAuth requests without credentials or content. Set `POSTROOM_MCP_REQUEST_LOGS=false` to turn the log off.
+
+### Changed
+
+- The desktop app uses Postroom's top bar as its title bar: traffic lights on macOS, window buttons on the right on Windows and Linux. Drag the bar to move the window.
+- Filter by tag, Needs review and the view switch sit in the list header. Compose is a floating button, and the second toolbar row is gone.
+- The phone layout runs edge to edge, keeps clear of the notch and gesture bar, and uses 44 px touch targets.
+- The OAuth consent page groups permissions by mail, calendar and contacts, marks changes and sending clearly, and checks only read access by default.
+- A new user without a mailbox sees **No mailbox connected yet** with a **Connect mailbox** button, and a neutral status bar.
+
+### Fixed
+
+- ChatGPT connects after OAuth. Postroom accepted the sign-in but refused the MCP requests from the ChatGPT origin.
+- The page no longer shows a broken layout for a moment while it loads, and the sign-in and consent cards keep their style.
+- The desktop app keeps you signed in across restarts in development builds.
+- Mail previews and the reader header no longer show system keywords such as `$hasnoattachment`.
+- Background sync skips the reserved test hosts that screenshot fixtures use.
+
 ## [0.1.2] - 2026-12-06
 
 ### Added
