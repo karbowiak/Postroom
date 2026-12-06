@@ -19,6 +19,7 @@ import MailFolderRail from '../app/components/MailFolderRail.vue'
 const native = vi.hoisted(() => ({
   canChangeServerFromWorkspace: true,
   changeServer: vi.fn().mockResolvedValue(undefined),
+  setEdgeSwipe: vi.fn(),
   updates: {},
 }))
 const updateRequest = ref(0)
@@ -96,9 +97,12 @@ describe('Adaptive workspace navigation', () => {
     expect(wrapper.find('.mobile-app-tabs a').attributes('href')).toBe('/mail/bundle/3/inbox')
     expect(wrapper.find('.mobile-app-tabs [aria-current="page"]').text()).toBe('Mail')
     expect(wrapper.text()).not.toContain('Postroom')
+    // The Android shell reserves the left edge only while an edge swipe can open the menu.
+    expect(native.setEdgeSwipe).toHaveBeenLastCalledWith(true)
     await wrapper.get('.navigation-menu-trigger').trigger('click')
     await flushPromises()
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(native.setEdgeSwipe).toHaveBeenLastCalledWith(false)
     ;(document.querySelector('[data-folder-path]') as HTMLButtonElement).click()
     await flushPromises()
     expect(document.querySelector('[role="dialog"]')).toBeNull()

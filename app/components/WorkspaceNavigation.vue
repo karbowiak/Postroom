@@ -18,7 +18,11 @@ const updateRequest = useNativeUpdateRequest()
 const toast = useToast()
 const route = useRoute()
 // The drawer exists below the desktop layout, where the menu button shows.
-const { dragged } = useEdgeDrawer(open, () => window.matchMedia('(width <= 1179px)').matches)
+const { dragged } = useEdgeDrawer(
+  open,
+  () => window.matchMedia('(width <= 1179px)').matches,
+  canOpen => native.setEdgeSwipe(canOpen),
+)
 async function changeServer() {
   try {
     await native.changeServer()

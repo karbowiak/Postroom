@@ -33,6 +33,7 @@ interface PostroomNativePlugin {
   showLocal(options: LocalNotification): Promise<void>
   openExternal(options: { url: string }): Promise<void>
   changeServer(): Promise<void>
+  setEdgeSwipe(options: { enabled: boolean }): Promise<void>
 }
 
 const PostroomNative = registerPlugin<PostroomNativePlugin>('PostroomNative')
@@ -193,6 +194,7 @@ export const androidNotifications: NotificationDevice = {
 
 export const androidShell = {
   changeServer: () => PostroomNative.changeServer(),
+  setEdgeSwipe: (enabled: boolean) => PostroomNative.setEdgeSwipe({ enabled }),
   async lightImpact() {
     await Haptics.impact({ style: ImpactStyle.Light })
   },

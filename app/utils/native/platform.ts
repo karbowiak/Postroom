@@ -35,11 +35,20 @@ export function desktopTitleBar(): DesktopTitleBar | null {
   return marker === 'macos' || marker === 'windows' || marker === 'linux' ? marker : null
 }
 
-export function hasAndroidServerSettings() {
+function hasAndroidMethod(name: string) {
   if (nativePlatform() !== 'android') return false
   const shell = window as Window & ShellMarkers
   const bridge = shell.Capacitor?.PluginHeaders?.find(plugin => plugin.name === 'PostroomNative')
-  return bridge?.methods.some(method => method.name === 'changeServer') === true
+  return bridge?.methods.some(method => method.name === name) === true
+}
+
+export function hasAndroidServerSettings() {
+  return hasAndroidMethod('changeServer')
+}
+
+/** APKs from before the edge swipe cannot exclude the left edge from the system back gesture. */
+export function hasAndroidEdgeSwipe() {
+  return hasAndroidMethod('setEdgeSwipe')
 }
 
 export function hasAndroidUpdates() {

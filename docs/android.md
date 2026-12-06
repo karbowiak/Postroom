@@ -89,7 +89,7 @@ Send a test notification and tap it to open the Inbox. When unread mail arrives 
 
 Start on a mail row and swipe partway left to archive or partway right to mark as read. Swipe farther left for Trash or farther right for Junk. The phone pulses as the row reaches a new action and again when you release to run it.
 
-Drag from the left edge of the screen to pull out the navigation menu. Drag it back or tap outside it to close it. A row swipe that starts at the edge opens the menu instead.
+Drag from the left edge of the screen to pull out the navigation menu. Drag it back or tap outside it to close it. A row swipe that starts at the edge opens the menu instead. With gesture navigation, Android reserves a 200 dp strip in the middle of the left edge for the menu while it can open; Back still works from the rest of the left edge and from the right edge.
 
 ## Recovery
 

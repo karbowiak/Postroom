@@ -1,5 +1,6 @@
 import {
   desktopTitleBar,
+  hasAndroidEdgeSwipe,
   hasAndroidServerSettings,
   hasAndroidUpdates,
   nativePlatform,
@@ -81,6 +82,13 @@ export function useNative() {
       if (hasAndroidServerSettings()) {
         return (await import('../utils/native/android')).androidShell.changeServer()
       }
+    },
+    /** Android: lets the menu's edge swipe take the left edge from the system back gesture. */
+    setEdgeSwipe(enabled: boolean) {
+      if (!hasAndroidEdgeSwipe()) return
+      void import('../utils/native/android')
+        .then(module => module.androidShell.setEdgeSwipe(enabled))
+        .catch(() => {})
     },
     lightImpact() {
       if (platform === 'android') {

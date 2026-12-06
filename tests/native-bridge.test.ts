@@ -13,6 +13,7 @@ const {
   fetch,
   registerPlugin,
   changeServer,
+  setEdgeSwipe,
   checkForUpdate,
   installUpdate,
   listenForUpdateProgress,
@@ -23,6 +24,7 @@ const {
   configurePush: vi.fn().mockResolvedValue(undefined),
   clearPush: vi.fn().mockResolvedValue(undefined),
   changeServer: vi.fn().mockResolvedValue(undefined),
+  setEdgeSwipe: vi.fn().mockResolvedValue(undefined),
   unifiedPush: vi.fn(),
   fcm: vi.fn(),
   invoke: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock('@capacitor/core', () => ({
       clearPush,
       registerUnifiedPush: unifiedPush,
       changeServer,
+      setEdgeSwipe,
       openExternal,
     }
   },
@@ -192,6 +195,21 @@ describe('Native platform', () => {
     expect(useNative().canChangeServerFromWorkspace).toBe(true)
     await useNative().changeServer()
     expect(changeServer).toHaveBeenCalledTimes(1)
+  })
+
+  it('reserves the left edge for the menu only on shells that can', async () => {
+    android()
+    const { useNative } = await import('../app/composables/useNative')
+    useNative().setEdgeSwipe(true)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(setEdgeSwipe).not.toHaveBeenCalled()
+    vi.stubGlobal('Capacitor', {
+      getPlatform: () => 'android',
+      isPluginAvailable: () => true,
+      PluginHeaders: [{ name: 'PostroomNative', methods: [{ name: 'setEdgeSwipe' }] }],
+    })
+    useNative().setEdgeSwipe(true)
+    await vi.waitFor(() => expect(setEdgeSwipe).toHaveBeenCalledExactlyOnceWith({ enabled: true }))
   })
 
   it('checks for stable releases and falls back to the release page if Android rejects the APK', async () => {

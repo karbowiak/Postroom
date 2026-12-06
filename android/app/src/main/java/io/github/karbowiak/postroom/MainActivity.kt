@@ -3,6 +3,7 @@ package io.github.karbowiak.postroom
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
@@ -27,6 +28,7 @@ import java.io.ByteArrayInputStream
 class MainActivity : BridgeActivity() {
     private lateinit var screen: LinearLayout
     private var origin: String? = null
+    private var edgeSwipe = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(PostroomNativePlugin::class.java)
@@ -96,6 +98,21 @@ class MainActivity : BridgeActivity() {
             setSupportMultipleWindows(false)
         }
         bridge.setWebViewClient(OriginClient(server))
+        web.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> excludeEdge(web) }
+    }
+
+    /** While the web menu can open, its edge swipe gets a strip of the left edge instead of system Back. */
+    fun setEdgeSwipe(enabled: Boolean) {
+        edgeSwipe = enabled
+        bridge?.webView?.let(::excludeEdge)
+    }
+
+    private fun excludeEdge(web: WebView) {
+        // Android honours at most 200 dp of exclusions per edge; centre the strip on the WebView.
+        val height = minOf(dp(200), web.height)
+        val top = (web.height - height) / 2
+        val strip = if (edgeSwipe) listOf(Rect(0, top, dp(24), top + height)) else emptyList()
+        ViewCompat.setSystemGestureExclusionRects(web, strip)
     }
 
     private fun secureWebView(): Boolean =

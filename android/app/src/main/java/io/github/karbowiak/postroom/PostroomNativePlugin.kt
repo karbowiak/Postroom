@@ -148,6 +148,15 @@ class PostroomNativePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun setEdgeSwipe(call: PluginCall) {
+        val enabled = call.getBoolean("enabled", false) == true
+        bridge.executeOnMainThread {
+            (activity as? MainActivity)?.setEdgeSwipe(enabled)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
     fun changeServer(call: PluginCall) {
         val mainActivity = activity as? MainActivity
         if (mainActivity == null) {

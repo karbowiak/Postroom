@@ -33,7 +33,12 @@ type Track = { x: number; y: number; lastX: number; lastT: number; velocity: num
  * a drag on the open drawer closes it. Mail-row swipes ignore touches in the edge zone, so the two
  * never share a touch. A touch that the system takes for its back gesture arrives as touchcancel.
  */
-export function useEdgeDrawer(open: Ref<boolean>, enabled: () => boolean) {
+export function useEdgeDrawer(
+  open: Ref<boolean>,
+  enabled: () => boolean,
+  /** Told whether an edge swipe can open the drawer now, so a native shell can reserve the edge. */
+  available?: (canOpen: boolean) => void,
+) {
   /** Set once a drag moved the drawer, so its entry animation does not replay. */
   const dragged = shallowRef(false)
   let track: Track | undefined
@@ -135,16 +140,28 @@ export function useEdgeDrawer(open: Ref<boolean>, enabled: () => boolean) {
     )
   }
 
+  let reported: boolean | undefined
+  function report() {
+    const canOpen = enabled() && !open.value
+    if (canOpen === reported) return
+    reported = canOpen
+    available?.(canOpen)
+  }
   watch(open, value => {
     if (!value && !root().classList.contains('drawer-dragging')) dragged.value = false
+    report()
   })
   onMounted(() => {
+    report()
+    window.addEventListener('resize', report)
     window.addEventListener('touchstart', start, { passive: true })
     window.addEventListener('touchmove', move, { passive: false })
     window.addEventListener('touchend', end)
     window.addEventListener('touchcancel', end)
   })
   onBeforeUnmount(() => {
+    if (reported) available?.(false)
+    window.removeEventListener('resize', report)
     window.removeEventListener('touchstart', start)
     window.removeEventListener('touchmove', move)
     window.removeEventListener('touchend', end)
