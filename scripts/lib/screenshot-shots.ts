@@ -121,6 +121,31 @@ async function edgeDrag(page: Page, to: number, release: boolean) {
 const drawerOnly = (viewport: string) =>
   ['wide', 'desktop', 'laptop'].includes(viewport) ? 'The desktop layout has no navigation drawer' : null
 
+/** Turns on MCP access and registers a ChatGPT-style client, as a connector does, then opens consent. */
+async function openConsent(page: Page, open: OpenPage) {
+  await open('/connect')
+  const base = new URL(page.url()).origin
+  const headers = { origin: base }
+  await page.request.patch(`${base}/api/settings/mcp-access`, { data: { enabled: true }, headers })
+  const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect'
+  const client = (await (
+    await page.request.post(`${base}/oauth/register`, {
+      data: { client_name: 'ChatGPT', redirect_uris: [redirect] },
+      headers,
+    })
+  ).json()) as { client_id: string }
+  const query = new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: redirect,
+    response_type: 'code',
+    code_challenge: 'x'.repeat(43),
+    code_challenge_method: 'S256',
+    state: 'fixture',
+    scope: 'mail.read mail.write mail.send calendar.read calendar.write contacts.read contacts.write',
+  })
+  await open(`/oauth/consent?${query}`)
+}
+
 export const shots: Shot[] = [
   { page: 'mail', run: async ({ open, mailId }) => await open(`/mail/${mailId}`) },
   {
@@ -328,6 +353,7 @@ export const shots: Shot[] = [
     },
   },
   { page: 'connect', run: async ({ open }) => await open('/connect') },
+  { page: 'oauth-consent', run: async ({ page, open }) => await openConsent(page, open) },
   {
     page: 'activity',
     run: async ({ page, open }) => {
