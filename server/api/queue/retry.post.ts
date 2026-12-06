@@ -1,11 +1,10 @@
 import { z } from 'zod'
 import { retryFailedWork } from '../../lib/work-retry'
 import { workKinds } from '../../../shared/work-items'
-/** Starts failed work items over: one kind, or embeddings when no kind is named. */
+const retryBody = z.object({ kind: z.enum(workKinds) })
+
 export default defineEventHandler(async event => {
-  const body = validateInput(
-    z.object({ kind: z.enum(workKinds).default('embed') }),
-    (await readBody(event).catch(() => undefined)) ?? {},
-  )
-  return { retried: await retryFailedWork(body.kind) }
+  const raw = await readRawBody(event)
+  const kind = raw ? validateInput(retryBody, await readBody(event, { strict: true })).kind : 'embed'
+  return { retried: await retryFailedWork(kind) }
 })

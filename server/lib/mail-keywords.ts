@@ -6,7 +6,8 @@ import { recordAnnotation } from './tags'
 import { mailPreferences } from './mail-preferences'
 import { publishEvent } from './events'
 import { currentMailAccount, inMessageScope } from './mail-accounts'
-import { claimWork, enqueueWork, failWork, finishWork, retryWork } from './work-items'
+import { claimWork, enqueueWork, failWork, finishWork } from './work-items'
+import { retryFailedWork, wakeWork } from './work-retry'
 export async function ensureTagKeyword(tagId: number) {
   const tag = (await db().prepare('SELECT id,name,imap_keyword FROM mail_tags WHERE id=?').get(tagId)) as {
     id: number
@@ -25,6 +26,7 @@ export async function queueKeyword(identity: string, tagId: number) {
   if (!(await mailPreferences()).mirrorLabels) return
   // Always starts over: a label changed again while it was being mirrored is mirrored again.
   await enqueueWork('mirror', [mirrorItem(identity, tagId)], 'always')
+  await wakeWork('mirror')
 }
 const mirrorItem = (identity: string, tagId: number) => ({
   key: `${tagId}:${identity}`,
@@ -61,8 +63,7 @@ export async function keywordStatus() {
   }
 }
 export async function retryKeywords() {
-  await retryWork('mirror')
-  await publishEvent('tags', { kind: 'keyword-retry' })
+  await retryFailedWork('mirror')
   return await keywordStatus()
 }
 export async function reconcileRemoteLabels(messageId: number, flags: string[]) {
