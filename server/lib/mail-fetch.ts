@@ -1,3 +1,4 @@
+import { simpleParser } from 'mailparser'
 import { createError } from 'h3'
 import { db } from './db'
 import { imapClient } from './mail'
@@ -38,4 +39,11 @@ async function fetchSource(id: number) {
     clearTimeout(timer)
     await client.logout().catch(() => client.close())
   }
+}
+
+export async function fetchAttachment(id: number, index: number) {
+  const parsed = await simpleParser(await mailSource(id), { skipTextToHtml: true, skipImageLinks: true })
+  const attachment = parsed.attachments[index]
+  if (!attachment) throw createError({ statusCode: 404, message: 'Attachment not found.' })
+  return attachment
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { fetchAttachment } from '../../../../lib/mail'
+import { fetchAttachment } from '../../../../lib/mail-fetch'
 export default defineEventHandler(async event => {
   const id = positiveIntegerParam(event)
   const index = validateInput(z.coerce.number().int().nonnegative(), getRouterParam(event, 'index'))

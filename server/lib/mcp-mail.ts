@@ -1,7 +1,6 @@
-import { simpleParser } from 'mailparser'
 import { createError } from 'h3'
 import { db, withLease } from './db'
-import { mailSource } from './mail-source'
+import { fetchAttachment } from './mail-fetch'
 import { addDraftAttachment, getDraft, draftRow, discardDraft } from './mail-compose'
 import { listTags, selectionTags, tagSchema, saveTag } from './tags'
 import { keywordStatus } from './mail-keywords'
@@ -26,9 +25,7 @@ export async function updateMailLabel(id: number, input: unknown) {
   return await saveTag(tagSchema.parse(input), id)
 }
 export async function readAttachment(id: number, index: number, offset: number, length: number) {
-  const parsed = await simpleParser(await mailSource(id), { skipTextToHtml: true, skipImageLinks: true })
-  const attachment = parsed.attachments[index]
-  if (!attachment) throw createError({ statusCode: 404, message: 'Attachment not found.' })
+  const attachment = await fetchAttachment(id, index)
   const chunk = attachment.content.subarray(offset, offset + length)
   return {
     filename: attachment.filename || 'attachment',

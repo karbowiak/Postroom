@@ -9,7 +9,6 @@ import { indexChunks } from './queue'
 import { aiSettings, enqueueClassification } from './ai'
 import { instanceConnections } from './accounts'
 import {
-  inMessageScope,
   listMailAccounts,
   mailboxScope,
   mailCredentials,
@@ -369,41 +368,4 @@ async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
     },
     runId,
   )
-}
-export async function fetchAttachment(messageId: number, index: number) {
-  return await inMessageScope(messageId, async () => await fetchAttachmentInScope(messageId, index))
-}
-async function fetchAttachmentInScope(messageId: number, index: number) {
-  const message = (await db()
-    .prepare(
-      'SELECT m.uid,b.path,b.uid_validity FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?',
-    )
-    .get(messageId)) as
-    | {
-        uid: number
-        path: string
-        uid_validity: string
-      }
-    | undefined
-  if (!message) throw new Error('Message not found')
-  const client = await imapClient()
-  try {
-    await client.connect()
-    const lock = await client.getMailboxLock(message.path, { readOnly: true })
-    try {
-      if (!client.mailbox || client.mailbox.uidValidity.toString() !== message.uid_validity) {
-        throw new Error('Mailbox changed; synchronize first')
-      }
-      const item = await client.fetchOne(message.uid, { source: true }, { uid: true })
-      if (!item || !item.source) throw new Error('Message is no longer on the server')
-      const parsed = await simpleParser(item.source)
-      const attachment = parsed.attachments[index]
-      if (!attachment) throw new Error('Attachment not found')
-      return attachment
-    } finally {
-      lock.release()
-    }
-  } finally {
-    await client.logout().catch(() => client.close())
-  }
 }

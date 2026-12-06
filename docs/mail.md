@@ -10,7 +10,7 @@ This reference describes how Postroom synchronizes, shows, changes and sends mai
 
 - Postroom keeps a local copy of your mail in PostgreSQL. Page loads read this copy and do not contact the mail server.
 - Postroom indexes message text. It stores attachment names, types and sizes only.
-- Postroom downloads an attachment from the mail server when you open it.
+- Postroom downloads an attachment from the mail server when you open it. The entire source message must be 50 MiB or smaller.
 - A local message ID is never used again for a different message.
 
 ### Mail accounts
