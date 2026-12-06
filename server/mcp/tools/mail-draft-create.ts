@@ -1,7 +1,7 @@
 import { scopedResult, toolHints } from '../../lib/mcp-tools'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
-import { createDraft } from '../../lib/mail-compose'
+import { createDraft } from '../../lib/mail-draft-create'
 
 const scope = 'mail.write'
 

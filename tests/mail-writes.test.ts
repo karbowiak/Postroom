@@ -12,18 +12,10 @@ import { changeTags, listTags, selectionTags } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
 import { processKeywords, reconcileRemoteLabels, keywordStatus } from '../server/lib/mail-keywords'
 import { saveMailPreferences, mailPreferences } from '../server/lib/mail-preferences'
-import {
-  createDraft,
-  saveDraft,
-  getDraft,
-  addDraftAttachment,
-  buildDraftMail,
-  queueSend,
-  cancelSend,
-  processOutbox,
-  stopMailWorkers,
-  replyFields,
-} from '../server/lib/mail-compose'
+import { createDraft, replyFields } from '../server/lib/mail-draft-create'
+import { saveDraft, getDraft, addDraftAttachment } from '../server/lib/mail-compose'
+import { buildDraftMail } from '../server/lib/mail-mime'
+import { queueSend, cancelSend, processOutbox, stopMailWorkers } from '../server/lib/mail-outbox'
 import { normalizeScopes, requireMcpScope, readScopes } from '../server/lib/mcp-scopes'
 import { validateAuthorization, issueCode, exchangeTokens } from '../server/lib/oauth'
 const alice = await createTestAccount({

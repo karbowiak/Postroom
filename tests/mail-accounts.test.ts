@@ -21,15 +21,10 @@ import {
   makeDefaultMailAccount,
 } from '../server/lib/mail-account-settings'
 import * as mail from '../server/lib/mail'
-import {
-  createDraft,
-  moveDraftToAccount,
-  processOutbox,
-  discardDraft,
-  queueSend,
-  saveDraft,
-  syncDraft,
-} from '../server/lib/mail-compose'
+import { createDraft } from '../server/lib/mail-draft-create'
+import { moveDraftToAccount, discardDraft, syncDraft } from '../server/lib/mail-draft-sync'
+import { processOutbox, queueSend } from '../server/lib/mail-outbox'
+import { saveDraft } from '../server/lib/mail-compose'
 import { smtpCredentials } from '../server/lib/connections'
 import { mailFolder } from '../server/lib/mail-preferences'
 import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'

@@ -1,7 +1,7 @@
 import { scopedResult, toolHints } from '../../lib/mcp-tools'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
-import { cancelSend } from '../../lib/mail-compose'
+import { cancelSend } from '../../lib/mail-outbox'
 
 const scope = 'mail.send'
 

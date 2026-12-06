@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { saveSmtp } from '../server/lib/connections'
-import { smtpTransport } from '../server/lib/mail-compose'
+import { smtpTransport } from '../server/lib/mail-smtp'
 import { mailClient } from '../server/lib/mail'
 const sockets = vi.hoisted(() => ({ imap: vi.fn(), smtp: vi.fn(), addresses: vi.fn() }))
 vi.mock('imapflow', () => ({

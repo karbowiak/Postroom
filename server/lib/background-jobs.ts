@@ -14,7 +14,7 @@ import { embeddingIndex, embeddingSettings } from './embedding-config'
 import { aiSettings, classifierRevision, processClassifications } from './ai'
 import { processKeywords } from './mail-keywords'
 import { mailPreferences } from './mail-preferences'
-import { processOutbox } from './mail-compose'
+import { processOutbox } from './mail-outbox'
 
 /**
  * Every kind of per-account background work. The scheduler asks each `due` check once a minute and

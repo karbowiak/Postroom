@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { cancelSend } from '../../../../lib/mail-compose'
+import { cancelSend } from '../../../../lib/mail-outbox'
 export default defineEventHandler(
   async event => await cancelSend(validateInput(z.string().uuid(), getRouterParam(event, 'id'))),
 )
