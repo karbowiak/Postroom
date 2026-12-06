@@ -17,6 +17,8 @@ jobs:
     name: Build and verify APK
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      ANDROID_BUILD_TOOLS_VERSION: '37.0.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,7 +34,17 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+        shell: bash
+        run: |
+          sdkmanager="${ANDROID_HOME:?Android SDK not found}/cmdline-tools/latest/bin/sdkmanager"
+          # yes can receive SIGPIPE when sdkmanager finishes reading license responses.
+          (
+            set +o pipefail
+            yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses
+          )
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION/apksigner" version
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Configure push and sync Capacitor
         env:
@@ -77,7 +89,7 @@ jobs:
           ./gradlew --no-daemon ":app:assemble${ANDROID_VARIANT}Release"
           variant="${ANDROID_VARIANT,,}"
           apk="app/build/outputs/apk/$variant/release/app-$variant-release.apk"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION/apksigner" verify "$apk"
           cp "$apk" "$RUNNER_TEMP/postroom-android.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
