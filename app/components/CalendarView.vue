@@ -837,10 +837,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </UContextMenu>
 
+    <!-- prioritizePosition lets the card shift sideways: on a phone the agenda row spans the screen, so
+         neither side has room and the card would otherwise stay off screen. -->
     <UPopover
       v-model:open="peekOpen"
       :reference="peek?.anchor"
-      :content="{ side: 'right', align: 'start', sideOffset: 10, collisionPadding: 12 }"
+      :content="{
+        side: 'right',
+        align: 'start',
+        sideOffset: 10,
+        collisionPadding: 12,
+        prioritizePosition: true,
+      }"
       :ui="{ content: 'cal-peek' }"
     >
       <template #content>
