@@ -108,9 +108,3 @@ export async function saveGroupwarePreferences(input: GroupwarePreferences) {
   await publishEvent('settings', { section: 'groupware' })
   return await groupwarePreferenceSettings()
 }
-export async function clearGroupwareDefault(kind: DavKind) {
-  await writeSetting(key, {
-    ...(await stored()),
-    [kind === 'calendar' ? 'defaultCalendarUrl' : 'defaultAddressBookUrl']: null,
-  })
-}

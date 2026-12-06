@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { withAccount } from './account-context'
 import { authDb, digest, emptyCredentials, encryptCredentials, type Account } from './accounts'
 import { setDefaultAccount } from './postgres'
-import { createUserKey, openSecret, sealSecret } from './secret-box'
+import { createUserKey, forgetUserKey, openSecret, sealSecret } from './secret-box'
 import { seedAccount } from './seed-account'
 import { newTotpSecret, totpUri, verifyTotp } from './totp'
 
@@ -554,6 +554,7 @@ export async function deleteUser(actorId: string, id: string) {
     if (count <= 1) throw createError({ statusCode: 409, message: 'Keep at least one active administrator.' })
   }
   await authDb().prepare('DELETE FROM accounts WHERE id=?').run(id)
+  forgetUserKey(id)
   setDefaultAccount((await firstActiveAccount())?.id)
 }
 

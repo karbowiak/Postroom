@@ -7,7 +7,6 @@ import { publicUrl } from './config'
 import { normalizeScopes, supportedScopes } from './mcp-scopes'
 export { supportedScopes }
 const transaction = async <T>(fn: () => T): Promise<T> => await db().transaction(fn).immediate()
-export const readScope = 'mail.read calendar.read contacts.read'
 export const resourceUrl = `${publicUrl}/mcp`
 export const authorizeSchema = z.object({
   client_id: z.string().min(1).max(256),
