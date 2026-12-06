@@ -21,6 +21,14 @@ This reference describes how Postroom synchronizes, shows, changes and sends mai
 - A reply or a forward uses the mail account that holds the original message.
 - Tags, bundles, sender rules and mail preferences are shared across all mail accounts of one user.
 
+Changing the IMAP host, port or username requires a newly entered password. Postroom keeps the account card and starts a fresh index for that mail service.
+It clears the old folder choices and checks the new server for live updates.
+
+- Wait for active sends and pending Sent filing to finish before changing the login.
+- Queued messages return to Drafts. Review and send them again when ready.
+- Draft content and attachments stay local until you edit the draft again.
+- Messages with uncertain delivery stay in the Outbox. Postroom does not send them again.
+
 If a mail account has no SMTP settings, Postroom sends through the IMAP host with the IMAP login, on port 465 with TLS.
 
 ### Sidebar and addresses

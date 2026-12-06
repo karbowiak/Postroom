@@ -234,6 +234,59 @@ export async function updateMailAccount(account: MailAccount, change: Partial<Ac
     )
   return await getMailAccount(account.id)
 }
+/** Called with the old row locked. A new service ID fences stale syncs and queued folder work. */
+export async function replaceMailAccount(current: MailAccount, change: AccountInput) {
+  const parent = await db()
+    .prepare('SELECT connected_account_id FROM mail_accounts WHERE id=?')
+    .one<{ connected_account_id: number }>(current.id)
+  const drafts = await db()
+    .prepare('SELECT id,state FROM mail_drafts WHERE mail_account_id=? ORDER BY id FOR UPDATE')
+    .all<{ id: string; state: string }>(current.id)
+  if (drafts.some(row => row.state === 'sending' || row.state === 'sent-unfiled')) {
+    throw createError({
+      statusCode: 409,
+      message: 'Wait for sending and Sent filing to finish before changing the mailbox login.',
+    })
+  }
+  // Acquire the same claims as save, upload and move; concurrent claims wait for this transaction.
+  const owner = crypto.randomUUID()
+  const held = await db()
+    .prepare(
+      `INSERT INTO leases(name,owner,expires_at)
+    SELECT 'mail:draft:'||id,?,? FROM mail_drafts WHERE mail_account_id=? ORDER BY id
+    ON CONFLICT(account_id,name) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE leases.expires_at<?`,
+    )
+    .run(owner, Date.now() + 90000, current.id, Date.now())
+  if (held.changes !== drafts.length) {
+    throw createError({
+      statusCode: 409,
+      message: 'A draft is synchronizing. Try changing the mailbox again in a moment.',
+    })
+  }
+  const next = await createMailAccount({
+    ...change,
+    connectedAccountId: parent.connected_account_id,
+    folders: {},
+  })
+  await db().prepare('UPDATE mail_accounts SET position=? WHERE id=?').run(current.position, next.id)
+  await db()
+    .prepare(
+      `UPDATE mail_drafts SET source_message_id=NULL WHERE source_message_id IN
+    (SELECT m.id FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE b.mail_account_id=?)`,
+    )
+    .run(current.id)
+  await db()
+    .prepare(
+      `UPDATE mail_drafts SET mail_account_id=?, remote_uid=NULL,remote_validity=NULL,remote_folder=NULL,
+    remote_revision=revision+1,revision=revision+1,sent_message_id=NULL,send_at=NULL,
+    warning=CASE WHEN state='queued' THEN 'Mailbox login changed. Review this draft before sending again.' ELSE warning END,
+    state=CASE WHEN state='queued' THEN 'draft' ELSE state END WHERE mail_account_id=?`,
+    )
+    .run(next.id, current.id)
+  await deleteMailAccount(current.id)
+  await db().prepare('DELETE FROM leases WHERE owner=?').run(owner)
+  return await getMailAccount(next.id)
+}
 /** Removes the account and what Postroom stored for it (mailboxes, messages, drafts); the server keeps everything. */
 export async function deleteMailAccount(id: number) {
   return (await db().prepare('DELETE FROM mail_accounts WHERE id=?').run(id)).changes

@@ -7,6 +7,7 @@ import {
   deleteMailAccount,
   getMailAccount,
   listMailAccounts,
+  replaceMailAccount,
   updateMailAccount,
   withMailAccount,
   type MailAccount,
@@ -113,19 +114,21 @@ export async function addMailAccount(input: MailAccountInput) {
 /** Saves changes; a changed server, login or password is checked with the server first. */
 export async function editMailAccount(id: number, input: MailAccountInput) {
   const account = await getMailAccount(id)
-  if (input.folders) await validateMailFolders(id, input.folders)
   const password = input.password || account.password
   const server = parseMailServer(input.server, input.port, input.security)
-  const moved =
-    serverHost(server.host) !== account.host ||
-    server.port !== account.port ||
-    (server.security || 'tls') !== account.security ||
-    input.user !== account.user ||
-    password !== account.password
+  const replaced =
+    serverHost(server.host) !== account.host || server.port !== account.port || input.user !== account.user
+  if (replaced && !input.password) {
+    throw createError({
+      statusCode: 400,
+      message: 'Enter the mailbox password for the new server, port or username.',
+    })
+  }
+  const moved = replaced || (server.security || 'tls') !== account.security || password !== account.password
   const connection = moved
     ? await verified(input, password)
     : { host: account.host, port: account.port, security: account.security }
-  await transaction(async () => {
+  const saved = await transaction(async () => {
     const current = await getMailAccount(id, true)
     if (
       current.host !== account.host ||
@@ -139,12 +142,24 @@ export async function editMailAccount(id: number, input: MailAccountInput) {
         message: 'The mailbox login changed during verification. Reopen its settings.',
       })
     }
-    await updateMailAccount(current, {
+    const smtp = input.smtp && resolveSmtp(input.smtp, current.smtp)
+    if (replaced) {
+      return await replaceMailAccount(current, {
+        ...connection,
+        label: input.label,
+        email: input.email,
+        user: input.user,
+        password,
+        smtp: smtp ?? current.smtp,
+      })
+    }
+    if (input.folders) await validateMailFolders(id, input.folders)
+    return await updateMailAccount(current, {
       label: input.label,
       email: input.email,
       ...(moved ? { ...connection, user: input.user, password } : {}),
       folders: input.folders,
-      smtp: input.smtp && resolveSmtp(input.smtp, current.smtp),
+      smtp,
     })
   })
   if (moved) {
@@ -153,7 +168,7 @@ export async function editMailAccount(id: number, input: MailAccountInput) {
   } else {
     await publishEvent('settings', { section: 'mail' })
   }
-  return await mailAccountSummary(await getMailAccount(id))
+  return await mailAccountSummary(saved)
 }
 /** Removes the account and the mail Postroom cached for it; the server keeps everything. */
 export async function removeMailAccount(id: number) {

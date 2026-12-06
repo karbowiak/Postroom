@@ -24,6 +24,22 @@ const draft = reactive({
   user: props.account?.user || '',
   password: '',
 })
+const newLogin = computed(() => {
+  const account = props.account
+  if (!account || draft.user.trim() !== account.user) return true
+  try {
+    const server = new URL(draft.server.includes('://') ? draft.server : `imaps://${draft.server}`)
+    const port = Number(server.port) || (server.protocol === 'imap:' ? 143 : 993)
+    return (
+      server.hostname
+        .toLowerCase()
+        .replace(/\.$/, '')
+        .replace(/^\[|\]$/g, '') !== account.host || port !== account.port
+    )
+  } catch {
+    return true
+  }
+})
 /** Sending goes through the mailbox's own login unless it needs a separate one. */
 const outgoing = reactive({
   host: smtp?.host || '',
@@ -118,12 +134,18 @@ const testSending = () =>
       /></UFormField>
       <UFormField
         label="Password or app password"
-        :help="editing ? 'Leave blank to keep the saved password.' : undefined"
+        :help="
+          editing
+            ? newLogin
+              ? 'Enter the password for the new mailbox login.'
+              : 'Leave blank to keep the saved password.'
+            : undefined
+        "
         ><UInput
           v-model="draft.password"
           type="password"
           autocomplete="new-password"
-          :required="!editing"
+          :required="newLogin"
           class="w-full"
       /></UFormField>
     </div>

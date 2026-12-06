@@ -260,7 +260,7 @@ async function insertDraft(
   parsed?: ParsedMail,
 ) {
   const self = await mailAddress()
-  const fields = parsed && mode !== 'new' ? replyFields(parsed, mode, self) : {}
+  const fields: Partial<DraftInput> = parsed && mode !== 'new' ? replyFields(parsed, mode, self) : {}
   const signature = (await mailPreferences()).signature
   const input = draftSchema.parse({
     id,
@@ -406,7 +406,9 @@ export async function syncDraft(id: string) {
   return await withDraftClaim(id, row => inDraftScope(id, () => syncDraftInScope(id, row)))
 }
 async function syncDraftInScope(id: string, row: DraftRow) {
-  if (row.state !== 'draft') return await getDraft(id)
+  if (row.state !== 'draft' || (!row.remote_uid && row.remote_revision >= row.revision)) {
+    return await getDraft(id)
+  }
   const folder = await mailFolder('drafts')
   const raw = await buildDraftMail(id, true)
   const client = await imapClient()
