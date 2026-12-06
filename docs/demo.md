@@ -50,6 +50,8 @@ If the environment cannot run the development server, use `bun run build`, then 
 
 The file name of each capture has the viewport, the page and the scheme, for example `desktop-mail-dark.png`. The [scenario list](../scripts/lib/screenshot-shots.ts) defines the page names and viewport restrictions.
 
+With `--shifts`, each `-ssr.png` shows the first page before any interaction. JavaScript is off. A dark system preference can produce a light server-rendered capture. The hydrated PNG uses the requested scheme.
+
 ## Verification
 
 - The log ends with `cleaned up` and the ID of the disposable user.

@@ -108,6 +108,8 @@ In Compose, the default Ollama origin is `http://host.docker.internal:11434`.
 | Variable                     | Used by                       | Purpose                                                             |
 | ---------------------------- | ----------------------------- | ------------------------------------------------------------------- |
 | `POSTROOM_TEST_ADMIN_URL`    | `bun run test`                | Administrator connection for tests. Overrides `DATABASE_ADMIN_URL`. |
+| `POSTROOM_TEST_URL`          | Live checks and profiling     | Running server origin. Default `http://localhost:3010`.             |
+| `PLAYWRIGHT_BROWSERS_PATH`   | Chromium locator              | Browser cache directory when no executable is specified.            |
 | `PLAYWRIGHT_CHROMIUM`        | Screenshot and browser checks | Path of a Chromium executable.                                      |
 | `OLLAMA_HOST`                | `bun run ai:models`           | Ollama address. Default `http://127.0.0.1:11434`.                   |
 | `POSTROOM_SKIP_HOOK_INSTALL` | `bun install`                 | `1` skips the Git hook installation.                                |
