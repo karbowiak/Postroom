@@ -99,7 +99,29 @@ const server = await createServer({
             )
             renders.push(result)
             response.setHeader('Content-Type', 'application/json')
-            response.end(JSON.stringify({ ...result, externalAllowed: external, alwaysAllowed: false }))
+            const { document, ...metadata } = result
+            assert.ok(document)
+            const { issueFrame } = await import('../server/lib/mail-render/frame-delivery')
+            const frameUrl = issueFrame({
+              document,
+              external,
+              accountId: 'fixture',
+              sessionHash: 'fixture',
+              messageId: Number(path.split('/')[3]),
+            })
+            response.end(
+              JSON.stringify({ ...metadata, frameUrl, externalAllowed: external, alwaysAllowed: false }),
+            )
+          } else if (path.endsWith('/frame')) {
+            const url = new URL(request.url!, 'http://fixture.test')
+            const { takeFrame, frameHeaders } = await import('../server/lib/mail-render/frame-delivery')
+            const frame = takeFrame(url.searchParams.get('t'), Number(path.split('/')[3]))
+            if (frame) {
+              response.writeHead(200, frameHeaders(frame.external))
+              response.end(frame.document)
+            } else {
+              response.writeHead(404).end()
+            }
           } else {
             if (path === '/blocked-fetch') network.push(path)
             next()
@@ -264,9 +286,10 @@ try {
       assert.deepEqual(remote, []) // Consent has not been granted.
       const staleToken = renders.at(-1)!.shortcutToken
       await page.getByRole('button', { name: 'Allow once', exact: true }).click()
-      await page.waitForFunction(() =>
-        document.querySelector('iframe')!.srcdoc.includes('https://assets.example.test/'),
-      )
+      await page
+        .frameLocator('iframe')
+        .locator('img[src="https://assets.example.test/tracking.png"]')
+        .waitFor({ state: 'attached' })
       await text().click()
       const activeFrame = page.frames().find(frame => frame.parentFrame() === page.mainFrame())!
       await activeFrame.evaluate(

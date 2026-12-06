@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Window as TestWindow } from 'happy-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import MailHtmlView from '../app/components/MailHtmlView.vue'
@@ -40,7 +41,7 @@ const message = {
   serverKeywords: [],
 }
 const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32)) => ({
-  document: `<html><body>${allowed ? 'approved' : 'blocked'}</body></html>`,
+  frameUrl: `/api/mail/17/frame?t=${allowed ? 'approved' : 'blocked'}-${shortcutToken}`,
   shortcutToken,
   externalCount: 2,
   failed: 0,
@@ -77,7 +78,18 @@ async function click(label: string) {
   button(label).click()
   await flushPromises()
 }
+// Serve the synthetic frame within happy-dom, including a real frame window and load event.
+const settings = (window as unknown as TestWindow).happyDOM.settings
+beforeEach(() => {
+  settings.enableIframePageLoading = true
+  settings.fetch.interceptor = {
+    beforeAsyncRequest: async ({ window }) =>
+      new window.Response('<p>Fixture</p>', { headers: { 'Content-Type': 'text/html' } }),
+  }
+})
 afterEach(() => {
+  settings.enableIframePageLoading = false
+  settings.fetch.interceptor = null
   wrapper?.unmount()
   wrapper = undefined
   document.body.innerHTML = ''
@@ -187,10 +199,10 @@ describe('HTML mail consent and browser isolation', () => {
         .mockResolvedValueOnce(result())
         .mockResolvedValueOnce(result(true, false, 'b'.repeat(32))),
     )
-    // happy-dom, like a browser, fires load once for each srcdoc it receives.
+    // A real navigation loads the response once.
     const settle = async () => {
       await flushPromises()
-      await new Promise(resolve => setTimeout(resolve, 20))
+      await (window as unknown as TestWindow).happyDOM.waitUntilComplete()
     }
     const view = reader().findComponent(MailHtmlView)
     await settle()
@@ -215,7 +227,7 @@ describe('HTML mail consent and browser isolation', () => {
     vi.stubGlobal('$fetch', fetcher)
     reader()
     await flushPromises()
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('approved')
     await click('Block sender')
     expect(fetcher).toHaveBeenCalledTimes(3)
     expect(wrapper!.find('iframe').exists()).toBe(false)
@@ -228,7 +240,7 @@ describe('HTML mail consent and browser isolation', () => {
     reader()
     await flushPromises()
     await click('Allow once')
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('approved')
     expect(fetcher.mock.calls.every(call => call[1].method === 'POST')).toBe(true)
     expect(document.querySelector('.safe-mail-view')?.getAttribute('aria-busy')).toBe('false')
     wrapper!.unmount()
@@ -236,7 +248,7 @@ describe('HTML mail consent and browser isolation', () => {
     reader()
     await flushPromises()
     expect(fetcher.mock.calls.at(-1)?.[1].body).toEqual({ external: 'default' })
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('blocked')
     await click('Show text version')
     expect(wrapper!.find('iframe').exists()).toBe(false)
     expect(wrapper!.get('pre').text()).toBe('Text fallback')
@@ -264,17 +276,17 @@ describe('HTML mail consent and browser isolation', () => {
     reader()
     await flushPromises()
     expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain('news@example.test')
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('approved')
     await click('Block sender')
     expect(always).toBe(false)
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('blocked')
     expect(button('Allow once').disabled).toBe(false)
   })
   it('shows the text version with the reason when the formatted document is too large', async () => {
     const reason = 'This message is too large to show formatted. Showing the text version.'
     vi.stubGlobal(
       '$fetch',
-      vi.fn().mockResolvedValue({ ...result(), document: null, shortcutToken: null, fallback: reason }),
+      vi.fn().mockResolvedValue({ ...result(), frameUrl: null, shortcutToken: null, fallback: reason }),
     )
     const view = reader().findComponent(MailHtmlView)
     await flushPromises()
@@ -303,7 +315,7 @@ describe('HTML mail consent and browser isolation', () => {
       expect(button('Block sender').disabled).toBe(false)
       expect(button('Allow once').disabled).toBe(false)
       await click('Allow once')
-      expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+      expect(wrapper!.get('iframe').attributes('src')).toContain('approved')
       expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain(
         'External content allowed for this message',
       )
@@ -332,10 +344,10 @@ describe('HTML mail consent and browser isolation', () => {
     await flushPromises()
     await click('Allow once')
     expect(wrapper!.get('[role=alert]').text()).toContain('Try again')
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('blocked')
     expect(button('Allow once').disabled).toBe(false)
     await click('Allow once')
     expect(wrapper!.find('[role=alert]').exists()).toBe(false)
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('approved')
   })
 })

@@ -5,7 +5,7 @@ import { requestErrorMessage } from '~/utils/request-error'
 const props = defineProps<{ messageId: number; text: string }>()
 const emit = defineEmits<{ shortcut: [key: MailShortcutKey]; ready: [id: number] }>()
 type RenderResult = {
-  document: string | null
+  frameUrl: string | null
   shortcutToken: string | null
   externalCount: number
   failed: number
@@ -23,11 +23,11 @@ const error = ref('')
 const textView = ref(false)
 const navigated = ref(false)
 const frame = ref<HTMLIFrameElement | null>(null)
-// One srcdoc document loads once. A second load of the same frame and document means the
+// One mail document loads once. A second load of the same frame and document means the
 // message navigated its own frame; the page there has no Postroom policy, so it must go.
 let loaded: { frame: EventTarget | null; document: string } | null = null
 function onFrameLoad(event: Event) {
-  const current = rendered.value?.document || ''
+  const current = rendered.value?.frameUrl || ''
   if (loaded && loaded.frame === event.target && loaded.document === current) {
     navigated.value = true
     return
@@ -41,7 +41,7 @@ function onFrameMessage(event: MessageEvent) {
   // identify this frame. Focus also excludes queued messages after leaving it.
   if (
     !token ||
-    !frame.value ||
+    !frame.value?.contentWindow ||
     document.activeElement !== frame.value ||
     event.source !== frame.value.contentWindow ||
     event.origin !== 'null'
@@ -53,6 +53,7 @@ function onFrameMessage(event: MessageEvent) {
 }
 let stopped = false
 let generation = 0
+let lastMode: 'default' | 'once' = 'default'
 let controller: AbortController | undefined
 async function load(external: 'default' | 'once' = 'default') {
   const current = ++generation
@@ -67,12 +68,16 @@ async function load(external: 'default' | 'once' = 'default') {
       timeout: 25_000,
       retry: 0,
     })
-    if (!stopped && current === generation) rendered.value = result
+    if (!stopped && current === generation) {
+      rendered.value = result
+      lastMode = external
+      return true
+    }
   } catch (e) {
     if (!stopped && current === generation && !controller.signal.aborted) {
       error.value = requestErrorMessage(
         e,
-        rendered.value?.document
+        rendered.value?.frameUrl
           ? 'Could not update the email content. Try again.'
           : 'HTML could not be loaded. You can read the text version below.',
       )
@@ -80,11 +85,23 @@ async function load(external: 'default' | 'once' = 'default') {
   } finally {
     if (!stopped && current === generation) {
       pending.value = false
-      if (!rendered.value?.document) {
+      if (!rendered.value?.frameUrl) {
         await nextTick()
         emit('ready', props.messageId)
       }
     }
+  }
+}
+async function toggleText() {
+  if (!textView.value) {
+    textView.value = true
+    return
+  }
+  busy.value = true
+  try {
+    if (await load(lastMode)) textView.value = false
+  } finally {
+    busy.value = false
   }
 }
 async function allowOnce() {
@@ -107,7 +124,7 @@ async function senderPolicy(allow: boolean) {
     if (rendered.value) rendered.value = { ...rendered.value, ...result }
     // A permissive frame must not outlive the block, even if the blocked render then fails.
     if (!allow && rendered.value?.externalAllowed) {
-      rendered.value = { ...rendered.value, document: null, shortcutToken: null, externalAllowed: false }
+      rendered.value = { ...rendered.value, frameUrl: null, shortcutToken: null, externalAllowed: false }
       pending.value = true
     }
     if (!allow || !rendered.value?.externalAllowed) await load()
@@ -129,7 +146,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="safe-mail-view" aria-label="Email content" :aria-busy="pending || busy">
-    <Teleport v-if="rendered?.document" :to="`#mail-privacy-${messageId}`" defer
+    <Teleport v-if="rendered?.frameUrl" :to="`#mail-privacy-${messageId}`" defer
       ><div class="mail-render-controls">
         <div
           v-if="rendered.externalCount && !rendered.externalAllowed"
@@ -198,7 +215,8 @@ onBeforeUnmount(() => {
           v-if="!navigated"
           class="mail-text-view-toggle"
           :aria-pressed="textView"
-          @click="textView = !textView"
+          :disabled="busy"
+          @click="toggleText"
         >
           {{ textView ? 'Show formatted email' : 'Show text version' }}
         </button>
@@ -215,9 +233,9 @@ onBeforeUnmount(() => {
     <!-- CSP permits only our hash-pinned keyboard and readability bridge. The frame keeps its
          opaque origin; email scripts and access to Postroom's DOM stay blocked. -->
     <iframe
-      v-if="rendered?.document && !textView && !navigated"
+      v-if="rendered?.frameUrl && !textView && !navigated"
       ref="frame"
-      :srcdoc="rendered.document"
+      :src="rendered.frameUrl"
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       referrerpolicy="no-referrer"
       credentialless

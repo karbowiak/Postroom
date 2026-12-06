@@ -76,7 +76,7 @@ async function request(
   )
 }
 type RenderResponse = {
-  document: string
+  frameUrl: string
   externalAllowed: boolean
   alwaysAllowed: boolean
   senderVerified: boolean
@@ -140,18 +140,39 @@ await withVerificationContext(base, async context => {
   const policy = '/api/mail/1/sender-policy'
   const start = performance.now()
   const [a, b] = await Promise.all([ok(alice, route), ok(bob, route)])
-  assert.ok(a.document.includes('alice private content'))
-  assert.ok(!a.document.includes('bob private content'))
-  assert.ok(b.document.includes('bob private content'))
+  assert.ok(!('document' in a))
+  assert.equal(
+    (await context.request(a.frameUrl, { cookie: `imapmcp_session=${tokens.get(bob.id)}` })).status,
+    404,
+  )
+  const frame = await context.request(a.frameUrl)
+  assert.equal(frame.status, 200)
+  assert.equal(frame.headers.get('x-frame-options'), 'SAMEORIGIN')
+  assert.equal(frame.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(frame.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(frame.headers.get('cross-origin-resource-policy'), 'same-origin')
+  assert.equal(frame.headers.get('cache-control'), 'no-store')
+  assert.match(
+    frame.headers.get('content-security-policy')!,
+    /sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;/,
+  )
+  assert.match(frame.headers.get('content-security-policy')!, /frame-ancestors 'self'/)
+  assert.equal((await context.request(a.frameUrl)).status, 404)
+  const documentA = await frame.text()
+  const documentB = await (await context.request(b.frameUrl)).text()
+  assert.ok(documentA.includes('alice private content'))
+  assert.ok(!documentA.includes('bob private content'))
+  assert.ok(documentB.includes('bob private content'))
   assert.equal(a.externalAllowed, false)
-  assert.ok(!a.document.includes('https://assets.example.test'))
-  await assertReadability(assertBridge(a.document))
-  assert.ok(!a.document.includes('parent.document.cookie'))
+  assert.ok(!documentA.includes('https://assets.example.test'))
+  await assertReadability(assertBridge(documentA))
+  assert.ok(!documentA.includes('parent.document.cookie'))
   const once = await ok(alice, route, 'POST', { external: 'once' })
   assert.equal(once.externalAllowed, true)
   assert.equal(once.alwaysAllowed, false)
-  assert.ok(once.document.includes('src="https://assets.example.test/image.png"'))
-  assertBridge(once.document)
+  const permitted = await (await context.request(once.frameUrl)).text()
+  assert.ok(permitted.includes('src="https://assets.example.test/image.png"'))
+  assertBridge(permitted)
   assert.equal((await ok(alice, route)).externalAllowed, false)
   assert.deepEqual(await ok(alice, policy, 'PUT', { allow: true }), {
     senderAddress: 'news@example.test',

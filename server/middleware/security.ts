@@ -33,6 +33,8 @@ export default defineEventHandler(async event => {
   if (event.method === 'GET' && event.path.startsWith('/api/_nuxt_icon/')) return
   if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method)) requireOrigin(event)
   const path = event.path.split('?')[0]!
+  // The mail document authenticates its one-use ticket, including credentialless navigations.
+  if (event.method === 'GET' && /^\/api\/mail\/[1-9]\d*\/frame$/.test(path)) return
   if (!publicAuthPaths.includes(path)) await requireSession(event)
   // Administration needs an active admin; the session lookup already refused disabled accounts.
   if (path.startsWith('/api/admin/') && event.context.role !== 'admin') {
