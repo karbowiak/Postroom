@@ -1,3 +1,10 @@
+import {
+  resetDavFixtures,
+  seedDavCollection,
+  createDavWriteClient,
+  davResponse,
+  seedDavObject,
+} from './helpers/dav'
 import { createTestGroupwareAccount } from './helpers/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ICAL from 'ical.js'
@@ -6,7 +13,6 @@ import { updateContact } from '../server/lib/contacts-write'
 import { deleteEvent } from '../server/lib/calendar-write'
 import * as reviewed from '../server/lib/mcp-dav'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
-import { clearDavCache } from '../server/lib/dav'
 import { patchMcpEvent, createMcpEvent, updateMcpEvent, deleteMcpEvent } from '../server/lib/mcp-calendar'
 import {
   davCollections,
@@ -24,13 +30,7 @@ import {
 } from '../server/lib/mcp-contacts'
 import { mergedVcard, previewContactMerge, mergeContacts } from '../server/lib/contact-merge'
 import { deleteUnusedLabel, discardVersionedDraft } from '../server/lib/mcp-mail'
-const client = vi.hoisted(() => ({
-  createObject: vi.fn(),
-  updateObject: vi.fn(),
-  deleteObject: vi.fn(),
-  fetchCalendarObjects: vi.fn(),
-  fetchVCards: vi.fn(),
-}))
+const client = createDavWriteClient()
 vi.mock('../server/lib/dav', async original => ({
   ...(await original<typeof import('../server/lib/dav')>()),
   davClient: async () => client,
@@ -42,43 +42,35 @@ const card = (uid: string, extra = '', name = 'Ada') =>
 const series = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series\r\nDTSTART:20261101T100000Z\r\nDTEND:20261101T110000Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Planning\r\nX-KEEP:preserve\r\nEND:VEVENT\r\nEND:VCALENDAR`
 async function seed(collection: number, data: string, suffix = crypto.randomUUID()) {
   const url = `https://cloud.test/remote.php/dav/${collection}/${suffix}`
-  return Number(
-    (
-      await db()
-        .prepare(
-          'INSERT INTO dav_objects(collection_id,url,etag,data,search_text,synced_at) VALUES(?,?,?,?,?,?)',
-        )
-        .run(collection, url, '"one"', data, data.toLowerCase(), 'now')
-    ).lastInsertRowid,
-  )
+  return seedDavObject({
+    collectionId: collection,
+    url,
+    etag: '"one"',
+    data,
+    searchText: data.toLowerCase(),
+    syncedAt: 'now',
+  })
 }
 const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
-  await db().exec('DELETE FROM dav_collections; DELETE FROM live_events;')
-  clearDavCache()
+  await resetDavFixtures()
+  await db().prepare('DELETE FROM live_events').run()
   for (const fn of Object.values(client)) fn.mockReset()
-  calendar = Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
-        .run(davService.id, 'calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work')
-    ).lastInsertRowid,
+  calendar = await seedDavCollection(
+    davService.id,
+    'calendar',
+    'https://cloud.test/remote.php/dav/calendars/alice/work/',
+    'Work',
   )
-  book = Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
-        .run(
-          davService.id,
-          'contacts',
-          'https://cloud.test/remote.php/dav/addressbooks/users/alice/friends/',
-          'Friends',
-        )
-    ).lastInsertRowid,
+  book = await seedDavCollection(
+    davService.id,
+    'contacts',
+    'https://cloud.test/remote.php/dav/addressbooks/users/alice/friends/',
+    'Friends',
   )
-  client.createObject.mockResolvedValue(new Response(null, { status: 201, headers: { ETag: '"two"' } }))
-  client.updateObject.mockResolvedValue(new Response(null, { status: 204, headers: { ETag: '"two"' } }))
-  client.deleteObject.mockResolvedValue(new Response(null, { status: 204 }))
+  client.createObject.mockResolvedValue(davResponse(201, '"two"'))
+  client.updateObject.mockResolvedValue(davResponse(204, '"two"'))
+  client.deleteObject.mockResolvedValue(davResponse(204))
   client.fetchVCards.mockImplementation(async ({ objectUrls }: { objectUrls: string[] }) =>
     objectUrls.map(url => ({ url, etag: '"one"' })),
   )
@@ -118,15 +110,11 @@ describe('Full calendar MCP edits', () => {
       password: 'fixture',
       syncMinutes: null,
     })
-    const dest = await db()
-      .prepare(
-        "INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,'contacts','https://other.test/book/','Other')",
-      )
-      .run(other.id)
+    const dest = await seedDavCollection(other.id, 'contacts', 'https://other.test/book/', 'Other')
     client.fetchVCards.mockResolvedValue([{ data: card('one'), etag: '"two"' }])
-    const result = await updateVersionedContact(source, '"one"', { addressBookId: dest.lastInsertRowid })
+    const result = await updateVersionedContact(source, '"one"', { addressBookId: dest })
     expect(result.id).not.toBe(source)
-    expect(result.collectionId).toBe(dest.lastInsertRowid)
+    expect(result.collectionId).toBe(dest)
   })
   it('creates recurrence, attendees, reminders, privacy and categories', async () => {
     const saved = await createMcpEvent({
@@ -169,7 +157,7 @@ describe('Full calendar MCP edits', () => {
     const id = await seed(calendar, series)
     await expect(updateMcpEvent(id, '"old"', { summary: 'Wrong' })).rejects.toThrow(/changed/)
     expect(client.updateObject).not.toHaveBeenCalled()
-    client.updateObject.mockResolvedValueOnce(new Response(null, { status: 412 }))
+    client.updateObject.mockResolvedValueOnce(davResponse(412))
     await expect(updateMcpEvent(id, '"one"', { summary: 'Conflict' })).rejects.toThrow(/changed/)
     expect((await readDavObject('calendar', id)).data).toBe(series)
   })
@@ -277,12 +265,12 @@ describe('Contact search, groups and merges', () => {
     const sourceId = await seed(book, card('two', 'TEL:12345678'))
     const input = { targetId, sourceIds: [sourceId] }
     const preview = await previewContactMerge(input)
-    client.updateObject.mockResolvedValueOnce(new Response(null, { status: 412 }))
+    client.updateObject.mockResolvedValueOnce(davResponse(412))
     await expect(
       mergeContacts({ ...input, planHash: preview.planHash, deleteSources: true }),
     ).rejects.toThrow(/changed/)
     expect(client.deleteObject).not.toHaveBeenCalled()
-    client.deleteObject.mockResolvedValueOnce(new Response(null, { status: 412 }))
+    client.deleteObject.mockResolvedValueOnce(davResponse(412))
     const result = await mergeContacts({ ...input, planHash: preview.planHash, deleteSources: true })
     expect(result.deletedIds).toEqual([])
     expect(result.retainedSourceIds).toEqual([sourceId])

@@ -1,24 +1,18 @@
+import { resetDavFixtures, seedDavCollection } from './helpers/dav'
 import { createTestGroupwareAccount } from './helpers/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import { calendarEvents, clearDavCache, contactCard, davParseStats, listContacts } from '../server/lib/dav'
+import { calendarEvents, contactCard, davParseStats, listContacts } from '../server/lib/dav'
 vi.mock('../server/lib/embeddings', () => ({
   embed: async () => [[1, ...Array(1023).fill(0)]],
   embeddingState: () => ({ status: 'ready', error: null }),
 }))
 const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
-  await db().prepare('DELETE FROM dav_collections').run()
-  clearDavCache()
+  await resetDavFixtures()
 })
-async function collection(kind: string) {
-  return Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
-        .run(davService.id, kind, `https://example.test/${kind}`, kind)
-    ).lastInsertRowid,
-  )
+async function collection(kind: 'contacts' | 'calendar') {
+  return await seedDavCollection(davService.id, kind, `https://example.test/${kind}`, kind)
 }
 async function object(collectionId: number, url: string, data: string, etag: string, syncedAt: string) {
   await db()

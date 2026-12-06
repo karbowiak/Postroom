@@ -1,7 +1,13 @@
+import {
+  resetDavFixtures,
+  seedDavCollection,
+  createDavWriteClient,
+  davResponse,
+  seedDavObject,
+} from './helpers/dav'
 import { createTestGroupwareAccount } from './helpers/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import { clearDavCache } from '../server/lib/dav'
 import { eventsSince } from '../server/lib/events'
 import {
   buildEventIcs,
@@ -14,19 +20,11 @@ import {
   updateEvent,
 } from '../server/lib/calendar-write'
 import { davCreate } from '../server/lib/dav-write'
-const client = vi.hoisted(() => ({
-  createObject: vi.fn(),
-  updateObject: vi.fn(),
-  deleteObject: vi.fn(),
-  fetchCalendarObjects: vi.fn(),
-  fetchVCards: vi.fn(),
-}))
+const client = createDavWriteClient()
 vi.mock('../server/lib/dav', async importOriginal => ({
   ...(await importOriginal<typeof import('../server/lib/dav')>()),
   davClient: async () => client,
 }))
-const reply = (status: number, etag?: string) =>
-  new Response(null, { status, headers: etag ? { ETag: etag } : {} })
 const lines = (...rows: string[]) => rows.join('\r\n')
 const recurring = lines(
   'BEGIN:VCALENDAR',
@@ -52,26 +50,19 @@ const recurring = lines(
 let calendarId = 0
 const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
-  await db().prepare('DELETE FROM dav_collections').run()
+  await resetDavFixtures()
   await db().prepare('DELETE FROM live_events').run()
-  clearDavCache()
   for (const fn of Object.values(client)) fn.mockReset()
-  calendarId = Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
-        .run(davService.id, 'calendar', 'https://cloud.test/dav/cal/', 'Work')
-    ).lastInsertRowid,
-  )
+  calendarId = await seedDavCollection(davService.id, 'calendar', 'https://cloud.test/dav/cal/', 'Work')
 })
 async function seed(data: string, etag = '"v1"') {
-  return Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_objects(collection_id,url,etag,data,synced_at) VALUES(?,?,?,?,?)')
-        .run(calendarId, 'https://cloud.test/dav/cal/series-1.ics', etag, data, '2026-01-01T00:00:00Z')
-    ).lastInsertRowid,
-  )
+  return seedDavObject({
+    collectionId: calendarId,
+    url: 'https://cloud.test/dav/cal/series-1.ics',
+    etag: etag,
+    data,
+    syncedAt: '2026-01-01T00:00:00Z',
+  })
 }
 const row = async (id: number) =>
   (await db().prepare('SELECT * FROM dav_objects WHERE id=?').get(id)) as
@@ -153,7 +144,7 @@ describe('PATCH', () => {
   })
   it('updates the server and the local cache, returning a calendarEvents-shaped event', async () => {
     const id = await seed(recurring)
-    client.updateObject.mockResolvedValue(reply(204, '"v2"'))
+    client.updateObject.mockResolvedValue(davResponse(204, '"v2"'))
     const event = await updateEvent(id, { summary: 'Renamed' })
     expect(client.updateObject).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'https://cloud.test/dav/cal/series-1.ics', etag: '"v1"' }),
@@ -172,7 +163,7 @@ describe('PATCH', () => {
   })
   it('maps 412 to 409 and leaves the cache alone', async () => {
     const id = await seed(recurring)
-    client.updateObject.mockResolvedValue(reply(412))
+    client.updateObject.mockResolvedValue(davResponse(412))
     await expect(updateEvent(id, { summary: 'Nope' })).rejects.toMatchObject({
       statusCode: 409,
       message: 'This event changed on the server. Reload and try again.',
@@ -181,7 +172,7 @@ describe('PATCH', () => {
   })
   it('refuses to move a later server version when the patch response omitted its ETag', async () => {
     const id = await seed(recurring)
-    client.updateObject.mockResolvedValue(reply(204))
+    client.updateObject.mockResolvedValue(davResponse(204))
     client.fetchCalendarObjects.mockResolvedValue([
       { url: 'https://cloud.test/dav/cal/series-1.ics', etag: '"later"', data: recurring },
     ])
@@ -192,7 +183,7 @@ describe('PATCH', () => {
   })
   it('fetches the etag when the server does not return one', async () => {
     const id = await seed(recurring)
-    client.updateObject.mockResolvedValue(reply(204))
+    client.updateObject.mockResolvedValue(davResponse(204))
     client.fetchCalendarObjects.mockImplementation(async () => {
       const [{ url, data }] = client.updateObject.mock.calls[0]!
       return [{ url, data, etag: '"fetched"' }]
@@ -203,7 +194,7 @@ describe('PATCH', () => {
 })
 describe('create and delete', () => {
   it('creates with If-None-Match and caches the new row', async () => {
-    client.createObject.mockResolvedValue(reply(201, '"n1"'))
+    client.createObject.mockResolvedValue(davResponse(201, '"n1"'))
     const event = await createEvent({
       calendarId,
       summary: 'Lunch',
@@ -225,28 +216,22 @@ describe('create and delete', () => {
     await expect(
       createEvent({ calendarId: 9999, summary: 'x', allDay: true, start: '2026-10-01', end: '2026-10-02' }),
     ).rejects.toMatchObject({ statusCode: 404 })
-    const book = Number(
-      (
-        await db()
-          .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
-          .run(davService.id, 'contacts', 'https://cloud.test/dav/book/', 'Book')
-      ).lastInsertRowid,
-    )
-    client.createObject.mockResolvedValue(reply(201, '"c1"'))
+    const book = await seedDavCollection(davService.id, 'contacts', 'https://cloud.test/dav/book/', 'Book')
+    client.createObject.mockResolvedValue(davResponse(201, '"c1"'))
     const id = await davCreate('contacts', book, 'a.vcf', 'BEGIN:VCARD\r\nEND:VCARD')
     expect(client.createObject.mock.calls[0]![0].headers['Content-Type']).toContain('text/vcard')
     expect(await row(id)).toMatchObject({ etag: '"c1"' })
   })
   it('deletes the object remotely and locally', async () => {
     const id = await seed(recurring)
-    client.deleteObject.mockResolvedValue(reply(204))
+    client.deleteObject.mockResolvedValue(davResponse(204))
     await expect(deleteEvent(id)).resolves.toEqual({ ok: true })
     expect(client.deleteObject).toHaveBeenCalledWith(expect.objectContaining({ etag: '"v1"' }))
     expect(await row(id)).toBeFalsy()
   })
   it('excludes a single occurrence with EXDATE instead of deleting', async () => {
     const id = await seed(recurring)
-    client.updateObject.mockResolvedValue(reply(204, '"v2"'))
+    client.updateObject.mockResolvedValue(davResponse(204, '"v2"'))
     await deleteEvent(id, '2026-10-03T10:00:00.000Z')
     expect(client.deleteObject).not.toHaveBeenCalled()
     expect((await row(id))!.data).toContain('EXDATE:20261003T100000Z')
