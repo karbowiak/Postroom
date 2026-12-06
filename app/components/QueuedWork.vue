@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAccountQuery } from '../composables/useAccountQuery'
+import { useNow } from '../composables/useNow'
 import { relativeTime } from '~/utils/background-jobs'
 import { formatDateTime } from '~/utils/dates'
 import { requestErrorMessage } from '~/utils/request-error'
@@ -33,10 +34,7 @@ const segments = [
 ] as const
 
 // Relative times ("in 40 s") need a ticking clock between refreshes.
-const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 5_000)))
-onBeforeUnmount(() => clearInterval(timer))
+const now = useNow(5_000, 'queue-clock')
 
 const pending = (item: WorkSummary) => item.counts.waiting + item.counts.running + item.counts.retrying
 const busy = computed(() => (work.value || []).reduce((sum, item) => sum + pending(item), 0))

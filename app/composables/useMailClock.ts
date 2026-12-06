@@ -1,9 +1,6 @@
-import { useVisibleInterval } from './useVisibleInterval'
+import { useNow } from './useNow'
+
+/** Share the reference time between the message list and mail queue. */
 export function useMailClock() {
-  // Serialize the reference time so relative dates hydrate without a midnight race.
-  const clock = useState('mail-clock', () => Date.now())
-  useVisibleInterval(() => {
-    clock.value = Date.now()
-  }, 60_000)
-  return clock
+  return useNow(60_000, 'mail-clock')
 }

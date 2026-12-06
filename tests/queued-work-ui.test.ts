@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import QueuedWork from '../app/components/QueuedWork.vue'
 import type { WorkKind } from '../shared/work-items'
 
@@ -19,10 +19,11 @@ vi.mock('../app/composables/useAccountQuery', () => ({
 afterEach(() => vi.unstubAllGlobals())
 describe('Queued work', () => {
   it('names the settings section that paused each kind', () => {
-    for (const [name, value] of Object.entries({ computed, ref, onMounted, onBeforeUnmount })) {
+    for (const [name, value] of Object.entries({ computed, ref })) {
       vi.stubGlobal(name, value)
     }
     vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
     const wrapper = mount(QueuedWork, {
       props: { paused: { embed: true, classify: true } },
       global: { stubs: { UIcon: true, UButton: true } },

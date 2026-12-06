@@ -8,6 +8,7 @@ import {
   type MailServiceSummary,
 } from '../../shared/connected-accounts'
 import type { GroupwareAccountKind } from '../../shared/groupware'
+import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { relativeTime } from '~/utils/background-jobs'
 
@@ -22,7 +23,7 @@ type StatusMailboxes = {
 const { data: status, refresh: refreshStatus } = await useFetch<StatusMailboxes>('/api/status')
 const accounts = computed(() => data.value?.accounts || [])
 const toast = useToast()
-const now = ref(Date.now())
+const now = useNow()
 
 /** One list of everything connected; each account is labelled with what it covers. */
 function covers(account: ConnectedAccountView) {

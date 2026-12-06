@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { type ContactField, contactFields, fieldSpec } from '../../shared/contact-fields'
 import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/useContactEditing'
+import { useNow } from '~/composables/useNow'
 import {
   describeDate,
   displayHost,
@@ -80,14 +81,9 @@ const custom = computed(() => fields.value.filter(field => fieldSpec(field.name)
 const note = computed(() => first('note')?.value[0] || (fields.value.length ? '' : props.contact.note))
 
 /** A clock that ticks once a minute, for the contact's local time. */
-const now = ref(new Date())
-let clock: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  clock = setInterval(() => (now.value = new Date()), 60_000)
-})
-onBeforeUnmount(() => clearInterval(clock))
+const now = useNow()
 const zone = computed(() => first('tz')?.value[0] || '')
-const zoneTime = computed(() => (zone.value ? localTime(zone.value, now.value) : ''))
+const zoneTime = computed(() => (zone.value ? localTime(zone.value, new Date(now.value)) : ''))
 
 function fieldLabel(field: ContactField) {
   if (field.name === 'org') return 'Company'

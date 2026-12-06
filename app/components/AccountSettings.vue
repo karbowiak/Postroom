@@ -5,6 +5,7 @@ import {
   type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser'
 import { useAccountQuery } from '../composables/useAccountQuery'
+import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
 import { describeUserAgent } from '~/utils/user-agent'
@@ -79,7 +80,7 @@ const sessionsQuery = useAccountQuery(
   0,
 )
 const sessions = sessionsQuery.data
-const clock = ref(Date.now())
+const clock = useNow()
 const endSession = (id: string) =>
   act(
     `session:${id}`,

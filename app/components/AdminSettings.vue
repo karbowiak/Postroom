@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAccountQuery } from '../composables/useAccountQuery'
+import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
 import { relativeTime } from '~/utils/background-jobs'
@@ -77,7 +78,7 @@ const showAllAudit = ref(false)
 
 const toast = useToast()
 const { busy, error, act } = useSettingsAction(refresh)
-const now = ref(Date.now())
+const now = useNow()
 const date = (value: number) => formatDateTime(new Date(value).toISOString())
 
 // Users
