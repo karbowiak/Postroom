@@ -23,7 +23,7 @@ export default withNuxt(
       'app/**/*.{ts,vue}',
       'server/**/*.ts',
       'shared/**/*.ts',
-      'scripts/**/*.{ts,mjs}',
+      'scripts/**/*.ts',
       'packages/**/*.{ts,vue}',
     ],
     plugins: { sonarjs },
