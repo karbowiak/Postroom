@@ -1,3 +1,4 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { accountContext, withAccount } from '../server/lib/account-context'
 import { currentMailAccount } from '../server/lib/mail-accounts'
@@ -10,7 +11,6 @@ const exists = async (id: string) =>
   !!(await authDb().prepare('SELECT 1 AS found FROM accounts WHERE id=?').get(id))
 afterEach(() => {
   vi.restoreAllMocks()
-  process.exitCode = undefined
 })
 
 describe('verification context', () => {
@@ -50,8 +50,23 @@ describe('verification context', () => {
     expect(await exists(id)).toBe(false)
   })
 
-  it('runs every cleanup and keeps the first failure when the MCP connection and a cleanup fail', async () => {
+  it('rejects a successful run if a cleanup fails and still removes its account', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    let id = ''
+    await expect(
+      withVerificationContext(base, async context => {
+        id = (await context.createAccount('harness')).id
+        context.defer(() => {
+          throw new Error('cleanup failed')
+        })
+      }),
+    ).rejects.toThrow('Verification cleanup failed')
+    expect(await exists(id)).toBe(false)
+  })
+
+  it('runs every cleanup and keeps the first failure when the MCP connection and a cleanup fail', async () => {
+    const closed = vi.spyOn(Client.prototype, 'close')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     let id = ''
     const cleaned: string[] = []
     await expect(
@@ -67,6 +82,7 @@ describe('verification context', () => {
     ).rejects.not.toThrow('cleanup failed')
     expect(cleaned).toEqual(['first'])
     expect(await exists(id)).toBe(false)
-    expect(process.exitCode).toBe(1)
+    expect(closed).toHaveBeenCalled()
+    expect(logged).toHaveBeenCalled()
   })
 })

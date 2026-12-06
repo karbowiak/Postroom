@@ -983,11 +983,10 @@ if (pageFilter?.some(name => !shots.some(shot => shot.page === name))) {
 if (viewportFilter && !(viewportFilter in viewports)) throw new Error('Unknown viewport filter')
 if (schemeFilter && !['dark', 'light'].includes(schemeFilter)) throw new Error('Unknown scheme filter')
 
-await withVerificationContext(base, async verification => {
+const capturedUserId = await withVerificationContext(base, async verification => {
   const account = await verification.createAccount('postroom-shots')
   verification.defer(async () => {
     await authDb().prepare('DELETE FROM invites WHERE created_by=?').run(account.id)
-    console.log('cleaned up', account.id)
   })
   // An administrator, so Administration renders; two invites give it something to list.
   await authDb().prepare("UPDATE accounts SET role='admin',name='Ada Lovelace' WHERE id=?").run(account.id)
@@ -1031,7 +1030,9 @@ await withVerificationContext(base, async verification => {
   } finally {
     await browser.close()
   }
+  return account.id
 })
+console.log('cleaned up', capturedUserId)
 
 if (failures.length) {
   console.error('Screenshot failures:', JSON.stringify(failures, null, 2))

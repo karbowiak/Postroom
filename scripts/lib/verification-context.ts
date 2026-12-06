@@ -56,8 +56,7 @@ export async function withVerificationContext<T>(
   base: string,
   work: (context: VerificationContext) => Promise<T>,
 ): Promise<T> {
-  await initializeScriptDatabase()
-  const cleanups: (() => unknown)[] = []
+  const cleanups: (() => unknown)[] = [closePostgres]
   const defer = (cleanup: () => unknown) => void cleanups.push(cleanup)
   const context: VerificationContext = {
     base,
@@ -105,20 +104,21 @@ export async function withVerificationContext<T>(
       return client
     },
   }
+  let result: T
+  const errors: unknown[] = []
   try {
-    return await work(context)
+    await initializeScriptDatabase()
+    result = await work(context)
   } finally {
-    try {
-      for (const cleanup of cleanups.reverse()) {
-        try {
-          await cleanup()
-        } catch (error) {
-          console.error('Cleanup failed:', error)
-          process.exitCode = 1
-        }
+    for (const cleanup of cleanups.reverse()) {
+      try {
+        await cleanup()
+      } catch (error) {
+        errors.push(error)
+        console.error('Verification cleanup failed', error)
       }
-    } finally {
-      await closePostgres()
     }
   }
+  if (errors.length) throw new AggregateError(errors, 'Verification cleanup failed')
+  return result
 }
