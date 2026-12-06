@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ImapFlow } from 'imapflow'
 import { createTestAccount } from './helpers/accounts'
 import { setRequestAccountResolver } from '../server/lib/account-context'
-import { db, hash } from '../server/lib/db'
+import { db, hash, withLease } from '../server/lib/db'
 import {
   createMailAccount,
   deleteMailAccount,
@@ -19,7 +19,15 @@ import {
   makeDefaultMailAccount,
 } from '../server/lib/mail-account-settings'
 import * as mail from '../server/lib/mail'
-import { createDraft, moveDraftToAccount, processOutbox } from '../server/lib/mail-compose'
+import {
+  createDraft,
+  moveDraftToAccount,
+  processOutbox,
+  discardDraft,
+  queueSend,
+  saveDraft,
+  syncDraft,
+} from '../server/lib/mail-compose'
 import { smtpCredentials } from '../server/lib/connections'
 import { mailFolder } from '../server/lib/mail-preferences'
 import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'
@@ -362,6 +370,44 @@ describe('several mail accounts', () => {
       expect(servers.get('me@home.test')!.deleted).toEqual([90])
       expect((await accountForMessage(message))?.id).toBe(work.id)
       expect((await mailLocation(message)).path).toBe(start.path)
+    }))
+
+  it('rejects stale and busy draft mutations before opening the remote copy', async () =>
+    asUser(async () => {
+      const draft = await createDraft()
+      const { id, revision } = draft
+      await db()
+        .prepare("UPDATE mail_drafts SET remote_uid=1,remote_folder='Drafts',remote_validity='7' WHERE id=?")
+        .run(id)
+      const open = vi.spyOn(mail, 'imapClient').mockRejectedValue(new Error('Unexpected IMAP connection'))
+      try {
+        await expect(moveDraftToAccount(id, home.id, revision - 1)).rejects.toMatchObject({ statusCode: 409 })
+        await withLease(`mail:draft:${id}`, async () => {
+          for (const work of [
+            () => moveDraftToAccount(id, home.id, revision),
+            () => discardDraft(id),
+            () => syncDraft(id),
+            () => queueSend(id, revision),
+            () =>
+              saveDraft({
+                id,
+                revision,
+                to: [],
+                cc: [],
+                bcc: [],
+                subject: '',
+                text: '',
+                attachmentIds: [],
+                references: [],
+              }),
+          ]) {
+            await expect(work()).rejects.toMatchObject({ statusCode: 409 })
+          }
+        })
+        expect(open).not.toHaveBeenCalled()
+      } finally {
+        open.mockRestore()
+      }
     }))
 
   it('sends a draft from the chosen account, and new mail from the default', async () =>
