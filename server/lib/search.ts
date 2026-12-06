@@ -6,7 +6,7 @@ import { identitySQL } from './mail-identity'
 import { annotationHistory } from './tags'
 import { classificationEligibility } from './mail-classification-scope'
 import type { MailSummary, MailTag } from '../../shared/mail'
-export type MailRow = Omit<MailSummary, 'flags' | 'attachments' | 'tags' | 'serverKeywords'> & {
+type MailRow = Omit<MailSummary, 'flags' | 'attachments' | 'tags' | 'serverKeywords'> & {
   identity: string
   flags: string
   attachments: string
@@ -48,11 +48,11 @@ export function ftsQuery(query: string) {
     .join(' & ')
 }
 export const keywordSearchIds = "public.postroom_search_ids(to_tsquery('simple',unaccent(?)))"
-export const mailSummaryColumns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder,b.mail_account_id AS "mailAccountId"`
+const mailSummaryColumns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder,b.mail_account_id AS "mailAccountId"`
 const pageColumns = `m.id,m.account_id,m.mailbox_id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity`
 const pageResultColumns =
   'p.id,p.subject,p.sender,p.recipients,p.date,p.snippet,p.flags,p.attachments,p.identity,b.path AS folder,b.mail_account_id AS "mailAccountId"'
-export async function decodeRows<T extends MailRow>(rows: T[]) {
+async function decodeRows<T extends MailRow>(rows: T[]) {
   if (!rows.length) return []
   const identities = [...new Set(rows.map(row => row.identity))]
   const [tagRows, keywords] = await Promise.all([

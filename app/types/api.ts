@@ -17,6 +17,7 @@ export type MailFile = MailFilePage['files'][number]
 export type GroupedMailPage = Awaited<
   ReturnType<typeof import('../../server/lib/mail-grouped').listGroupedMail>
 >
+export type { GroupedMailMessage } from '../../server/lib/mail-grouped'
 export type BundleMemberPage = Awaited<
   ReturnType<typeof import('../../server/lib/mail-grouped').listBundleMembers>
 >

@@ -10,6 +10,7 @@ import { changeTags, listTags, recordAnnotation, reorderTags, saveTag } from '..
 import { mailIdentity } from '../server/lib/mail-identity'
 import { seedAccount } from '../server/lib/seed-account'
 import { searchMail } from '../server/lib/search'
+import { previewTriage } from '../server/lib/mail-triage'
 import { updateMailLabel } from '../server/lib/mcp-mail'
 import { tagLibrary } from '../shared/tag-library'
 import { createTestAccount, testMailAccountId } from './helpers/accounts'
@@ -23,9 +24,10 @@ const user = (name: string) =>
   })
 const alice = await user('grouped-alice')
 const bob = await user('grouped-bob')
+const dense = await user('grouped-dense')
 const perfUser = process.env.POSTROOM_GROUPED_EXPLAIN ? await user('grouped-perf') : null
 afterAll(async () => {
-  for (const account of [alice, bob, perfUser]) {
+  for (const account of [alice, bob, dense, perfUser]) {
     if (account) await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
   }
 })
@@ -205,6 +207,18 @@ describe('grouped mail', () => {
         starred: true,
         newest: { id: newest, mailAccountId: secondOwner, sender: 'Alice', subject: 'Fixture' },
       })
+      const bundle = page.days[2]!.rows[0]!
+      expect(bundle.kind).toBe('bundle')
+      if (bundle.kind === 'bundle') {
+        expect(Object.keys(bundle.newest).sort()).toEqual([
+          'date',
+          'id',
+          'mailAccountId',
+          'sender',
+          'subject',
+        ])
+      }
+      expect(page.days[2]).toMatchObject({ continued: false, total: 3, unread: 2 })
       expect(page.days[3]!.rows[0]).toMatchObject({ kind: 'bundle', tag: { id: tied }, total: 2 })
       const before = await db().prepare('SELECT id,flags FROM messages ORDER BY id').all()
       expect(
@@ -256,16 +270,110 @@ describe('grouped mail', () => {
         .run(tagId)
       const first = await listGroupedMail({ folder: 'INBOX' })
       expect(messageIds(first)).toEqual([laterDay, today])
-      expect(first.nextBeforeDay).toBe('2026-10-25')
+      expect(first.nextCursor).toBeTruthy()
       expect(first.days[1]!.rows[0]).toMatchObject({ kind: 'bundle', total: 76 })
       const members = await listBundleMembers({ day: '2026-10-25', bundleTagId: tagId })
       expect(members.messages).toHaveLength(50)
-      const rest = await listBundleMembers({ day: '2026-10-25', bundleTagId: tagId, ...members.next })
-      expect(new Set([...members.messages, ...rest.messages].map(message => message.id)).size).toBe(76)
-      await insertMessage(box, '2026-10-25T22:50:00Z')
-      const next = await listGroupedMail({ beforeDay: first.nextBeforeDay! })
+      const lateMember = await insertMessage(box, '2026-10-25T01:00:00Z')
+      await changeTags({ action: 'apply', tagId, messageIds: [lateMember] })
+      const rest = await listBundleMembers({
+        day: '2026-10-25',
+        bundleTagId: tagId,
+        cursor: members.nextCursor!,
+      })
+      const allMembers = [...members.messages, ...rest.messages].map(message => message.id)
+      expect(allMembers).toHaveLength(76)
+      expect(new Set(allMembers).size).toBe(76)
+      expect(allMembers).not.toContain(lateMember)
+      const next = await listGroupedMail({ folder: 'INBOX', cursor: first.nextCursor! })
       expect(messageIds(next)).toEqual([oldest])
-      expect(next.nextBeforeDay).toBeNull()
+      expect(next.nextCursor).toBeNull()
+      await db()
+        .prepare(
+          'UPDATE messages SET subject=repeat(chr(1),700),sender=repeat(chr(2),700),snippet=repeat(chr(3),700) WHERE mailbox_id=?',
+        )
+        .run(box)
+      const large = await listBundleMembers({ day: '2026-10-25', bundleTagId: tagId })
+      expect(Buffer.byteLength(JSON.stringify(large))).toBeLessThanOrEqual(100 * 1024)
+      expect(large.messages.length).toBeLessThan(50)
+      expect(large.nextCursor).toBeTruthy()
+      const nextMembers = await listBundleMembers({
+        day: '2026-10-25',
+        bundleTagId: tagId,
+        cursor: large.nextCursor!,
+      })
+      expect(nextMembers.messages[0]!.id).toBe(allMembers[large.messages.length - 1])
+    })
+  })
+
+  it('continues a dense day without losing or repeating any row and keeps whole-day counts and Archive targets', async () => {
+    await dense.run(async () => {
+      const mailAccountId = await testMailAccountId()
+      const box = await inbox(mailAccountId)
+      await db()
+        .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'Archive','Archive')")
+        .run(mailAccountId)
+      const day = '2026-10-25'
+      const scope = { folder: 'INBOX' }
+      const firstTag = await saveTag({ name: 'Dense A', color: 'blue', description: '' })
+      const secondTag = await saveTag({ name: 'Dense B', color: 'blue', description: '' })
+      const oldest = await insertMessage(box, '2026-10-24T21:59:59Z')
+      const older = await insertMessage(box, '2026-10-25T00:00:00Z', ['\\Seen'])
+      const second = await insertMessage(box, '2026-10-25T01:00:00Z')
+      const singles = await db()
+        .prepare(
+          `INSERT INTO messages(mailbox_id,uid,date,content_hash,indexed_at)
+         SELECT ?,nextval('messages_id_seq'),'2026-10-25T10:00:00.001234Z',g::text,'now'
+         FROM generate_series(1,151) g RETURNING id`,
+        )
+        .all<{ id: number }>(box)
+      const newest = await insertMessage(box, '2026-10-25T22:59:59Z', ['\\Flagged'])
+      await changeTags({ action: 'apply', tagId: firstTag.id, messageIds: [newest, older] })
+      await changeTags({ action: 'apply', tagId: secondTag.id, messageIds: [second] })
+
+      const first = await listGroupedMail(scope)
+      expect(messageIds(first)).toHaveLength(50)
+      expect(first.days[0]).toMatchObject({ day, continued: false, total: 154, unread: 153 })
+      const newArrival = await insertMessage(box, '2026-10-25T22:30:00Z')
+      await changeTags({ action: 'apply', tagId: secondTag.id, messageIds: [newArrival] })
+
+      const pages = [first]
+      let cursor = first.nextCursor
+      while (cursor && pages.length < 6) {
+        const page = await listGroupedMail({ ...scope, cursor })
+        expect(messageIds(page).length).toBeLessThanOrEqual(50)
+        pages.push(page)
+        cursor = page.nextCursor
+      }
+      expect(cursor).toBeNull()
+      expect(pages.flatMap(messageIds)).toEqual([
+        newest,
+        ...singles.map(row => row.id).sort((a, b) => b - a),
+        second,
+        oldest,
+      ])
+      expect(
+        pages
+          .slice(1)
+          .flatMap(page => page.days)
+          .filter(group => group.day === day),
+      ).toEqual(
+        expect.arrayContaining([expect.objectContaining({ continued: true, total: 154, unread: 153 })]),
+      )
+      expect(await previewTriage({ day })).toMatchObject({ eligible: 154, pinned: 1 })
+      expect(await previewTriage({ day, bundleTagId: firstTag.id })).toMatchObject({ eligible: 1, pinned: 1 })
+
+      await db()
+        .prepare(
+          'UPDATE messages SET subject=repeat(chr(1),700),sender=repeat(chr(2),700),snippet=repeat(chr(3),700) WHERE mailbox_id=?',
+        )
+        .run(box)
+      const large = await listGroupedMail(scope)
+      expect(Buffer.byteLength(JSON.stringify(large))).toBeLessThanOrEqual(100 * 1024)
+      expect(messageIds(large).length).toBeLessThan(50)
+      expect(large.nextCursor).toBeTruthy()
+      const next = await listGroupedMail({ ...scope, cursor: large.nextCursor! })
+      expect(messageIds(next)[0]).toBe(singles.at(-messageIds(large).length + 1)!.id)
     })
   })
 })
@@ -301,11 +409,24 @@ it.skipIf(!perfUser)(
       const grouped = await listGroupedMail({ folder: 'INBOX' })
       expect(grouped.days).toHaveLength(1)
       expect(grouped.days[0]!.rows.some(row => row.kind === 'bundle')).toBe(true)
+      const secondPage = await listGroupedMail({ folder: 'INBOX', cursor: grouped.nextCursor! })
+      expect(grouped.days[0]!.rows).toHaveLength(50)
+      expect(secondPage.days[0]).toMatchObject({ continued: true, total: grouped.days[0]!.total })
+      const groupedBytes = Buffer.byteLength(JSON.stringify(grouped))
+      const secondBytes = Buffer.byteLength(JSON.stringify(secondPage))
+      expect(groupedBytes).toBeLessThanOrEqual(100 * 1024)
+      expect(secondBytes).toBeLessThanOrEqual(100 * 1024)
       console.log(
-        `Grouped response: ${Buffer.byteLength(JSON.stringify(grouped))} bytes; ${grouped.days[0]!.rows.length} rows`,
+        `Grouped response: ${groupedBytes} bytes first page, ${secondBytes} bytes continued; 50 rows each`,
       )
+      const continuation = await groupedMailQuery({ folder: 'INBOX', cursor: grouped.nextCursor! })
+      const plan = await db()
+        .prepare(`EXPLAIN (ANALYZE, BUFFERS) ${continuation.sql}`)
+        .all<{ 'QUERY PLAN': string }>(...continuation.params)
+      console.log(plan.map(row => row['QUERY PLAN']).join('\n'))
       for (const [label, read] of [
         ['grouped', () => listGroupedMail({ folder: 'INBOX' })],
+        ['continued', () => listGroupedMail({ folder: 'INBOX', cursor: grouped.nextCursor! })],
         ['classic', () => searchMail({ folder: 'INBOX', limit: 50 })],
       ] as const) {
         const times: number[] = []

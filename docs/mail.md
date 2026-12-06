@@ -153,6 +153,7 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 - Cards group mail by day in the Europe/Copenhagen time zone. The classic list shows individual messages.
 - A message goes in the enabled bundle with the highest priority among its accepted tags. If priorities match, the smaller tag ID wins.
 - Each bundle appears at the position of its newest matching message. It includes a total, an unread count and a star when any member has a star.
+- A busy day can continue on a later page. The repeated day header keeps the counts for the full day.
 - Expand the bundle to see its messages. Expansion keeps the messages' read state.
 - A tag filter shows individual messages with that accepted tag. It includes messages whose winning bundle uses another tag.
 - **Mark all done** previews an Inbox day or bundle for Archive. The preview gives counts for eligible mail, starred exclusions and missing Archive folders.
