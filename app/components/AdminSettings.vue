@@ -8,7 +8,7 @@ import { useAccountQuery } from '../composables/useAccountQuery'
 import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
-import { relativeTime } from '~/utils/background-jobs'
+import { relativeTime } from '~/utils/time'
 
 type Role = 'admin' | 'user'
 type User = {
@@ -87,7 +87,7 @@ const showAllAudit = ref(false)
 const toast = useToast()
 const { busy, error, act } = useSettingsAction(refresh)
 const now = useNow()
-const date = (value: number) => formatDateTime(new Date(value).toISOString())
+const date = (value: number) => formatDateTime(value)
 
 // Users
 const update = (user: User, change: { role?: Role; disabled?: boolean }) =>

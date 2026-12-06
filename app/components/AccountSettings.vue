@@ -11,7 +11,7 @@ import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
 import { describeUserAgent } from '~/utils/user-agent'
-import { relativeTime } from '~/utils/background-jobs'
+import { relativeTime } from '~/utils/time'
 
 type Profile = {
   id: string
@@ -304,7 +304,7 @@ const removePasskey = (id: string) =>
 
     <SettingsGroup v-if="part === 'security'" class="setting-group-padded" form title="Password">
       <p v-if="profile?.passwordChangedAt" class="settings-note muted">
-        Last changed {{ formatDateTime(new Date(profile.passwordChangedAt).toISOString()) }}.
+        Last changed {{ formatDateTime(profile.passwordChangedAt) }}.
       </p>
       <form class="settings-form" @submit.prevent="savePassword">
         <UFormField label="Current password"
@@ -398,7 +398,7 @@ const removePasskey = (id: string) =>
       <SettingsRow v-else title="Authenticator app">
         <template #description>
           <span v-if="profile?.totp.enabled"
-            >On since {{ formatDateTime(new Date(profile.totp.enabledAt!).toISOString()) }} ·
+            >On since {{ formatDateTime(profile.totp.enabledAt!) }} ·
             {{ profile.totp.recoveryCodesLeft }} recovery codes left</span
           >
           <span v-else>After your password, ask for a code from your phone. Passkeys skip this step.</span>
@@ -459,9 +459,9 @@ const removePasskey = (id: string) =>
               <strong>{{ key.name }}</strong>
               <span
                 >{{ key.synced ? 'Synced passkey' : 'This device only' }} · added
-                {{ formatDateTime(new Date(key.createdAt).toISOString())
+                {{ formatDateTime(key.createdAt)
                 }}<template v-if="key.lastUsedAt">
-                  · last used {{ formatDateTime(new Date(key.lastUsedAt).toISOString()) }}</template
+                  · last used {{ formatDateTime(key.lastUsedAt) }}</template
                 ></span
               >
             </div>

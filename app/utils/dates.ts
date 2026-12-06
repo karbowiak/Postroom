@@ -1,37 +1,16 @@
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const options: Intl.DateTimeFormatOptions = {
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-}
-const local = new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'Europe/Copenhagen' })
-const floating = new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' })
+import { hasTimeZone, shortMonth, zonedParts } from './time'
 
-function parts(value: string) {
+function parts(value: string | number) {
   // Floating calendar times have no offset; preserve their wall-clock values.
-  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)
-  const date = new Date(!hasZone && value.includes('T') ? `${value}Z` : value)
-  if (!Number.isFinite(date.getTime())) return null
-  const result = Object.fromEntries(
-    (hasZone ? local : floating).formatToParts(date).map(part => [part.type, part.value]),
-  )
-  return {
-    year: result.year,
-    hour: result.hour,
-    minute: result.minute,
-    day: String(Number(result.day)),
-    month: months[Number(result.month) - 1],
-  }
+  if (typeof value !== 'string' || hasTimeZone(value)) return zonedParts(value)
+  return zonedParts(value.includes('T') ? `${value}Z` : value, 'UTC')
 }
 // Compose punctuation explicitly: ICU/CLDR versions differ between Bun and browsers.
 export function formatFullDateTime(value: string) {
   const p = parts(value)
-  return p ? `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}` : 'Unknown date'
+  return p ? `${Number(p.day)} ${shortMonth(p.month)} ${p.year}, ${p.clock}` : 'Unknown date'
 }
-export function formatDateTime(value: string) {
+export function formatDateTime(value: string | number) {
   const p = parts(value)
-  return p ? `${p.day} ${p.month}, ${p.hour}:${p.minute}` : 'Unknown date'
+  return p ? `${Number(p.day)} ${shortMonth(p.month)}, ${p.clock}` : 'Unknown date'
 }

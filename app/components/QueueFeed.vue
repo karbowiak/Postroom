@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatDateTime } from '~/utils/dates'
-import { jobLook, jobRowDetail, relativeTime, type QueueJobRow } from '~/utils/background-jobs'
+import { jobLook, jobRowDetail, type QueueJobRow } from '~/utils/background-jobs'
+import { relativeTime } from '~/utils/time'
 import { useAccountQueue } from '../composables/useAccountQueue'
 
 /** Activity's live view of this account's background jobs: what runs now, what is next, what just ran. */

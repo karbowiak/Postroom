@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import StatTile from './StatTile.vue'
 import SettingsGroup from './SettingsGroup.vue'
-import { jobDuration, jobLook, jobLooks, relativeTime } from '~/utils/background-jobs'
+import { jobDuration, jobLook, jobLooks } from '~/utils/background-jobs'
+import { relativeTime } from '~/utils/time'
 import { useAccountQueue } from '../composables/useAccountQueue'
 
 /** Settings → System: how each kind of background work for this account is doing. */

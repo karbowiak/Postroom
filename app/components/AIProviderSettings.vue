@@ -69,7 +69,7 @@ function money(value: number | null) {
   return value < 0.01 ? `$${value.toFixed(5)}` : `$${value.toFixed(value < 1 ? 4 : 2)}`
 }
 function time(value: number) {
-  return formatDateTime(new Date(value).toJSON() || '')
+  return formatDateTime(value)
 }
 const purposes: Record<string, string> = {
   classify: 'Tagging',

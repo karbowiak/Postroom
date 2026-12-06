@@ -12,7 +12,7 @@ import {
 import type { GroupwareAccountKind } from '../../shared/groupware'
 import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
-import { relativeTime } from '~/utils/background-jobs'
+import { relativeTime } from '~/utils/time'
 
 const accountsQuery = useAccountQuery('connected-accounts', request => request('/api/settings/accounts'))
 const statusQuery = useStatusQuery()

@@ -1,56 +1,19 @@
 // Calendar day math works on 'YYYY-MM-DD' keys so server and browser agree regardless of local timezone.
 import type { CalendarEvent } from '../../shared/calendar'
+
+import { hasTimeZone, months, shortMonth, weekdays, zonedParts } from './time'
 export type { CalendarEvent } from '../../shared/calendar'
 
-const calendarZone = 'Europe/Copenhagen'
-const months = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-]
-const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const formatters = new Map<string, Intl.DateTimeFormat>()
-
-function zonedParts(date: Date, zone: string) {
-  if (!formatters.has(zone)) {
-    formatters.set(
-      zone,
-      new Intl.DateTimeFormat('en-GB', {
-        timeZone: zone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      }),
-    )
-  }
-  const p = Object.fromEntries(
-    formatters
-      .get(zone)!
-      .formatToParts(date)
-      .map(part => [part.type, part.value]),
-  )
-  return { day: `${p.year}-${p.month}-${p.day}`, clock: `${p.hour}:${p.minute}` }
-}
 /** Day key and wall-clock time of an event boundary; all-day values have no clock. */
 export function eventMoment(value: string) {
   if (!value.includes('T')) return { day: value.slice(0, 10), clock: '' }
-  const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)
-  return zonedParts(new Date(zoned ? value : `${value}Z`), zoned ? calendarZone : 'UTC')
+  const zoned = hasTimeZone(value)
+  const parts = zoned ? zonedParts(value) : zonedParts(`${value}Z`, 'UTC')
+  if (!parts) throw new RangeError('Invalid time value')
+  return { day: parts.date, clock: parts.clock }
 }
 export function todayKey() {
-  return zonedParts(new Date(), calendarZone).day
+  return zonedParts(Date.now())!.date
 }
 export function addDays(day: string, count: number) {
   const date = new Date(`${day}T00:00:00Z`)
@@ -78,7 +41,7 @@ export function dayLabel(day: string) {
   return `${weekdayOf(day)} ${Number(day.slice(8, 10))} ${months[Number(day.slice(5, 7)) - 1]}`
 }
 export function shortDay(day: string) {
-  return `${Number(day.slice(8, 10))} ${months[Number(day.slice(5, 7)) - 1]!.slice(0, 3)}`
+  return `${Number(day.slice(8, 10))} ${shortMonth(day.slice(5, 7))}`
 }
 /** Every day an event touches. All-day ends and midnight ends are exclusive. */
 export function eventDays(event: CalendarEvent) {
@@ -115,8 +78,8 @@ export function zonedToIso(day: string, clock: string) {
   const target = Date.parse(`${day}T${clock}:00Z`)
   let guess = target
   for (let pass = 0; pass < 2; pass++) {
-    const shown = zonedParts(new Date(guess), calendarZone)
-    guess += target - Date.parse(`${shown.day}T${shown.clock}:00Z`)
+    const shown = zonedParts(guess)!
+    guess += target - Date.parse(`${shown.date}T${shown.clock}:00Z`)
   }
   return new Date(guess).toISOString()
 }

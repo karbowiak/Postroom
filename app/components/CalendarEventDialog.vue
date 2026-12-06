@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DISPLAY_ZONE } from '~/utils/time'
 import {
   type CalendarEvent,
   addDays,
@@ -331,7 +332,7 @@ async function destroy(occurrence: boolean) {
             <dt>Repeats</dt>
             <dd>{{ event?.recurring ? 'Yes' : 'No' }}</dd>
             <dt>Time zone</dt>
-            <dd>{{ event?.floating ? 'Floating' : 'Europe/Copenhagen' }}</dd>
+            <dd>{{ event?.floating ? 'Floating' : DISPLAY_ZONE }}</dd>
           </dl>
           <a
             v-if="form.location"

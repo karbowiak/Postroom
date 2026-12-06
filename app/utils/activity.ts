@@ -1,3 +1,5 @@
+import { shortMonth, zonedParts } from './time'
+
 /** How many entries an activity list shows before it offers to expand. */
 export const ACTIVITY_PREVIEW = 5
 
@@ -34,11 +36,11 @@ export function actionLabel(kind: string, folder?: string | null) {
 
 /** "14:19" for today, "31 Oct 14:19" otherwise. */
 export function shortTime(value: string | number, now = new Date()) {
-  const date = new Date(value)
-  if (Number.isNaN(+date)) return ''
-  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  if (date.toDateString() === now.toDateString()) return time
-  return `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`
+  const parts = zonedParts(value)
+  if (!parts) return ''
+  return parts.date === zonedParts(now.getTime())?.date
+    ? parts.clock
+    : `${Number(parts.day)} ${shortMonth(parts.month)} ${parts.clock}`
 }
 
 export function money(value: number) {

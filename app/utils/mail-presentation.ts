@@ -1,3 +1,5 @@
+import { shortMonth, weekdays, zonedParts } from './time'
+
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 export function mailSender(value = '') {
@@ -33,45 +35,24 @@ export function mailPreview(value = '') {
     .trim()
 }
 
-const formatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Copenhagen',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-})
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-function dateParts(value: string | number) {
-  const date = new Date(value)
-  if (!Number.isFinite(+date)) return null
-  const p = Object.fromEntries(formatter.formatToParts(date).map(part => [part.type, part.value]))
-  return {
-    year: p.year!,
-    month: p.month!,
-    day: p.day!,
-    hour: p.hour!,
-    minute: p.minute!,
-    serial: Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)) / 86400_000,
-  }
+function daySerial(parts: NonNullable<ReturnType<typeof zonedParts>>) {
+  return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / 86400_000
 }
+
 export function mailListDate(value: string, referenceTime: number) {
-  const p = dateParts(value)
-  const now = dateParts(referenceTime)
+  const p = zonedParts(value)
+  const now = zonedParts(referenceTime)
   if (!p || !now) return 'Unknown date'
-  const age = now.serial - p.serial
-  if (age === 0) return `${p.hour}:${p.minute}`
+  const serial = daySerial(p)
+  const age = daySerial(now) - serial
+  if (age === 0) return p.clock
   if (age === 1) return 'Yesterday'
-  if (age > 1 && age < 7) return weekdays[new Date(p.serial * 86400_000).getUTCDay()]!
-  return `${Number(p.day)} ${months[Number(p.month) - 1]}${p.year === now.year ? '' : ` ${p.year}`}`
+  if (age > 1 && age < 7) return weekdays[new Date(serial * 86400_000).getUTCDay()]!.slice(0, 3)
+  return `${Number(p.day)} ${shortMonth(p.month)}${p.year === now.year ? '' : ` ${p.year}`}`
 }
 export function mailHeaderDate(value: string) {
-  const p = dateParts(value)
-  return p
-    ? `${Number(p.day)} ${months[Number(p.month) - 1]} ${p.year} at ${p.hour}:${p.minute}`
-    : 'Unknown date'
+  const p = zonedParts(value)
+  return p ? `${Number(p.day)} ${shortMonth(p.month)} ${p.year} at ${p.clock}` : 'Unknown date'
 }
 
 export type MailBodySegment =
