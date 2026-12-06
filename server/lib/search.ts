@@ -47,6 +47,7 @@ export function ftsQuery(query: string) {
     .map(term => "'" + term.replaceAll("'", "''") + "':*")
     .join(' & ')
 }
+export const keywordSearchIds = "public.postroom_search_ids(to_tsquery('simple',unaccent(?)))"
 const columns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder,b.mail_account_id AS "mailAccountId"`
 const pageColumns = `m.id,m.account_id,m.mailbox_id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity`
 const pageResultColumns =
@@ -283,13 +284,13 @@ export async function searchMail(input: MailQuery) {
     }
   }
   if (mode !== 'semantic') {
-    const condition = "m.id IN (SELECT id FROM public.postroom_search_ids(to_tsquery('simple',unaccent(?))))"
+    const condition = `m.id IN (SELECT id FROM ${keywordSearchIds})`
     const total = (
       await db()
         .prepare(
           filter.sql
             ? `SELECT count(*) AS n FROM messages m WHERE ${condition}${filter.sql}`
-            : "SELECT count(*) AS n FROM public.postroom_search_ids(to_tsquery('simple',unaccent(?)))",
+            : `SELECT count(*) AS n FROM ${keywordSearchIds}`,
         )
         .one<{ n: number }>(term, ...filter.params)
     ).n as number

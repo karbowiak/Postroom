@@ -25,7 +25,7 @@ afterAll(async () => {
   }
 })
 
-type File = { filename: string; contentType: string; size: number; index?: number }
+type File = { filename: string; contentType: string; size: number; index?: number; inline?: boolean }
 let uid = 0
 async function box(path: string, mailAccountId?: number) {
   return Number(
@@ -38,8 +38,10 @@ async function add(
   path: string,
   files: File[],
   options: {
+    subject?: string
     sender?: string
     recipients?: string
+    text?: string
     date?: string
     flags?: string[]
     mailAccountId?: number
@@ -50,15 +52,16 @@ async function add(
     (
       await db()
         .prepare(
-          `INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,flags,attachments,content_hash,indexed_at)
-           VALUES(?,?,?,?,?,?,?,?,?,now())`,
+          `INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,text,date,flags,attachments,content_hash,indexed_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,now())`,
         )
         .run(
           await box(path, options.mailAccountId),
           uid,
-          `Subject ${uid}`,
+          options.subject ?? `Subject ${uid}`,
           options.sender ?? 'Ada <ada@example.test>',
           options.recipients ?? 'files-alice@example.test',
+          options.text ?? '',
           options.date ?? '2026-11-15T10:00:00Z',
           JSON.stringify(options.flags ?? []),
           JSON.stringify(files.map((file, index) => ({ index, ...file }))),
@@ -236,11 +239,54 @@ describe('Files library', () => {
       expect(page.files.map(file => file.filename)).toEqual(['b.pdf'])
     }))
 
+  it('finds files by name or by keyword in the message', () =>
+    alice.run(async () => {
+      await add('INBOX', [pdf('anthrop.pdf'), pdf('unrelated.pdf')])
+      await add(
+        'INBOX',
+        [
+          pdf('body-first.pdf', 5000),
+          pdf('body-second.pdf'),
+          { filename: 'body-notes.txt', contentType: 'text/plain', size: 100 },
+          { filename: 'logo.png', contentType: 'image/png', size: 10, inline: true },
+        ],
+        { text: 'Today we evaluated Anthropic models.' },
+      )
+      await add('INBOX', [pdf('subject.pdf')], { subject: 'Anthropic meeting' })
+      await add('INBOX', [pdf('sender.pdf')], { sender: 'Anthropic <updates@example.test>' })
+      await add('INBOX', [pdf('recipient.pdf')], { recipients: 'Anthropic <sales@example.test>' })
+      await add('INBOX', [], { text: 'Anthropic without files' })
+      await add('Junk', [pdf('junk.pdf')], { text: 'Anthropic junk' })
+      await add('INBOX', [pdf('junk-flag.pdf')], { text: 'Anthropic junk', flags: ['$Junk'] })
+      await add('Trash', [pdf('trash.pdf')], { text: 'Anthropic trash' })
+
+      expect(await names({ query: 'anthrop', sort: 'name' })).toEqual([
+        'anthrop.pdf',
+        'body-first.pdf',
+        'body-notes.txt',
+        'body-second.pdf',
+        'recipient.pdf',
+        'sender.pdf',
+        'subject.pdf',
+      ])
+      expect(await names({ query: 'ánthrop, mod', kind: 'pdf', sort: 'size' })).toEqual([
+        'body-first.pdf',
+        'body-second.pdf',
+      ])
+      expect(await names({ query: 'anthropic', folder: 'trash' })).toEqual(['trash.pdf'])
+      expect(await list({ query: 'unmatched' })).toMatchObject({ files: [], total: 0 })
+
+      const page = await list({ query: 'anthrop', sort: 'name', limit: 2, offset: 2 })
+      expect(page.total).toBe(7)
+      expect(page.files.map(file => file.filename)).toEqual(['body-notes.txt', 'body-second.pdf'])
+      expect(await list({ query: 'anthrop', offset: 7 })).toMatchObject({ files: [], total: 7 })
+    }))
+
   it('shows each user only their own files', async () => {
-    await alice.run(() => add('INBOX', [pdf('alice.pdf')]))
-    await bob.run(() => add('INBOX', [pdf('bob.pdf')]))
-    expect(await alice.run(() => names())).toEqual(['alice.pdf'])
-    expect(await bob.run(() => names())).toEqual(['bob.pdf'])
+    await alice.run(() => add('INBOX', [pdf('alice.pdf')], { text: 'shared query' }))
+    await bob.run(() => add('INBOX', [pdf('bob.pdf')], { text: 'shared query' }))
+    expect(await alice.run(() => names({ query: 'shared' }))).toEqual(['alice.pdf'])
+    expect(await bob.run(() => names({ query: 'shared' }))).toEqual(['bob.pdf'])
     // Row-level security hides the other user's rows even from a filter on their mail account.
     const aliceAccount = await alice.run(() => testMailAccountId())
     expect(await bob.run(() => names({ mailAccountId: aliceAccount }))).toEqual([])

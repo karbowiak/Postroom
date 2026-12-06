@@ -1,6 +1,7 @@
 import { db } from './db'
 import { classificationEligibility } from './mail-classification-scope'
 import { mailRoleGroups } from './mail-collections'
+import { ftsQuery, keywordSearchIds } from './search'
 import {
   mailFileKindRules,
   type MailFileFolder,
@@ -26,6 +27,21 @@ export type MailFileQuery = {
   offset: number
 }
 type Clauses = { sql: string[]; params: (string | number)[] }
+type MailFileRow = {
+  messageId: number
+  index: number
+  filename: string
+  contentType: string
+  size: number | string
+  kind: MailFileKind
+  date: Date | string
+  subject: string
+  sender: string
+  recipients: string
+  folder: string
+  mailAccountId: number | null
+  sent: boolean
+}
 
 // The rules are constants with no quotes, so they can be SQL literals and keep the query plan stable.
 function literal(value: string) {
@@ -108,8 +124,11 @@ function messageClauses(input: MailFileQuery, out: Clauses) {
 }
 function fileClauses(input: MailFileQuery, out: Clauses) {
   if (input.query) {
-    out.sql.push("filename ILIKE ? ESCAPE '\\'")
+    const filename = "filename ILIKE ? ESCAPE '\\'"
+    const term = ftsQuery(input.query)
+    out.sql.push(term ? `(${filename} OR "messageId" IN (SELECT id FROM ${keywordSearchIds}))` : filename)
     out.params.push(like(input.query))
+    if (term) out.params.push(term)
   }
   if (input.kind) {
     out.sql.push('kind=?')
@@ -132,6 +151,8 @@ export async function listMailFiles(input: MailFileQuery) {
   messageClauses(input, message)
   const file: Clauses = { sql: [], params: [] }
   fileClauses(input, file)
+  const order = orderBy(input)
+  // Keep the total when the requested page is empty.
   const rows = await db()
     .prepare(
       `WITH files AS (
@@ -144,36 +165,31 @@ export async function listMailFiles(input: MailFileQuery) {
         FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
         CROSS JOIN LATERAL jsonb_array_elements(m.attachments) WITH ORDINALITY f(value,ord)
         WHERE ${message.sql.join(' AND ')} AND f.value->'inline' IS DISTINCT FROM 'true'::jsonb
+      ), matches AS MATERIALIZED (
+        SELECT * FROM files ${file.sql.length ? 'WHERE ' + file.sql.join(' AND ') : ''}
       )
-      SELECT *,count(*) OVER() AS total FROM files
-      ${file.sql.length ? 'WHERE ' + file.sql.join(' AND ') : ''}
-      ORDER BY ${orderBy(input)} LIMIT ? OFFSET ?`,
+      SELECT page.*,total FROM (SELECT count(*) AS total FROM matches) totals
+      LEFT JOIN (SELECT * FROM matches ORDER BY ${order} LIMIT ? OFFSET ?) page ON true
+      ORDER BY ${order}`,
     )
-    .all<{
-      messageId: number
-      index: number
-      filename: string
-      contentType: string
-      size: number | string
-      kind: MailFileKind
-      date: Date | string
-      subject: string
-      sender: string
-      recipients: string
-      folder: string
-      mailAccountId: number | null
-      sent: boolean
-      total: number | string
-    }>(...sentIds, ...message.params, ...file.params, input.limit, input.offset)
+    .all<(MailFileRow | { messageId: null }) & { total: number | string }>(
+      ...sentIds,
+      ...message.params,
+      ...file.params,
+      input.limit,
+      input.offset,
+    )
   return {
-    files: rows.map(({ total: _total, date, size, messageId, mailAccountId, ...row }) => ({
-      ...row,
-      messageId: Number(messageId),
-      mailAccountId: mailAccountId == null ? null : Number(mailAccountId),
-      size: Number(size),
-      date: new Date(date).toISOString(),
-    })),
-    total: rows.length ? Number(rows[0]!.total) : 0,
+    files: rows
+      .filter(row => row.messageId !== null)
+      .map(({ total: _total, date, size, messageId, mailAccountId, ...row }) => ({
+        ...row,
+        messageId: Number(messageId),
+        mailAccountId: mailAccountId == null ? null : Number(mailAccountId),
+        size: Number(size),
+        date: new Date(date).toISOString(),
+      })),
+    total: Number(rows[0]!.total),
     offset: input.offset,
     limit: input.limit,
   }

@@ -154,8 +154,8 @@ function kindIcon(kind: MailFileKind) {
         <UInput
           v-model="name"
           icon="i-lucide-search"
-          placeholder="Search by file name"
-          aria-label="Search by file name"
+          placeholder="Search file names or mail"
+          aria-label="Search file names or mail"
           class="w-full"
         >
           <template v-if="name" #trailing>
@@ -164,7 +164,7 @@ function kindIcon(kind: MailFileKind) {
               variant="link"
               color="neutral"
               size="xs"
-              aria-label="Clear file name search"
+              aria-label="Clear Files search"
               @click="name = ''"
             />
           </template>
