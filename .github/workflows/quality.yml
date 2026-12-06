@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'build-' || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 defaults:
@@ -207,8 +207,8 @@ jobs:
         run: docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml down --volumes
 
   version:
-    name: Validate release version and notes
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    name: Prepare build version
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -223,10 +223,16 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - name: Read changelog and derive release metadata
+      - name: Derive version metadata
         id: version
-        run: bun scripts/release.ts "${GITHUB_REF_NAME#v}" --github-output "$GITHUB_OUTPUT" --notes "$RUNNER_TEMP/notes.md"
+        run: |
+          args=(--github-output "$GITHUB_OUTPUT" --run-number "$GITHUB_RUN_NUMBER")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            args+=("${GITHUB_REF_NAME#v}" --notes "$RUNNER_TEMP/notes.md")
+          fi
+          bun scripts/release.ts "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           name: release-notes
           path: ${{ runner.temp }}/notes.md
@@ -360,8 +366,8 @@ jobs:
               echo '- macOS disk image: Developer ID signed and notarized.' > "$output/signing-macos.md"
             fi
           fi
-          config=()
-          if [[ "$PLATFORM" == windows ]]; then config=(--config "$temp/windows-signing.json"); fi
+          config=(--config "{\"version\":\"$VERSION\"}")
+          if [[ "$PLATFORM" == windows ]]; then config+=(--config "$temp/windows-signing.json"); fi
           if [[ "$PRERELEASE" == false ]]; then
             if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]] || ! bun -e 'const config = await Bun.file("src-tauri/tauri.conf.json").json(); if (!config.plugins?.updater?.pubkey?.trim()) process.exit(1)'; then
               echo 'Stable desktop releases require TAURI_SIGNING_PRIVATE_KEY and plugins.updater.pubkey in tauri.conf.json.' >&2
@@ -371,6 +377,7 @@ jobs:
             if [[ "$PLATFORM" == macos ]]; then BUNDLES=dmg,app; fi
           else
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+            config+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
           fi
           export APPIMAGE_EXTRACT_AND_RUN=1
           bun tauri build --ci --target "$TARGET" --bundles "$BUNDLES" "${config[@]}"
@@ -405,11 +412,13 @@ jobs:
           name: postroom-desktop-${{ matrix.platform }}
           path: ${{ runner.temp }}/postroom-desktop/*
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   manifest:
     name: Publish multi-platform image
     needs: [repository, quality, types, tests, audit, version, container, apk, desktop]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -462,6 +471,7 @@ jobs:
   release:
     name: Publish GitHub release
     needs: [version, manifest]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

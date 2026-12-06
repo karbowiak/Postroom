@@ -34,15 +34,40 @@ function releaseMetadata(version: string, changelog: string, packageVersion: str
     throw new Error('CHANGELOG.md contains duplicate release versions.')
   }
 
-  // The tag's position from the oldest entry is stable at its commit and grows for each new release.
-  const androidVersionCode = 10_000 + releases.length
   const imageTags = [version]
   if (!prerelease) {
     imageTags.push(`${major}.${minor}`)
     if (major !== '0') imageTags.push(major)
     imageTags.push('latest')
   }
-  return { androidVersionCode, imageTags, prerelease, notes: current.notes }
+  return { imageTags, prerelease, notes: current.notes }
+}
+
+function ciVersionCode(runNumber: string) {
+  // Keep the existing release floor and let a later tag upgrade an installed preview.
+  const code = 10_000 + Number(runNumber)
+  if (!/^[1-9]\d*$/.test(runNumber) || code > 2_100_000_000) {
+    throw new Error('Use a positive Actions run number within the Android version code range.')
+  }
+  return code
+}
+
+async function writeCiMetadata(
+  path: string,
+  version: string,
+  code: number,
+  { imageTags, prerelease }: { imageTags: string[]; prerelease: boolean },
+) {
+  await appendFile(
+    path,
+    [
+      `version=${version}`,
+      `android-version-code=${code}`,
+      `image-tags=${imageTags.join(' ')}`,
+      `prerelease=${prerelease}`,
+      '',
+    ].join('\n'),
+  )
 }
 
 async function prepareRelease(
@@ -77,14 +102,24 @@ async function prepareRelease(
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { 'github-output': { type: 'string' }, notes: { type: 'string' } },
+    options: {
+      'github-output': { type: 'string' },
+      notes: { type: 'string' },
+      'run-number': { type: 'string' },
+    },
   })
   const [version] = positionals
-  if (positionals.length !== 1 || Boolean(values['github-output']) !== Boolean(values.notes)) {
-    throw new Error('Usage: bun scripts/release.ts X.Y.Z [--github-output PATH --notes PATH]')
+  const { 'github-output': output, 'run-number': runNumber, notes } = values
+  if (
+    positionals.length > 1 ||
+    Boolean(output) !== Boolean(runNumber) ||
+    Boolean(notes) !== Boolean(output && version) ||
+    (!version && !output)
+  ) {
+    throw new Error(
+      'Use a version to prepare release files, or pass --github-output and --run-number for CI. Pass a version and --notes only for a tagged CI run.',
+    )
   }
-  parseVersion(version)
-  const changelog = await readFile(changelogFile, 'utf8')
   const packageJson = await readFile(packageFile, 'utf8')
   const manifest: unknown = JSON.parse(packageJson)
   if (
@@ -96,22 +131,22 @@ async function main() {
     throw new Error('package.json must contain a version string.')
   }
   const packageVersion = manifest.version
-  if (values['github-output'] && values.notes) {
-    const release = releaseMetadata(version, changelog, packageVersion)
-    await writeFile(values.notes, `${release.notes}\n`)
-    await appendFile(
-      values['github-output'],
-      [
-        `version=${version}`,
-        `android-version-code=${release.androidVersionCode}`,
-        `image-tags=${release.imageTags.join(' ')}`,
-        `prerelease=${release.prerelease}`,
-        '',
-      ].join('\n'),
-    )
+  if (output && runNumber) {
+    const code = ciVersionCode(runNumber)
+    if (version && notes) {
+      const release = releaseMetadata(version, await readFile(changelogFile, 'utf8'), packageVersion)
+      await writeFile(notes, `${release.notes}\n`)
+      await writeCiMetadata(output, version, code, release)
+    } else {
+      const separator = parseVersion(packageVersion).prerelease ? '.' : '-'
+      const buildVersion = `${packageVersion}${separator}build.${runNumber}`
+      parseVersion(buildVersion)
+      await writeCiMetadata(output, buildVersion, code, { imageTags: [], prerelease: true })
+    }
     return
   }
-  await prepareRelease(version, changelog, packageJson, packageVersion)
+  parseVersion(version)
+  await prepareRelease(version, await readFile(changelogFile, 'utf8'), packageJson, packageVersion)
 }
 
 if (import.meta.main) {
