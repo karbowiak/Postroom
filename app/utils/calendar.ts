@@ -94,3 +94,17 @@ export function isoWeek(day: string) {
     1 + Math.round(((+thursday - +firstThursday) / 86400_000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7)
   )
 }
+
+export type PlacedCalendarEvent = { event: CalendarEvent; clock: string; continues: boolean }
+
+export function eventTimeRange(event: CalendarEvent) {
+  const start = eventMoment(event.start)
+  const end = eventMoment(event.end)
+  const days = eventDays(event)
+  if (event.allDay) {
+    return days.length > 1 ? `${shortDay(days[0]!)} – ${shortDay(days.at(-1)!)}` : 'All day'
+  }
+  return start.day === end.day
+    ? `${start.clock} – ${end.clock}`
+    : `${shortDay(start.day)} ${start.clock} – ${shortDay(end.day)} ${end.clock}`
+}
