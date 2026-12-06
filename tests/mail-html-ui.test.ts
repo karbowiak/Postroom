@@ -46,6 +46,7 @@ const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32))
   senderAddress: 'news@example.test',
   externalAllowed: allowed,
   alwaysAllowed: always,
+  fallback: null as string | null,
 })
 let wrapper: VueWrapper | undefined
 function reader() {
@@ -212,6 +213,19 @@ describe('HTML mail consent and browser isolation', () => {
     expect(always).toBe(false)
     expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
     expect(button('Allow once').disabled).toBe(false)
+  })
+  it('shows the text version with the reason when the formatted document is too large', async () => {
+    const reason = 'This message is too large to show formatted. Showing the text version.'
+    vi.stubGlobal(
+      '$fetch',
+      vi.fn().mockResolvedValue({ ...result(), document: null, shortcutToken: null, fallback: reason }),
+    )
+    const view = reader().findComponent(MailHtmlView)
+    await flushPromises()
+    expect(wrapper!.find('iframe').exists()).toBe(false)
+    expect(wrapper!.get('.mail-render-note').text()).toBe(reason)
+    expect(wrapper!.get('pre').text()).toBe('Text fallback')
+    expect(view.emitted('ready')).toEqual([[17]])
   })
   it('clears a failed Allow once spinner, preserves the blocked document and permits retry', async () => {
     const fetcher = vi

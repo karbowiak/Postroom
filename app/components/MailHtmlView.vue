@@ -12,6 +12,7 @@ type RenderResult = {
   senderAddress: string | null
   alwaysAllowed: boolean
   externalAllowed: boolean
+  fallback: string | null
 }
 const rendered = ref<RenderResult | null>(null)
 const pending = ref(true)
@@ -193,6 +194,9 @@ onBeforeUnmount(() => {
       class="mail-html-frame"
       @load="emit('ready', messageId)"
     />
-    <MailMessageBody v-else-if="!pending" :text="text" />
+    <template v-else-if="!pending">
+      <p v-if="rendered?.fallback" class="mail-render-note" role="status">{{ rendered.fallback }}</p>
+      <MailMessageBody :text="text" />
+    </template>
   </section>
 </template>

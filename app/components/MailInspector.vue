@@ -11,6 +11,7 @@ type Inspection = {
   headers: string
   html: string
   sanitizedHtml: string
+  sanitizedFallback?: string | null
   text: string
   attachments: Attachment[]
 }
@@ -189,6 +190,9 @@ function attachmentIcon(type: string) {
         <p v-else class="mail-inspect-empty">This message has no MIME attachments.</p>
       </template>
 
+      <p v-else-if="data && tab === 'sanitizedHtml' && data.sanitizedFallback" class="mail-inspect-empty">
+        {{ data.sanitizedFallback }}
+      </p>
       <pre v-else-if="data && source" class="mail-source-code" tabindex="0">{{ source }}</pre>
       <p v-else-if="data" class="mail-inspect-empty">Nothing in this part of the message.</p>
     </template>

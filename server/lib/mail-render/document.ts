@@ -56,6 +56,19 @@ type Resource = {
   kind: ResourceKind
   external: boolean
 }
+// Upper bound for one rendered document, in bytes. A small message can name one embedded image
+// many times, and each occurrence becomes a full copy, so the size is counted before it is built.
+export const outputBudget = 12 * 1024 * 1024
+export const outputTooLarge = 'This message is too large to show formatted. Showing the text version.'
+/** Replaces each marker with its data, or returns null when the result would exceed the budget. */
+function expand(content: string, marker: RegExp, replacements: Map<string, string>, room: number) {
+  let size = Buffer.byteLength(content)
+  // Data URLs are ASCII, so their length is their size in bytes.
+  for (const [found] of content.matchAll(marker)) {
+    size += (replacements.get(found) ?? blankImage).length - found.length
+  }
+  return size > room ? null : content.replace(marker, found => replacements.get(found) ?? blankImage)
+}
 const escape = (value: string) =>
   value.replace(
     /[&<>"']/g,
@@ -66,8 +79,9 @@ export async function renderDocument(
   allowExternal: boolean,
   schemes: MailSchemes = {},
   parentOrigin = publicUrl,
+  budget = outputBudget,
 ) {
-  if (!mail.html) return { document: null, shortcutToken: null, externalCount: 0, failed: 0 }
+  if (!mail.html) return { document: null, shortcutToken: null, externalCount: 0, failed: 0, fallback: null }
   const shortcutToken = randomBytes(16).toString('hex')
   const prefix = randomBytes(16).toString('hex')
   const resources = new Map<string, Resource>()
@@ -76,10 +90,17 @@ export async function renderDocument(
   let base = mail.baseUrl || undefined
   let skipped = 0
   let omitted = 0
+  // Every inline image is a short marker until the size is known; expand() writes the data.
+  const markerPrefix = `data:application/x-postroom-${prefix},`
+  const cidMarkers = new Map<string, string>()
   function reference(value: string, kind: ResourceKind, source = base): string {
     if (/^cid:/i.test(value)) {
       const key = cidKey(value)
-      return Object.hasOwn(mail.inlineImages, key) ? mail.inlineImages[key]! : blankImage
+      if (!Object.hasOwn(mail.inlineImages, key)) return blankImage
+      const marker = cidMarkers.get(key) ?? `${markerPrefix}c${cidMarkers.size}x`
+      cidMarkers.set(key, marker)
+      replacements.set(marker, mail.inlineImages[key]!)
+      return marker
     }
     const embedded = /^data:(image\/[a-z0-9.+-]+|font\/woff2?);base64,([a-z0-9+/=\s]+)$/i.exec(value)
     let url: string
@@ -102,7 +123,7 @@ export async function renderDocument(
       skipped++
       return blankImage
     }
-    const marker = `data:application/x-postroom-${prefix},${resources.size}x`
+    const marker = `${markerPrefix}${resources.size}x`
     resources.set(key, { marker, url, kind, external })
     return external ? (allowExternal ? url : blankImage) : marker
   }
@@ -328,10 +349,17 @@ export async function renderDocument(
         }
       }),
   )
-  let content = `${styles.map(style => `<style>${style}</style>`).join('')}${html}`
-  for (const [marker, value] of replacements) content = content.split(marker).join(value)
   const externalCount = [...resources.values()].filter(resource => resource.external).length + skipped
   const bridge = `<script data-postroom-shortcuts="${shortcutToken}" data-postroom-origin="${escape(parentOrigin)}">${mailFrameBridge}</script>`
-  const document = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(frameCsp(allowExternal))}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${canvasStyles(schemes)}</style>${bridge}</head><body>${content}</body></html>`
-  return { document, shortcutToken, externalCount, failed: failed + skipped + omitted }
+  const head = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(frameCsp(allowExternal))}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${canvasStyles(schemes)}</style>${bridge}</head><body>`
+  const tail = '</body></html>'
+  const content = expand(
+    `${styles.map(style => `<style>${style}</style>`).join('')}${html}`,
+    new RegExp(`${markerPrefix}c?\\d+x`, 'g'),
+    replacements,
+    budget - Buffer.byteLength(head + tail),
+  )
+  const counts = { externalCount, failed: failed + skipped + omitted }
+  if (content === null) return { document: null, shortcutToken: null, ...counts, fallback: outputTooLarge }
+  return { document: head + content + tail, shortcutToken, ...counts, fallback: null }
 }

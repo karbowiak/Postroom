@@ -164,16 +164,17 @@ Postroom can send a browser notification for new mail. Turn it on for each brows
 
 ## Failure modes
 
-| Symptom                                                     | Cause and action                                                                                                    |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| An archive, trash or junk action fails                      | Postroom cannot find that special folder. Select it in **Special folders**.                                         |
-| `This account has no Trash folder to keep the original in.` | A move to a different account needs a Trash folder in the source account.                                           |
-| An action shows `Server result needs reconciliation`        | The server reply was lost. The next sync shows the real state. Do not repeat the action before it.                  |
-| A sent message shows **uncertain**                          | The connection failed after the data was sent. Postroom does not send again. Check the Sent folder of the provider. |
-| A message returns to Drafts after **Send**                  | The server refused the message. Correct the draft, then send again.                                                 |
-| The footer shows **Mail updates reconnecting**              | The listener lost its connection. The five-minute reconciliation still runs.                                        |
-| New mail arrives late                                       | The server has no IDLE support. Postroom finds new mail at each reconciliation.                                     |
-| A tag does not appear in a different mail client            | Mirroring is off or failed. See **Settings → Tags & bundles** and **Activity**.                                     |
+| Symptom                                                                  | Cause and action                                                                                                                                                                              |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An archive, trash or junk action fails                                   | Postroom cannot find that special folder. Select it in **Special folders**.                                                                                                                   |
+| `This account has no Trash folder to keep the original in.`              | A move to a different account needs a Trash folder in the source account.                                                                                                                     |
+| An action shows `Server result needs reconciliation`                     | The server reply was lost. The next sync shows the real state. Do not repeat the action before it.                                                                                            |
+| A sent message shows **uncertain**                                       | The connection failed after the data was sent. Postroom does not send again. Check the Sent folder of the provider.                                                                           |
+| A message returns to Drafts after **Send**                               | The server refused the message. Correct the draft, then send again.                                                                                                                           |
+| The footer shows **Mail updates reconnecting**                           | The listener lost its connection. The five-minute reconciliation still runs.                                                                                                                  |
+| New mail arrives late                                                    | The server has no IDLE support. Postroom finds new mail at each reconciliation.                                                                                                               |
+| A tag does not appear in a different mail client                         | Mirroring is off or failed. See **Settings → Tags & bundles** and **Activity**.                                                                                                               |
+| `This message is too large to show formatted. Showing the text version.` | The formatted document would be larger than 12 MB. A message that repeats an embedded image many times can cause this. Read the text version, or download the `.eml` file from the inspector. |
 
 ## Source
 
