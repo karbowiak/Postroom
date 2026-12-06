@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { publishEvent } from './events'
 import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './mail-arrivals'
 import { db, hash, safeError, transaction, withLease } from './db'
-import { indexChunks } from './queue'
+import { chunkSource, indexUnlessJunk, junkRule, reconcileJunkIndex } from './junk-index'
 import { aiSettings, enqueueClassification } from './ai'
 import {
   listMailAccounts,
@@ -109,6 +109,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       .prepare(`SELECT id,uid_validity,last_uid FROM mailboxes WHERE path=? AND ${scope.sql}`)
       .get(path, ...scope.params)) as MailboxRow | undefined
     if (!local) throw new Error('Mailbox has not been discovered')
+    const junk = await junkRule()
     const lock = await client.getMailboxLock(path, { readOnly: true })
     let processed = 0
     let removed = 0
@@ -210,7 +211,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
                   id: number
                 })
             if (!recovered) {
-              await indexChunks(row.id, `Subject: ${subject}\nFrom: ${sender}\nTo: ${recipients}\n\n${text}`)
+              await indexUnlessJunk(row.id, chunkSource({ subject, sender, recipients, text }), junk)
             }
             if (!recovered && (await aiSettings()).enabled) await enqueueClassification([row.id])
             ids.push(row.id)
@@ -265,6 +266,8 @@ export async function syncMailServices(onlyFolders?: string[]) {
     const result = await withMailAccount(account, () => syncAccountMail(account, onlyFolders))
     results.push({ accountId: account.id, result })
   }
+  // Moves and junk flags change what may be indexed; keep junk out of the semantic index.
+  await reconcileJunkIndex()
   return results
 }
 export function summarizeMailSync(results: ServiceOutcome[]) {

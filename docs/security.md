@@ -125,7 +125,7 @@ Anyone can write any address in the From header. A saved grant therefore loads r
 - A remote endpoint must use HTTPS.
 - Postroom sends message text to the models that you select. It does not send attachments.
 - Semantic search sends the text of each indexed message to the embedding model.
-- AI tagging does not process junk mail.
+- AI tagging does not process junk mail. Junk mail gets no search chunks and no vectors.
 - With local Ollama, Postroom rejects cloud and remote models.
 
 ### MCP access

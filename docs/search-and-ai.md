@@ -51,6 +51,9 @@ Configure it in **Settings → Semantic search**.
 
 - **Generate embeddings in the background** turns the feature on or off.
 - Postroom splits each message into parts of 1,400 characters and creates one vector for each part.
+- Junk mail gets no parts and no vectors. This covers mail in a Junk folder or its subfolders, and mail with a junk flag. Junk uses the same rule as AI tagging.
+- After each mail sync, Postroom removes the parts and vectors of mail that became junk. It indexes mail that left junk again, 200 messages for each sync.
+- Keyword search still finds junk mail.
 - **Vector dimensions**, **Batch size** and **Parallel requests** control the model requests.
 - **Retrieval instructions** set a prefix for search queries and a prefix for documents.
 - Postroom tests the model before it saves the settings.
