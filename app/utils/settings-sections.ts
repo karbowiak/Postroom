@@ -61,7 +61,8 @@ export const settingsSections = [
     label: 'Tags & bundles',
     icon: 'i-lucide-tags',
     tone: 'rose',
-    description: 'Tags mirrored to your mail server. Bundles appear as shortcuts above the message list.',
+    description:
+      'Tags mirrored to your mail server, in priority order. Bundles group a day of mail in the card inbox.',
   },
   {
     value: 'ai-provider',

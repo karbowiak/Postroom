@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { useTagsQuery } from '~/composables/useAccountQuery'
+import { useQueryCache } from '@pinia/colada'
+import { useAccountId, useTagsQuery } from '~/composables/useAccountQuery'
+import { useTagPriority } from '~/composables/useTagPriority'
+import { useDropTarget } from '~/composables/useDropTarget'
+import { tagIcon } from '~/utils/inbox-cards'
 import { RadioGroupItem } from 'reka-ui'
 import ChoiceGroup from './ChoiceGroup.vue'
 import SettingsGroup from './SettingsGroup.vue'
@@ -14,6 +18,38 @@ const { data, refetch: refresh } = query
 type Tag = NonNullable<typeof data.value>['tags'][number]
 await query.refresh()
 const toast = useToast()
+const cache = useQueryCache()
+const tagsKey = [useAccountId(), 'tags']
+const priority = useTagPriority(() => data.value?.tags, {
+  refresh,
+  stored: tags => {
+    if (data.value) cache.setQueryData(tagsKey, { ...data.value, tags })
+  },
+})
+const { rows, conflict, announcement } = priority
+// Drag a row by its handle; the keyboard uses Move up and Move down.
+const dragType = 'application/x-postroom-tag'
+const drop = useDropTarget<number, number>({
+  accepts: event => !!event.dataTransfer?.types.includes(dragType),
+  read: event => {
+    const index = Number(event.dataTransfer?.getData(dragType))
+    return Number.isInteger(index) ? index : null
+  },
+})
+function dragStart(event: DragEvent, index: number) {
+  event.dataTransfer?.setData(dragType, String(index))
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+const tagList = useTemplateRef<HTMLOListElement>('tagList')
+async function move(index: number, delta: number) {
+  priority.moveTo(index, index + delta)
+  await nextTick()
+  // Keep focus on the moved row: the same button, or the other one when the row reached an end.
+  const row = tagList.value?.children[index + delta]
+  const same = row?.querySelector<HTMLButtonElement>(delta < 0 ? '.tag-move-up' : '.tag-move-down')
+  const other = row?.querySelector<HTMLButtonElement>(delta < 0 ? '.tag-move-down' : '.tag-move-up')
+  ;(same && !same.disabled ? same : other)?.focus()
+}
 const editId = ref<number | null>(null)
 const open = ref(false)
 const { busy, error, act } = useSettingsAction()
@@ -82,15 +118,41 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
     class="tag-settings setting-group-padded"
     title-hidden
     title="Tags &amp; bundles"
-    description="Tag descriptions guide the classifier, so say what belongs and what does not. Bundles appear as shortcuts above the message list."
+    description="Tag descriptions guide the classifier, so say what belongs and what does not. Higher tags win: a message with several tags joins the bundle of the highest one that groups in the inbox."
+    :autosave="priority.autosave"
   >
     <template #actions>
       <UButton icon="i-lucide-plus" variant="soft" @click="edit()">New tag</UButton>
     </template>
 
-    <ul class="tag-rows">
-      <li v-for="tag in data?.tags" :key="tag.id" class="tag-row">
-        <span :class="['mail-tag', `tag-${tag.color}`]">{{ tag.name }}</span>
+    <UAlert
+      v-if="conflict"
+      color="warning"
+      variant="soft"
+      icon="i-lucide-refresh-cw"
+      :description="conflict"
+    />
+    <ol ref="tagList" class="tag-rows" aria-label="Tag priority, highest first">
+      <li
+        v-for="(tag, index) in rows"
+        :key="tag.id"
+        :class="['tag-row', { 'is-drop-target': drop.target.value === index }]"
+        @dragover="drop.over($event, index)"
+        @dragleave="drop.leave"
+        @drop="drop.drop($event, from => priority.moveTo(from, index))"
+      >
+        <span
+          class="tag-drag-handle"
+          draggable="true"
+          tabindex="-1"
+          :title="`Drag to reorder ${tag.name}`"
+          aria-hidden="true"
+          @dragstart="dragStart($event, index)"
+          ><UIcon name="i-lucide-grip-vertical"
+        /></span>
+        <span :class="['mail-tag', 'tag-row-name', `tag-${tag.color}`]"
+          ><UIcon :name="tagIcon(tag.name)" />{{ tag.name }}</span
+        >
         <span class="tag-row-description" :title="tag.description">{{
           tag.description || 'No description: the classifier only sees the name.'
         }}</span>
@@ -98,13 +160,47 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
           {{ tag.count.toLocaleString('en-GB') }} tagged<template v-if="tag.suggestions">
             · {{ tag.suggestions }} suggested</template
           >
-          <UBadge v-if="tag.bundle" size="sm" variant="subtle" color="neutral">Bundle</UBadge>
         </span>
-        <UButton variant="ghost" color="neutral" size="sm" :aria-label="`Edit ${tag.name}`" @click="edit(tag)"
-          >Edit</UButton
-        >
+        <USwitch
+          class="tag-row-group"
+          :model-value="tag.bundle"
+          label="Group in inbox"
+          :aria-label="`Group ${tag.name} in inbox`"
+          @update:model-value="priority.setBundle(tag.id, $event)"
+        />
+        <span class="tag-row-actions">
+          <UButton
+            class="tag-move-up"
+            icon="i-lucide-arrow-up"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            :aria-label="`Move ${tag.name} up`"
+            :disabled="index === 0"
+            @click="move(index, -1)"
+          />
+          <UButton
+            class="tag-move-down"
+            icon="i-lucide-arrow-down"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            :aria-label="`Move ${tag.name} down`"
+            :disabled="index === rows.length - 1"
+            @click="move(index, 1)"
+          />
+          <UButton
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            :aria-label="`Edit ${tag.name}`"
+            @click="edit(data?.tags.find(item => item.id === tag.id))"
+            >Edit</UButton
+          >
+        </span>
       </li>
-    </ul>
+    </ol>
+    <p class="sr-only" aria-live="polite">{{ announcement }}</p>
 
     <form v-if="open" class="settings-form tag-editor" @submit.prevent="save">
       <h3>{{ editId ? 'Edit tag' : 'New tag' }}</h3>
@@ -133,7 +229,7 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
           placeholder="Describe which messages belong here, and which look similar but do not."
           class="w-full"
       /></UFormField>
-      <USwitch v-model="draft.bundle" label="Show as a bundle in mail navigation" />
+      <USwitch v-model="draft.bundle" label="Group in inbox" />
       <div class="settings-actions">
         <UButton type="submit" :loading="busy === 'save'">Save tag</UButton
         ><UButton variant="ghost" color="neutral" @click="open = false">Cancel</UButton>
@@ -215,20 +311,44 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
   display: grid;
   padding: 0;
   margin: 0 0 8px;
+  container-type: inline-size;
   list-style: none;
 }
 
 .tag-row {
   display: grid;
-  grid-template-columns: 120px minmax(0, 1fr) auto auto;
+  grid-template-columns: auto 140px minmax(0, 1fr) auto auto auto;
   gap: 12px;
   align-items: center;
-  min-height: 44px;
+  min-height: 52px;
   border-bottom: 1px solid var(--line);
+}
+
+.tag-row.is-drop-target {
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
 .tag-row > .mail-tag {
   justify-self: start;
+}
+
+.tag-drag-handle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 36px;
+  color: var(--muted);
+  cursor: grab;
+}
+
+.tag-row-actions {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
+.tag-row-group {
+  white-space: nowrap;
 }
 
 .tag-row-description {
@@ -338,15 +458,25 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
   color: var(--muted);
 }
 
-@media (width <= 640px) {
+@container (width < 640px) {
   .tag-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    padding-block: 6px;
+    gap: 4px 8px;
+    padding-block: 8px;
   }
 
-  .tag-row-description {
+  .tag-row-description,
+  .tag-row-meta {
+    display: none;
+  }
+
+  .tag-row-group {
     grid-row: 2;
-    grid-column: 1 / -1;
+    grid-column: 2 / -1;
+  }
+
+  .tag-row-actions {
+    grid-area: 1 / 3;
   }
 }
 </style>
