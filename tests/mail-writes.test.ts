@@ -302,6 +302,31 @@ describe('IMAP label reconciliation', () => {
     }))
 })
 describe('Drafts and an at-most-once Outbox', () => {
+  it('lets exactly one simultaneous edit or send claim a reviewed revision', async () =>
+    asAlice(async () => {
+      const draft = await createDraft()
+      const content = {
+        id: draft.id,
+        revision: draft.revision,
+        to: ['synthetic@example.test'],
+        cc: [],
+        bcc: [],
+        subject: 'Reviewed',
+        text: 'Local fixture',
+        attachmentIds: [],
+        references: [],
+      }
+      const saved = await saveDraft(content)
+      const result = await Promise.allSettled([
+        saveDraft({ ...content, revision: saved.revision, subject: 'Edited' }),
+        queueSend(saved.id, saved.revision),
+      ])
+      expect(result.filter(item => item.status === 'fulfilled')).toHaveLength(1)
+      expect(result.find(item => item.status === 'rejected')).toMatchObject({ reason: { statusCode: 409 } })
+      const final = await getDraft(saved.id)
+      if (final.state === 'queued') expect(final.subject).toBe('Reviewed')
+      else expect(final).toMatchObject({ state: 'draft', subject: 'Edited', revision: saved.revision + 1 })
+    }))
   it('saves with optimistic revisions and isolates attachments between accounts', async () =>
     await asAlice(async () => {
       const draft = await createDraft()
