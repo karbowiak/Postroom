@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StatTile from './StatTile.vue'
 import { formatDateTime } from '~/utils/dates'
 import { ACTIVITY_PREVIEW, collapse, money, shortTime } from '~/utils/activity'
 import { useAccountQuery } from '../composables/useAccountQuery'
@@ -77,11 +78,15 @@ function runTone(run: SyncRun) {
       >
     </header>
 
-    <div class="stat-grid">
-      <section class="card stat-card tone-emerald">
-        <span class="stat-label"><UIcon name="i-lucide-mail" />Mail index</span>
-        <strong class="stat-value">{{ number(status?.mail?.messages) }}</strong>
-        <span class="stat-detail">of {{ number(status?.mail?.remoteMessages) }} messages on the server</span>
+    <div class="stat-tiles activity-tiles">
+      <StatTile
+        icon="i-lucide-mail"
+        label="Mail index"
+        :value="number(status?.mail?.messages)"
+        tone="emerald"
+        size="card"
+        :detail="`of ${number(status?.mail?.remoteMessages)} messages on the server`"
+      >
         <div
           class="meter"
           role="progressbar"
@@ -91,11 +96,15 @@ function runTone(run: SyncRun) {
         >
           <span :style="{ transform: `scaleX(${mailProgress / 100})` }" />
         </div>
-      </section>
-      <section class="card stat-card tone-blue">
-        <span class="stat-label"><UIcon name="i-lucide-brain-circuit" />Semantic index</span>
-        <strong class="stat-value">{{ embeddingProgress }}%</strong>
-        <span class="stat-detail">
+      </StatTile>
+      <StatTile
+        icon="i-lucide-brain-circuit"
+        label="Semantic index"
+        :value="`${embeddingProgress}%`"
+        tone="blue"
+        size="card"
+      >
+        <template #detail>
           {{ number(embeddingQueue?.done) }} embedded ·
           {{
             number(
@@ -103,7 +112,7 @@ function runTone(run: SyncRun) {
             )
           }}
           waiting
-        </span>
+        </template>
         <div
           class="meter"
           role="progressbar"
@@ -113,45 +122,51 @@ function runTone(run: SyncRun) {
         >
           <span :style="{ transform: `scaleX(${embeddingProgress / 100})` }" />
         </div>
-      </section>
-      <section class="card stat-card tone-sky">
-        <span class="stat-label"
-          ><UIcon name="i-lucide-cloud" />{{ status?.groupware?.label || 'Groupware' }}</span
-        >
-        <strong class="stat-value">{{ number(status?.groupware?.objects) }}</strong>
-        <span class="stat-detail">
-          {{
-            !status?.groupware?.configured
-              ? 'Not connected'
-              : latestDav
-                ? `Last sync ${formatDateTime(latestDav.started_at)} · ${latestDav.status}`
-                : 'Waiting for the first sync'
-          }}
-        </span>
-      </section>
-      <NuxtLink to="/mail/review" class="card stat-card stat-link tone-amber">
-        <span class="stat-label"><UIcon name="i-lucide-sparkles" />Needs review</span>
-        <strong class="stat-value">{{ number(status?.classification?.review) }}</strong>
-        <span class="stat-detail">
+      </StatTile>
+      <StatTile
+        icon="i-lucide-cloud"
+        :label="status?.groupware?.label || 'Groupware'"
+        :value="number(status?.groupware?.objects)"
+        tone="sky"
+        size="card"
+        :detail="
+          !status?.groupware?.configured
+            ? 'Not connected'
+            : latestDav
+              ? `Last sync ${formatDateTime(latestDav.started_at)} · ${latestDav.status}`
+              : 'Waiting for the first sync'
+        "
+      />
+      <StatTile
+        icon="i-lucide-sparkles"
+        label="Needs review"
+        :value="number(status?.classification?.review)"
+        tone="amber"
+        size="card"
+        to="/mail/review"
+      >
+        <template #detail>
           {{ status?.classification?.enabled ? 'AI tag suggestions waiting for you' : 'AI tagging is off' }}
           <UIcon name="i-lucide-arrow-right" />
-        </span>
-      </NuxtLink>
-      <NuxtLink
+        </template>
+      </StatTile>
+      <StatTile
         v-if="aiUsage?.month.requests"
+        icon="i-lucide-receipt"
+        label="AI spend · 30 days"
+        :value="remoteAI ? money(aiUsage.month.cost) : 'Local'"
+        tone="violet"
+        size="card"
         to="/settings/ai-provider"
-        class="card stat-card stat-link tone-violet"
       >
-        <span class="stat-label"><UIcon name="i-lucide-receipt" />AI spend · 30 days</span>
-        <strong class="stat-value">{{ remoteAI ? money(aiUsage.month.cost) : 'Local' }}</strong>
-        <span class="stat-detail">
+        <template #detail>
           <template v-if="remoteAI">{{ money(aiUsage.day.cost) }} today · </template
           >{{ number(aiUsage.month.requests) }} requests<template v-if="aiUsage.month.failed">
             · {{ number(aiUsage.month.failed) }} failed</template
           >
           <UIcon name="i-lucide-arrow-right" />
-        </span>
-      </NuxtLink>
+        </template>
+      </StatTile>
     </div>
 
     <div class="dashboard-grid activity-grid">
@@ -219,75 +234,8 @@ function runTone(run: SyncRun) {
 </template>
 
 <style>
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+.activity-tiles {
   gap: var(--pane-gap);
-}
-
-.stat-card {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-}
-
-.stat-link {
-  transition:
-    border-color 0.15s ease-out,
-    transform 0.15s ease-out;
-}
-
-.stat-link:hover {
-  border-color: color-mix(in oklab, var(--tone) 45%, transparent);
-  transform: translateY(-1px);
-}
-
-.stat-label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.stat-label .iconify {
-  color: var(--tone);
-}
-
-.stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
-  letter-spacing: -0.02em;
-}
-
-.stat-detail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.meter {
-  height: 6px;
-  margin-top: 6px;
-  overflow: hidden;
-  background: var(--subtle);
-  border-radius: 999px;
-}
-
-.meter span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--tone);
-  border-radius: inherit;
-  transform-origin: left;
-  transition: transform 0.4s ease-out;
 }
 
 .activity-grid {

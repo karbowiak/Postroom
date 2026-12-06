@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StatTile from './StatTile.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
@@ -243,12 +244,16 @@ const tiles = computed(() => {
   <div class="settings-stack admin-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <div v-if="part === 'users'" class="admin-tiles">
-      <div v-for="tile in tiles" :key="tile.label" :class="['admin-tile', `tone-${tile.tone}`]">
-        <span class="admin-tile-label"><UIcon :name="tile.icon" />{{ tile.label }}</span>
-        <strong>{{ (tile.value ?? 0).toLocaleString('en-GB') }}</strong>
-        <span>{{ tile.detail }}</span>
-      </div>
+    <div v-if="part === 'users'" class="stat-tiles admin-tiles">
+      <StatTile
+        v-for="tile in tiles"
+        :key="tile.label"
+        :icon="tile.icon"
+        :label="tile.label"
+        :tone="tile.tone"
+        :value="(tile.value ?? 0).toLocaleString('en-GB')"
+        :detail="tile.detail"
+      />
     </div>
 
     <SettingsGroup
@@ -478,39 +483,8 @@ const tiles = computed(() => {
 
 <style scoped>
 .admin-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
-}
-
-.admin-tile {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  padding: 14px 16px;
-  font-size: 12px;
-  color: var(--muted);
-  background: color-mix(in oklab, var(--subtle) 40%, transparent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-}
-
-.admin-tile strong {
-  font-size: 24px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
-}
-
-.admin-tile-label {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font-weight: 600;
-}
-
-.admin-tile-label .iconify {
-  color: var(--tone);
+  --stat-min: 170px;
+  --stat-tracking: normal;
 }
 
 .admin-users,

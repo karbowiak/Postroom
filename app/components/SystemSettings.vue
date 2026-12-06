@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StatTile from './StatTile.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
@@ -87,27 +88,35 @@ const storage = computed(() => {
     </div>
     <p v-else-if="!info" role="status" class="settings-note">Loading system information…</p>
     <template v-if="info && admin">
-      <div class="system-tiles">
-        <div class="system-tile tone-emerald">
-          <span class="system-tile-label"><UIcon name="i-lucide-users" />Users</span>
-          <strong>{{ number(usage?.totals.users) }}</strong>
-          <span>{{ number(usage?.totals.accounts) }} connected accounts</span>
-        </div>
-        <div class="system-tile tone-blue">
-          <span class="system-tile-label"><UIcon name="i-lucide-mail" />Mail</span>
-          <strong>{{ number(usage?.totals.messages) }}</strong>
-          <span>messages across all users</span>
-        </div>
-        <div class="system-tile tone-violet">
-          <span class="system-tile-label"><UIcon name="i-lucide-database" />Database</span>
-          <strong>{{ bytes(usage?.database) }}</strong>
-          <span>PostgreSQL on disk</span>
-        </div>
-        <div class="system-tile tone-amber">
-          <span class="system-tile-label"><UIcon name="i-lucide-activity" />Uptime</span>
-          <strong>{{ duration(info?.runtime.uptime) }}</strong>
-          <span>{{ info?.runtime.name }} {{ info?.runtime.version }}</span>
-        </div>
+      <div class="stat-tiles system-tiles">
+        <StatTile
+          icon="i-lucide-users"
+          label="Users"
+          :value="number(usage?.totals.users)"
+          tone="emerald"
+          :detail="`${number(usage?.totals.accounts)} connected accounts`"
+        />
+        <StatTile
+          icon="i-lucide-mail"
+          label="Mail"
+          :value="number(usage?.totals.messages)"
+          tone="blue"
+          detail="messages across all users"
+        />
+        <StatTile
+          icon="i-lucide-database"
+          label="Database"
+          :value="bytes(usage?.database)"
+          tone="violet"
+          detail="PostgreSQL on disk"
+        />
+        <StatTile
+          icon="i-lucide-activity"
+          label="Uptime"
+          :value="duration(info?.runtime.uptime)"
+          tone="amber"
+          :detail="`${info?.runtime.name} ${info?.runtime.version}`"
+        />
       </div>
 
       <SettingsGroup v-if="usage" title="Usage by user">
@@ -142,16 +151,21 @@ const storage = computed(() => {
       </SettingsGroup>
     </template>
     <template v-if="info">
-      <div v-if="!admin" class="system-tiles">
-        <div class="system-tile tone-emerald">
-          <span class="system-tile-label"><UIcon name="i-lucide-mail" />Mail index</span>
-          <strong>{{ number(info?.counts.messages) }}</strong>
-          <span>messages in {{ number(info?.counts.mailboxes) }} folders</span>
-        </div>
-        <div class="system-tile tone-blue">
-          <span class="system-tile-label"><UIcon name="i-lucide-brain-circuit" />Semantic index</span>
-          <strong>{{ semantic }}%</strong>
-          <span>{{ number(info?.counts.vectors) }} of {{ number(info?.counts.chunks) }} chunks</span>
+      <div v-if="!admin" class="stat-tiles system-tiles">
+        <StatTile
+          icon="i-lucide-mail"
+          label="Mail index"
+          :value="number(info?.counts.messages)"
+          tone="emerald"
+          :detail="`messages in ${number(info?.counts.mailboxes)} folders`"
+        />
+        <StatTile
+          icon="i-lucide-brain-circuit"
+          label="Semantic index"
+          :value="`${semantic}%`"
+          tone="blue"
+          :detail="`${number(info?.counts.vectors)} of ${number(info?.counts.chunks)} chunks`"
+        >
           <div
             class="meter"
             role="progressbar"
@@ -161,12 +175,14 @@ const storage = computed(() => {
           >
             <span :style="{ transform: `scaleX(${semantic / 100})` }" />
           </div>
-        </div>
-        <div class="system-tile tone-violet">
-          <span class="system-tile-label"><UIcon name="i-lucide-database" />Storage</span>
-          <strong>{{ bytes(info.storage.database) }}</strong>
-          <span>Your account</span>
-        </div>
+        </StatTile>
+        <StatTile
+          icon="i-lucide-database"
+          label="Storage"
+          :value="bytes(info.storage.database)"
+          tone="violet"
+          detail="Your account"
+        />
       </div>
 
       <SettingsGroup v-if="!admin" title="Storage">
@@ -367,47 +383,6 @@ const storage = computed(() => {
   font-weight: 400;
 }
 
-.system-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-
-.system-tile {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  padding: 14px 16px;
-  font-size: 12px;
-  color: var(--muted);
-  background: color-mix(in oklab, var(--subtle) 40%, transparent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-}
-
-.system-tile strong {
-  font-size: 24px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
-  letter-spacing: -0.02em;
-}
-
-.system-tile-label {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font-weight: 600;
-}
-
-.system-tile-label .iconify {
-  color: var(--tone);
-}
-
-.system-tile .meter {
-  margin-top: 4px;
-}
-
 .storage-bar {
   display: flex;
   gap: 2px;
@@ -503,29 +478,6 @@ const storage = computed(() => {
 
 .system-settings dd {
   overflow-wrap: anywhere;
-}
-
-/* Local copies: the shared meter and legend styles only load with the Activity page. */
-.meter {
-  height: 6px;
-  overflow: hidden;
-  background: var(--subtle);
-  border-radius: 999px;
-}
-
-.meter span {
-  display: block;
-  height: 100%;
-  background: var(--tone);
-  border-radius: inherit;
-  transform-origin: left;
-}
-
-.legend-dot {
-  width: 8px;
-  height: 8px;
-  background: var(--tone);
-  border-radius: 50%;
 }
 
 code {
