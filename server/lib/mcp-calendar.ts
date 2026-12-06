@@ -217,6 +217,6 @@ export async function deleteMcpEvent(id: number, etag: string, occurrence?: stri
       message: 'An occurrence was specified for a non-recurring event. Omit it to delete the event.',
     })
   }
-  await deleteEvent(id, occurrence)
+  await deleteEvent(row, occurrence)
   return { deleted: true, id, scope: occurrence ? 'occurrence' : 'entire event/series' }
 }

@@ -58,6 +58,15 @@ export async function davObject(objectId: number, kind: DavKind): Promise<DavObj
   if (!row) throw createError({ statusCode: 404, message: 'Object not found' })
   return row
 }
+function requiredEtag(row: DavObjectRow) {
+  if (!row.etag || row.etag.trim() === '*') {
+    throw createError({
+      statusCode: 409,
+      message: 'Synchronize and read this item again before changing it. It has no usable version.',
+    })
+  }
+  return row.etag
+}
 function assertOk(kind: DavKind, response: Response) {
   if (response.ok) return
   if (response.status === 412) {
@@ -132,19 +141,21 @@ export async function davUpdate(kind: DavKind, row: DavObjectRow, data: string) 
   return await inCollectionScope(row.collection_id, async () => await update(kind, row, data))
 }
 async function update(kind: DavKind, row: DavObjectRow, data: string) {
+  const reviewed = requiredEtag(row)
   const fingerprint = await groupwareFingerprint()
   return await guardDav(async () => {
     const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
     const response = await client.updateObject({
       url: row.url,
       data,
-      etag: row.etag || undefined,
+      etag: reviewed,
       headers: { 'Content-Type': contentTypes[kind] },
     })
     assertOk(kind, response)
     const etag = response.headers.get('etag') || (await currentEtag(kind, row.collection_url, row.url))
     await assertGroupwareCurrent(fingerprint)
-    return await afterWrite(row.collection_id, row.url, data, etag)
+    const id = await afterWrite(row.collection_id, row.url, data, etag)
+    return { ...row, id, data, etag }
   })
 }
 /** DELETE with If-Match and drop the local row. */
@@ -152,10 +163,11 @@ export async function davDelete(kind: DavKind, row: DavObjectRow) {
   return await inCollectionScope(row.collection_id, async () => await remove(kind, row))
 }
 async function remove(kind: DavKind, row: DavObjectRow) {
+  const reviewed = requiredEtag(row)
   const fingerprint = await groupwareFingerprint()
   return await guardDav(async () => {
     const client = await davClient(kind === 'calendar' ? 'caldav' : 'carddav')
-    const response = await client.deleteObject({ url: row.url, etag: row.etag || undefined })
+    const response = await client.deleteObject({ url: row.url, etag: reviewed })
     // A 404 means it is already gone remotely; the local copy should go too.
     if (response.status !== 404) assertOk(kind, response)
     await assertGroupwareCurrent(fingerprint)

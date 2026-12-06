@@ -3,7 +3,7 @@ import { createError } from 'h3'
 import { z } from 'zod'
 import { type ContactField, fieldSpec } from '../../shared/contact-fields'
 import { contactCard } from './dav'
-import { davCreate, davDelete, davObject, davUpdate } from './dav-write'
+import { davCreate, davDelete, davObject, davUpdate, type DavObjectRow } from './dav-write'
 import { moveDavObject } from './dav-transfer'
 import { creationCollectionId } from './groupware-preferences'
 import {
@@ -153,17 +153,16 @@ export async function createContact(input: z.infer<typeof contactCreateSchema>) 
   )
   return await readBack(objectId)
 }
-export async function updateContact(objectId: number, patch: ContactPatch) {
+export async function updateContact(object: number | DavObjectRow, patch: ContactPatch) {
   const { addressBookId, ...changes } = patch
-  let row = await davObject(objectId, 'contacts')
+  let row = typeof object === 'number' ? await davObject(object, 'contacts') : object
   if (Object.keys(changes).length) {
-    await davUpdate('contacts', row, patchVcard(row.data, changes))
-    row = await davObject(objectId, 'contacts')
+    row = await davUpdate('contacts', row, patchVcard(row.data, changes))
   }
   const id =
     addressBookId && addressBookId !== row.collection_id
       ? await moveDavObject('contacts', row, addressBookId)
-      : objectId
+      : row.id
   return await readBack(id)
 }
 export async function deleteContact(objectId: number) {

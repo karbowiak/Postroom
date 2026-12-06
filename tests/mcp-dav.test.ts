@@ -2,6 +2,10 @@ import { createTestGroupwareAccount } from './helpers/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ICAL from 'ical.js'
 import { db, withLease } from '../server/lib/db'
+import { updateContact } from '../server/lib/contacts-write'
+import { deleteEvent } from '../server/lib/calendar-write'
+import * as reviewed from '../server/lib/mcp-dav'
+import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import { clearDavCache } from '../server/lib/dav'
 import { patchMcpEvent, createMcpEvent, updateMcpEvent, deleteMcpEvent } from '../server/lib/mcp-calendar'
 import {
@@ -81,6 +85,49 @@ beforeEach(async () => {
 })
 afterEach(() => vi.restoreAllMocks())
 describe('Full calendar MCP edits', () => {
+  it('refuses unversioned ordinary updates and deletes before contacting DAV', async () => {
+    const contact = await seed(book, card('one'))
+    const event = await seed(calendar, series)
+    await db().prepare('UPDATE dav_objects SET etag=NULL').run()
+    await expect(updateContact(contact, { displayName: 'New' })).rejects.toMatchObject({ statusCode: 409 })
+    await expect(deleteEvent(event)).rejects.toMatchObject({ statusCode: 409 })
+    expect(client.updateObject).not.toHaveBeenCalled()
+    expect(client.deleteObject).not.toHaveBeenCalled()
+  })
+  it('sends the reviewed version when sync refreshes the cache after review', async () => {
+    const event = await seed(calendar, series)
+    const contact = await seed(book, card('one'))
+    const requireVersion = reviewed.requireDavVersion
+    vi.spyOn(reviewed, 'requireDavVersion').mockImplementation(async (...args) => {
+      const row = await requireVersion(...args)
+      await db().prepare('UPDATE dav_objects SET etag=? WHERE id=?').run('"newer"', row.id)
+      return row
+    })
+    await deleteMcpEvent(event, '"one"')
+    expect(client.deleteObject).toHaveBeenCalledWith(expect.objectContaining({ etag: '"one"' }))
+    await updateVersionedContact(contact, '"one"', { displayName: 'Edited' })
+    expect(client.updateObject).toHaveBeenCalledWith(expect.objectContaining({ etag: '"one"' }))
+  })
+  it('returns the destination contact after a reviewed move', async () => {
+    const source = await seed(book, card('one'))
+    const other = await createGroupwareAccount({
+      kind: 'carddav',
+      label: 'Other',
+      url: 'https://other.test',
+      user: 'other',
+      password: 'fixture',
+      syncMinutes: null,
+    })
+    const dest = await db()
+      .prepare(
+        "INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,'contacts','https://other.test/book/','Other')",
+      )
+      .run(other.id)
+    client.fetchVCards.mockResolvedValue([{ data: card('one'), etag: '"two"' }])
+    const result = await updateVersionedContact(source, '"one"', { addressBookId: dest.lastInsertRowid })
+    expect(result.id).not.toBe(source)
+    expect(result.collectionId).toBe(dest.lastInsertRowid)
+  })
   it('creates recurrence, attendees, reminders, privacy and categories', async () => {
     const saved = await createMcpEvent({
       calendarId: calendar,
