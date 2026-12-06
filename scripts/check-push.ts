@@ -1,8 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { parse } from 'dotenv'
+import { spawnSync } from 'node:child_process'
 import {
   assertBudget,
   assertComplexityFile,
@@ -13,12 +9,9 @@ import {
   pushCommits,
 } from './lib/quality'
 
-function command(directory: string, args: string[], env: NodeJS.ProcessEnv) {
-  const result = spawnSync(process.execPath, args, { cwd: directory, env, stdio: 'inherit' })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`Quality command failed: bun ${args.join(' ')}`)
-}
-function checkSnapshot(cwd: string, oid: string, destinations: Set<string | null>) {
+// The pre-push hook stays fast: the pre-commit hook already formats and lints staged
+// content, and CI runs types and tests. Here we only stop budget growth and secrets.
+function checkBudgets(cwd: string, oid: string, destinations: Set<string | null>) {
   for (const previous of destinations) {
     assertBudget(previous ? blobAt(cwd, previous, baselineFile) : null, blobAt(cwd, oid, baselineFile))
     assertComplexityFile(
@@ -26,55 +19,33 @@ function checkSnapshot(cwd: string, oid: string, destinations: Set<string | null
       blobAt(cwd, oid, complexityFile),
     )
   }
-  const directory = mkdtempSync(join(tmpdir(), 'postroom-push-'))
-  console.log(`Checking committed snapshot ${oid.slice(0, 12)} in an isolated directory.`)
-  try {
-    const archive = execFileSync('git', ['archive', '--format=tar', oid], {
-      cwd,
-      maxBuffer: 64 * 1024 * 1024,
-    })
-    const unpack = spawnSync('tar', ['-xf', '-', '-C', directory], {
-      input: archive,
-      stdio: ['pipe', 'inherit', 'inherit'],
-    })
-    if (unpack.error) throw unpack.error
-    if (unpack.status !== 0) throw new Error('Could not unpack the committed snapshot.')
-    // The archive contains no .env. Pass only the database test bootstrap values;
-    // globalSetup always creates and drops its own disposable database.
-    const envPath = join(cwd, '.env')
-    const local = existsSync(envPath) ? parse(readFileSync(envPath, 'utf8')) : {}
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      DATABASE_ADMIN_URL: process.env.DATABASE_ADMIN_URL || local.DATABASE_ADMIN_URL,
-      POSTROOM_DATABASE_PASSWORD: process.env.POSTROOM_DATABASE_PASSWORD || local.POSTROOM_DATABASE_PASSWORD,
-      CI: 'true',
-      POSTROOM_SKIP_HOOK_INSTALL: '1',
-      SYNC_ON_START: 'false',
-      QUALITY_BASE_REF: '',
-      PUBLIC_URL: 'http://localhost:3010',
-    }
-    // Git exports repository/index paths to hooks. Those must never make the
-    // isolated checks inspect or modify the developer's original checkout.
-    const gitVariables = new Set(git(cwd, ['rev-parse', '--local-env-vars']).trim().split('\n'))
-    const isolated = Object.fromEntries(Object.entries(env).filter(([name]) => !gitVariables.has(name)))
-    command(directory, ['install', '--frozen-lockfile'], isolated)
-    command(directory, ['run', 'check'], isolated)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
+}
+function scanSecrets(cwd: string, oids: string[]) {
+  const found = spawnSync('gitleaks', ['version'], { stdio: 'ignore' })
+  if (found.error) {
+    console.warn(
+      'gitleaks is not installed; CI still scans for secrets. Install it with: brew install gitleaks',
+    )
+    return
   }
+  // Scan only commits that the remote does not have yet.
+  const range = [...oids, '--not', '--remotes'].join(' ')
+  const result = spawnSync(
+    'gitleaks',
+    ['git', cwd, '--redact', '--no-banner', '--log-level=warn', `--log-opts=${range}`],
+    { stdio: 'inherit' },
+  )
+  if (result.status !== 0) throw new Error('gitleaks found a possible secret in the commits you are pushing.')
 }
 try {
   const cwd = process.cwd()
-  const snapshot = process.argv[2] === '--snapshot' ? process.argv[3] : undefined
-  if (snapshot && !/^[\da-f]{40}(?:[\da-f]{24})?$/.test(snapshot)) {
-    throw new Error('Invalid snapshot object id.')
-  }
-  const input = snapshot || process.stdin.isTTY ? '' : await Bun.stdin.text()
+  const input = process.stdin.isTTY ? '' : await Bun.stdin.text()
   const commits = input.trim()
     ? pushCommits(input)
-    : new Map([[snapshot || git(cwd, ['rev-parse', 'HEAD']).trim(), new Set<string | null>([null])]])
-  for (const [oid, previous] of commits) checkSnapshot(cwd, oid, previous)
+    : new Map([[git(cwd, ['rev-parse', 'HEAD']).trim(), new Set<string | null>([null])]])
+  for (const [oid, previous] of commits) checkBudgets(cwd, oid, previous)
+  scanSecrets(cwd, [...commits.keys()])
 } catch (error) {
-  console.error(error instanceof Error ? error.message : 'Pre-push quality checks failed.')
+  console.error(error instanceof Error ? error.message : 'Pre-push checks failed.')
   process.exitCode = 1
 }

@@ -119,7 +119,7 @@ These rules protect real mail and real accounts. They have no exceptions.
 - Use the prefix `deps:` for dependency changes and `ci:` for workflow changes.
 - The body explains why, and what the user sees.
 - Keep one topic in one commit.
-- The pre-commit hook checks staged content. The pre-push hook runs all checks on a clean copy of each commit.
+- The pre-commit hook formats and lints staged content. The pre-push hook checks the lint budgets and scans outgoing commits with gitleaks. CI runs types and tests.
 
 ## Facts that are not obvious
 

@@ -28,7 +28,7 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 | Gate   | Runs                                                                                                   |
 | ------ | ------------------------------------------------------------------------------------------------------ |
 | Commit | Whitespace, Prettier, ESLint, Stylelint and the budgets, on the staged content only                    |
-| Push   | Install, format, lint, types and tests, on a clean copy of each commit that you push                   |
+| Push   | Lint budgets and a gitleaks secret scan of the commits that the remote does not have yet               |
 | GitHub | Checks for each push to `main` and pull request. Version tags also build and publish. See [CI](ci.md). |
 
 - `bun install` installs the hooks from `.githooks/`. Run `bun run hooks:install` to repair them.
