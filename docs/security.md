@@ -98,6 +98,7 @@ Anyone can write any address in the From header. A saved grant therefore loads r
 - This rule approximates DMARC organizational-domain alignment without a public suffix list. Two sibling subdomains, such as `mail.example.com` and `news.example.com`, do not align.
 - An SPF (Sender Policy Framework) pass alone does not verify the sender. SPF checks the envelope sender, not the From address.
 - For an unverified sender, remote content stays blocked. The consent banner tells you why, and **Allow once** stays available.
+- The inspector shows the same verdict, as the report of the receiving server.
 
 ### AI providers
 

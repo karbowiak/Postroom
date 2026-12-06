@@ -80,6 +80,7 @@ The footer shows the listener state, the indexed message count and the semantic 
 - A saved grant loads remote content automatically only for a verified sender. See [Sender verification](security.md#sender-verification).
 - **Show text version** shows the plain text of a message.
 - The inspector shows headers, the HTML source, the MIME structure and an `.eml` download.
+- The inspector also shows the authentication results that the receiving server reported, and whether the sender is verified.
 
 ### Actions
 

@@ -15,6 +15,8 @@ export async function inspectMail(id: number, budget = outputBudget) {
     sanitizedHtml: safe.document || '',
     /** Why the safe document is empty, as in the reader. */
     sanitizedFallback: safe.fallback,
+    /** The receiving server's report, the same verdict that gates a saved sender grant. */
+    senderVerdict: mail.verdict,
     text: parsed.text || '',
     messageId: parsed.messageId || null,
     attachments: parsed.attachments.map(a => ({

@@ -3,3 +3,4 @@ import type { session } from '../../server/lib/browser-sessions'
 export type AuthSession = { user: Awaited<ReturnType<typeof session>> }
 export type { MailMessage, MailSearchResult } from '../../server/lib/search'
 export type MailDraft = Awaited<ReturnType<typeof import('../../server/lib/mail-compose').getDraft>>
+export type { SenderVerdict } from '../../server/lib/mail-render/authentication'
