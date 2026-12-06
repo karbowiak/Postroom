@@ -134,6 +134,34 @@ describe('signing in', () => {
 })
 
 describe('second factor', () => {
+  it('requires a stored password for setup and activation', async () => {
+    const user = await registerUser({
+      email: 'passwordless@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    const { secret } = await beginTotp(user.id, user.email)
+    await authDb().prepare('UPDATE accounts SET password_hash=NULL WHERE id=?').run(user.id)
+    await expect(enableTotp(user.id, totpCode(secret, totpStep()))).rejects.toMatchObject({ statusCode: 409 })
+    await expect(beginTotp(user.id, user.email)).rejects.toMatchObject({ statusCode: 409 })
+  })
+  it('activates a pending enrollment only once and refuses setup after activation', async () => {
+    const user = await registerUser({
+      email: 'once@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    const first = await beginTotp(user.id, user.email)
+    const second = await beginTotp(user.id, user.email)
+    await expect(enableTotp(user.id, totpCode(first.secret, totpStep()))).rejects.toThrow()
+    const result = await Promise.allSettled(
+      [1, 2].map(() => enableTotp(user.id, totpCode(second.secret, totpStep()))),
+    )
+    expect(result.filter(item => item.status === 'fulfilled')).toHaveLength(1)
+    await expect(beginTotp(user.id, user.email)).rejects.toMatchObject({ statusCode: 409 })
+  })
   it('enables TOTP, then accepts each code once and each recovery code once', async () => {
     const user = await registerUser({ email: 'mfa@example.test', password, name: '', invite: await invite() })
     const { secret } = await beginTotp(user.id, user.email)

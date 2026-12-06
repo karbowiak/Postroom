@@ -393,18 +393,24 @@ export async function changeEmail(accountId: string, password: string, email: st
 /** Starts authenticator setup: a fresh secret, stored sealed but not yet enabled. */
 export async function beginTotp(accountId: string, email: string) {
   const secret = newTotpSecret()
-  await authDb()
+  const updated = await authDb()
     .prepare(
-      'UPDATE accounts SET totp_secret=?,totp_enabled_at=NULL,totp_last_step=NULL WHERE id=? AND totp_enabled_at IS NULL',
+      'UPDATE accounts SET totp_secret=?,totp_enabled_at=NULL,totp_last_step=NULL WHERE id=? AND password_hash IS NOT NULL AND totp_enabled_at IS NULL',
     )
     .run(await sealSecret(accountId, 'totp', secret), accountId)
+  if (!updated.changes) {
+    throw createError({
+      statusCode: 409,
+      message: 'Authenticator setup requires a password and an account without an active authenticator.',
+    })
+  }
   return { secret, uri: totpUri(secret, email) }
 }
 /** Enables the pending secret once the app proves it has it; returns fresh recovery codes, shown once. */
 export async function enableTotp(accountId: string, code: string) {
   const row = await authDb()
     .prepare(
-      'SELECT totp_secret FROM accounts WHERE id=? AND totp_enabled_at IS NULL AND totp_secret IS NOT NULL',
+      'SELECT totp_secret FROM accounts WHERE id=? AND password_hash IS NOT NULL AND totp_enabled_at IS NULL AND totp_secret IS NOT NULL',
     )
     .get<{ totp_secret: string }>(accountId)
   if (!row) throw createError({ statusCode: 409, message: 'Start authenticator setup again.' })
@@ -412,10 +418,19 @@ export async function enableTotp(accountId: string, code: string) {
   if (step === null) {
     throw createError({ statusCode: 400, message: 'That code did not match. Check the time on your phone.' })
   }
-  await authDb()
-    .prepare('UPDATE accounts SET totp_enabled_at=?,totp_last_step=? WHERE id=?')
-    .run(now(), step, accountId)
-  return await regenerateRecoveryCodes(accountId)
+  return await authDb()
+    .transaction(async () => {
+      const activated = await authDb()
+        .prepare(
+          'UPDATE accounts SET totp_enabled_at=?,totp_last_step=? WHERE id=? AND password_hash IS NOT NULL AND totp_enabled_at IS NULL AND totp_secret=?',
+        )
+        .run(now(), step, accountId, row.totp_secret)
+      if (!activated.changes) {
+        throw createError({ statusCode: 409, message: 'Authenticator setup changed. Start setup again.' })
+      }
+      return await regenerateRecoveryCodes(accountId)
+    })
+    .immediate()
 }
 export async function disableTotp(accountId: string) {
   await authDb()
