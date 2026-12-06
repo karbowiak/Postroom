@@ -6,7 +6,10 @@ import type { InboxView } from '~/composables/useInboxView'
 import { tagIcon } from '~/utils/inbox-cards'
 import type { TagColor } from '../../shared/tag-library'
 
-/** The mail toolbar in place of the tag strip: tag filter, Needs review and the Inbox view. */
+/**
+ * Tag filter, Needs review and the Inbox view. `compact` fits the message list header: icons with
+ * tooltips, names in the accessible labels, and the active tag's name kept visible.
+ */
 const props = defineProps<{
   tags: readonly { id: number; name: string; color: TagColor; count?: number }[]
   tagFilter?: number
@@ -14,6 +17,7 @@ const props = defineProps<{
   reviewActive: boolean
   /** The view switch appears in Inbox contexts only. */
   view?: InboxView
+  compact?: boolean
 }>()
 const emit = defineEmits<{ tag: [id: number | undefined]; review: []; view: [view: InboxView] }>()
 
@@ -34,22 +38,33 @@ const items = computed<DropdownMenuItem[][]>(() => [
       }))
     : [{ label: 'No tags yet', type: 'label' as const }],
 ])
+const tagLabel = computed(() =>
+  activeTag.value ? `Tag filter: ${activeTag.value.name}. Change tag filter` : 'Filter by tag',
+)
+const reviewLabel = computed(() => `Needs review, ${props.reviewCount.toLocaleString('en-GB')} messages`)
 const views = [
   { label: 'Cards', value: 'cards', icon: 'i-lucide-layout-list' },
   { label: 'Classic', value: 'classic', icon: 'i-lucide-list' },
 ] as const
+// The narrowest list header has room for one button that switches to the other view.
+const otherView = computed(() => views.find(item => item.value !== props.view)!)
+const toggleLabel = computed(
+  () => `Inbox view: ${props.view === 'cards' ? 'Cards' : 'Classic'}. Switch to ${otherView.value.label}`,
+)
 </script>
 
 <template>
-  <div class="mail-list-tools">
+  <div :class="['mail-list-tools', { 'is-compact': compact }]">
     <UDropdownMenu :items="items" :content="{ align: 'start' }" :ui="{ content: 'max-h-[60dvh]' }">
       <UButton
         :icon="activeTag ? tagIcon(activeTag.name) : 'i-lucide-tag'"
         :variant="activeTag ? 'soft' : 'ghost'"
         color="neutral"
         :class="['mail-tool', activeTag && `tag-${activeTag.color}`, { 'is-active': activeTag }]"
-        :aria-label="activeTag ? `Tag filter: ${activeTag.name}. Change tag filter` : 'Filter by tag'"
-        trailing-icon="i-lucide-chevron-down"
+        :size="compact ? 'sm' : 'md'"
+        :aria-label="tagLabel"
+        :title="tagLabel"
+        :trailing-icon="compact ? undefined : 'i-lucide-chevron-down'"
         ><span class="mail-tool-label">{{ activeTag?.name || 'Filter by tag' }}</span></UButton
       >
     </UDropdownMenu>
@@ -58,13 +73,15 @@ const views = [
       :variant="reviewActive ? 'soft' : 'ghost'"
       color="neutral"
       class="mail-tool"
+      :size="compact ? 'sm' : 'md'"
       :aria-pressed="reviewActive"
-      :aria-label="`Needs review, ${reviewCount.toLocaleString('en-GB')} messages`"
+      :aria-label="reviewLabel"
+      :title="reviewLabel"
       @click="emit('review')"
       ><span class="mail-tool-label">Needs review</span
       ><span class="mail-tool-count">{{ reviewCount.toLocaleString('en-GB') }}</span></UButton
     >
-    <span class="mail-tools-spacer" />
+    <span v-if="!compact" class="mail-tools-spacer" />
     <SegmentedControl
       v-if="view"
       class="mail-view-switch"
@@ -74,9 +91,22 @@ const views = [
       @update:model-value="emit('view', $event)"
     >
       <template #item="{ item }"
-        ><UIcon :name="item.icon" /><span class="mail-tool-label">{{ item.label }}</span></template
+        ><UIcon :name="item.icon" :title="`${item.label} view`" /><span class="mail-tool-label">{{
+          item.label
+        }}</span></template
       >
     </SegmentedControl>
+    <UButton
+      v-if="view && compact"
+      class="mail-tool mail-view-toggle"
+      :icon="otherView.icon"
+      variant="ghost"
+      color="neutral"
+      size="sm"
+      :aria-label="toggleLabel"
+      :title="toggleLabel"
+      @click="emit('view', otherView.value)"
+    />
   </div>
 </template>
 
@@ -132,6 +162,49 @@ const views = [
     min-height: 36px;
   }
 
+  .mail-view-toggle {
+    display: none;
+  }
+
+  /* The list column at its narrowest: one view button in place of the two-part switch. */
+  @container (width < 380px) {
+    .is-compact .mail-view-switch {
+      display: none;
+    }
+
+    .is-compact .mail-view-toggle {
+      display: inline-flex;
+    }
+
+    /* The title already names the tag filter. */
+    .mail-list-tools.is-compact .mail-tool.is-active .mail-tool-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+
+  .is-compact {
+    flex: 0 1 auto;
+    gap: 2px;
+    container: none;
+  }
+
+  .is-compact .mail-tool,
+  .is-compact .mail-view-switch :deep(button) {
+    min-height: 30px;
+  }
+
+  .is-compact .mail-view-switch :deep(button) {
+    padding-inline: 7px;
+  }
+
+  .is-compact .mail-view-switch {
+    margin-left: 4px;
+  }
+
   /* Narrow toolbars keep the icons and counts; the names move to the accessible labels. */
   @container mail-tools (width < 440px) {
     .mail-tool-label {
@@ -141,9 +214,7 @@ const views = [
       overflow: hidden;
       clip-path: inset(50%);
     }
-  }
 
-  @container mail-tools (width < 440px) {
     .mail-tool.is-active .mail-tool-label {
       position: static;
       width: auto;
@@ -151,6 +222,22 @@ const views = [
       height: auto;
       clip-path: none;
     }
+  }
+
+  .is-compact .mail-tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .is-compact .mail-tool.is-active .mail-tool-label {
+    position: static;
+    width: auto;
+    max-width: 88px;
+    height: auto;
+    clip-path: none;
   }
 }
 </style>

@@ -56,10 +56,43 @@
   container-type: inline-size;
 }
 
+/* From tablet width up the message list header holds the mail tools and the list holds Compose,
+   so the bar under the top navigation shows only for a selection. Phones keep the bar. */
+@media (width >= 700px) {
+  .adaptive-shell .mail-toolbar:not(.has-selection) {
+    display: none;
+  }
+
+  .adaptive-shell .mail-list-pane {
+    position: relative;
+  }
+
+  .adaptive-shell .mail-list-pane .pane-title h1 {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* Compose floats above the pager, and the last row scrolls clear of it. */
+  .adaptive-shell .mail-list-pane:has(> .pane-footer) .mail-compose-fab {
+    bottom: 64px;
+  }
+
+  .adaptive-shell .mail-list-pane .message-list,
+  .adaptive-shell .mail-list-pane .inbox-cards {
+    padding-bottom: 80px;
+  }
+}
+
+@media (width < 700px) {
+  .adaptive-shell .mail-header-tools {
+    display: none;
+  }
+}
+
 @media (width >= 700px) {
   @container (width < 380px) {
     .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) {
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
       gap: 6px 8px;
       align-items: center;
     }
@@ -73,12 +106,16 @@
       grid-area: 1 / 1;
     }
 
+    .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) .mail-header-tools {
+      grid-area: 1 / 2;
+    }
+
     .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) .pane-title > button {
-      grid-area: 1 / 3;
+      grid-area: 1 / 4;
     }
 
     .adaptive-shell .mail-list-pane .list-select {
-      grid-area: 1 / 2;
+      grid-area: 1 / 3;
     }
 
     .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) .pane-subline {
@@ -333,13 +370,6 @@
 @media (700px <= width < 900px) {
   .adaptive-shell .page-action-label {
     display: none;
-  }
-
-  .adaptive-shell .page-compose,
-  .adaptive-shell .page-refresh {
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
   }
 }
 

@@ -134,11 +134,21 @@ const composerComponent = useTemplateRef<{
 }>('composerComponent')
 const draftId = ref<string | null>(null)
 const draftRefresh = ref(0)
-const queueView = useTemplateRef<{ refresh: () => Promise<void> }>('queueView')
-function refreshMail() {
-  if (queue.value) void queueView.value?.refresh()
-  else void load()
-}
+/** Tag filter, Needs review and, in the Inbox, the Cards/Classic switch. */
+const listTools = computed(() => ({
+  tags: filterTags.value,
+  tagFilter: tagFilter.value,
+  reviewCount: tagData.value?.classification.review || 0,
+  reviewActive: mailTab.value === 'review',
+  view:
+    !queue.value &&
+    !collection.value &&
+    folder.value.toLowerCase() === 'inbox' &&
+    !search.value &&
+    mailTab.value !== 'review'
+      ? inboxView.view.value
+      : undefined,
+}))
 const inspectorOpen = ref(false)
 const renderedId = ref<number | null>(null)
 const readerActive = computed(
@@ -532,7 +542,15 @@ const folderNav = computed(() => ({
 
     <AccountNotices :view="view" />
     <!-- Without a mailbox there is nothing to filter, refresh or send from. -->
-    <div v-if="view === 'mail' && mailConnected" :class="['page-toolbar', { 'files-toolbar': filesOpen }]">
+    <!-- From tablet width up the bar shows only for a selection; the list header holds the tools. -->
+    <div
+      v-if="view === 'mail' && mailConnected"
+      :class="[
+        'page-toolbar',
+        'mail-toolbar',
+        { 'files-toolbar': filesOpen, 'has-selection': selected.length },
+      ]"
+    >
       <span v-if="selected.length" class="toolbar-label">{{ selected.length }} selected</span>
       <UButton v-if="selected.length === 1" variant="ghost" color="neutral" @click="read(selected[0]!)"
         >Read message</UButton
@@ -560,42 +578,20 @@ const folderNav = computed(() => ({
       >
       <MailListTools
         v-if="!selected.length && !filesOpen"
-        :tags="filterTags"
-        :tag-filter="tagFilter"
-        :review-count="tagData?.classification.review || 0"
-        :review-active="mailTab === 'review'"
-        :view="
-          !queue && !collection && folder.toLowerCase() === 'inbox' && !search && mailTab !== 'review'
-            ? inboxView.view.value
-            : undefined
-        "
+        class="mail-toolbar-tools"
+        v-bind="listTools"
         @tag="chooseBundle"
         @review="showReview"
         @view="inboxView.choose"
       />
       <span class="toolbar-spacer" />
-      <UButton
-        class="page-compose"
-        icon="i-lucide-square-pen"
-        aria-label="Compose message"
-        title="Compose message"
-        :loading="composeBusy"
-        @click="compose()"
-        ><span class="page-action-label">Compose</span></UButton
-      >
-      <UButton
-        v-if="!filesOpen"
-        icon="i-lucide-refresh-cw"
-        aria-label="Refresh mail results"
-        title="Refresh mail results"
-        class="page-refresh"
-        variant="ghost"
-        color="neutral"
-        :loading="loading"
-        @click="refreshMail"
-        ><span class="page-action-label">Refresh</span></UButton
-      >
     </div>
+    <MailComposeButton
+      v-if="view === 'mail' && mailConnected && (filesOpen || queue)"
+      fixed
+      :busy="composeBusy"
+      @compose="compose()"
+    />
 
     <div :class="['workspace', { 'with-folders': view === 'mail', 'reading-message': !!readerId }]">
       <MailFolderRail
@@ -630,7 +626,6 @@ const folderNav = computed(() => ({
         <FilesView v-if="view === 'mail' && filesOpen" />
         <MailQueueView
           v-else-if="view === 'mail' && queue"
-          ref="queueView"
           :queue="queue"
           :refresh-key="draftRefresh"
           :tag-id="tagFilter"
@@ -652,6 +647,15 @@ const folderNav = computed(() => ({
             <header class="pane-header">
               <div class="pane-title">
                 <h1>{{ collectionTitle }}</h1>
+                <MailListTools
+                  v-if="mailConnected"
+                  compact
+                  class="mail-header-tools"
+                  v-bind="listTools"
+                  @tag="chooseBundle"
+                  @review="showReview"
+                  @view="inboxView.choose"
+                />
                 <UButton
                   v-if="mailConnected"
                   icon="i-lucide-refresh-cw"
@@ -806,6 +810,7 @@ const folderNav = computed(() => ({
               @previous="page(false)"
               @next="page(true)"
             />
+            <MailComposeButton v-if="mailConnected" :busy="composeBusy" @compose="compose()" />
           </section>
           <section class="pane mail-reader-pane" aria-label="Message reader">
             <div v-if="readerMessage" class="pane-toolbar mail-reader-toolbar">
