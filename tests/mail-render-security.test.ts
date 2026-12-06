@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { Parser } from 'htmlparser2'
 import { simpleParser } from 'mailparser'
-import { renderDocument, frameCsp } from '../server/lib/mail-render/document'
+import { renderDocument, frameCsp, type RenderSource } from '../server/lib/mail-render/document'
 import { mailFrameBridge } from '../server/lib/mail-render/bridge'
 import { createHash } from 'node:crypto'
 import * as css from 'css-tree'
@@ -14,7 +14,6 @@ import {
   senderAddress,
   senderAllowed,
   setSenderAllowed,
-  type RenderMail,
 } from '../server/lib/mail-render/cache'
 import { registerAccount } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
@@ -24,12 +23,7 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
   'base64',
 )
-const mail = (html: string): RenderMail => ({
-  html,
-  senderAddress: 'news@example.test',
-  inlineImages: {},
-  baseUrl: null,
-})
+const mail = (html: string): RenderSource => ({ html, inlineImages: {}, baseUrl: null })
 function elements(html: string) {
   const tags: {
     tag: string

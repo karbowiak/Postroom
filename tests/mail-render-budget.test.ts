@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { renderDocument, outputTooLarge } from '../server/lib/mail-render/document'
+import { renderDocument, outputTooLarge, type RenderSource } from '../server/lib/mail-render/document'
 import { inspectMail } from '../server/lib/mail-source'
-import type { RenderMail } from '../server/lib/mail-render/cache'
 import { registerAccount } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
@@ -15,7 +14,7 @@ const png = Buffer.from(
 )
 const logo = `data:image/png;base64,${png.toString('base64')}`
 // A small message that names the same images many times: every occurrence is a full copy.
-const repeated: RenderMail = {
+const repeated: RenderSource = {
   html: [
     '<style>.hero{background:url(cid:logo)}</style>',
     '<img src="cid:logo">'.repeat(40),
@@ -23,7 +22,6 @@ const repeated: RenderMail = {
     '<img src="cid:missing">'.repeat(10),
     '<p class="hero" style="background-image:url(cid:logo)">Text ünïcode</p>',
   ].join(''),
-  senderAddress: 'news@example.test',
   inlineImages: { logo },
   baseUrl: null,
 }

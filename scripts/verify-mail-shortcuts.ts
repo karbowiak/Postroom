@@ -90,7 +90,6 @@ const server = await createServer({
             const result = await renderDocument(
               {
                 html: `<p id="selectable">Selectable email text for copying.</p><script>window.emailScriptRan=true</script><img src="https://assets.example.test/tracking.png" onerror="window.emailHandlerRan=true">${escapedCss}`,
-                senderAddress: null,
                 inlineImages: {},
                 baseUrl: null,
               },

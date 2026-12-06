@@ -76,6 +76,8 @@ The footer shows the listener state, the indexed message count and the semantic 
 - Postroom marks an open message as read after a delay. The timer runs only in the active, visible browser tab.
 - A message that you mark as unread stays unread until you open it again.
 - HTML mail shows in a sandboxed frame with remote content blocked. See [Security](security.md#html-mail).
+- **Allow once** loads remote content for the open message. **Always allow** saves a grant for the exact sender address.
+- A saved grant loads remote content automatically only for a verified sender. See [Sender verification](security.md#sender-verification).
 - **Show text version** shows the plain text of a message.
 - The inspector shows headers, the HTML source, the MIME structure and an `.eml` download.
 

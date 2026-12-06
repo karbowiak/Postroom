@@ -11,6 +11,7 @@ type RenderResult = {
   failed: number
   senderAddress: string | null
   alwaysAllowed: boolean
+  senderVerified: boolean
   externalAllowed: boolean
   fallback: string | null
 }
@@ -157,10 +158,14 @@ onBeforeUnmount(() => {
               >{{ rendered.alwaysAllowed ? 'Block sender' : 'Always allow' }}</UButton
             >
           </div>
+          <p v-if="rendered.alwaysAllowed && !rendered.senderVerified">
+            Not loaded automatically: the receiving server did not verify that this message comes from
+            {{ rendered.senderAddress }}.
+          </p>
         </div>
         <div v-else-if="rendered.externalCount" class="mail-privacy-summary">
           <UIcon name="i-lucide-shield-check" /><span>{{
-            rendered.alwaysAllowed
+            rendered.alwaysAllowed && rendered.senderVerified
               ? `External content allowed for ${rendered.senderAddress}`
               : 'External content allowed for this message'
           }}</span

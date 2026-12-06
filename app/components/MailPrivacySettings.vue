@@ -19,8 +19,9 @@ async function remove(address: string) {
   <section class="mail-privacy-settings" aria-labelledby="mail-privacy-heading">
     <h2 id="mail-privacy-heading" class="sr-only">External email content</h2>
     <p class="muted">
-      External content is blocked by default. These exact sender addresses may load it automatically for your
-      account. Email scripts and embedded pages remain disabled.
+      External content is blocked by default. Mail from these exact sender addresses loads it automatically
+      when the receiving server verified the sender with DMARC, or with DKIM for the sender's domain. Email
+      scripts and embedded pages remain disabled.
     </p>
     <UAlert
       v-if="loadError || error"

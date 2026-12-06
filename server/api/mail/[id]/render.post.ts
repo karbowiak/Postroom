@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { renderMail, senderAllowed } from '../../../lib/mail-render/cache'
+import { renderMail, externalConsent } from '../../../lib/mail-render/cache'
 import { renderDocument } from '../../../lib/mail-render/document'
 import { appearanceSettings } from '../../../lib/appearance'
 import { rateLimit } from '../../../lib/auth'
@@ -15,8 +15,7 @@ export default defineEventHandler(async event => {
   await rateLimit(event, `mail-render:${account.id}`, 240)
   try {
     const mail = await renderMail(id)
-    const alwaysAllowed = await senderAllowed(mail.senderAddress)
-    const allowed = alwaysAllowed || input.external === 'once'
+    const { alwaysAllowed, senderVerified, allowed } = await externalConsent(mail, input.external)
     // Colours come from the stored scheme ids, never from the request.
     const appearance = await appearanceSettings()
     // security middleware validates Origin, including the localhost/127.0.0.1 alias.
@@ -29,7 +28,13 @@ export default defineEventHandler(async event => {
       },
       getHeader(event, 'origin'),
     )
-    return { ...output, senderAddress: mail.senderAddress, alwaysAllowed, externalAllowed: allowed }
+    return {
+      ...output,
+      senderAddress: mail.senderAddress,
+      alwaysAllowed,
+      senderVerified,
+      externalAllowed: allowed,
+    }
   } catch (error) {
     if (isError(error)) throw error
     throw createError({ statusCode: 400, message: safeError(error) })

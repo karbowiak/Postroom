@@ -98,8 +98,10 @@ const escape = (value: string) =>
     /[&<>"']/g,
     char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!,
   )
+/** The document needs the message content only; consent arrives as allowExternal. */
+export type RenderSource = Pick<RenderMail, 'html' | 'inlineImages' | 'baseUrl'>
 export async function renderDocument(
-  mail: RenderMail,
+  mail: RenderSource,
   allowExternal: boolean,
   schemes: MailSchemes = {},
   parentOrigin = publicUrl,

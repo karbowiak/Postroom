@@ -47,6 +47,7 @@ const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32))
   senderAddress: 'news@example.test',
   externalAllowed: allowed,
   alwaysAllowed: always,
+  senderVerified: true,
   fallback: null as string | null,
 })
 let wrapper: VueWrapper | undefined
@@ -280,6 +281,27 @@ describe('HTML mail consent and browser isolation', () => {
     expect(wrapper!.get('.mail-render-note').text()).toBe(reason)
     expect(wrapper!.get('pre').text()).toBe('Text fallback')
     expect(view.emitted('ready')).toEqual([[17]])
+  })
+  it('explains a saved grant that does not apply to an unverified message and keeps Allow once', async () => {
+    const fetcher = vi.fn(async (_path, options) => ({
+      ...result(options.body.external === 'once', true),
+      senderVerified: false,
+    }))
+    vi.stubGlobal('$fetch', fetcher)
+    reader()
+    await flushPromises()
+    const notice = document.querySelector('.mail-privacy-notice')!
+    expect(notice.textContent).toContain('External content blocked')
+    expect(notice.querySelector('p')?.textContent).toMatch(
+      /did not verify that this message comes from\s+news@example\.test/,
+    )
+    expect(button('Block sender').disabled).toBe(false)
+    expect(button('Allow once').disabled).toBe(false)
+    await click('Allow once')
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain(
+      'External content allowed for this message',
+    )
   })
   it('clears a failed Allow once spinner, preserves the blocked document and permits retry', async () => {
     const fetcher = vi

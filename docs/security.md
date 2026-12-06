@@ -78,9 +78,26 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 - Postroom shows HTML mail in a sandboxed frame with no access to the app.
 - The server removes scripts and unsafe markup before the browser receives the message.
 - A content security policy permits only one fixed Postroom script. That script handles keyboard shortcuts and text contrast.
-- Remote images, styles and fonts stay blocked until you select **Allow once** or **Always allow**.
-- **Always allow** applies to one exact sender address. Remove a grant in **Settings → Privacy**.
+- If a message navigates its own frame, Postroom removes the frame and shows the text version.
+- Remote images, styles and fonts stay blocked until you select **Allow once** or **Always allow**. After that, the frame loads them over HTTPS only.
+- **Always allow** applies to one exact sender address, and only to mail from a verified sender. See [Sender verification](#sender-verification).
+- Remove a grant in **Settings → Privacy**, or with **Block sender**.
 - After you allow remote content, the remote host can see your IP address.
+- The tooltip of a link shows its real destination. For an internationalized domain name, it shows the Unicode form and the punycode form.
+- A formatted message can be 12 MB at most. Postroom shows a larger one as text.
+- Inline images can have 20 million pixels at most.
+
+### Sender verification
+
+Anyone can write any address in the From header. A saved grant therefore loads remote content only when the receiving mail server verified the sender.
+
+- Postroom reads the topmost `Authentication-Results` header only. The receiving server adds that header above the others. A lower header can come from the sender.
+- A DMARC (Domain-based Message Authentication, Reporting and Conformance) pass verifies the sender.
+- A DKIM (DomainKeys Identified Mail) pass verifies the sender when the signing domain is aligned with the From domain.
+- Two domains are aligned when they are equal, or when one is a subdomain of the other.
+- This rule approximates DMARC organizational-domain alignment without a public suffix list. Two sibling subdomains, such as `mail.example.com` and `news.example.com`, do not align.
+- An SPF (Sender Policy Framework) pass alone does not verify the sender. SPF checks the envelope sender, not the From address.
+- For an unverified sender, remote content stays blocked. The consent banner tells you why, and **Allow once** stays available.
 
 ### AI providers
 
@@ -126,6 +143,7 @@ See [MCP tools and permissions](mcp.md).
 - The interface cannot list or revoke OAuth grants. A user can replace the personal token. Disabling a user revokes all of its credentials.
 - A password change keeps MCP credentials and push subscriptions active.
 - Running more than one app replica is not verified. IMAP listeners and workers need review first.
+- Sender verification trusts the topmost `Authentication-Results` header. If your mail server adds no such header, a header that the sender wrote is the topmost one.
 
 ## Source
 
