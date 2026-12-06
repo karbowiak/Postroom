@@ -7,6 +7,7 @@ import { db, hash } from '../server/lib/db'
 import { defaultMailPreferences } from '../shared/mail'
 import { saveGroupwarePreferences } from '../server/lib/groupware-preferences'
 import { verificationBaseUrl, withVerificationContext } from './lib/verification-context'
+import { mcpViewUri, mcpViews, type McpView } from '../shared/mcp-views'
 
 // Real MCP transport and local disposable tenant data only. Never sends mail,
 // modifies a real DAV resource, or queues changes on the user's mail account.
@@ -116,7 +117,11 @@ await withVerificationContext(verificationBaseUrl(), async context => {
   for (const tool of catalog.tools) {
     assert.ok(tool.description && tool.inputSchema, `${tool.name} has a schema and description`)
     assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', `${tool.name} has a read/write hint`)
+    if (!tool.annotations?.readOnlyHint) {
+      assert.deepEqual(tool._meta?.ui, { visibility: ['model'] }, tool.name)
+    }
   }
+  await verifyViews(reader, catalog.tools)
   assert.equal((await call(reader, 'calendar_search', { query: 'planning' })).total, 1)
   assert.equal((await call(reader, 'calendar_list')).defaultCalendarId, ids.calendar)
   assert.equal((await call(reader, 'contacts_address_books')).defaultCollectionId, ids.book)
@@ -222,3 +227,28 @@ await withVerificationContext(verificationBaseUrl(), async context => {
     }),
   )
 })
+
+async function verifyViews(reader: Client, tools: Awaited<ReturnType<Client['listTools']>>['tools']) {
+  const views: Record<string, McpView> = {
+    mail_search: 'mail-list',
+    mail_get: 'mail-reader',
+    calendar_events: 'agenda',
+    contacts_search: 'contacts',
+  }
+  const { resources } = await reader.listResources()
+  for (const [tool, view] of Object.entries(views)) {
+    const uri = mcpViewUri(view)
+    assert.deepEqual(tools.find(item => item.name === tool)?._meta?.ui, { resourceUri: uri })
+    assert.equal(resources.find(item => item.uri === uri)?.mimeType, 'text/html;profile=mcp-app')
+    const { contents } = await reader.readResource({ uri })
+    const content = contents[0]
+    assert.ok(content && 'text' in content && typeof content.text === 'string', uri)
+    assert.equal(content.mimeType, 'text/html;profile=mcp-app')
+    assert.deepEqual(content._meta?.ui, {
+      csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] },
+      prefersBorder: true,
+    })
+    assert.ok(content.text.includes(mcpViews[view]))
+    assert.doesNotMatch(content.text, /https?:\/\//i)
+  }
+}

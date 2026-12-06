@@ -8,7 +8,7 @@ const scope = 'calendar.read'
 export default defineMcpTool({
   name: 'calendar_events',
   title: 'Find calendar events',
-  ...toolHints(scope),
+  ...toolHints(scope, false, true, false, 'agenda'),
   description:
     'Find calendar events overlapping an ISO UTC time range of at most 366 days. Expands recurring events and exceptions, preserves all-day dates and explicitly labels floating times. End is exclusive. Supports text filtering and pagination.',
   inputSchema: {

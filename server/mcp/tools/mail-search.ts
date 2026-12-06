@@ -12,7 +12,7 @@ const scope = 'mail.read'
 export default defineMcpTool({
   name: 'mail_search',
   title: 'Search mail',
-  ...toolHints(scope),
+  ...toolHints(scope, false, true, false, 'mail-list'),
   description:
     'Search locally indexed mail with exact word prefixes, semantic similarity, or hybrid ranking. Returns snippets and stable message IDs. Index coverage and semantic fallback are disclosed. For an email address use sender. Empty query lists recent mail.',
   inputSchema: {

@@ -62,6 +62,8 @@ The live checks and screenshot script share [`scripts/lib/verification-context.t
 
 The first-run check starts a separate server with an empty database. The mail shortcut check runs a browser fixture without a user or database.
 
+`bun run dev` and `bun run build` bundle the MCP views into `server/assets/mcp-views/`. Run `bun scripts/build-mcp-views.ts` again after editing a view while the dev server is running.
+
 `POSTROOM_TEST_URL` selects the server. The default is `http://localhost:3010`.
 
 `verify-notifications.ts` saves screenshots in a new temporary directory and prints its path. Pass an output directory as its first argument to keep captures in a chosen location. It uses the shared Chromium locator: set `PLAYWRIGHT_CHROMIUM`, or install Chromium with `bunx playwright-core install chromium`.
@@ -69,7 +71,7 @@ The first-run check starts a separate server with an empty database. The mail sh
 | Script                                 | Checks                                                              |
 | -------------------------------------- | ------------------------------------------------------------------- |
 | `bun scripts/verify-live.ts`           | HTTP, server rendering, MCP and WebSocket                           |
-| `bun scripts/verify-mcp.ts`            | MCP discovery, scopes, isolation, search and drafts                 |
+| `bun scripts/verify-mcp.ts`            | MCP discovery, views, scopes, isolation, search and drafts          |
 | `bun scripts/verify-mail-writes.ts`    | Draft writes, permissions and limits. It sends no mail.             |
 | `bun scripts/verify-mail-render.ts`    | Remote content consent and sender grants                            |
 | `bun scripts/verify-mail-shortcuts.ts` | Keyboard shortcuts in Chromium and WebKit                           |

@@ -10,6 +10,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --ignore-scripts
 
 COPY . .
+# The build script generates the MCP views for Nitro to embed as server assets.
 RUN bun run build
 
 FROM oven/bun:${BUN_VERSION} AS runtime

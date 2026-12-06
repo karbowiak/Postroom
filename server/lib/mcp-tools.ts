@@ -1,8 +1,17 @@
 import { mcpScopeDenied, type McpScope } from './mcp-scopes'
 import { toolResult } from './mcp-results'
 import { safeError } from './db'
-export function toolHints(scope: McpScope, destructive = false, idempotent = true, openWorld = false) {
+import { mcpViewUri, type McpView } from '../../shared/mcp-views'
+
+export function toolHints(
+  scope: McpScope,
+  destructive = false,
+  idempotent = true,
+  openWorld = false,
+  view?: McpView,
+) {
   const readOnly = scope.endsWith('.read')
+  const ui = readOnly ? view && { resourceUri: mcpViewUri(view) } : { visibility: ['model'] }
   return {
     group: scope.split('.')[0],
     tags: [readOnly ? 'read' : 'write'],
@@ -12,7 +21,10 @@ export function toolHints(scope: McpScope, destructive = false, idempotent = tru
       idempotentHint: idempotent,
       openWorldHint: openWorld,
     },
-    _meta: { securitySchemes: [{ type: 'oauth2', scopes: [scope] }] },
+    _meta: {
+      securitySchemes: [{ type: 'oauth2', scopes: [scope] }],
+      ...(ui ? { ui } : {}),
+    },
   }
 }
 export async function scopedResult<T extends Record<string, unknown>>(

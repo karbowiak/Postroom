@@ -8,7 +8,7 @@ const scope = 'mail.read'
 export default defineMcpTool({
   name: 'mail_get',
   title: 'Read mail',
-  ...toolHints(scope),
+  ...toolHints(scope, false, true, false, 'mail-reader'),
   description:
     'Read a locally indexed email by ID. Returns plain text, headers, folder, flags and attachment metadata. Follow nextOffset until null for long messages. Does not mark mail as read.',
   inputSchema: {

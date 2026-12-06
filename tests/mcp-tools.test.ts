@@ -6,6 +6,7 @@ import { createDraft } from '../server/lib/mail-draft-create'
 import * as outbox from '../server/lib/mail-outbox'
 import { scopedResult } from '../server/lib/mcp-tools'
 import { normalizeScopes, readScopes, supportedScopes } from '../server/lib/mcp-scopes'
+import { mcpViewUri } from '../shared/mcp-views'
 vi.mock('@nuxtjs/mcp-toolkit/server', () => ({ defineMcpTool: (definition: unknown) => definition }))
 type Tool = {
   name: string
@@ -19,6 +20,7 @@ type Tool = {
     securitySchemes: {
       scopes: string[]
     }[]
+    ui?: { resourceUri?: string; visibility?: string[] }
   }
   handler: (args: Record<string, unknown>) => Promise<unknown> | unknown
 }
@@ -159,6 +161,28 @@ describe('MCP capability contracts', () => {
     )
     expect([...expected.keys()].sort()).toEqual(tools.map(tool => tool.name).sort())
     for (const tool of tools) expect(tool.annotations, tool.name).toMatchObject(expected.get(tool.name)!)
+  })
+  it('links four read tools to views and reserves every write tool for the model', () => {
+    expect(
+      Object.fromEntries(
+        tools.flatMap(tool => {
+          const uri = tool._meta.ui?.resourceUri
+          return uri ? [[tool.name, uri]] : []
+        }),
+      ),
+    ).toEqual({
+      mail_search: mcpViewUri('mail-list'),
+      mail_get: mcpViewUri('mail-reader'),
+      calendar_events: mcpViewUri('agenda'),
+      contacts_search: mcpViewUri('contacts'),
+    })
+    for (const tool of tools) {
+      if (tool.annotations.readOnlyHint) {
+        expect(tool._meta.ui?.visibility ?? ['model'], tool.name).toContain('model')
+      } else {
+        expect(tool._meta.ui, tool.name).toEqual({ visibility: ['model'] })
+      }
+    }
   })
   describe('missing permissions', () => {
     // Replace domain entry points after the tools have built their input schemas.
