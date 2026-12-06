@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { getMail } from '../../lib/search'
 export default defineEventHandler(async event => {
-  const id = validateInput(z.coerce.number().int().positive(), getRouterParam(event, 'id'))
+  const id = positiveIntegerParam(event)
   const query = validateInput(
     z.object({
       offset: z.coerce.number().int().min(0).default(0),

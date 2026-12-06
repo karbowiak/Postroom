@@ -40,7 +40,7 @@ const people = {
   user: 'p',
 }
 const add = async (input: typeof work | typeof people, password = `${input.user}-secret`) =>
-  await saveGroupwareAccount({ ...input, password, syncMinutes: null })
+  await saveGroupwareAccount({ ...input, password, syncMinutes: null }, 'create')
 
 beforeEach(async () =>
   withAccount(owner.id, async () => {
