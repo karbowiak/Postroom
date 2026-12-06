@@ -179,10 +179,24 @@ describe('PATCH', () => {
     })
     expect(await row(id)).toMatchObject({ etag: '"v1"' })
   })
+  it('refuses to move a later server version when the patch response omitted its ETag', async () => {
+    const id = await seed(recurring)
+    client.updateObject.mockResolvedValue(reply(204))
+    client.fetchCalendarObjects.mockResolvedValue([
+      { url: 'https://cloud.test/dav/cal/series-1.ics', etag: '"later"', data: recurring },
+    ])
+    await expect(
+      updateEvent(id, { summary: 'Reviewed patch', calendarId: calendarId + 100 }),
+    ).rejects.toMatchObject({ statusCode: 409 })
+    expect((await row(id))!.etag).toBeNull()
+  })
   it('fetches the etag when the server does not return one', async () => {
     const id = await seed(recurring)
     client.updateObject.mockResolvedValue(reply(204))
-    client.fetchCalendarObjects.mockResolvedValue([{ url: 'x', etag: '"fetched"' }])
+    client.fetchCalendarObjects.mockImplementation(async () => {
+      const [{ url, data }] = client.updateObject.mock.calls[0]!
+      return [{ url, data, etag: '"fetched"' }]
+    })
     await updateEvent(id, { summary: 'Again' })
     expect((await row(id))!.etag).toBe('"fetched"')
   })
