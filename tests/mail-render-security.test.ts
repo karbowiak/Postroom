@@ -4,6 +4,7 @@ import { simpleParser } from 'mailparser'
 import { renderDocument, frameCsp } from '../server/lib/mail-render/document'
 import { mailFrameBridge } from '../server/lib/mail-render/bridge'
 import { createHash } from 'node:crypto'
+import * as css from 'css-tree'
 import { schemeFor } from '../shared/schemes'
 import { externalURL, publicAddress } from '../server/lib/mail-render/external'
 import { safeImage } from '../server/lib/mail-render/media'
@@ -107,7 +108,9 @@ describe('Isolated HTML document', () => {
     ]) {
       expect(frameCsp(true)).toContain(directive)
     }
-    expect(frameCsp(true)).toContain('img-src data: https: http:')
+    expect(frameCsp(true)).toContain('img-src data: https:;')
+    // Plain http would reach LAN hosts on a loopback development server; https only after consent.
+    expect(frameCsp(true)).not.toContain('http:')
   })
   it('uses a fresh shortcut token per render while keeping the bridge policy fixed', async () => {
     const first = await renderDocument(mail('<p>First</p>'), false)
@@ -270,6 +273,107 @@ const attacks: AttackRow[] = [
     expectedText: 'Styled',
   },
 ]
+// Escaped, unquoted url( is a url token in the browser (CSS Syntax 3, consume an ident-like
+// token) but a Raw node in css-tree, so the rewriter never saw it.
+const escapedReferences = [
+  'u\\72l(https://track.example.test/a)',
+  'u\\rl(https://track.example.test/b)',
+  '\\75rl(https://track.example.test/c)',
+  'U\\52L(https://track.example.test/d)',
+  'src(https://track.example.test/e)',
+]
+const escapedPlacements: [string, (reference: string) => string][] = [
+  [
+    'a style element',
+    ref => `<style>.x{background:${ref}}</style><p class="x" style="color:#123456">Text</p>`,
+  ],
+  ['a style attribute', ref => `<p style="background:${ref};color:#123456">Text</p>`],
+  [
+    'image-set',
+    ref => `<style>.x{background:image-set(${ref} 1x)}</style><p class="x" style="color:#123456">Text</p>`,
+  ],
+  [
+    '@font-face',
+    ref => `<style>@font-face{font-family:F;src:${ref}}</style><p style="color:#123456">Text</p>`,
+  ],
+  [
+    'a custom property',
+    ref => `<style>.x{--bg:${ref};background:var(--bg)}</style><p class="x" style="color:#123456">Text</p>`,
+  ],
+]
+describe('CSS resource references', () => {
+  describe.each([false, true])('with consent %s', allowExternal => {
+    describe.each(escapedPlacements)('in %s', (_, place) => {
+      it.each(escapedReferences)('never emits %s', async reference => {
+        const result = await renderDocument(mail(place(reference)), allowExternal)
+        expect(result.document).not.toContain('track.example.test')
+        expect(result.failed).toBe(1)
+        expect(result.document).toContain('color:#123456')
+      })
+    })
+    it('drops an escaped data URL that would skip the raster check', async () => {
+      const result = await renderDocument(
+        mail('<style>.x{background:u\\72l(data:image/svg+xml;base64,PHN2Zy8+)}</style><p class="x">Text</p>'),
+        allowExternal,
+      )
+      expect(result.document).not.toContain('image/svg+xml')
+    })
+    it('rewrites quoted src() like url()', async () => {
+      const result = await renderDocument(
+        mail(
+          '<style>.a{background:src("https://10.0.0.1/lan.png")}.b{background:src("https://track.example.test/s.png")}</style><p class="a b">Text</p>',
+        ),
+        allowExternal,
+      )
+      expect(result.document).not.toContain('10.0.0.1')
+      expect(result.externalCount).toBe(1)
+      if (!allowExternal) expect(result.document).not.toContain('track.example.test')
+      else expect(result.document).toContain('src("https://track.example.test/s.png")')
+    })
+    it('keeps ordinary newsletter CSS, including old hacks that parse', async () => {
+      const result = await renderDocument(
+        mail(
+          '<style>@media only screen and (max-width:600px){.col{width:100%!important}}.x{*zoom:1;color:#222}</style><p class="col x">Text</p>',
+        ),
+        allowExternal,
+      )
+      expect(result.document).toContain(
+        '@media only screen and (max-width:600px){.col{width:100%!important}}',
+      )
+      expect(result.document).toContain('.x{*zoom:1;color:#222}')
+      expect(result.failed).toBe(0)
+    })
+    it('keeps selectors it cannot parse, and drops a rule whose selector spells a resource', async () => {
+      const result = await renderDocument(
+        mail(
+          '<style>.a:foo(x y z){color:red}u\\72l(https://track.example.test/x){color:red}.y{color:blue}</style><p class="y">Text</p>',
+        ),
+        allowExternal,
+      )
+      expect(result.document).toContain('.a:foo(x y z){color:red}')
+      expect(result.document).toContain('.y{color:blue}')
+      expect(result.document).not.toContain('track.example.test')
+    })
+  })
+  it('builds the legacy background attribute as one well-formed declaration', async () => {
+    const result = await renderDocument(
+      mail(
+        '<table><tr><td background="https://a&quot;b.example/x.png" style="color:#123456">Cell</td></tr></table>',
+      ),
+      true,
+    )
+    const style = elements(body(result.document)).find(item => item.tag === 'td')!.attributes.style!
+    const declarations: string[] = []
+    const urls: string[] = []
+    css.walk(css.parse(style, { context: 'declarationList' }), node => {
+      if (node.type === 'Declaration') declarations.push(node.property)
+      if (node.type === 'Url') urls.push(node.value)
+      expect(node.type).not.toBe('Raw')
+    })
+    expect(declarations).toEqual(['color', 'background-image'])
+    expect(urls).toEqual(['https://a"b.example/x.png'])
+  })
+})
 describe('Active content under both consent states', () => {
   describe.each([false, true])('with consent %s', allowExternal => {
     it.each(attacks)('removes $name', async row => {

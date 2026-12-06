@@ -12,8 +12,8 @@
     "total": 34
   },
   "server/lib/mail-render/document.ts": {
-    "peak": 31,
-    "total": 53
+    "peak": 22,
+    "total": 22
   },
   "server/lib/mail-recovery.ts": {
     "peak": 21,

@@ -21,7 +21,7 @@
   },
   "server/lib/mail-render/document.ts": {
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     }
   },
   "server/lib/mail.ts": {
