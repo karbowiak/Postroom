@@ -138,9 +138,12 @@ describe('Per-account groupware', () => {
       const book = await addService('carddav', carddav)
       await calendar()
       await collection('contacts', `${carddav.url}/people/`, 'People')
-      await updateGroupwareAccount(cal, { ...cal, password: 'rotated' })
+      const rotated = await updateGroupwareAccount(cal, { ...cal, password: 'rotated' })
       expect(await db().prepare('SELECT COUNT(*) n FROM dav_collections').get()).toEqual({ n: 2 })
-      await updateGroupwareAccount(cal, { ...cal, url: 'https://other.example.test' })
+      await expect(
+        updateGroupwareAccount(cal, { ...cal, url: 'https://other.example.test' }),
+      ).rejects.toMatchObject({ statusCode: 409 })
+      await updateGroupwareAccount(rotated, { ...rotated, url: 'https://other.example.test' })
       expect(await db().prepare('SELECT kind FROM dav_collections').all()).toEqual([{ kind: 'contacts' }])
       await deleteGroupwareAccount(book.id)
       await deleteGroupwareAccount(cal.id)

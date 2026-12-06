@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { createError } from 'h3'
-import { currentMailAccount, mailCredentials, updateMailAccount } from './mail-accounts'
+import { currentMailAccount, getMailAccount, mailCredentials, updateMailAccount } from './mail-accounts'
 import {
   asConnection,
   createGroupwareAccount,
@@ -13,10 +13,10 @@ import {
 import { clearDavCache, davClient } from './dav'
 import { davCredentials } from './groupware-config'
 import { publishEvent } from './events'
-import { db, safeError } from './db'
+import { db, safeError, transaction } from './db'
 import { providerUrl, assertServerHost } from './outbound-servers'
 import { mailPreferences } from './mail-preferences'
-import type { DavConnection, GroupwareConnection } from '../../shared/connections'
+import type { DavConnection, GroupwareConnection, SmtpConnection } from '../../shared/connections'
 export const smtpSchema = z.object({
   host: z.string().trim().min(1).max(253),
   port: z.number().int().min(1).max(65535),
@@ -137,21 +137,12 @@ export async function testGroupwareAccount(input: AccountInput, existingId?: num
   }
   const dav = resolveDav(input, prior)
   const account = { ...(prior || { id: 0, syncMinutes: null }), kind: input.kind, ...dav } as GroupwareAccount
-  return { dav, result: await testGroupware(asConnection(account)) }
+  return { prior, dav, result: await testGroupware(asConnection(account)) }
 }
 export async function saveGroupwareAccount(input: AccountInput, target: 'create' | number) {
-  const { dav } = await testGroupwareAccount(input, target === 'create' ? undefined : target)
-  const label = input.label || kindLabels[input.kind]
-  const account =
-    target !== 'create'
-      ? await updateGroupwareAccount(await getGroupwareAccount(target), {
-          label,
-          url: dav.url,
-          user: dav.user,
-          password: dav.password,
-          syncMinutes: input.syncMinutes,
-        })
-      : await createGroupwareAccount({ ...input, ...dav, label })
+  const { dav, prior } = await testGroupwareAccount(input, target === 'create' ? undefined : target)
+  const fields = { ...input, ...dav, label: input.label || kindLabels[input.kind] }
+  const account = prior ? await updateGroupwareAccount(prior, fields) : await createGroupwareAccount(fields)
   clearDavCache()
   await publishEvent('settings', { section: 'groupware' })
   return account
@@ -165,18 +156,23 @@ export async function removeGroupwareAccount(id: number) {
   await publishEvent('sync', { source: 'groupware', state: 'success' })
 }
 
-export async function saveSmtp(input: z.infer<typeof smtpSchema>) {
-  const account = await currentMailAccount()
-  if (!account) throw createError({ statusCode: 409, message: 'Connect a mailbox first.' })
+export function resolveSmtp(input: z.infer<typeof smtpSchema>, prior?: SmtpConnection | null) {
   const host = assertServerHost(input.host)
-  const prior = account.smtp
   const password = input.useMailCredentials
     ? ''
     : input.password || (prior?.host === host && prior.user === input.user ? prior.password : '')
   if (!input.useMailCredentials && (!input.user || !password)) {
     throw createError({ statusCode: 400, message: 'Enter an SMTP username and password.' })
   }
-  await updateMailAccount(account, { smtp: { ...input, host, password } })
+  return { ...input, host, password }
+}
+export async function saveSmtp(input: z.infer<typeof smtpSchema>) {
+  const account = await currentMailAccount()
+  if (!account) throw createError({ statusCode: 409, message: 'Connect a mailbox first.' })
+  await transaction(async () => {
+    const current = await getMailAccount(account.id, true)
+    await updateMailAccount(current, { smtp: resolveSmtp(input, current.smtp) })
+  })
   await publishEvent('settings', { section: 'mail' })
   return await connectionSettings()
 }

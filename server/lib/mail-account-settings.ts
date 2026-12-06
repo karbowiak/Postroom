@@ -16,8 +16,8 @@ import { databaseAccountId } from './postgres'
 import { startAccountLive, stopAccountLive } from './live-mail'
 import { queueAccountJob } from './background-jobs'
 import { publishEvent } from './events'
-import { connectionSettings, saveSmtp, smtpSchema } from './connections'
-import { db } from './db'
+import { connectionSettings, resolveSmtp, smtpSchema } from './connections'
+import { db, transaction } from './db'
 import type { MailServiceSummary } from '../../shared/connected-accounts'
 
 /** What the settings page shows of a mail account, with its outgoing server: never its passwords. */
@@ -82,18 +82,18 @@ async function verified(input: MailAccountInput, password: string) {
   return { host: serverHost(server.host), port: server.port, security: server.security || ('tls' as const) }
 }
 const userId = () => databaseAccountId()!
-async function started() {
+export async function startSavedMailAccount() {
   await publishEvent('settings', { section: 'mail' })
   await startAccountLive(userId())
   await queueAccountJob('mail:sync', { id: userId() })
 }
 
 /** Adds a mail account once its server accepts the login; it syncs straight away. */
-export async function addMailAccount(input: MailAccountInput) {
+export async function prepareMailAccount(input: MailAccountInput) {
   if (!input.password) throw createError({ statusCode: 400, message: 'Enter the mailbox password.' })
   if (input.folders) await validateMailFolders(undefined, input.folders)
   const server = await verified(input, input.password)
-  const account = await createMailAccount({
+  return {
     label: input.label,
     email: input.email || (input.user.includes('@') ? input.user : ''),
     ...server,
@@ -102,9 +102,12 @@ export async function addMailAccount(input: MailAccountInput) {
     folders: input.folders,
     provider: input.provider,
     connectedAccountId: input.connectedAccountId,
-  })
-  if (input.smtp) await withMailAccount(account, async () => await saveSmtp(input.smtp!))
-  await started()
+    smtp: input.smtp && resolveSmtp(input.smtp),
+  }
+}
+export async function addMailAccount(input: MailAccountInput) {
+  const account = await createMailAccount(await prepareMailAccount(input))
+  await startSavedMailAccount()
   return await mailAccountSummary(account)
 }
 /** Saves changes; a changed server, login or password is checked with the server first. */
@@ -122,18 +125,31 @@ export async function editMailAccount(id: number, input: MailAccountInput) {
   const connection = moved
     ? await verified(input, password)
     : { host: account.host, port: account.port, security: account.security }
-  const updated = await updateMailAccount(account, {
-    label: input.label,
-    email: input.email,
-    ...connection,
-    user: input.user,
-    password,
-    ...(input.folders ? { folders: input.folders } : {}),
+  await transaction(async () => {
+    const current = await getMailAccount(id, true)
+    if (
+      current.host !== account.host ||
+      current.port !== account.port ||
+      current.security !== account.security ||
+      current.user !== account.user ||
+      current.password !== account.password
+    ) {
+      throw createError({
+        statusCode: 409,
+        message: 'The mailbox login changed during verification. Reopen its settings.',
+      })
+    }
+    await updateMailAccount(current, {
+      label: input.label,
+      email: input.email,
+      ...(moved ? { ...connection, user: input.user, password } : {}),
+      folders: input.folders,
+      smtp: input.smtp && resolveSmtp(input.smtp, current.smtp),
+    })
   })
-  if (input.smtp) await withMailAccount(updated, async () => await saveSmtp(input.smtp!))
   if (moved) {
     await stopAccountLive(userId(), id)
-    await started()
+    await startSavedMailAccount()
   } else {
     await publishEvent('settings', { section: 'mail' })
   }

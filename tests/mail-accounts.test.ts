@@ -6,6 +6,7 @@ import { db, hash, withLease } from '../server/lib/db'
 import {
   createMailAccount,
   deleteMailAccount,
+  updateMailAccount,
   accountForMessage,
   getMailAccount,
   listMailAccounts,
@@ -15,6 +16,7 @@ import {
 } from '../server/lib/mail-accounts'
 import {
   editMailAccount,
+  addMailAccount,
   mailAccountSummaries,
   makeDefaultMailAccount,
 } from '../server/lib/mail-account-settings'
@@ -245,6 +247,44 @@ describe('several mail accounts', () => {
       }
       const eligible = await classificationEligibility()
       expect(eligible.params).toEqual(expect.arrayContaining([...roots, ...children]))
+    }))
+
+  it('keeps independent service edits made from the same snapshot', async () =>
+    asUser(async () => {
+      await Promise.all([
+        updateMailAccount(home, { label: 'Parallel' }),
+        updateMailAccount(home, { password: 'rotated' }),
+      ])
+      expect(await getMailAccount(home.id)).toMatchObject({ label: 'Parallel', password: 'rotated' })
+      await updateMailAccount(home, { password: home.password, label: home.label })
+    }))
+  it('leaves neither a partial edit nor a new service when SMTP validation fails', async () =>
+    asUser(async () => {
+      const input = {
+        provider: 'imap' as const,
+        label: 'Unsaved',
+        email: home.email,
+        server: home.host,
+        user: home.user,
+        smtp: {
+          host: 'smtp.example.test',
+          port: 465,
+          security: 'tls' as const,
+          user: '',
+          useMailCredentials: false,
+        },
+      }
+      await expect(editMailAccount(home.id, input)).rejects.toThrow(/SMTP username/)
+      expect((await getMailAccount(home.id)).label).toBe(home.label)
+      const verify = vi.spyOn(mail, 'verifyMailLogin').mockResolvedValue(true)
+      try {
+        await expect(
+          addMailAccount({ ...input, user: 'partial@example.test', password: 'fixture' }),
+        ).rejects.toThrow(/SMTP username/)
+        expect((await listMailAccounts()).map(account => account.id)).toEqual([work.id, home.id])
+      } finally {
+        verify.mockRestore()
+      }
     }))
 
   it('renames an account without re-checking its login, and never shows a password', async () =>

@@ -92,8 +92,10 @@ export async function listMailAccounts() {
   const rows = await db().prepare(`SELECT ${columns} FROM mail_accounts ORDER BY position,id`).all<Row>()
   return await Promise.all(rows.map(decode))
 }
-export async function getMailAccount(id: number) {
-  const row = await db().prepare(`SELECT ${columns} FROM mail_accounts WHERE id=?`).get<Row>(id)
+export async function getMailAccount(id: number, lock = false) {
+  const row = await db()
+    .prepare(`SELECT ${columns} FROM mail_accounts WHERE id=? ${lock ? 'FOR UPDATE' : ''}`)
+    .get<Row>(id)
   if (!row) throw createError({ statusCode: 404, message: 'Mail account not found.' })
   return await decode(row)
 }
@@ -208,22 +210,25 @@ export async function createMailAccount(input: AccountInput) {
   })
 }
 export async function updateMailAccount(account: MailAccount, change: Partial<AccountInput>) {
-  const next = { ...account, ...change }
   await db()
     .prepare(
-      `UPDATE mail_accounts SET label=?,email=?,host=?,port=?,security=?,username=?,secret=?,smtp=?,folders=?,updated_at=?
-    WHERE id=?`,
+      `UPDATE mail_accounts SET label=coalesce(?,label),email=coalesce(?,email),
+    host=coalesce(?,host),port=coalesce(?,port),security=coalesce(?,security),username=coalesce(?,username),
+    secret=coalesce(?,secret),smtp=CASE WHEN ? THEN ? ELSE smtp END,folders=coalesce(?,folders),updated_at=? WHERE id=?`,
     )
     .run(
-      next.label,
-      next.email,
-      next.host,
-      next.port,
-      next.security,
-      next.user,
-      await sealSecret(userId(), `mail:${account.id}`, next.password),
-      await sealSmtp(account.id, next.smtp),
-      JSON.stringify(next.folders || {}),
+      change.label ?? null,
+      change.email ?? null,
+      change.host ?? null,
+      change.port ?? null,
+      change.security ?? null,
+      change.user ?? null,
+      change.password === undefined
+        ? null
+        : await sealSecret(userId(), `mail:${account.id}`, change.password),
+      change.smtp !== undefined,
+      await sealSmtp(account.id, change.smtp),
+      change.folders ? JSON.stringify(change.folders) : null,
       Date.now(),
       account.id,
     )
