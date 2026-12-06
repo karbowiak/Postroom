@@ -4,6 +4,8 @@ import { defaultPageMetadata, privateRobots } from './shared/page-metadata'
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-30',
   modules: ['@nuxt/ui', '@nuxtjs/mcp-toolkit', '@pinia/nuxt', '@pinia/colada-nuxt', '@nuxt/eslint'],
+  // The endpoint checks origins at runtime in server/middleware/oauth-cors.ts.
+  mcp: { security: { allowedOrigins: '*' } },
   css: ['~/assets/main.css'],
   devtools: { enabled: false },
   // Keep shared-module paths absolute until Nitro bundles the production server.
