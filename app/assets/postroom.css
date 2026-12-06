@@ -1552,6 +1552,17 @@ h1 {
   padding: 18px;
 }
 
+/* Titles sit 18 px from the card's top edge in every group, padded or not. */
+.setting-group-padded > .setting-group-title:first-child,
+.setting-group-padded > .setting-group-head:first-child > .setting-group-title {
+  padding-top: 0;
+}
+
+/* A form group ends on a field, not on a row with its own padding. */
+.setting-group.settings-form {
+  padding-bottom: 18px;
+}
+
 .setting-group-title {
   padding: 14px 0 4px;
   font-size: 11px;
