@@ -409,6 +409,8 @@ export const shots: Shot[] = [
     applicable: viewport => (viewport === 'phone' ? 'Phones have no keyboard shortcuts' : null),
     run: async ({ page, open }) => {
       await open('/mail/inbox')
+      // The shortcut only works once the workspace has hydrated and the list has rendered.
+      await page.locator('.message-list-button').first().waitFor()
       await page.keyboard.press('Shift+?')
       await page.getByRole('dialog').waitFor({ state: 'visible' })
       await page.waitForTimeout(400)
