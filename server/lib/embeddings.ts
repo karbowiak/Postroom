@@ -1,4 +1,4 @@
-import { ollama } from './ai'
+import { ollama } from './ollama'
 import {
   type EmbeddingResponse,
   openAIUsage,
