@@ -237,7 +237,7 @@ export async function seedScreenshotAccount(secondMailAccount: boolean) {
         'END:VCALENDAR',
       ].filter(Boolean),
     )
-  await event(work, 'a', '03', 'Design review', ['0900', '1000'], 'Room 4')
+  await event(work, 'a', '03', 'Design review', ['0900', '1000'], 'Room 4, Rådhuspladsen 1, København')
   await event(work, 'b', '03', 'Lunch with Grace', ['1100', '1200'])
   await event(personal, 'c', '08', 'Climbing', ['1600', '1800'], 'Boulders')
   await event(work, 'd', '12', 'Quarterly planning')
