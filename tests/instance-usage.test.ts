@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { instanceUsage } from '../server/lib/instance-usage'
 
 const mail = (user: string) => ({ host: 'mail.example.test', port: 993, user, password: `${user}-password` })
-const busy = await registerAccount(mail('usage-busy@example.test'))
-const quiet = await registerAccount(mail('usage-quiet@example.test'))
+const busy = await createTestAccount(mail('usage-busy@example.test'))
+const quiet = await createTestAccount(mail('usage-quiet@example.test'))
 
 describe('server-wide usage', () => {
   it('counts each user’s mail inside their own account and totals it', async () => {

@@ -1,6 +1,7 @@
 import { createCipheriv, randomBytes } from 'node:crypto'
 import { afterAll, describe, expect, it } from 'vitest'
-import { authDb, credentials, registerAccount } from '../server/lib/accounts'
+import { authDb, credentials } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { createMailAccount, listMailAccounts } from '../server/lib/mail-accounts'
@@ -15,8 +16,8 @@ import {
 import { upgradeSecrets } from '../server/lib/secret-upgrade'
 
 const mail = (user: string) => ({ host: 'mail.example.test', port: 993, user, password: `${user}-password` })
-const alice = await registerAccount(mail('alice-keys@example.test'))
-const bob = await registerAccount(mail('bob-keys@example.test'))
+const alice = await createTestAccount(mail('alice-keys@example.test'))
+const bob = await createTestAccount(mail('bob-keys@example.test'))
 const originalKey = process.env.POSTROOM_MASTER_KEY
 afterAll(() => {
   process.env.POSTROOM_MASTER_KEY = originalKey
@@ -113,6 +114,6 @@ describe('secret box', () => {
     delete process.env.POSTROOM_RETIRED_MASTER_KEYS
     reloadMasterKeys()
     expect(await openSecret(bob.id, 'credentials:test', before)).toBe('still-readable')
-    expect((await credentials(bob.id)).legacyMail?.mail.user).toBe('bob-keys@example.test')
+    expect((await withAccount(bob.id, listMailAccounts))[0]!.password).toBe('bob-keys@example.test-password')
   })
 })

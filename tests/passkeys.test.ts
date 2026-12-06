@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } fr
 import { beforeEach, describe, expect, it } from 'vitest'
 import { isoCBOR } from '@simplewebauthn/server/helpers'
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server'
+import { createInvitedTestUser } from './helpers/accounts'
 import { authDb, listAccounts } from '../server/lib/accounts'
 import { registrationResponseSchema, authenticationResponseSchema } from '../server/lib/passkey-schemas'
 import { createInvite, registerUser, updateUser } from '../server/lib/users'
@@ -99,11 +100,10 @@ beforeEach(async () => {
   await authDb().prepare('DELETE FROM accounts WHERE id<>?').run(fixture)
 })
 async function enrolled() {
-  const account = await registerUser({
+  const account = await createInvitedTestUser(fixture, {
     email: 'keys@example.test',
     password,
     name: 'Keys',
-    invite: (await createInvite(fixture, { role: 'user', days: 1 })).token,
   })
   const device = new SoftAuthenticator(account.id)
   const { challengeId, options } = await passkeyRegistrationOptions(account)

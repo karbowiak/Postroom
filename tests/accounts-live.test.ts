@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { requestEvent } from './helpers/http'
 import {
   authDb,
-  registerAccount,
   credentials,
   encryptCredentials,
   decryptCredentials,
@@ -10,6 +9,7 @@ import {
   forTaskAccounts,
   currentAccount,
 } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount, setRequestAccountResolver } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { searchMail } from '../server/lib/search'
@@ -25,13 +25,13 @@ import {
 import { bearerIdentity } from '../server/lib/auth'
 import { validateAuthorization, issueCode, exchangeTokens, resourceUrl } from '../server/lib/oauth'
 import { createHash } from 'node:crypto'
-const alice = await registerAccount({
+const alice = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'alice@example.test',
   password: 'alice-test-password',
 })
-const bob = await registerAccount({
+const bob = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'bob@example.test',

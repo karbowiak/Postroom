@@ -48,6 +48,16 @@ describe('TOTP', () => {
 
 describe('registration', () => {
   it('offers mail sign-in while an account has no password', async () => {
+    expect(await authOptions()).toEqual({ setup: false, signup: false, mailLogin: false })
+    const legacy = await registerUser({
+      email: 'legacy@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    await authDb()
+      .prepare("UPDATE accounts SET password_hash=NULL,server_key='legacy' WHERE id=?")
+      .run(legacy.id)
     expect(await authOptions()).toEqual({ setup: false, signup: false, mailLogin: true })
   })
   it('needs an invite unless sign-up is open', async () => {
@@ -178,7 +188,7 @@ describe('administration', () => {
     })
     await invite()
     const overview = await instanceOverview()
-    expect(overview.users).toMatchObject({ total: 3, active: 3, admins: 1, without_password: 1 })
+    expect(overview.users).toMatchObject({ total: 3, active: 3, admins: 1, without_password: 0 })
     expect(overview.invites).toBe(1)
     await expect(deleteUser(admin.id, admin.id)).rejects.toThrow(/your own/)
     await sealSecret(user.id, 'fixture', 'cached key')

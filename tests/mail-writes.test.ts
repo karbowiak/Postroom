@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { randomUUID, createHash } from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import type { ImapFlow } from 'imapflow'
-import { registerAccount, authDb, digest } from '../server/lib/accounts'
+import { authDb, digest } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount, setRequestAccountResolver } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { executeMailAction, undoMailAction, mailLocation } from '../server/lib/mail-actions'
@@ -25,19 +26,19 @@ import {
 } from '../server/lib/mail-compose'
 import { normalizeScopes, requireMcpScope, readScopes } from '../server/lib/mcp-scopes'
 import { validateAuthorization, issueCode, exchangeTokens } from '../server/lib/oauth'
-const alice = await registerAccount({
+const alice = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'writes-alice@example.test',
   password: 'test-only',
 })
-const bob = await registerAccount({
+const bob = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'writes-bob@example.test',
   password: 'test-only',
 })
-const asAlice = <T>(fn: () => T) => withAccount(alice.id, fn)
+const asAlice = alice.run
 const boxes = ['INBOX', 'Archive', 'Trash', 'Junk', 'Sent', 'Drafts']
 let ids: number[] = []
 async function fixture() {

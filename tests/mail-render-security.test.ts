@@ -15,7 +15,7 @@ import {
   setSenderAllowed,
   type RenderMail,
 } from '../server/lib/mail-render/cache'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { getMail } from '../server/lib/search'
@@ -205,13 +205,13 @@ describe('External content network boundary', () => {
   })
 })
 describe('MIME cache and per-user sender permission', async () => {
-  const alice = await registerAccount({
+  const alice = await createTestAccount({
     host: '127.0.0.1',
     port: 1,
     user: 'render-alice@example.test',
     password: '',
   })
-  const bob = await registerAccount({
+  const bob = await createTestAccount({
     host: '127.0.0.1',
     port: 1,
     user: 'render-bob@example.test',

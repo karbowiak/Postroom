@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ImapFlow } from 'imapflow'
-import { credentials, registerAccount } from '../server/lib/accounts'
-import { setRequestAccountResolver, withAccount } from '../server/lib/account-context'
+import { credentials, emptyCredentials, saveCredentials } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
+import { setRequestAccountResolver } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import {
   createMailAccount,
@@ -37,13 +38,13 @@ const call = async <T>(tool: unknown, input: Record<string, unknown>) =>
     }
   ).structuredContent
 
-const user = await registerAccount({
+const user = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'two-mailboxes@example.test',
   password: 'first-password',
 })
-const asUser = <T>(work: () => Promise<T>) => withAccount(user.id, work)
+const asUser = user.run
 let work: MailAccount
 let home: MailAccount
 const inbox: Record<number, number> = {}
@@ -98,10 +99,15 @@ describe('several mail accounts', () => {
     asUser(async () => {
       expect(work).toMatchObject({ host: 'mail.example.test', user: 'two-mailboxes@example.test' })
       expect(work.password).toBe('first-password')
+      const legacy = { host: 'mail.example.test', port: 993, user: 'two-mailboxes@example.test' }
+      await saveCredentials(user.id, {
+        ...emptyCredentials(),
+        mail: { ...legacy, security: 'tls', password: 'first-password' },
+      })
+      await migrateLegacyMailFor(user.id)
       const saved = await credentials(user.id)
       expect(saved.mail.host).toBe('')
       expect(saved.legacyMail?.mail.user).toBe('two-mailboxes@example.test')
-      await migrateLegacyMailFor(user.id)
       expect(await listMailAccounts()).toHaveLength(2)
     }))
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { saveGroupware } from '../server/lib/connections'
@@ -21,8 +21,8 @@ import { listGroupwareAccounts, markGroupwareSynced, syncDue } from '../server/l
 const remote = vi.hoisted(() => ({ create: vi.fn(), put: vi.fn(), calendars: vi.fn(), books: vi.fn() }))
 vi.mock('tsdav', () => ({ createDAVClient: remote.create }))
 const mail = { host: 'mail.example.test', port: 993, user: 'defaults@example.test', password: 'fixture' }
-const alice = await registerAccount(mail)
-const bob = await registerAccount({ ...mail, user: 'other-defaults@example.test' })
+const alice = await createTestAccount(mail)
+const bob = await createTestAccount({ ...mail, user: 'other-defaults@example.test' })
 const dav = { url: 'https://dav.example.test', user: 'fixture', password: 'fixture' }
 let add: (kind: string, name: string) => Promise<number>
 let work = 0

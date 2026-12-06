@@ -1,59 +1,35 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { authDb, registerAccount, digest, type Account } from '../server/lib/accounts'
+import type { Account } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
-import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
-
-await initializeScriptDatabase()
+import {
+  verificationBaseUrl,
+  verificationRequest,
+  withVerificationContext,
+  type VerificationContext,
+} from './lib/verification-context'
 
 // Disposable tenants, local draft writes only. Never submit email or touch real mail.
-const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
-const accounts: Account[] = []
-const clients: Client[] = []
+const base = verificationBaseUrl()
 const cookies = new Map<string, string>()
-async function account(label: string) {
-  const row = await registerAccount({
-    host: '127.0.0.1',
-    port: 1,
-    user: `write-${label}-${randomUUID()}@example.test`,
-    password: '',
-  })
-  accounts.push(row)
-  const session = randomUUID()
-  cookies.set(row.id, `imapmcp_session=${session}`)
-  await authDb()
-    .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-    .run(digest(session), row.id, row.email, Date.now() + 120_000)
+async function account(context: VerificationContext, label: string) {
+  const row = await context.createAccount(`write-${label}`)
+  cookies.set(row.id, (await context.issueSession(row, 120_000)).cookie)
   return row
 }
-async function client(account: Account, scopes: string) {
-  const token = randomUUID()
-  await authDb()
-    .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at,scopes) VALUES(?,?,?,?)')
-    .run(digest(token), account.id, Date.now(), scopes)
-  const instance = new Client({ name: 'Postroom mail-write verification', version: '1' })
-  clients.push(instance)
-  await instance.connect(
-    new StreamableHTTPClientTransport(new URL(base + '/mcp'), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  )
-  return instance
-}
 async function request(account: Account, path: string, method = 'GET', body?: unknown, origin = base) {
-  return fetch(base + path, {
+  return await verificationRequest(base, path, {
+    cookie: cookies.get(account.id)!,
     method,
-    headers: { Cookie: cookies.get(account.id)!, Origin: origin, 'Content-Type': 'application/json' },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(30_000),
+    body,
+    origin,
+    timeoutMs: 30_000,
   })
 }
-try {
-  const alice = await account('alice')
-  const bob = await account('bob')
+await withVerificationContext(base, async context => {
+  const alice = await account(context, 'alice')
+  const bob = await account(context, 'bob')
   const draftRequestTimes: number[] = []
   let timedId = ''
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -113,9 +89,9 @@ try {
     if (path === '/mail/drafts') assert.ok(html.includes('Queue preview fixture'), 'draft list SSR')
     if (path.endsWith(timedId)) assert.ok(html.includes('Private queue preview content'), 'draft preview SSR')
   }
-  const read = await client(alice, 'mail.read calendar.read contacts.read')
-  const write = await client(alice, 'mail.read mail.write')
-  const other = await client(bob, 'mail.read mail.write')
+  const read = await context.connectMcp(alice, ['mail.read', 'calendar.read', 'contacts.read'])
+  const write = await context.connectMcp(alice, ['mail.read', 'mail.write'])
+  const other = await context.connectMcp(bob, ['mail.read', 'mail.write'])
   const tools = (await read.listTools()).tools
   for (const tool of tools.filter(tool => tool.name.startsWith('mail_'))) {
     assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', tool.name)
@@ -215,10 +191,4 @@ try {
       2,
     ),
   )
-} finally {
-  for (const client of clients) await client.close().catch(() => {})
-  for (const account of accounts) {
-    await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  }
-  await closePostgres()
-}
+})

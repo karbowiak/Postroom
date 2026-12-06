@@ -155,6 +155,8 @@ type AccountInput = {
   password: string
   smtp?: SmtpConnection | null
   folders?: MailFolders
+  /** The connected account this mailbox belongs to. */
+  connectedAccountId?: number
 }
 const sealSmtp = async (id: number, smtp?: SmtpConnection | null) =>
   smtp ? await sealSecret(userId(), `smtp:${id}`, JSON.stringify(smtp)) : null
@@ -173,8 +175,8 @@ export async function createMailAccount(input: AccountInput) {
     .one<{ position: number }>()
   const result = await db()
     .prepare(
-      `INSERT INTO mail_accounts(label,email,host,port,security,username,secret,smtp,folders,position,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO mail_accounts(label,email,host,port,security,username,secret,smtp,folders,position,created_at,updated_at,connected_account_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       input.label,
@@ -189,6 +191,7 @@ export async function createMailAccount(input: AccountInput) {
       position,
       now,
       now,
+      input.connectedAccountId ?? null,
     )
   // Secrets are bound to the row, so they are sealed once the row has its id.
   const id = result.lastInsertRowid

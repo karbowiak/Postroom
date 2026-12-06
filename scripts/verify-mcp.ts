@@ -1,27 +1,14 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { authDb, digest, registerAccount } from '../server/lib/accounts'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { createGroupwareAccount, deleteGroupwareAccount } from '../server/lib/groupware-accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { defaultMailPreferences } from '../shared/mail'
 import { saveGroupwarePreferences } from '../server/lib/groupware-preferences'
-import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
-
-await initializeScriptDatabase()
+import { verificationBaseUrl, withVerificationContext } from './lib/verification-context'
 
 // Real MCP transport and local disposable tenant data only. Never sends mail,
 // modifies a real DAV resource, or queues changes on the user's mail account.
-const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
-const account = await registerAccount({
-  host: '127.0.0.1',
-  port: 1,
-  user: `mcp-${randomUUID()}@example.test`,
-  password: '',
-})
-const clients: Client[] = []
 const service = {
   label: 'Fixture',
   url: 'https://fixture.invalid',
@@ -29,27 +16,15 @@ const service = {
   password: 'fixture',
   syncMinutes: null,
 }
-async function connect(scopes: string[]) {
-  const token = randomUUID()
-  await authDb()
-    .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at,scopes) VALUES(?,?,?,?)')
-    .run(digest(token), account.id, Date.now(), scopes.join(' '))
-  const client = new Client({ name: 'Postroom MCP verification', version: '1' })
-  clients.push(client)
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(base + '/mcp'), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  )
-  return client
-}
 async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
   const result = await client.callTool({ name, arguments: args })
   assert.ok(!result.isError, `${name} failed: ${JSON.stringify(result)}`)
   return result.structuredContent as Record<string, unknown>
 }
 const readScopes = ['mail.read', 'calendar.read', 'contacts.read']
-try {
+await withVerificationContext(verificationBaseUrl(), async context => {
+  const account = await context.createAccount('mcp')
+  const connect = async (scopes: string[]) => await context.connectMcp(account, scopes)
   const nextcloud = await withAccount(account.id, () =>
     createGroupwareAccount({ ...service, kind: 'nextcloud' }),
   )
@@ -207,9 +182,9 @@ try {
   await call(writer, 'mail_draft_delete', { id: draft.id, revision: saved.revision })
   await call(writer, 'mail_label_change', { messageIds: [ids.message], tagId: label.id, action: 'remove' })
   await call(writer, 'mail_label_delete', { id: label.id })
-  const metadata = (await fetch(base + '/.well-known/oauth-authorization-server').then(response =>
-    response.json(),
-  )) as { scopes_supported: string[] }
+  const metadata = (await context
+    .request('/.well-known/oauth-authorization-server')
+    .then(response => response.json())) as { scopes_supported: string[] }
   assert.ok(
     metadata.scopes_supported.includes('calendar.write') &&
       metadata.scopes_supported.includes('contacts.write'),
@@ -241,9 +216,4 @@ try {
       liveDataWrites: 'none',
     }),
   )
-} finally {
-  await Promise.allSettled(clients.map(client => client.close()))
-
-  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  await closePostgres()
-}
+})

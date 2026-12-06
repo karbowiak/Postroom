@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { saveGroupwarePreferences } from '../server/lib/groupware-preferences'
@@ -26,7 +26,7 @@ const network = vi.hoisted(() => ({
   remove: vi.fn(),
 }))
 vi.mock('tsdav', () => ({ createDAVClient: network.create }))
-const owner = await registerAccount({
+const owner = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'several-accounts@example.test',

@@ -1,40 +1,27 @@
-import { authenticatedSocket, initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+import { authenticatedSocket } from './lib/database-runtime'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { authDb, registerAccount, digest, type Account } from '../server/lib/accounts'
+import { authDb, digest, type Account } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { publishEvent } from '../server/lib/events'
 import { recordAnnotation, listTags } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
 import { createMailAccount } from '../server/lib/mail-accounts'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { LiveMessage } from '../shared/live'
-
-await initializeScriptDatabase()
+import {
+  verificationBaseUrl,
+  withVerificationContext,
+  type VerificationContext,
+} from './lib/verification-context'
 
 // Exercise the running HTTP/MCP/WebSocket stack using disposable local tenants.
 // No real message data or credentials are printed, and no IMAP/DAV writes occur.
-const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
-const suffix = randomUUID()
-const accounts: Account[] = []
-const sockets: WebSocket[] = []
+const base = verificationBaseUrl()
 const tokens = new Map<string, string>()
 const messageIds = new Map<string, number>()
-async function add(label: string) {
-  const account = await registerAccount({
-    host: '127.0.0.1',
-    port: 1,
-    user: `postroom-${label}-${suffix}@example.test`,
-    password: '',
-  })
-  accounts.push(account)
-  const token = randomUUID()
-  tokens.set(account.id, token)
-  await authDb()
-    .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-    .run(digest(token), account.id, account.email, Date.now() + 60000)
+async function add(context: VerificationContext, label: string) {
+  const account = await context.createAccount(`postroom-${label}`)
+  tokens.set(account.id, (await context.issueSession(account, 60000)).token)
   await withAccount(account.id, async () => {
     const mailbox = Number(
       (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
@@ -66,12 +53,12 @@ async function get(account: Account, path: string) {
   assert.equal(response.status, 200, path)
   return response.json()
 }
-async function connect(account: Account) {
+async function connect(context: VerificationContext, account: Account) {
   const messages: LiveMessage[] = []
   const socket = authenticatedSocket(base.replace('http:', 'ws:') + '/live', {
     headers: { ...headers(account), Origin: base },
   })
-  sockets.push(socket)
+  context.defer(() => socket.close())
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('WebSocket ready timed out')), 5000)
     socket.onmessage = event => {
@@ -89,9 +76,9 @@ async function connect(account: Account) {
   })
   return { socket, messages }
 }
-try {
-  const alice = await add('alice')
-  const bob = await add('bob')
+await withVerificationContext(base, async context => {
+  const alice = await add(context, 'alice')
+  const bob = await add(context, 'bob')
   const responses = await Promise.all(
     Array.from({ length: 6 }, async () => Promise.all([get(alice, '/api/mail/1'), get(bob, '/api/mail/1')])),
   )
@@ -208,28 +195,15 @@ try {
     assert.equal(response.status, 200)
     assert.ok(body.includes(`${own} private fixture`))
     assert.ok(!body.includes(`${other} private fixture`))
-    const token = randomUUID()
-    await authDb()
-      .prepare('INSERT INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?)')
-      .run(digest(token), account.id, Date.now())
-    const client = new Client({ name: 'Postroom tenant isolation test', version: '1' })
-    try {
-      await client.connect(
-        new StreamableHTTPClientTransport(new URL(base + '/mcp'), {
-          requestInit: { headers: { Authorization: `Bearer ${token}` } },
-        }),
-      )
-      const result = await client.callTool({
-        name: 'mail_get',
-        arguments: { id: messageIds.get(account.id) },
-      })
-      assert.ok(!result.isError)
-      const content = result.structuredContent
-      assert.ok(content && typeof content === 'object' && 'subject' in content)
-      assert.equal(content.subject, `${own} private fixture`)
-    } finally {
-      await client.close()
-    }
+    const client = await context.connectMcp(account)
+    const result = await client.callTool({
+      name: 'mail_get',
+      arguments: { id: messageIds.get(account.id) },
+    })
+    assert.ok(!result.isError)
+    const content = result.structuredContent
+    assert.ok(content && typeof content === 'object' && 'subject' in content)
+    assert.equal(content.subject, `${own} private fixture`)
   }
   const cross = await fetch(base + '/api/sync', {
     method: 'POST',
@@ -250,8 +224,8 @@ try {
     const response = await fetch(base + '/live', { headers: { ...upgrade, ...extra } })
     assert.equal(response.status, status)
   }
-  const a = await connect(alice)
-  const b = await connect(bob)
+  const a = await connect(context, alice)
+  const b = await connect(context, bob)
   await withAccount(alice.id, async () => await publishEvent('mail', { marker: 'alice-only' }))
   await withAccount(bob.id, async () => await publishEvent('tags', { marker: 'bob-only' }))
   await Bun.sleep(850)
@@ -284,11 +258,4 @@ try {
       2,
     ),
   )
-} finally {
-  for (const socket of sockets) socket.close()
-  await Bun.sleep(100)
-  for (const account of accounts) {
-    await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  }
-  await closePostgres()
-}
+})

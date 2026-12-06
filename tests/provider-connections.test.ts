@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { credentials, registerAccount, saveCredentials } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import {
@@ -35,7 +36,7 @@ const mail = {
   user: 'provider@example.test',
   password: 'fixture-mail-password',
 }
-const account = await registerAccount(mail)
+const account = await createTestAccount(mail)
 const cloud = { url: 'https://cloud.example.test', user: 'alice', password: 'fixture-cloud-password' }
 const caldav = {
   url: 'https://calendar.example.test/dav',
@@ -79,13 +80,14 @@ async function calendar() {
 }
 describe('Mail server account identities', () => {
   it('isolates identical logins on different servers, ports and case-sensitive accounts', async () => {
-    const other = await registerAccount({ ...mail, host: 'attacker.example.test' })
-    const port = await registerAccount({ ...mail, port: 1993 })
-    const userCase = await registerAccount({ ...mail, user: 'Provider@example.test' })
-    expect(new Set([account.id, other.id, port.id, userCase.id]).size).toBe(4)
-    expect((await credentials(account.id)).mail.password).toBe(mail.password)
-    expect((await registerAccount({ ...mail, host: 'MAIL.EXAMPLE.TEST.' })).id).toBe(account.id)
-    expect(other.id).not.toBe(account.id)
+    const legacy = { ...mail, host: 'legacy.example.test' }
+    const first = await registerAccount(legacy)
+    const other = await registerAccount({ ...legacy, host: 'attacker.example.test' })
+    const port = await registerAccount({ ...legacy, port: 1993 })
+    const userCase = await registerAccount({ ...legacy, user: 'Provider@example.test' })
+    expect(new Set([first.id, other.id, port.id, userCase.id]).size).toBe(4)
+    expect((await registerAccount({ ...legacy, host: 'LEGACY.EXAMPLE.TEST.' })).id).toBe(first.id)
+    expect(other.id).not.toBe(first.id)
   })
   it('parses encrypted IMAP endpoints and rejects URL credentials, paths and invalid ports', () => {
     expect(parseMailServer('MAIL.EXAMPLE.TEST')).toEqual({ host: mail.host, port: 993, security: 'tls' })

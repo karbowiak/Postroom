@@ -1,39 +1,25 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { authDb, digest, registerAccount } from '../server/lib/accounts'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
-import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
-
-await initializeScriptDatabase()
+import { verificationBaseUrl, withVerificationContext } from './lib/verification-context'
 
 // Only this disposable tenant is changed. No SMTP sends or remote DAV writes.
-const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
-const account = await registerAccount({
-  host: 'mail.example.test',
-  port: 993,
-  user: `connections-${randomUUID()}@example.test`,
-  password: 'fixture-mail-password',
-})
-const token = randomUUID()
-await authDb()
-  .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-  .run(digest(token), account.id, account.email, Date.now() + 60_000)
-async function request(path: string, method = 'GET', body?: unknown, origin = base) {
-  return fetch(base + path, {
-    method,
-    headers: { Cookie: `imapmcp_session=${token}`, Origin: origin, 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    redirect: 'manual',
+const base = verificationBaseUrl()
+await withVerificationContext(base, async context => {
+  const account = await context.createAccount('connections', {
+    host: 'mail.example.test',
+    port: 993,
+    password: 'fixture-mail-password',
   })
-}
-/** The groupware services under every connected account, as Settings → Accounts lists them. */
-async function groupwareAccounts() {
-  const { accounts } = await request('/api/settings/accounts').then(response => response.json())
-  return accounts.flatMap((account: { groupware: { kind: string }[] }) => account.groupware)
-}
-try {
+  const { cookie } = await context.issueSession(account, 60_000)
+  const request = async (path: string, method = 'GET', body?: unknown, origin = base) =>
+    await context.request(path, { cookie, method, body, origin, redirect: 'manual' })
+  /** The groupware services under every connected account, as Settings → Accounts lists them. */
+  async function groupwareAccounts() {
+    const { accounts } = await request('/api/settings/accounts').then(response => response.json())
+    return accounts.flatMap((account: { groupware: { kind: string }[] }) => account.groupware)
+  }
   const login = await fetch(base + '/login').then(response => response.text())
   assert.ok(login.includes('name="password"'), 'Login renders the sign-in form')
   const mail = await request('/api/settings/mail/accounts').then(response => response.json())
@@ -141,7 +127,4 @@ try {
       liveDataWrites: 'none',
     }),
   )
-} finally {
-  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  await closePostgres()
-}
+})

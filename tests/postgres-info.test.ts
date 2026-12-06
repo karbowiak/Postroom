@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { db } from '../server/lib/db'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { postgresInfo } from '../server/lib/postgres-info'
 import { accountStorage } from '../server/lib/account-storage'
@@ -48,7 +48,7 @@ describe('Account database diagnostics', () => {
     expect(JSON.stringify({ postgres, storage })).not.toContain(marker)
   })
   it('isolates cached storage estimates and avoids full message-count scans', async () => {
-    const account = await registerAccount({
+    const account = await createTestAccount({
       host: 'mail.example.test',
       port: 993,
       user: randomUUID() + '@example.test',

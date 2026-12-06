@@ -17,7 +17,8 @@ export const emailSchema = z.email().max(320)
 
 const token = () => randomBytes(32).toString('base64url')
 const now = () => Date.now()
-const hashPassword = async (password: string) => await Bun.password.hash(password, { algorithm: 'argon2id' })
+export const hashPassword = async (password: string) =>
+  await Bun.password.hash(password, { algorithm: 'argon2id' })
 // Unknown emails still pay for one verification, so response time does not reveal which accounts exist.
 let dummyHash: Promise<string> | undefined
 const dummy = () => (dummyHash ??= hashPassword(randomBytes(16).toString('hex')))
@@ -107,35 +108,40 @@ export async function registerUser(input: {
       if (await authDb().prepare('SELECT 1 AS found FROM accounts WHERE lower(email)=lower(?)').get(email)) {
         throw createError({ statusCode: 409, message: 'An account with this email already exists.' })
       }
-      const id = randomUUID()
-      const createdAt = now()
-      await authDb()
-        .prepare(
-          `INSERT INTO accounts(id,email,name,data_key,credentials,created_at,server_key,password_hash,password_changed_at,role)
-        VALUES(?,?,?,?,?,?,'',?,?,?)`,
-        )
-        .run(
-          id,
-          email,
-          input.name.trim(),
-          createUserKey(id),
-          await encryptCredentials(id, emptyCredentials()),
-          createdAt,
-          passwordHash,
-          createdAt,
-          role,
-        )
+      const account = await insertUser({ email, name: input.name.trim(), passwordHash, role })
       if (input.invite && count) {
         await authDb()
           .prepare('UPDATE invites SET used_at=?,used_by=? WHERE token_hash=?')
-          .run(createdAt, id, digest(input.invite))
+          .run(account.created_at, account.id, digest(input.invite))
       }
-      await withAccount(id, async () => await seedAccount())
-      return { id, email, created_at: createdAt } satisfies Account
+      return account
     })
     .immediate()
   setDefaultAccount((await firstActiveAccount())?.id)
   return account
+}
+/** Writes a new user with their own data key and empty credentials, and seeds their data. */
+export async function insertUser(input: { email: string; name: string; passwordHash: string; role: Role }) {
+  const id = randomUUID()
+  const createdAt = now()
+  await authDb()
+    .prepare(
+      `INSERT INTO accounts(id,email,name,data_key,credentials,created_at,server_key,password_hash,password_changed_at,role)
+    VALUES(?,?,?,?,?,?,'',?,?,?)`,
+    )
+    .run(
+      id,
+      input.email,
+      input.name,
+      createUserKey(id),
+      await encryptCredentials(id, emptyCredentials()),
+      createdAt,
+      input.passwordHash,
+      createdAt,
+      input.role,
+    )
+  await withAccount(id, async () => await seedAccount())
+  return { id, email: input.email, created_at: createdAt } satisfies Account
 }
 async function firstActiveAccount() {
   return await authDb()

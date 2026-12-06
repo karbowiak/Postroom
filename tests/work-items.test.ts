@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
-import { withAccount } from '../server/lib/account-context'
+import { createTestAccount } from './helpers/accounts'
 import { db, hash } from '../server/lib/db'
 import {
   cancelWork,
@@ -15,13 +14,13 @@ import {
 } from '../server/lib/work-items'
 import { workOverview } from '../server/lib/work-overview'
 
-const user = await registerAccount({
+const user = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'work-items@example.test',
   password: 'secret',
 })
-const asUser = <T>(work: () => Promise<T>) => withAccount(user.id, work)
+const asUser = user.run
 beforeEach(() => asUser(async () => void (await db().exec('DELETE FROM work_items; DELETE FROM mailboxes;'))))
 
 describe('Work items', () => {

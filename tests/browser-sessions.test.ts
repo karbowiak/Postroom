@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
 import { requestEvent, responseHeader } from './helpers/http'
-import { authDb, digest, registerAccount } from '../server/lib/accounts'
+import { authDb, digest } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import {
   createSession,
   renewSession,
@@ -12,13 +13,13 @@ import {
 import { socketOpen, socketMessage, stopSocketHub } from '../server/lib/live-socket'
 const hour = 3600000
 const day = 24 * hour
-const account = await registerAccount({
+const account = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'sessions@example.test',
   password: '',
 })
-const other = await registerAccount({
+const other = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'other-sessions@example.test',
@@ -71,8 +72,8 @@ describe('Browser session lifetime and rotation', () => {
       email: account.email,
       name: '',
       role: 'user',
-      hasPassword: false,
-      mailConnected: true,
+      hasPassword: true,
+      mailConnected: false,
       expires_at: now + 12 * hour,
       remembered: false,
     })

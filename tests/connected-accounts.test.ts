@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
-import { withAccount } from '../server/lib/account-context'
+import { createTestAccount } from './helpers/accounts'
 import { db } from '../server/lib/db'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import {
@@ -11,13 +10,13 @@ import {
   renameConnectedAccount,
 } from '../server/lib/connected-accounts'
 
-const user = await registerAccount({
+const user = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'grouped@example.test',
   password: 'grouped-password',
 })
-const asUser = <T>(work: () => Promise<T>) => withAccount(user.id, work)
+const asUser = user.run
 
 describe('connected accounts', () => {
   it('gives existing mail and groupware accounts a parent each, once', async () =>

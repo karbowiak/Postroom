@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAccount, authDb } from '../server/lib/accounts'
+import { authDb } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import {
@@ -15,19 +16,19 @@ import { roleMailboxIds, mailRoleGroups } from '../server/lib/mail-collections'
 import { resolveMailRoles } from '../shared/mail-folders'
 import { searchMail } from '../server/lib/search'
 import { listTags, changeTags, bundleCounts } from '../server/lib/tags'
-const alice = await registerAccount({
+const alice = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'collections-alice@example.test',
   password: 'fixture',
 })
-const bob = await registerAccount({
+const bob = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'collections-bob@example.test',
   password: 'fixture',
 })
-const own = <T>(fn: () => T) => withAccount(alice.id, fn)
+const own = alice.run
 async function add(path: string, uid: number, subject: string, messageId = `<${path}-${uid}@example.test>`) {
   const box = (
     (await db().prepare('SELECT id FROM mailboxes WHERE path=?').get(path)) as {

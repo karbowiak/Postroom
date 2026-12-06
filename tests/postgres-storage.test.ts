@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { requestEvent } from './helpers/http'
 import { rateLimit } from '../server/lib/auth'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { postgres } from '../server/lib/postgres'
@@ -37,7 +37,7 @@ describe('PostgreSQL storage and scoped search', () => {
   it('keeps full-text matching inside the active account and denies an empty context', async () => {
     const accounts = []
     for (const name of ['alice', 'bob']) {
-      const account = await registerAccount({
+      const account = await createTestAccount({
         host: 'mail.example.test',
         port: 993,
         user: name + '-search@example.test',
