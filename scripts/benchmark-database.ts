@@ -1,4 +1,3 @@
-import 'dotenv/config'
 import { SQL } from 'bun'
 import { randomBytes } from 'node:crypto'
 import { provisionDatabase } from './lib/provision-postgres'
