@@ -94,7 +94,7 @@
 }
 
 @media (width >= 700px) {
-  @container (width < 380px) {
+  @container (width < 420px) {
     .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) {
       grid-template-columns: minmax(0, 1fr) auto auto auto;
       gap: 6px 8px;
@@ -136,6 +136,42 @@
     .adaptive-shell .mail-list-pane .search-filter-chip,
     .adaptive-shell .mail-list-pane .pane-header > [role='alert'] {
       grid-column: 1 / -1;
+    }
+  }
+}
+
+/* When the title, the tools, Select and Refresh cannot share one row, the tools get their own row
+   under the title instead of overlapping. Touch targets are 44 px, so touch needs a wider column. */
+@media (width >= 700px) and (pointer: fine) {
+  @container (width < 330px) {
+    .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) .mail-header-tools {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+
+    .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) .pane-subline {
+      grid-row: 3;
+    }
+
+    .adaptive-shell .mail-list-pane .list-filter-row .segmented {
+      grid-row: 4;
+    }
+  }
+}
+
+@media (width >= 700px) and (pointer: coarse) {
+  @container (width < 420px) {
+    .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) .mail-header-tools {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+
+    .adaptive-shell .mail-list-pane .pane-header:has(.list-filter-row) .pane-subline {
+      grid-row: 3;
+    }
+
+    .adaptive-shell .mail-list-pane .list-filter-row .segmented {
+      grid-row: 4;
     }
   }
 }

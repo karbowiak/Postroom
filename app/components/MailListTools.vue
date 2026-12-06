@@ -175,8 +175,10 @@ const toggleLabel = computed(
     .is-compact .mail-view-toggle {
       display: inline-flex;
     }
+  }
 
-    /* The title already names the tag filter. */
+  /* The title already names the tag filter, so a column that cannot fit both keeps the title. */
+  @container (width < 460px) {
     .mail-list-tools.is-compact .mail-tool.is-active .mail-tool-label {
       position: absolute;
       width: 1px;
