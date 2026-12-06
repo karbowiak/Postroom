@@ -119,7 +119,8 @@ See [PostgreSQL](database.md#live-updates).
 
 ### Interface
 
-- The interface uses Nuxt UI 4 and Tailwind CSS 4.
+- The interface uses Nuxt UI 4 and Tailwind CSS 4. Mobile navigation uses the workspace navigation component.
+- Settings pages share section and row components. Each panel owns its form and refreshes its account-scoped queries after a save.
 - Pinia holds workspace state. Pinia Colada holds query data, with keys that start with the user ID.
 - Pages render in their final layout on the server. Visible content does not wait for the browser.
 - The address is the state: each mailbox, message, event, contact and settings page has an address.

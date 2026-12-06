@@ -15,8 +15,8 @@ _The screenshot uses fictional mail. See the [tour](docs/index.md#tour) for cale
 - **Search.** Find mail, contacts and events with one search, by keyword or by meaning.
 - **MCP.** Give an AI client access through 63 tools, with separate permissions to read, write and send.
 - **Tags.** Organize mail with tags and bundles. Optional AI tagging suggests tags for new mail.
-- **Users.** Sign in with a password, two-step sign-in or a passkey. Invite other users.
-- **Privacy.** Your data stays in your PostgreSQL database. Postroom encrypts provider passwords and isolates each user.
+- **Users.** Sign in with a Postroom password or a passkey. Add an authenticator for two-step password sign-in. Invite other users.
+- **Privacy.** Postroom isolates each user’s local index and encrypts provider passwords. The mail reader blocks external content by default.
 
 Provider presets exist for iCloud, Fastmail, Gmail and Yahoo. AI features work with local Ollama or an OpenAI-compatible provider, and they are optional.
 

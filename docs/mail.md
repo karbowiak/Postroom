@@ -125,7 +125,7 @@ The original stays in that Trash, so no step deletes mail. **Undo** moves the or
 
 ### Tags and bundles
 
-A **tag** marks messages. A **bundle** is a tag that shows as a filter in the mail toolbar. The mail toolbar and the MCP tools call a tag a label.
+A **tag** marks messages. A **bundle** is a tag that shows as a filter in the mail toolbar. The MCP tools call a tag a label.
 
 - Manage tags in **Settings → Tags & bundles**: name, color, description and bundle visibility.
 - Apply or remove tags with the tag button on a message or a selection.

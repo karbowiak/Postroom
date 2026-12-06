@@ -21,6 +21,7 @@ This reference describes Postroom users, the ways to sign in, and what an admini
 | Recovery code     | Shown when you turn on two-step sign-in    | 10 codes. Each code works one time.                                 |
 | Passkey           | **Settings → Security → Passkeys**         | Replaces the password and the two-step code. No limit on the count. |
 
+- Use a Postroom password to sign in. Add mailbox credentials in **Settings → Accounts** after sign-in.
 - A password change needs the current password. It signs out all other browsers.
 - Two-step sign-in asks for a code after the password. A recovery code works in the same field.
 - A sign-in code challenge lasts 5 minutes and allows 5 attempts.
