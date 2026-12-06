@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { requestErrorMessage } from '~/utils/request-error'
+import type { SenderVerdict } from '~/types/api'
 type Attachment = {
   filename: string
   contentType: string
@@ -11,10 +12,12 @@ type Inspection = {
   headers: string
   html: string
   sanitizedHtml: string
+  sanitizedFallback?: string | null
   text: string
   attachments: Attachment[]
+  senderVerdict: SenderVerdict
 }
-type Verdict = { name: string; result: string; tone: 'pass' | 'fail' | 'neutral' }
+type Verdict = { name: string; result: string; detail: string; tone: 'pass' | 'fail' | 'neutral' }
 
 const props = defineProps<{ messageId: number | null }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -69,22 +72,28 @@ const headers = computed(() =>
       }
     }),
 )
-/** SPF, DKIM and DMARC as reported by the receiving server; a pass anywhere wins. */
-const verdicts = computed<Verdict[]>(() => {
-  const results = headers.value
-    .filter(header => /^authentication-results$/i.test(header.name))
-    .map(header => header.value)
-    .join(' ')
-  return ['spf', 'dkim', 'dmarc'].map(name => {
-    const found = [...results.matchAll(new RegExp(`\\b${name}=(\\w+)`, 'gi'))].map(match =>
-      match[1]!.toLowerCase(),
-    )
-    const result = found.includes('pass') ? 'pass' : found[0] || 'none'
+/**
+ * SPF, DKIM and DMARC from the server-side verdict: the topmost Authentication-Results header only,
+ * which the receiving server wrote. A pass for a domain other than From is not shown as a pass.
+ */
+const verdicts = computed<Verdict[]>(() =>
+  (['spf', 'dkim', 'dmarc'] as const).map(method => {
+    const results = data.value?.senderVerdict.results.filter(result => result.method === method) || []
+    const shown =
+      results.find(result => result.result === 'pass' && result.aligned) ||
+      results.find(result => result.result === 'pass') ||
+      results[0]
+    const result = shown?.result || 'none'
     const tone =
-      result === 'pass' ? 'pass' : /fail|softfail|permerror|temperror/.test(result) ? 'fail' : 'neutral'
-    return { name: name.toUpperCase(), result, tone }
-  })
-})
+      shown?.aligned && result === 'pass'
+        ? 'pass'
+        : /fail|permerror|temperror/.test(result)
+          ? 'fail'
+          : 'neutral'
+    const detail = !shown?.domain ? '' : shown.aligned ? shown.domain : `${shown.domain}, not the From domain`
+    return { name: method.toUpperCase(), result, detail, tone }
+  }),
+)
 const source = computed(() => {
   if (!data.value || tab.value === 'headers' || tab.value === 'attachments') return ''
   return data.value[tab.value] || ''
@@ -148,6 +157,18 @@ function attachmentIcon(type: string) {
       <UAlert v-else-if="error" color="error" :description="error" />
 
       <template v-else-if="data && tab === 'headers'">
+        <p class="mail-inspect-reporter">
+          {{
+            data.senderVerdict.reporter
+              ? `Reported by ${data.senderVerdict.reporter}, the receiving server.`
+              : 'The receiving server added no authentication report.'
+          }}
+          {{
+            data.senderVerdict.verified
+              ? 'The sender is verified, so a saved sender grant loads remote content.'
+              : 'The sender is not verified, so remote content stays blocked even for a saved sender.'
+          }}
+        </p>
         <div class="mail-inspect-verdicts" aria-label="Sender authentication">
           <span v-for="verdict in verdicts" :key="verdict.name" :class="['mail-verdict', verdict.tone]">
             <UIcon
@@ -159,7 +180,8 @@ function attachmentIcon(type: string) {
                     : 'i-lucide-circle-minus'
               "
             />
-            <strong>{{ verdict.name }}</strong>{{ verdict.result }}
+            <strong>{{ verdict.name }}</strong>{{ verdict.result
+            }}<span v-if="verdict.detail" class="mail-verdict-domain">{{ verdict.detail }}</span>
           </span>
         </div>
         <dl class="mail-header-table" tabindex="0">
@@ -189,6 +211,9 @@ function attachmentIcon(type: string) {
         <p v-else class="mail-inspect-empty">This message has no MIME attachments.</p>
       </template>
 
+      <p v-else-if="data && tab === 'sanitizedHtml' && data.sanitizedFallback" class="mail-inspect-empty">
+        {{ data.sanitizedFallback }}
+      </p>
       <pre v-else-if="data && source" class="mail-source-code" tabindex="0">{{ source }}</pre>
       <p v-else-if="data" class="mail-inspect-empty">Nothing in this part of the message.</p>
     </template>
@@ -287,6 +312,16 @@ function attachmentIcon(type: string) {
 }
 
 /* Authentication verdicts: the first thing people inspect a message for. */
+.mail-inspect-reporter {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mail-verdict-domain {
+  color: var(--muted);
+}
+
 .mail-inspect-verdicts {
   display: flex;
   flex-wrap: wrap;

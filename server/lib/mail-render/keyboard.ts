@@ -4,6 +4,10 @@ export const mailKeyboardBridge = `(() => {
   const script = document.currentScript;
   const token = script.getAttribute('data-postroom-shortcuts');
   const origin = script.getAttribute('data-postroom-origin');
+  // Remove both before any mail CSS exists: after consent, attribute selectors in remote CSS
+  // could otherwise read the private Postroom origin one character at a time.
+  script.removeAttribute('data-postroom-shortcuts');
+  script.removeAttribute('data-postroom-origin');
   if (!token || !origin) return;
   const send = window.parent.postMessage.bind(window.parent);
   window.addEventListener('keydown', event => {

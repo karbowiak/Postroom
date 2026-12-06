@@ -12,6 +12,7 @@ import { mailAccountsMigration } from './0009-mail-accounts'
 import { userKeysMigration } from './0010-user-keys'
 import { connectedAccountsMigration } from './0011-connected-accounts'
 import { workItemsMigration } from './0012-work-items'
+import { senderVerdictMigration } from './0013-sender-verdict'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -35,6 +36,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   userKeysMigration,
   connectedAccountsMigration,
   workItemsMigration,
+  senderVerdictMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

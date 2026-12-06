@@ -11,14 +11,29 @@ type RenderResult = {
   failed: number
   senderAddress: string | null
   alwaysAllowed: boolean
+  senderVerified: boolean
   externalAllowed: boolean
+  fallback: string | null
 }
 const rendered = ref<RenderResult | null>(null)
 const pending = ref(true)
 const busy = ref(false)
 const error = ref('')
 const textView = ref(false)
+const navigated = ref(false)
 const frame = ref<HTMLIFrameElement | null>(null)
+// One srcdoc document loads once. A second load of the same frame and document means the
+// message navigated its own frame; the page there has no Postroom policy, so it must go.
+let loaded: { frame: EventTarget | null; document: string } | null = null
+function onFrameLoad(event: Event) {
+  const current = rendered.value?.document || ''
+  if (loaded && loaded.frame === event.target && loaded.document === current) {
+    navigated.value = true
+    return
+  }
+  loaded = { frame: event.target, document: current }
+  emit('ready', props.messageId)
+}
 function onFrameMessage(event: MessageEvent) {
   const token = rendered.value?.shortcutToken
   // Opaque origins all serialize as "null"; source and the current render token
@@ -89,6 +104,11 @@ async function senderPolicy(allow: boolean) {
     )
     if (stopped) return
     if (rendered.value) rendered.value = { ...rendered.value, ...result }
+    // A permissive frame must not outlive the block, even if the blocked render then fails.
+    if (!allow && rendered.value?.externalAllowed) {
+      rendered.value = { ...rendered.value, document: null, shortcutToken: null, externalAllowed: false }
+      pending.value = true
+    }
     if (!allow || !rendered.value?.externalAllowed) await load()
   } catch (e) {
     error.value = requestErrorMessage(e, 'Could not save the sender preference.')
@@ -138,10 +158,14 @@ onBeforeUnmount(() => {
               >{{ rendered.alwaysAllowed ? 'Block sender' : 'Always allow' }}</UButton
             >
           </div>
+          <p v-if="rendered.alwaysAllowed && !rendered.senderVerified">
+            Not loaded automatically: the receiving server did not verify that this message comes from
+            {{ rendered.senderAddress }}.
+          </p>
         </div>
         <div v-else-if="rendered.externalCount" class="mail-privacy-summary">
           <UIcon name="i-lucide-shield-check" /><span>{{
-            rendered.alwaysAllowed
+            rendered.alwaysAllowed && rendered.senderVerified
               ? `External content allowed for ${rendered.senderAddress}`
               : 'External content allowed for this message'
           }}</span
@@ -167,7 +191,12 @@ onBeforeUnmount(() => {
           {{ rendered.failed }} {{ rendered.failed === 1 ? 'resource was' : 'resources were' }} omitted from
           the safe view.
         </p>
-        <button class="mail-text-view-toggle" :aria-pressed="textView" @click="textView = !textView">
+        <button
+          v-if="!navigated"
+          class="mail-text-view-toggle"
+          :aria-pressed="textView"
+          @click="textView = !textView"
+        >
           {{ textView ? 'Show formatted email' : 'Show text version' }}
         </button>
       </div></Teleport
@@ -183,7 +212,7 @@ onBeforeUnmount(() => {
     <!-- CSP permits only our hash-pinned keyboard and readability bridge. The frame keeps its
          opaque origin; email scripts and access to Postroom's DOM stay blocked. -->
     <iframe
-      v-if="rendered?.document && !textView"
+      v-if="rendered?.document && !textView && !navigated"
       ref="frame"
       :srcdoc="rendered.document"
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
@@ -191,8 +220,14 @@ onBeforeUnmount(() => {
       credentialless
       title="Formatted email"
       class="mail-html-frame"
-      @load="emit('ready', messageId)"
+      @load="onFrameLoad"
     />
-    <MailMessageBody v-else-if="!pending" :text="text" />
+    <template v-else-if="!pending">
+      <p v-if="navigated" class="mail-render-note" role="status">
+        This message tried to open another page inside the reader. Showing the text version.
+      </p>
+      <p v-else-if="rendered?.fallback" class="mail-render-note" role="status">{{ rendered.fallback }}</p>
+      <MailMessageBody :text="text" />
+    </template>
   </section>
 </template>

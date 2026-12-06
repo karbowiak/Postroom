@@ -5,11 +5,14 @@ import { db } from '../db'
 import { databaseAccountId } from '../postgres'
 import { mailSource } from '../mail-fetch'
 import { safeImage } from './media'
+import { senderVerdict, unverified, type SenderVerdict } from './authentication'
 export interface RenderMail {
   html: string | null
   senderAddress: string | null
   inlineImages: Record<string, string>
   baseUrl: string | null
+  /** The receiving server's report on the sender; a saved grant applies only when it verifies. */
+  verdict: SenderVerdict
 }
 export function senderAddress(parsed: Pick<ParsedMail, 'from'>) {
   const values = parsed.from?.value || []
@@ -55,29 +58,36 @@ export async function cacheParsedMail(messageId: number, parsed: ParsedMail) {
   const baseUrl = typeof rawBase === 'string' ? rawBase : null
   const html =
     typeof parsed.html === 'string' && Buffer.byteLength(parsed.html) <= 2 * 1024 * 1024 ? parsed.html : null
+  const sender = senderAddress(parsed)
+  const verdict = senderVerdict(parsed, sender)
   await db()
     .prepare(
-      `INSERT INTO mail_render_cache(message_id,html,sender_address,inline_images,base_url,cached_at) VALUES(?,?,?,?,?,?)
-    ON CONFLICT(account_id,message_id) DO UPDATE SET html=excluded.html,sender_address=excluded.sender_address,inline_images=excluded.inline_images,base_url=excluded.base_url,cached_at=excluded.cached_at`,
+      `INSERT INTO mail_render_cache(message_id,html,sender_address,inline_images,base_url,sender_verdict,cached_at) VALUES(?,?,?,?,?,?::text::jsonb,?)
+    ON CONFLICT(account_id,message_id) DO UPDATE SET html=excluded.html,sender_address=excluded.sender_address,inline_images=excluded.inline_images,base_url=excluded.base_url,sender_verdict=excluded.sender_verdict,cached_at=excluded.cached_at`,
     )
-    .run(messageId, html, senderAddress(parsed), JSON.stringify(inlineImages), baseUrl, Date.now())
-  return { html, senderAddress: senderAddress(parsed), inlineImages, baseUrl } satisfies RenderMail
+    .run(messageId, html, sender, JSON.stringify(inlineImages), baseUrl, JSON.stringify(verdict), Date.now())
+  return { html, senderAddress: sender, inlineImages, baseUrl, verdict } satisfies RenderMail
 }
 async function cached(messageId: number): Promise<RenderMail | undefined> {
   const row = (await db()
-    .prepare('SELECT html,sender_address,inline_images,base_url FROM mail_render_cache WHERE message_id=?')
+    .prepare(
+      'SELECT html,sender_address,inline_images,base_url,sender_verdict FROM mail_render_cache WHERE message_id=?',
+    )
     .get(messageId)) as {
     html: string | null
     sender_address: string | null
     inline_images: string
     base_url: string | null
+    sender_verdict: string | null
   } | null
+  // A row written without a verdict counts as unverified; migration 0013 cleared the older rows.
   return row
     ? {
         html: row.html,
         senderAddress: row.sender_address,
         inlineImages: JSON.parse(row.inline_images),
         baseUrl: row.base_url,
+        verdict: row.sender_verdict ? (JSON.parse(row.sender_verdict) as SenderVerdict) : unverified,
       }
     : undefined
 }
@@ -107,6 +117,15 @@ export async function renderMail(messageId: number) {
   } finally {
     pending.delete(key)
   }
+}
+/**
+ * Whether this render may load remote content. A saved grant names a From address, which anyone can
+ * write, so it applies only when the receiving server verified the sender. Allow once always works.
+ */
+export async function externalConsent(mail: RenderMail, external: 'default' | 'once') {
+  const alwaysAllowed = await senderAllowed(mail.senderAddress)
+  const senderVerified = mail.verdict.verified
+  return { alwaysAllowed, senderVerified, allowed: (alwaysAllowed && senderVerified) || external === 'once' }
 }
 export async function senderAllowed(address: string | null) {
   return (
