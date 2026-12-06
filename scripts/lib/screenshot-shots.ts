@@ -1,0 +1,349 @@
+import type { Page } from 'playwright-core'
+
+type OpenPage = (path: string) => Promise<void>
+export type Shot = {
+  page: string
+  applicable?: (viewport: string) => string | null
+  run: (context: { page: Page; open: OpenPage; mailId: number }) => Promise<void>
+}
+
+async function spotlight(page: Page, open: OpenPage, query?: string) {
+  await open('/mail/inbox')
+  await page.click('.nav-search')
+  await page.waitForTimeout(900)
+  if (query) {
+    await page.keyboard.type(query)
+    await page.waitForTimeout(1800)
+  }
+}
+
+// These helpers follow the visible copy of each control across workspace layouts.
+async function openVisibleMailFolder(page: Page, path: string, account: string) {
+  const navigation = page.getByRole('button', { name: 'Open navigation and folders', exact: true })
+  if (await navigation.isVisible()) await navigation.click()
+  const folders = page.locator('[aria-label="Mail folders"]').filter({ visible: true })
+  const section = folders.getByRole('region', { name: account, exact: true })
+  const scope = (await section.count()) ? section : folders
+  const folder = scope.locator('[data-folder-path]').filter({ hasText: path }).filter({ visible: true })
+  await folder.waitFor({ state: 'visible' })
+  await folder.scrollIntoViewIfNeeded()
+  return folder
+}
+
+const fixtureEvent = {
+  day: new Date().toISOString().slice(0, 7) + '-03',
+  summary: 'Design review',
+}
+async function openVisibleCalendarEvent(page: Page, event: typeof fixtureEvent) {
+  const chip = page.locator('.cal-chip').filter({ hasText: event.summary }).filter({ visible: true })
+  if (await chip.count()) return chip
+  await page.locator(`[data-day="${event.day}"] .cal-day-number`).click()
+  const agenda = page.getByRole('region', { name: 'Day agenda', exact: true })
+  const row = agenda.getByRole('button').filter({ hasText: event.summary })
+  await row.waitFor({ state: 'visible' })
+  return row
+}
+
+export const shots: Shot[] = [
+  { page: 'mail', run: async ({ open, mailId }) => await open(`/mail/${mailId}`) },
+  { page: 'mail-list', run: async ({ open }) => await open('/mail/inbox') },
+  { page: 'calendar', run: async ({ open }) => await open('/calendar') },
+  { page: 'contacts', run: async ({ open }) => await open('/contacts') },
+  {
+    page: 'contact',
+    run: async ({ page, open }) => {
+      await open('/contacts')
+      await page.click('[data-contact]:has-text("Ada Lovelace")')
+      await page.waitForTimeout(1200)
+    },
+  },
+  {
+    page: 'contact-edit',
+    run: async ({ page, open }) => {
+      await open('/contacts')
+      await page.click('[data-contact]:has-text("Ada Lovelace")')
+      await page.waitForTimeout(800)
+      await page.click('button:has-text("Edit")')
+      await page.waitForTimeout(1200)
+    },
+  },
+  {
+    // Reloads an open contact's own address: it must render in place, without shifting.
+    page: 'contact-reload',
+    run: async ({ page, open }) => {
+      await open('/contacts')
+      await page.click('[data-contact]:has-text("Ada Lovelace")')
+      await page.waitForTimeout(800)
+      console.log('reload', page.url())
+      await open(new URL(page.url()).pathname)
+    },
+  },
+  {
+    page: 'event-reload',
+    run: async ({ page, open }) => {
+      await open('/calendar')
+      const event = await openVisibleCalendarEvent(page, fixtureEvent)
+      const id = await event.getAttribute('data-event-id')
+      if (!id) throw new Error('The fixture event has no ID')
+      await event.click()
+      await page.waitForTimeout(400)
+      await page.getByRole('button', { name: 'Open event' }).click()
+      await page.waitForURL(url => url.pathname === `/calendar/${encodeURIComponent(id)}`)
+      const eventPath = new URL(page.url()).pathname
+      console.log('reload', page.url())
+      await open(eventPath)
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
+      const title = page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true })
+      await title.waitFor()
+      if ((await title.inputValue()) !== fixtureEvent.summary) throw new Error('Reload opened another event')
+    },
+  },
+  { page: 'settings', run: async ({ open }) => await open('/settings/profile') },
+  {
+    page: 'system',
+    run: ({ page, open }) => open('/settings/system').then(() => page.waitForTimeout(1500)),
+  },
+  { page: 'security', run: async ({ open }) => await open('/settings/security') },
+  { page: 'notifications', run: async ({ open }) => await open('/settings/notifications') },
+  { page: 'privacy', run: async ({ open }) => await open('/settings/privacy') },
+  { page: 'search-settings', run: async ({ open }) => await open('/settings/search') },
+  { page: 'sessions', run: async ({ open }) => await open('/settings/sessions') },
+  { page: 'accounts', run: async ({ open }) => await open('/settings/accounts') },
+  {
+    page: 'accounts-add',
+    run: async ({ page, open }) => {
+      await open('/settings/accounts')
+      await page.locator('.account-add').click()
+      await page.waitForTimeout(300)
+    },
+  },
+  {
+    page: 'accounts-form',
+    run: async ({ page, open }) => {
+      await open('/settings/accounts')
+      await page.locator('.account-add').click()
+      await page.locator('[data-provider="icloud"]').click()
+      await page.waitForTimeout(300)
+    },
+  },
+  { page: 'users', run: async ({ open }) => await open('/settings/users') },
+  { page: 'audit', run: async ({ open }) => await open('/settings/audit') },
+  {
+    page: 'login',
+    run: async ({ page, open }) => {
+      await page.context().clearCookies()
+      await open('/login')
+    },
+  },
+  {
+    page: 'system-queue',
+    run: async ({ page, open }) => {
+      await open('/settings/system')
+      await page.locator('#system-queue').scrollIntoViewIfNeeded()
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    page: 'system-database',
+    run: async ({ page, open }) => {
+      await open('/settings/system')
+      const panel = page.locator('[aria-labelledby="system-postgres"]')
+      await panel.waitFor({ state: 'visible' })
+      await panel.locator('summary').click()
+      await panel.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+    },
+  },
+  { page: 'about', run: ({ page, open }) => open('/settings/about').then(() => page.waitForTimeout(1500)) },
+  { page: 'tags', run: async ({ open }) => await open('/settings/tags') },
+  { page: 'ai-provider', run: async ({ open }) => await open('/settings/ai-provider') },
+  {
+    page: 'ai-tagging',
+    run: async ({ page, open }) => {
+      await open('/settings/ai')
+      await page.getByRole('combobox', { name: 'Runs on', exact: true }).waitFor()
+    },
+  },
+  {
+    page: 'ai-search-rebuild',
+    run: async ({ page, open }) => {
+      await open('/settings/search')
+      await page.getByRole('spinbutton', { name: 'Vector dimensions', exact: true }).fill('2048')
+      await page.locator('.rebuild-warning').waitFor({ state: 'visible' })
+      await page.locator('.rebuild-warning').scrollIntoViewIfNeeded()
+    },
+  },
+  { page: 'connect', run: async ({ open }) => await open('/connect') },
+  {
+    page: 'activity',
+    run: async ({ page, open }) => {
+      await open('/activity')
+      // Mail actions and AI spend load after the page renders.
+      await page.waitForTimeout(2000)
+    },
+  },
+  {
+    page: 'activity-feed',
+    run: async ({ page, open }) => {
+      await open('/activity')
+      await page.waitForTimeout(2000)
+      await page.locator('.run-list').first().scrollIntoViewIfNeeded()
+    },
+  },
+  {
+    page: 'spotlight-empty',
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      await page.evaluate(() =>
+        localStorage.setItem('postroom.recent-searches', JSON.stringify(['launch checklist', 'invoice'])),
+      )
+      await spotlight(page, open)
+    },
+  },
+  { page: 'spotlight-results', run: async ({ page, open }) => await spotlight(page, open, 'review') },
+  {
+    page: 'mail-select',
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      const rows = page.locator('.message-list-button')
+      await rows.nth(0).click({ modifiers: ['Meta'] })
+      await rows.nth(3).click({ modifiers: ['Shift'] })
+      await page.click('.selection-menu')
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'mail-context',
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      const rows = page.locator('.message-list-button')
+      await rows.nth(1).click({ modifiers: ['Meta'] })
+      await rows.nth(2).click({ modifiers: ['Meta'] })
+      await rows.nth(2).click({ button: 'right' })
+      await page.waitForTimeout(500)
+      await page.getByText('Move to', { exact: true }).hover()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'folder-context',
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      // A right-click on empty list space must not open the (empty) mail menu.
+      await page.locator('.mail-list-pane .pane-header').click({ button: 'right' })
+      await page.waitForTimeout(300)
+      if (await page.locator('[role="menu"]').count()) throw new Error('Mail menu opened outside a message')
+      await page.keyboard.press('Escape')
+      await (await openVisibleMailFolder(page, 'Projects', 'Personal')).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    page: 'folder-new',
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      await (await openVisibleMailFolder(page, 'Projects', 'Personal')).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
+      await page.getByRole('menuitem', { name: 'New subfolder…', exact: true }).click()
+      await page.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true }).fill('Invoices')
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    // Phones: a long press on a folder in the navigation drawer opens the folder menu.
+    page: 'folder-press',
+    applicable: viewport =>
+      ['desktop', 'laptop'].includes(viewport) ? 'Long press requires the navigation drawer' : null,
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      const target = (await (await openVisibleMailFolder(page, 'Projects', 'Personal')).elementHandle())!
+      const box = (await target.boundingBox())!
+      const point = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }
+      const touch = { pointerType: 'touch', isPrimary: true, pointerId: 7, button: 0, ...point }
+      await target.dispatchEvent('pointerdown', touch)
+      await page.waitForTimeout(1000)
+      await target.dispatchEvent('pointerup', touch)
+      await page.waitForTimeout(400)
+      if (!(await page.getByText('Rename…', { exact: true }).count())) {
+        throw new Error('Long press did not open the folder menu')
+      }
+      await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click({ trial: true })
+    },
+  },
+  {
+    page: 'folder-delete',
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      await (await openVisibleMailFolder(page, 'Projects', 'Personal')).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
+      await page.getByRole('menuitem', { name: 'Delete…', exact: true }).click()
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    page: 'calendar-peek',
+    run: async ({ page, open }) => {
+      await open('/calendar')
+      await (await openVisibleCalendarEvent(page, fixtureEvent)).click()
+      await page.getByRole('article', { name: 'Event', exact: true }).waitFor({ state: 'visible' })
+      await page.getByRole('button', { name: 'Open event', exact: true }).click({ trial: true })
+      await page.waitForTimeout(900)
+    },
+  },
+  {
+    page: 'calendar-dialog',
+    run: async ({ page, open }) => {
+      await open('/calendar')
+      await (await openVisibleCalendarEvent(page, fixtureEvent)).click()
+      await page.waitForTimeout(400)
+      await page.getByRole('button', { name: 'Open event' }).click()
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    page: 'calendar-new',
+    run: async ({ page, open }) => {
+      await open('/calendar')
+      await page.getByRole('button', { name: 'New event', exact: true }).click()
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    page: 'calendar-context',
+    run: async ({ page, open }) => {
+      await open('/calendar')
+      await (await openVisibleCalendarEvent(page, fixtureEvent)).click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ state: 'visible' })
+      await page.waitForTimeout(700)
+    },
+  },
+  {
+    page: 'calendar-week',
+    run: async ({ page, open }) => {
+      await open('/calendar')
+      await page.getByRole('button', { name: 'Week', exact: true }).click()
+      await page.waitForTimeout(900)
+    },
+  },
+  {
+    page: 'calendar-day',
+    run: async ({ page, open }) => {
+      await open('/calendar')
+      await page.locator('.cal-day-number').nth(5).click()
+      await page.getByRole('button', { name: 'Day', exact: true }).click()
+      await page.waitForTimeout(900)
+    },
+  },
+  {
+    page: 'compose',
+    run: async ({ page, open }) => {
+      // A fresh draft is entirely local; replying would try to fetch MIME from the fake IMAP host.
+      await open('/mail/inbox')
+      await page.getByRole('button', { name: 'Compose message', exact: true }).first().click()
+      await page.waitForTimeout(2000)
+    },
+  },
+]
