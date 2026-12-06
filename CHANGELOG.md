@@ -4,6 +4,8 @@ This changelog records user-visible changes to Postroom. It follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-06
+
 ### Added
 
 - Install Postroom on macOS, Windows, and Linux. Keep Inbox notifications running from the system tray and click an alert to open its message.
