@@ -12,7 +12,7 @@ import {
 } from './mail-accounts'
 import { parseMailServer, serverHost } from './server-identity'
 import { databaseAccountId } from './postgres'
-import { startAccountLive } from './live-mail'
+import { startAccountLive, stopAccountLive } from './live-mail'
 import { queueAccountJob } from './background-jobs'
 import { publishEvent } from './events'
 import { connectionSettings, saveSmtp, smtpSchema } from './connections'
@@ -136,7 +136,7 @@ export async function editMailAccount(id: number, input: MailAccountInput) {
 export async function removeMailAccount(id: number) {
   await getMailAccount(id)
   await deleteMailAccount(id)
-  await startAccountLive(userId())
+  await stopAccountLive(userId(), id)
   await publishEvent('settings', { section: 'mail' })
 }
 /** The default account for new mail is the first; this moves the given one to the front. */

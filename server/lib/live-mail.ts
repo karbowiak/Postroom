@@ -1,5 +1,5 @@
 import type { ImapFlow } from 'imapflow'
-import { db, safeError, withLease, hash } from './db'
+import { db, safeError, transaction, withLease, hash } from './db'
 import { imapClient } from './mail'
 import { queueFolderSync } from './background-jobs'
 import { listAccounts, getAccount } from './accounts'
@@ -33,20 +33,25 @@ const interests = new Map<
 let stopScan: (() => Promise<void>) | undefined
 let stopping = false
 async function persist(w: Watcher, state: string, error: string | null = null) {
+  if (w.stopped) return
   try {
-    await withAccount(w.accountId, async () => {
-      await db()
-        .prepare(
-          `INSERT INTO connection_state(mail_account_id,folder,state,connected_at,last_event_at,error,updated_at) VALUES(?,?,?,?,?,?,?)
+    await withAccount(w.accountId, () =>
+      transaction(async () => {
+        if (w.stopped) return
+        const result = await db()
+          .prepare(
+            `INSERT INTO connection_state(mail_account_id,folder,state,connected_at,last_event_at,error,updated_at) SELECT id,?,?,?,?,?,? FROM mail_accounts WHERE id=? FOR KEY SHARE
       ON CONFLICT(account_id,mail_account_id,folder) DO UPDATE SET state=excluded.state,connected_at=excluded.connected_at,last_event_at=excluded.last_event_at,error=excluded.error,updated_at=excluded.updated_at`,
-        )
-        .run(w.mailAccountId, w.folder, state, w.connectedAt, w.lastEvent, error, Date.now())
-      const signature = JSON.stringify([state, error, w.connectedAt])
-      if (signature !== w.notified) {
-        await publishEvent('connection', { folder: w.folder, mailAccountId: w.mailAccountId, state })
-        w.notified = signature
-      }
-    })
+          )
+          .run(w.folder, state, w.connectedAt, w.lastEvent, error, Date.now(), w.mailAccountId)
+        if (!result.changes || w.stopped) return
+        const signature = JSON.stringify([state, error, w.connectedAt])
+        if (signature !== w.notified) {
+          await publishEvent('connection', { folder: w.folder, mailAccountId: w.mailAccountId, state })
+          w.notified = signature
+        }
+      }),
+    )
   } catch (error) {
     // Status persistence must not take down an otherwise healthy IMAP connection.
     console.error('[IMAP status]', safeError(error))
@@ -146,48 +151,78 @@ async function connect(w: Watcher) {
     w.retry.unref()
   }
 }
-async function stop(w: Watcher) {
+async function stop(w: Watcher, disconnected = false) {
   w.stopped = true
   clearTimeout(w.retry)
   clearTimeout(w.syncTimer)
   w.client?.close()
   await w.connection
-  await persist(w, 'disconnected')
+  if (disconnected) {
+    await withAccount(w.accountId, () =>
+      db()
+        .prepare(
+          "UPDATE connection_state SET state='disconnected',updated_at=? WHERE mail_account_id=? AND folder=?",
+        )
+        .run(Date.now(), w.mailAccountId, w.folder),
+    )
+  }
+}
+const scans = new Map<string, symbol>()
+export async function stopAccountLive(accountId: string, mailAccountId?: number) {
+  scans.delete(accountId)
+  const matches = (entry: { accountId: string; mailAccountId: number }) =>
+    entry.accountId === accountId && (mailAccountId === undefined || entry.mailAccountId === mailAccountId)
+  for (const [key, interest] of interests) if (matches(interest)) interests.delete(key)
+  const closing = []
+  for (const [key, watcher] of watchers) {
+    if (!matches(watcher)) continue
+    watchers.delete(key)
+    closing.push(stop(watcher))
+  }
+  await Promise.all(closing)
 }
 /** Keeps one IDLE watcher per mail account on its Inbox, plus folders someone is looking at. */
 export async function startAccountLive(accountId: string) {
-  if (stopping || !(await getAccount(accountId))) return
-  const mailboxes = await withAccount(accountId, async () => await listMailAccounts())
-  const desired = new Set<string>()
-  for (const mailbox of mailboxes) {
-    desired.add(`${mailbox.id}:INBOX`)
-    for (const row of interests.values()) {
-      if (row.accountId === accountId && row.mailAccountId === mailbox.id) {
-        desired.add(`${mailbox.id}:${row.folder}`)
+  const scan = Symbol()
+  scans.set(accountId, scan)
+  try {
+    if (stopping || !(await getAccount(accountId))) return
+    const mailboxes = await withAccount(accountId, async () => await listMailAccounts())
+    if (scans.get(accountId) !== scan || stopping) return
+    const desired = new Set<string>()
+    for (const mailbox of mailboxes) {
+      desired.add(`${mailbox.id}:INBOX`)
+      for (const row of interests.values()) {
+        if (row.accountId === accountId && row.mailAccountId === mailbox.id) {
+          desired.add(`${mailbox.id}:${row.folder}`)
+        }
       }
     }
-  }
-  for (const [key, w] of watchers) {
-    if (w.accountId === accountId && !desired.has(`${w.mailAccountId}:${w.folder}`)) {
-      await stop(w)
-      watchers.delete(key)
+    for (const [key, w] of watchers) {
+      if (w.accountId === accountId && !desired.has(`${w.mailAccountId}:${w.folder}`)) {
+        watchers.delete(key)
+        await stop(w, true)
+      }
     }
-  }
-  for (const target of desired) {
-    const key = `${accountId}:${target}`
-    if (watchers.has(key)) continue
-    const separator = target.indexOf(':')
-    const w: Watcher = {
-      accountId,
-      mailAccountId: Number(target.slice(0, separator)),
-      folder: target.slice(separator + 1),
-      stopped: false,
-      attempt: 0,
-      lastEvent: null,
-      connectedAt: null,
+    if (scans.get(accountId) !== scan || stopping) return
+    for (const target of desired) {
+      const key = `${accountId}:${target}`
+      if (watchers.has(key)) continue
+      const separator = target.indexOf(':')
+      const w: Watcher = {
+        accountId,
+        mailAccountId: Number(target.slice(0, separator)),
+        folder: target.slice(separator + 1),
+        stopped: false,
+        attempt: 0,
+        lastEvent: null,
+        connectedAt: null,
+      }
+      watchers.set(key, w)
+      w.connection = connect(w)
     }
-    watchers.set(key, w)
-    w.connection = connect(w)
+  } finally {
+    if (scans.get(accountId) === scan) scans.delete(accountId)
   }
 }
 /** Watches a folder someone has open; without a mail account, the first account that has the folder. */
@@ -221,21 +256,23 @@ export async function unwatchFolder(peerId: string) {
 export async function startLiveMail() {
   if (stopScan) return
   stopping = false
-  for (const account of await listAccounts()) await startAccountLive(account.id)
-  stopScan = startPolling(
-    async () => {
-      for (const account of await listAccounts()) await startAccountLive(account.id)
-    },
-    30000,
-    error => console.error('[IMAP watchers]', safeError(error)),
-  )
+  async function scan() {
+    const accounts = await listAccounts()
+    const active = new Set(accounts.map(account => account.id))
+    for (const user of new Set([...watchers.values()].map(w => w.accountId))) {
+      if (!active.has(user)) await stopAccountLive(user)
+    }
+    for (const account of accounts) await startAccountLive(account.id)
+  }
+  await scan()
+  stopScan = startPolling(scan, 30000, error => console.error('[IMAP watchers]', safeError(error)))
 }
 export async function stopLiveMail() {
   stopping = true
   const stopScanning = stopScan
   stopScan = undefined
   await stopScanning?.()
-  for (const w of watchers.values()) await stop(w)
+  for (const w of watchers.values()) await stop(w, true)
   watchers.clear()
   interests.clear()
 }

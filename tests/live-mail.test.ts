@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
+import { authDb } from '../server/lib/accounts'
+import { removeMailAccount } from '../server/lib/mail-account-settings'
 import { db } from '../server/lib/db'
 import { startLiveMail, stopLiveMail } from '../server/lib/live-mail'
 
@@ -37,10 +39,38 @@ class LiveClient extends EventEmitter {
 
 afterEach(async () => {
   await stopLiveMail()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
 describe('IMAP listener lifecycle', () => {
+  it.each(['user', 'service'])('stops a removed %s watcher without further status writes', async kind => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const account = await createTestAccount({
+      host: 'mail.example.test',
+      port: 993,
+      user: `removed-${kind}@example.test`,
+      password: 'fixture',
+    })
+    network.accounts = [account]
+    const client = new LiveClient()
+    network.make.mockReset().mockResolvedValue(client)
+    await startLiveMail()
+    await vi.waitFor(() => expect(client.mailboxOpen).toHaveBeenCalled())
+    const log = vi.spyOn(console, 'error')
+    if (kind === 'user') {
+      await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+      network.accounts = []
+      await vi.advanceTimersByTimeAsync(30000)
+    } else {
+      await account.run(async () => await removeMailAccount(await testMailAccountId()))
+    }
+    await vi.waitFor(() => expect(client.usable).toBe(false))
+    client.emit('exists')
+    await stopLiveMail()
+    expect(log).not.toHaveBeenCalled()
+  })
+
   it('drains a listener and its status writes before shutdown, including after a transient persistence error', async () => {
     const account = await createTestAccount({
       host: 'mail.example.test',

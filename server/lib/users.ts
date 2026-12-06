@@ -540,6 +540,7 @@ export async function deleteUser(actorId: string, id: string) {
     if (count <= 1) throw createError({ statusCode: 409, message: 'Keep at least one active administrator.' })
   }
   await authDb().prepare('DELETE FROM accounts WHERE id=?').run(id)
+  await (await import('./live-mail')).stopAccountLive(id)
   forgetUserKey(id)
   setDefaultAccount((await firstActiveAccount())?.id)
 }
