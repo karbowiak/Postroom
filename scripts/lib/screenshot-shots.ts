@@ -71,11 +71,20 @@ async function waitForEventMap(page: Page, timeout = 10_000) {
 /** The card inbox shots need Cards; another shot may have saved Classic for the same user. */
 async function openInbox(page: Page, open: OpenPage, path = '/mail/inbox') {
   await open(path)
-  const cards = page.getByRole('group', { name: 'Inbox view' }).getByRole('button', { name: 'Cards' })
-  if ((await cards.count()) && (await cards.getAttribute('aria-pressed')) !== 'true') {
-    await cards.click()
-    await page.waitForTimeout(1200)
-  }
+  await chooseInboxView(page, 'Cards')
+}
+
+/** Narrow list headers show one toggle button instead of the Cards and Classic switch. */
+async function chooseInboxView(page: Page, view: 'Cards' | 'Classic') {
+  const choice = page
+    .getByRole('group', { name: 'Inbox view' })
+    .filter({ visible: true })
+    .getByRole('button', { name: view })
+  const toggle = page.getByRole('button', { name: `Switch to ${view}` }).filter({ visible: true })
+  if ((await choice.count()) && (await choice.getAttribute('aria-pressed')) !== 'true') await choice.click()
+  else if (!(await choice.count()) && (await toggle.count())) await toggle.click()
+  else return
+  await page.waitForTimeout(1200)
 }
 
 async function expandBundle(page: Page, name: string) {
@@ -172,8 +181,8 @@ export const shots: Shot[] = [
     page: 'inbox-classic',
     run: async ({ page, open }) => {
       await openInbox(page, open)
-      await page.getByRole('group', { name: 'Inbox view' }).getByRole('button', { name: 'Classic' }).click()
-      await page.waitForTimeout(1500)
+      await chooseInboxView(page, 'Classic')
+      await page.waitForTimeout(300)
     },
   },
   { page: 'calendar', run: async ({ open }) => await open('/calendar') },

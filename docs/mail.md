@@ -153,7 +153,7 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 - **Group in inbox** turns a tag's bundle on or off. A message with no grouped tag shows as its own row.
 - If a different window changed the order first, the list reloads and shows a notice. Make the move again.
 - Apply or remove tags with the tag button on a message or a selection.
-- The message list header has **Filter by tag**, **Needs review** with its count, and the **Cards** and **Classic** switch. The switch shows in the Inbox only. On a phone these controls sit in the bar above the list.
+- The message list header has **Filter by tag**, **Needs review** with its count, and the **Cards** and **Classic** switch. The switch shows in the Inbox only. On a narrow list it is one button that switches to the other view.
 - **Compose** is the round button in the bottom corner of the message list. On a phone it is in the top bar.
 - The bar under the top navigation appears when you select messages, with the actions for the selection.
 - Cards group mail by day in the Europe/Copenhagen time zone. The classic list shows individual messages.

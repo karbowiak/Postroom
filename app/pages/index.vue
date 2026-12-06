@@ -570,11 +570,13 @@ const folderNav = computed(() => ({
       />
       <UButton
         v-if="selected.length"
+        icon="i-lucide-x"
         variant="ghost"
         color="neutral"
-        class="shrink-0 whitespace-nowrap"
+        class="selection-clear shrink-0 whitespace-nowrap"
+        aria-label="Clear selection"
         @click="selected = []"
-        >Clear selection</UButton
+        ><span class="selection-clear-label">Clear selection</span></UButton
       >
       <MailListTools
         v-if="!selected.length && !filesOpen"

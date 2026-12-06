@@ -56,13 +56,13 @@
   container-type: inline-size;
 }
 
-/* From tablet width up the message list header holds the mail tools and the list holds Compose,
-   so the bar under the top navigation shows only for a selection. Phones keep the bar. */
-@media (width >= 700px) {
-  .adaptive-shell .mail-toolbar:not(.has-selection) {
-    display: none;
-  }
+/* The message list header holds the mail tools, so the bar under the top navigation shows only
+   for a selection. From tablet width up the list also holds Compose; phones keep it in the top bar. */
+.adaptive-shell .mail-toolbar:not(.has-selection) {
+  display: none;
+}
 
+@media (width >= 700px) {
   .adaptive-shell .mail-list-pane {
     position: relative;
   }
@@ -80,12 +80,6 @@
   .adaptive-shell .mail-list-pane .message-list,
   .adaptive-shell .mail-list-pane .inbox-cards {
     padding-bottom: 80px;
-  }
-}
-
-@media (width < 700px) {
-  .adaptive-shell .mail-header-tools {
-    display: none;
   }
 }
 
@@ -531,6 +525,11 @@
     border-top: 1px solid var(--line);
   }
 
+  /* A phone keeps the selection bar on one row: Clear selection is the X. */
+  .adaptive-shell .selection-clear-label {
+    display: none;
+  }
+
   /* The section menu names the settings page. */
   .adaptive-shell .settings-header h1 {
     display: none;
@@ -538,7 +537,7 @@
 
   .adaptive-shell .mail-list-pane .pane-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
     align-items: center;
     padding: 14px 12px 10px;
@@ -553,12 +552,19 @@
     display: none;
   }
 
+  /* Row one: the tools, Refresh and Select; then the counts; then the filters. */
   .adaptive-shell .mail-list-pane .pane-title {
-    grid-area: 1 / 3;
+    grid-area: 1 / 1;
+    justify-content: flex-start;
+  }
+
+  .adaptive-shell .mail-list-pane .pane-title > button {
+    margin-left: auto;
   }
 
   .adaptive-shell .mail-list-pane .pane-subline {
-    grid-area: 1 / 1;
+    grid-row: 2;
+    grid-column: 1 / -1;
     margin: 0;
   }
 
@@ -571,7 +577,7 @@
   }
 
   .adaptive-shell .mail-list-pane .list-filter-row .segmented {
-    grid-row: 2;
+    grid-row: 3;
     grid-column: 1 / -1;
   }
 
