@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
@@ -177,14 +178,9 @@ const createInvite = () =>
     },
     'Could not create the invite.',
   )
-async function copyLink(url: string) {
-  try {
-    await navigator.clipboard.writeText(url)
-    toast.add({ title: 'Link copied' })
-  } catch {
-    toast.add({ title: 'Copy the link from the box instead', color: 'warning' })
-  }
-}
+const copy = useClipboardCopy()
+const copyLink = (url: string) =>
+  copy(url, { success: 'Link copied', failure: 'Copy the link from the box instead' })
 const revokeInvite = (invite: Invite) =>
   act(
     `revoke:${invite.id}`,

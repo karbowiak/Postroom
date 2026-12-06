@@ -134,3 +134,7 @@ export function fieldText(field: ContactField) {
   if (spec?.shape === 'list') return field.value.join(', ')
   return field.value[0] || ''
 }
+
+export function mailSearch(email: string) {
+  return { path: '/mail/all', query: { q: email } }
+}

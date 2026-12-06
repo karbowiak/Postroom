@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 const props = defineProps<{ url?: string; ready?: boolean }>()
-const toast = useToast()
+const copyText = useClipboardCopy()
 
 const toolGroups = [
   {
@@ -111,13 +112,13 @@ const steps = [
 ]
 const isLocal = computed(() => props.url?.startsWith('http:'))
 
-async function copy() {
-  if (!props.url) return
-  try {
-    await navigator.clipboard.writeText(props.url)
-    toast.add({ title: 'MCP endpoint copied', icon: 'i-lucide-check' })
-  } catch {
-    toast.add({ title: 'Copy the endpoint from the field', color: 'warning' })
+function copy() {
+  if (props.url) {
+    return copyText(props.url, {
+      success: 'MCP endpoint copied',
+      icon: 'i-lucide-check',
+      failure: 'Copy the endpoint from the field',
+    })
   }
 }
 </script>

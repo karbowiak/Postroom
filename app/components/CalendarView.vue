@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { useQuery } from '@pinia/colada'
 import {
   type CalendarEvent,
@@ -31,7 +32,7 @@ const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-s
 const accountId = session.value?.user?.accountId || ''
 const { remove, save, move } = useCalendarEditing()
 const { calendars: calendarList, hueOf } = useCalendarHues()
-const toast = useToast()
+const copy = useClipboardCopy()
 const today = todayKey()
 const weekNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -279,14 +280,7 @@ function pickTarget(origin: MouseEvent) {
   peek.value = null
   contextTarget.value = event ? { event } : { day: element.dataset.day }
 }
-async function copy(text: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast.add({ title: `${label} copied`, icon: 'i-lucide-check' })
-  } catch {
-    toast.add({ title: 'Could not copy to the clipboard', color: 'warning' })
-  }
-}
+
 function duplicate(event: CalendarEvent) {
   const { calendarId, summary, location, description, allDay, start, end } = event
   if (calendarId) {
@@ -343,13 +337,18 @@ function eventItems(event: CalendarEvent) {
       },
     ],
     [
-      { label: 'Copy title', icon: 'i-lucide-copy', onSelect: () => void copy(event.summary, 'Title') },
+      {
+        label: 'Copy title',
+        icon: 'i-lucide-copy',
+        onSelect: () => void copy(event.summary, { success: 'Title copied', icon: 'i-lucide-check' }),
+      },
       ...(event.location
         ? [
             {
               label: 'Copy location',
               icon: 'i-lucide-map-pin',
-              onSelect: () => void copy(event.location, 'Location'),
+              onSelect: () =>
+                void copy(event.location, { success: 'Location copied', icon: 'i-lucide-check' }),
             },
           ]
         : []),

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { mailSearch } from '~/utils/contact-format'
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { collectionSections } from '~/utils/calendar-colors'
 import { useQuery } from '@pinia/colada'
 import { personHue, personInitials } from '~/utils/people'
@@ -13,7 +15,7 @@ useViewportSegments(panes)
 const route = useRoute()
 const router = useRouter()
 const request = useRequestFetch()
-const toast = useToast()
+const copy = useClipboardCopy()
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const accountId = session.value?.user?.accountId || ''
 const filter = ref(props.search || '')
@@ -120,17 +122,7 @@ function jump(letter: string) {
     ?.querySelector(`[data-letter="${letter}"]`)
     ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
-async function copy(value: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    toast.add({ title: `${label} copied`, icon: 'i-lucide-check' })
-  } catch {
-    toast.add({ title: 'Could not copy to the clipboard', color: 'warning' })
-  }
-}
-function mailSearch(email: string) {
-  return { path: '/mail/all', query: { q: email } }
-}
+
 function close() {
   void router.push('/contacts')
 }
@@ -225,7 +217,8 @@ const contactMenu = computed(() => {
             {
               label: 'Copy email address',
               icon: 'i-lucide-copy',
-              onSelect: () => copy(contact.emails[0]!, 'Email address'),
+              onSelect: () =>
+                copy(contact.emails[0]!, { success: 'Email address copied', icon: 'i-lucide-check' }),
             },
             {
               label: 'Find mail',

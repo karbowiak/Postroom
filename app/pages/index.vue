@@ -80,6 +80,7 @@ const {
   mailLiveHealthy,
 } = await useWorkspace()
 const toast = useToast()
+const copyText = useClipboardCopy()
 const { data: mailPreferences, refresh: refreshMailPreferences } = await useFetch('/api/settings/mail')
 const actionBusy = ref(false)
 const composeBusy = ref(false)
@@ -449,7 +450,7 @@ const folderContextItems = computed(() => {
             {
               label: 'Copy folder path',
               icon: 'i-lucide-copy',
-              onSelect: () => void navigator.clipboard.writeText(target.path!).catch(() => {}),
+              onSelect: () => void copyText(target.path!),
             },
           ],
         ]
