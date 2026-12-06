@@ -96,6 +96,14 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 - A formatted message can be 12 MB at most. Postroom shows a larger one as text.
 - Inline images can have 20 million pixels at most.
 
+### Attachments
+
+- `GET /api/mail/<id>/attachments/<index>` sends an attachment as `application/octet-stream` with `Content-Disposition: attachment`.
+- With `?preview=1`, the route sends `Content-Disposition: inline` only for a PDF or a PNG, JPEG, GIF, WebP or AVIF image. Postroom checks the first bytes of the file, not the type that the sender declared. Other files get `415`.
+- A PDF preview permits framing by the app origin only, with `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`. The frame has no sandbox, because browsers do not run their PDF viewer in a sandbox.
+- An image preview has `Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'`.
+- All attachment responses keep `X-Content-Type-Options: nosniff`.
+
 ### Sender verification
 
 Anyone can write any address in the From header. A saved grant therefore loads remote content only when the receiving mail server verified the sender.

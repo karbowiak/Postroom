@@ -743,19 +743,11 @@ const folderNav = computed(() => ({
             <article v-if="readerMessage" class="pane-scroll">
               <MailMessageHeader :message="readerMessage" @review="reviewTag" />
               <div v-if="message" class="reader-body-content">
-                <div v-if="message.attachments.length" class="attachments">
-                  <UButton
-                    v-for="file in message.attachments"
-                    :key="file.index"
-                    :href="`/api/mail/${message.id}/attachments/${file.index}`"
-                    icon="i-lucide-paperclip"
-                    variant="soft"
-                    color="neutral"
-                    external
-                    >{{ file.filename }}
-                    <span class="muted">{{ Math.ceil(file.size / 1024) }} KB</span></UButton
-                  >
-                </div>
+                <MailAttachments
+                  v-if="message.attachments.length"
+                  :message-id="message.id"
+                  :files="message.attachments"
+                />
                 <MailHtmlView
                   :key="message.id"
                   :message-id="message.id"

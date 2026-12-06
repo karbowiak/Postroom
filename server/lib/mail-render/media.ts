@@ -84,6 +84,10 @@ const formats: { type: string; matches: (data: Buffer) => boolean; size: (data: 
     size: avifSize,
   },
 ]
+/** The raster image type that the file signature proves, or null. SVG can carry script, so it never matches. */
+export function rasterImageType(data: Buffer) {
+  return formats.find(candidate => candidate.matches(data))?.type || null
+}
 export async function safeImage(data: Buffer) {
   if (!data.length || data.length > 3 * 1024 * 1024) throw new Error('Image size rejected')
   const format = formats.find(candidate => candidate.matches(data))
@@ -112,11 +116,11 @@ export function safeFont(data: Buffer) {
  * Content-Disposition for a download (RFC 6266). filename* carries the exact name in RFC 8187
  * encoding, which also escapes ' ( ) * !; filename is an ASCII fallback for older clients.
  */
-export function attachmentDisposition(name: string) {
+export function attachmentDisposition(name: string, type: 'attachment' | 'inline' = 'attachment') {
   const fallback = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '') || 'attachment'
   const encoded = encodeURIComponent(name).replace(
     /['()*!]/g,
     char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
   )
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`
+  return `${type}; filename="${fallback}"; filename*=UTF-8''${encoded}`
 }
