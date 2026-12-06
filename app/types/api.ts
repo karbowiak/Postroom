@@ -12,3 +12,5 @@ export type AddressBook = Awaited<
 >['addressBooks'][number]
 export type AccountProfile = Awaited<ReturnType<typeof import('../../server/lib/users').accountProfile>>
 export type WorkspaceStatus = Awaited<ReturnType<typeof import('../../server/lib/status').status>>
+export type MailFilePage = Awaited<ReturnType<typeof import('../../server/lib/mail-files').listMailFiles>>
+export type MailFile = MailFilePage['files'][number]

@@ -49,6 +49,8 @@ export const shots: Shot[] = [
   { page: 'mail-list', run: async ({ open }) => await open('/mail/inbox') },
   { page: 'calendar', run: async ({ open }) => await open('/calendar') },
   { page: 'contacts', run: async ({ open }) => await open('/contacts') },
+  { page: 'files', run: async ({ open }) => await open('/files') },
+  { page: 'files-filtered', run: async ({ open }) => await open('/files?kind=pdf&sort=largest') },
   {
     page: 'contact',
     run: async ({ page, open }) => {

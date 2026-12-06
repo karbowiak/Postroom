@@ -22,6 +22,7 @@ const mailPages = {
 const workspacePages = {
   calendar: { title: 'Calendar', description: 'Browse your calendars, plan events and manage invitations.' },
   contacts: { title: 'Contacts', description: 'Find people and manage contacts across your address books.' },
+  files: { title: 'Files', description: 'Find attachments sent and received in your mail.' },
   mcp: {
     title: 'MCP',
     description: 'Connect an assistant and manage its access to mail, calendars and contacts.',

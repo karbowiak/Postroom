@@ -18,7 +18,7 @@ export default defineNuxtRouteMiddleware(async to => {
     return navigateTo(
       workspacePath(
         typeof to.query.view === 'string' &&
-          ['mail', 'calendar', 'contacts', 'mcp', 'activity', 'settings'].includes(to.query.view)
+          ['mail', 'calendar', 'contacts', 'files', 'mcp', 'activity', 'settings'].includes(to.query.view)
           ? to.query.view
           : 'mail',
       ),

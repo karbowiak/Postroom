@@ -127,12 +127,29 @@ export async function seedScreenshotAccount(secondMailAccount: boolean) {
       true,
     ],
   ] as const
+  // Attachment metadata only, as sync stores it: the files library lists it without a mail server.
+  const files: Record<number, [string, string, number][]> = {
+    1: [['linker-changes.pdf', 'application/pdf', 182_000]],
+    2: [['ticket-CPH-STO.pdf', 'application/pdf', 96_000]],
+    4: [['receipt.pdf', 'application/pdf', 41_000]],
+    5: [
+      ['launch-checklist.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 23_000],
+      ['pad-diagram.png', 'image/png', 1_250_000],
+      ['telemetry-logs.zip', 'application/zip', 8_400_000],
+    ],
+  }
   for (const [index, [sender, subject, snippet, seen]] of mails.entries()) {
+    const attachments = (files[index] || []).map(([filename, contentType, size], at) => ({
+      index: at,
+      filename,
+      contentType,
+      size,
+    }))
     const id = Number(
       (
         await db()
           .prepare(
-            'INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,text,snippet,flags,content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,text,snippet,flags,attachments,content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
           )
           .run(
             inbox,
@@ -144,6 +161,7 @@ export async function seedScreenshotAccount(secondMailAccount: boolean) {
             `${snippet}\n\nBest regards`,
             snippet,
             JSON.stringify(seen ? ['\\Seen'] : []),
+            JSON.stringify(attachments),
             hash(subject),
             ago(0),
           )

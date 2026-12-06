@@ -14,6 +14,7 @@ const mail = [
   'mail-queue-item',
   'mail-actions',
   'mail-drafts',
+  'mail-files',
   'work-items',
 ]
 const settings = [

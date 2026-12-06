@@ -44,6 +44,7 @@ export async function useWorkspace() {
     { id: 'mail', label: 'Mail', icon: 'i-lucide-mail' },
     { id: 'calendar', label: 'Calendar', icon: 'i-lucide-calendar-days' },
     { id: 'contacts', label: 'Contacts', icon: 'i-lucide-contact-round' },
+    { id: 'files', label: 'Files', icon: 'i-lucide-paperclip' },
   ]
   const secondaryNav = [
     { id: 'mcp', label: 'MCP', icon: 'i-lucide-plug' },

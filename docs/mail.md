@@ -91,6 +91,22 @@ The footer shows the listener state, the indexed message count and the semantic 
 - **Show text version** shows the plain text of a message.
 - The inspector shows headers, the HTML source, the MIME structure and an `.eml` download.
 - The inspector also shows the authentication results that the receiving server reported, and whether the sender is verified.
+- Select a PDF or image attachment to preview it in a dialog. The dialog also opens the file in a new tab. PDFs use the PDF viewer of the browser.
+- Other attachments download. The preview supports PNG, JPEG, GIF, WebP and AVIF images. SVG files always download.
+
+### Files
+
+**Files** at `/files` lists the attachments of your mail across all mail accounts. It uses the attachment names, types and sizes from the local index. It downloads a file only when you preview or download it.
+
+- Each row shows the file name, the message subject, the sender or first recipient, the folder, the date and the size.
+- Select the subject to open the message.
+- Filter by type: PDFs, images, documents, spreadsheets, archives and other files.
+- Filter by folder: Inbox, Sent, Archive, other folders or Deleted. Filter by direction: received or sent. Mail in a Sent folder counts as sent.
+- Filter by mail account, by a name or address in From, To or Cc, and by a range of days. Days are UTC days.
+- Search by file name. Sort by date, name or size.
+- The filters are part of the address, for example `/files?kind=pdf&sort=largest`.
+
+Files never lists the attachments of mail in a Junk folder or with a junk flag. A message that moves out of Junk shows its files again. Files also hides mail in Drafts and the Outbox. It shows mail in a Trash folder only with the **Deleted** filter.
 
 ### Actions
 
@@ -200,5 +216,6 @@ Postroom can send a browser notification for new mail. Turn it on for each brows
 - Special folders: [`shared/mail-folders.ts`](../shared/mail-folders.ts) and [`server/lib/mail-preferences.ts`](../server/lib/mail-preferences.ts)
 - Tags and keyword mirroring: [`server/lib/tags.ts`](../server/lib/tags.ts) and [`server/lib/mail-keywords.ts`](../server/lib/mail-keywords.ts)
 - Notifications: [`server/lib/mail-arrivals.ts`](../server/lib/mail-arrivals.ts) and [`server/lib/notifications.ts`](../server/lib/notifications.ts)
+- Files and previews: [`server/lib/mail-files.ts`](../server/lib/mail-files.ts), [`server/lib/attachment-preview.ts`](../server/lib/attachment-preview.ts) and [`shared/mail-files.ts`](../shared/mail-files.ts)
 - Addresses: [`app/utils/workspace-routes.ts`](../app/utils/workspace-routes.ts)
 - Shortcuts: [`app/composables/useHotkeys.ts`](../app/composables/useHotkeys.ts)

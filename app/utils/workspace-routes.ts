@@ -1,5 +1,13 @@
 import type { MailCollection } from '../../shared/mail-folders'
-export const workspaceViews = ['mail', 'calendar', 'contacts', 'mcp', 'activity', 'settings'] as const
+export const workspaceViews = [
+  'mail',
+  'calendar',
+  'contacts',
+  'files',
+  'mcp',
+  'activity',
+  'settings',
+] as const
 export type WorkspaceView = (typeof workspaceViews)[number]
 export type WorkspaceRoute = {
   view: WorkspaceView

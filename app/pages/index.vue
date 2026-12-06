@@ -318,7 +318,9 @@ const primaryDestinations = computed(() =>
   primaryNav
     .filter(
       item =>
-        !status.value || item.id === 'mail' || status.value.groupware?.[item.id as 'calendar' | 'contacts'],
+        !status.value ||
+        (item.id !== 'calendar' && item.id !== 'contacts') ||
+        status.value.groupware?.[item.id],
     )
     .map(item => ({
       ...item,
@@ -770,6 +772,7 @@ const folderNav = computed(() => ({
         </div>
         <CalendarView v-else-if="view === 'calendar'" :detail="calendarDetail" :search="search" />
         <ContactsView v-else-if="view === 'contacts'" :detail="contactDetail" :search="search" />
+        <FilesView v-else-if="view === 'files'" />
 
         <ConnectView v-else-if="view === 'mcp'" :url="status?.mcp.url" :ready="!statusError" />
         <ActivityView
