@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import PostroomModal from '../app/components/PostroomModal.vue'
+import ShortcutHelp from '../app/components/ShortcutHelp.vue'
+vi.mock('../app/composables/useModifierKey', () => ({ useModifierKey: () => ref('Ctrl') }))
+
 const Modal = defineComponent({
   props: ['open', 'content', 'ui'],
   emits: ['update:open'],
@@ -47,4 +50,15 @@ describe('Shared modal dismissal', () => {
     expect(wrapper.emitted('update:open')).toEqual([[false]])
     wrapper.unmount()
   })
+})
+
+it('gives shortcut help the shared backdrop, help content and Escape behavior', async () => {
+  const wrapper = mount(ShortcutHelp, {
+    props: { open: true },
+    global: { components: { PostroomModal }, stubs: { UModal: Modal, UKbd: true } },
+  })
+  expect(wrapper.text()).toContain('Go to Inbox')
+  expect(wrapper.findComponent(Modal).props('ui').overlay).toContain('postroom-modal-backdrop')
+  await wrapper.findAll('button')[1]!.trigger('click')
+  expect(wrapper.emitted('update:open')).toEqual([[false]])
 })

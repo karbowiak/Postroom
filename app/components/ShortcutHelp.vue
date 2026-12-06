@@ -39,7 +39,7 @@ const groups = computed(() =>
 </script>
 
 <template>
-  <UModal
+  <PostroomModal
     v-model:open="open"
     title="Keyboard shortcuts"
     description="Shortcuts work anywhere except while typing in a field or with a dialog open."
@@ -68,7 +68,7 @@ const groups = computed(() =>
         </section>
       </div>
     </template>
-  </UModal>
+  </PostroomModal>
 </template>
 
 <style>
