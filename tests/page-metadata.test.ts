@@ -8,25 +8,11 @@ import { createRouter, createMemoryHistory, useRoute } from 'vue-router'
 import { useSeoMeta } from '@unhead/vue'
 import { createHead as createClientHead, renderDOMHead } from '@unhead/vue/client'
 import { createHead as createServerHead } from '@unhead/vue/server'
-import { createError } from 'h3'
-import { requestEvent, responseHeader } from './helpers/http'
 import App from '../app/app.vue'
 import { usePageMetadata } from '../app/composables/usePageMetadata'
 import { pageMetadata } from '../app/utils/page-metadata'
 import { settingsSections } from '../app/utils/settings-sections'
 import { defaultPageMetadata, privateRobots } from '../shared/page-metadata'
-import security from '../server/middleware/security'
-import { databaseIsReady } from '../server/lib/database-ready'
-// No plugins run here, so nothing migrates: the middleware may proceed at once.
-databaseIsReady()
-
-vi.mock('../server/lib/auth', () => ({
-  requireOrigin: vi.fn(),
-  requireSession: () => {
-    throw createError({ statusCode: 401, message: 'Sign in required' })
-  },
-}))
-
 let wrapper: VueWrapper | undefined
 beforeEach(() => {
   document.head.innerHTML = ''
@@ -180,13 +166,7 @@ describe('Private page metadata', () => {
     expect(document.title).toBe('Activity')
   })
 
-  it('keeps no-index headers on public and rejected private responses, with a deny-all robots file', async () => {
-    const login = requestEvent(new Request('http://localhost:3010/login'))
-    await security(login)
-    expect(responseHeader(login, 'X-Robots-Tag')).toBe(privateRobots)
-    const privatePage = requestEvent(new Request('http://localhost:3010/api/mail'))
-    await expect(security(privatePage)).rejects.toThrow('Sign in required')
-    expect(responseHeader(privatePage, 'X-Robots-Tag')).toBe(privateRobots)
+  it('serves a deny-all robots file', () => {
     expect(readFileSync('public/robots.txt', 'utf8')).toBe('User-agent: *\nDisallow: /\n')
   })
 })

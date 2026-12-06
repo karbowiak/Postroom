@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { renderMail, externalConsent } from '../../../lib/mail-render/cache'
+import { issueFrame } from '../../../lib/mail-render/frame-delivery'
 import { renderDocument } from '../../../lib/mail-render/document'
 import { appearanceSettings } from '../../../lib/appearance'
 import { rateLimit } from '../../../lib/auth'
@@ -19,7 +20,7 @@ export default defineEventHandler(async event => {
     // Colours come from the stored scheme ids, never from the request.
     const appearance = await appearanceSettings()
     // security middleware validates Origin, including the localhost/127.0.0.1 alias.
-    const output = await renderDocument(
+    const { document, ...metadata } = await renderDocument(
       mail,
       allowed,
       {
@@ -29,7 +30,16 @@ export default defineEventHandler(async event => {
       getHeader(event, 'origin'),
     )
     return {
-      ...output,
+      ...metadata,
+      frameUrl: document
+        ? issueFrame({
+            accountId: account.id,
+            sessionHash: event.context.sessionHash,
+            messageId: id,
+            document,
+            external: allowed,
+          })
+        : null,
       senderAddress: mail.senderAddress,
       alwaysAllowed,
       trustedReporter: mail.trustedReporter,

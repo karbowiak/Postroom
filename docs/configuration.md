@@ -19,6 +19,10 @@ Postroom reads `.env` from the working directory and validates the values at sta
 
 `PUBLIC_URL` also sets the passkey domain, the OAuth issuer, and the address in invite and reset links. Use an origin with no path.
 
+Postroom derives the allowed live WebSocket origin from `PUBLIC_URL`. An HTTPS origin also enables HTTP Strict Transport Security for this hostname.
+
+Exclude query strings from reverse proxy access logs. Mail frame URLs contain short-lived, single-use tickets.
+
 `bun run dev` always listens on `127.0.0.1:3010`.
 
 ### Database
@@ -107,6 +111,8 @@ In Compose, the default Ollama origin is `http://host.docker.internal:11434`.
 | `PLAYWRIGHT_CHROMIUM`        | Screenshot and browser checks | Path of a Chromium executable.                                      |
 | `OLLAMA_HOST`                | `bun run ai:models`           | Ollama address. Default `http://127.0.0.1:11434`.                   |
 | `POSTROOM_SKIP_HOOK_INSTALL` | `bun install`                 | `1` skips the Git hook installation.                                |
+
+Pass `--check-csp` to `scripts/screenshots.ts` to record browser policy violations. The command exits with an error if any scenario reports a violation.
 
 ## Defaults
 

@@ -1,7 +1,7 @@
 // Screenshots of the running dev server for visual review.
 //
 //   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone] [--mail-accounts=2]
-//                              [--scheme=dark|light] [--base=http://localhost:3010] [--shifts]
+//                              [--scheme=dark|light] [--base=http://localhost:3010] [--shifts] [--check-csp]
 //
 // --shifts also saves each page as the server sent it (<name>-ssr.png/.html/.txt, JavaScript off) next
 // to the hydrated <name>.txt, and logs layout shifts and hydration warnings. Diff the two .txt files to
@@ -23,6 +23,12 @@ import { withVerificationContext } from './lib/verification-context'
 import { chromiumExecutable } from './lib/chromium'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import { createMailAccount } from '../server/lib/mail-accounts'
+
+declare global {
+  interface Window {
+    recordCspViolation: (directive: string, source: string, disposition: string) => void
+  }
+}
 
 type Scheme = 'dark' | 'light'
 type Context = { mailId: number }
@@ -937,6 +943,24 @@ async function captureShot(
   })
   await context.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
   const page = await context.newPage()
+  if (process.argv.includes('--check-csp')) {
+    await page.exposeFunction(
+      'recordCspViolation',
+      (directive: string, source: string, disposition: string) => {
+        recordFailure('securitypolicyviolation', `${disposition} ${directive} ${source}`)
+      },
+    )
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', event => {
+        let source = event.blockedURI
+        if (/^https?:|^wss?:/.test(source)) {
+          const url = new URL(source)
+          source = url.origin + url.pathname
+        }
+        window.recordCspViolation(event.effectiveDirective, source, event.disposition)
+      })
+    })
+  }
   page.on('pageerror', error => recordFailure('pageerror', error))
   if (shifts) {
     serverRendered = async path => {

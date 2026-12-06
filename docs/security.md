@@ -38,11 +38,16 @@ See [PostgreSQL](database.md#data-and-user-isolation).
 
 ### Web requests
 
-- Each `/api/` request needs a session, except the sign-in steps.
-- Each state-changing `/api/` request needs an `Origin` header equal to `PUBLIC_URL`.
+- Private API requests need a session. The mail frame uses a one-time ticket. Sign-in, icon and policy report routes allow requests without a session.
+- Each API request that changes user data needs an `Origin` header equal to `PUBLIC_URL`.
 - `PUBLIC_URL` must be an HTTPS origin. HTTP is permitted on loopback hosts only.
-- Each response has `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`.
-- API, OAuth and MCP responses have `Cache-Control: no-store`.
+- Postroom sets `X-Content-Type-Options: nosniff` and isolates windows with `Cross-Origin-Opener-Policy: same-origin`. API responses also have `Cross-Origin-Resource-Policy: same-origin`.
+- Responses deny framing and limit referrers to the app origin. Only the mail document permits same-origin framing. It sends no referrer.
+- The permissions policy allows passkey registration, passkey sign-in and clipboard writes from the app. It disables camera, microphone and location access.
+- With an HTTPS `PUBLIC_URL`, Postroom sends `Strict-Transport-Security: max-age=31536000` for the app hostname.
+- Signed-in pages have `Cache-Control: private, no-store`. API, OAuth and MCP responses use `no-store`, except for resources with their own cache policy.
+- App pages send a `Content-Security-Policy-Report-Only` header. Each response gives Nuxt scripts a new random nonce. The policy permits frames only from the app origin.
+- `POST /api/csp-report` logs only the directive and resource category. It discards URLs, script samples and message text.
 - Pages tell search engines not to index them.
 
 ### Rate limits
@@ -55,6 +60,7 @@ Postroom counts each request from one network address in a 15-minute window.
 | Two-step code                    | 20                |
 | Sign-up                          | 10                |
 | Passkey sign-in                  | 30                |
+| Content security policy reports  | 60 in one minute  |
 | Password reset and invite lookup | 30 each           |
 | Password, email or token change  | 10 each           |
 | OAuth client registration        | 30 in one hour    |
@@ -77,6 +83,8 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 
 - Postroom shows HTML mail in a sandboxed frame with no access to the app.
 - The server removes scripts and unsafe markup before the browser receives the message.
+- A one-time ticket delivers the approved document. It expires after 60 seconds and belongs to the current user, session and message. Only the server process that issued it can redeem it.
+- The response header enforces the sandbox even when someone opens the document in its own tab.
 - A content security policy permits only one fixed Postroom script. That script handles keyboard shortcuts and text contrast.
 - If a message navigates its own frame, Postroom removes the frame and shows the text version.
 - Remote images, styles and fonts stay blocked until you select **Allow once** or **Always allow**. After that, the frame loads them over HTTPS only.
@@ -140,7 +148,7 @@ See [MCP tools and permissions](mcp.md).
 
 ## Known limits
 
-- Postroom does not set `Content-Security-Policy` or `Strict-Transport-Security` on app pages. Set these headers in your reverse proxy.
+- The app policy reports violations during rollout. Browsers enforce the separate mail document policy.
 - An administrator can create a password reset link for any user. The link gives its holder that user's access.
 - Passkeys do not require user verification. A security key without a PIN is one factor.
 - The interface cannot list or revoke OAuth grants. A user can replace the personal token. Disabling a user revokes all of its credentials.
@@ -151,6 +159,7 @@ See [MCP tools and permissions](mcp.md).
 ## Source
 
 - Encryption: [`server/lib/secret-box.ts`](../server/lib/secret-box.ts)
+- Page policy: [`server/plugins/csp.ts`](../server/plugins/csp.ts)
 - Request checks: [`server/middleware/security.ts`](../server/middleware/security.ts) and [`server/lib/auth.ts`](../server/lib/auth.ts)
 - Outbound servers: [`server/lib/outbound-servers.ts`](../server/lib/outbound-servers.ts)
 - HTML mail: [`server/lib/mail-render/`](../server/lib/mail-render)

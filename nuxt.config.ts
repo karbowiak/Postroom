@@ -1,3 +1,4 @@
+import { defineNuxtConfig } from 'nuxt/config'
 import { defaultPageMetadata, privateRobots } from './shared/page-metadata'
 
 export default defineNuxtConfig({
@@ -7,6 +8,8 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   // Keep shared-module paths absolute until Nitro bundles the production server.
   vite: {
+    // Serve even small font subsets as same-origin assets under font-src 'self'.
+    build: { assetsInlineLimit: file => (/\.woff2?$/i.test(file) ? false : undefined) },
     optimizeDeps: { include: ['@simplewebauthn/browser'] },
     environments: {
       ssr: { build: { rolldownOptions: { makeAbsoluteExternalsRelative: false } } },
@@ -39,7 +42,28 @@ export default defineNuxtConfig({
     },
   },
   routeRules: {
+    // Includes public files served directly by the Nuxt dev server.
+    '/**': {
+      headers: {
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Permissions-Policy':
+          'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), publickey-credentials-get=(self), publickey-credentials-create=(self), clipboard-write=(self)',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'same-origin',
+        'X-Frame-Options': 'DENY',
+        'X-Robots-Tag': privateRobots,
+      },
+    },
     '/notifications-sw.js': { headers: { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } },
+  },
+  hooks: {
+    'nitro:config'(nitro) {
+      // The dev server answers static GETs before Nitro runs its runtime HSTS hook.
+      const headers = nitro.routeRules?.['/**']?.headers
+      if (nitro.dev && headers && process.env.PUBLIC_URL?.startsWith('https:')) {
+        headers['Strict-Transport-Security'] = 'max-age=31536000'
+      }
+    },
   },
   nitro: {
     preset: 'node-server',
