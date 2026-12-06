@@ -311,8 +311,13 @@
     border-radius: 50%;
   }
 
+  /* Hidden from sight, not from screen readers. */
   .message-list-tag + .message-list-tag:not(.tag-neutral) > * {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
