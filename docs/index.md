@@ -97,14 +97,14 @@ The same workspace on a small screen.
 
 ## Terms
 
-| Term         | Meaning                                                                  |
-| ------------ | ------------------------------------------------------------------------ |
-| User         | One person with a Postroom sign-in. The code calls a user an `account`.  |
-| Account      | One provider login of a user. One card in **Settings → Accounts**.       |
-| Service      | One connection in an account: mail, Nextcloud, calendars or contacts.    |
-| Mail account | A mail service, with its IMAP and SMTP settings.                         |
-| Tag          | A mark on a message. The mail toolbar and the MCP tools call it a label. |
-| Bundle       | A tag that shows as a filter in the mail toolbar.                        |
-| Job          | One background run for one user, such as a mail sync.                    |
-| Work item    | One small unit of background work, such as one vector.                   |
-| Scope        | One permission of an MCP credential, such as `mail.read`.                |
+| Term         | Meaning                                                                 |
+| ------------ | ----------------------------------------------------------------------- |
+| User         | One person with a Postroom sign-in. The code calls a user an `account`. |
+| Account      | One provider login of a user. One card in **Settings → Accounts**.      |
+| Service      | One connection in an account: mail, Nextcloud, calendars or contacts.   |
+| Mail account | A mail service, with its IMAP and SMTP settings.                        |
+| Tag          | A mark on a message. The MCP tools call it a label.                     |
+| Bundle       | A tag that shows as a filter in the mail toolbar.                       |
+| Job          | One background run for one user, such as a mail sync.                   |
+| Work item    | One small unit of background work, such as one vector.                  |
+| Scope        | One permission of an MCP credential, such as `mail.read`.               |

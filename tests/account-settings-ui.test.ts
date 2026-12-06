@@ -7,7 +7,7 @@ import SecuritySettings from '../app/components/SecuritySettings.vue'
 import SessionSettings from '../app/components/SessionSettings.vue'
 import AdminUsersSettings from '../app/components/AdminUsersSettings.vue'
 import AuditLogSettings from '../app/components/AuditLogSettings.vue'
-import { accountQueries } from './ui-queries'
+import { accountQueries } from './helpers/queries'
 
 vi.mock('@simplewebauthn/browser', () => ({ browserSupportsWebAuthn: () => true }))
 afterEach(() => vi.unstubAllGlobals())

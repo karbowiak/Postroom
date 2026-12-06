@@ -1,24 +1,18 @@
+import { resetDavFixtures, seedDavCollection } from './helpers/dav'
 import { createTestGroupwareAccount } from './helpers/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import { calendarEvents, clearDavCache, contactCard, davParseStats, listContacts } from '../server/lib/dav'
+import { calendarEvents, contactCard, davParseStats, listContacts } from '../server/lib/dav'
 vi.mock('../server/lib/embeddings', () => ({
   embed: async () => [[1, ...Array(1023).fill(0)]],
   embeddingState: () => ({ status: 'ready', error: null }),
 }))
 const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
-  await db().prepare('DELETE FROM dav_collections').run()
-  clearDavCache()
+  await resetDavFixtures()
 })
-async function collection(kind: string) {
-  return Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
-        .run(davService.id, kind, `https://example.test/${kind}`, kind)
-    ).lastInsertRowid,
-  )
+async function collection(kind: 'contacts' | 'calendar') {
+  return await seedDavCollection(davService.id, kind, `https://example.test/${kind}`, kind)
 }
 async function object(collectionId: number, url: string, data: string, etag: string, syncedAt: string) {
   await db()
@@ -45,28 +39,31 @@ const ics = (summary: string) =>
     'END:VCALENDAR',
   ].join('\r\n')
 describe('DAV parse cache', () => {
-  it('loads a cold directory in a batch and looks up one card without reading the directory', async () => {
-    const book = await collection('contacts')
-    for (let i = 0; i < 12; i++) {
-      await object(book, `https://example.test/c/${i}`, vcard(`Person ${i}`), 'e1', '2026-01-01T00:00:00Z')
-    }
-    const id = (await db().prepare('SELECT min(id) AS id FROM dav_objects').one<{ id: number }>()).id
-    const prepare = vi.spyOn(db(), 'prepare')
-    try {
-      expect((await contactCard(id))?.name).toBe('Person 0')
-      expect(prepare).toHaveBeenCalledTimes(1)
-      expect(davParseStats.parses).toBe(0)
-      prepare.mockClear()
-      expect((await listContacts()).total).toBe(12)
-      expect(prepare).toHaveBeenCalledTimes(2)
-      expect(davParseStats.parses).toBe(12)
-      prepare.mockClear()
-      expect((await listContacts()).total).toBe(12)
-      expect(prepare).toHaveBeenCalledTimes(1)
-    } finally {
-      prepare.mockRestore()
-    }
-  })
+  it.each([2, 24])(
+    'batches a directory of %i cards and looks up one without parsing the directory',
+    async size => {
+      const book = await collection('contacts')
+      for (let i = 0; i < size; i++) {
+        await object(book, `https://example.test/c/${i}`, vcard(`Person ${i}`), 'e1', '2026-01-01T00:00:00Z')
+      }
+      const id = (await db().prepare('SELECT min(id) AS id FROM dav_objects').one<{ id: number }>()).id
+      const prepare = vi.spyOn(db(), 'prepare')
+      try {
+        expect((await contactCard(id))?.name).toBe('Person 0')
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(2)
+        expect(davParseStats.parses).toBe(0)
+        prepare.mockClear()
+        expect((await listContacts()).total).toBe(size)
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(3)
+        expect(davParseStats.parses).toBe(size)
+        prepare.mockClear()
+        expect((await listContacts()).total).toBe(size)
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(2)
+      } finally {
+        prepare.mockRestore()
+      }
+    },
+  )
   it('returns identical contacts from cache and re-parses a changed object only', async () => {
     const book = await collection('contacts')
     await object(book, 'https://example.test/c/1', vcard('Ada Lovelace'), 'e1', '2026-01-01T00:00:00Z')

@@ -17,10 +17,9 @@ it('renders every action inline and keeps the folding ones reachable from More',
   })
   const Menu = vue.defineComponent({
     props: ['items'],
-    setup:
-      (_, { slots }) =>
-      () =>
-        vue.h('div', slots.default?.()),
+    data: () => ({ open: false }),
+    template:
+      '<div><span @click="open = !open"><slot /></span><div v-if="open" role="menu"><button v-for="item in items.flat()" :key="item.label" role="menuitem" @click="item.onSelect()">{{item.label}}</button></div></div>',
   })
   const wrapper = mount(MailActions, {
     props: { messageIds: [42], flags: ['\\Seen'], folder: 'INBOX', targets: [], tags: [] },
@@ -28,26 +27,21 @@ it('renders every action inline and keeps the folding ones reachable from More',
       stubs: { UButton: Button, UDropdownMenu: Menu, UPopover: true, USelect: true, MailTagMenu: true },
     },
   })
-  const folding = wrapper.findAll('.mail-action-collapsible').map(node => node.attributes('aria-label'))
-  expect(folding).toEqual([
-    'Reply all',
-    'Forward',
-    'Junk',
-    'Mark unread',
-    'Flag',
-    'Suggest tags with AI',
-    'Inspect message',
-  ])
-  expect(wrapper.find('[aria-label="Reply"]').classes()).not.toContain('mail-action-collapsible')
-  expect(wrapper.find('button[aria-label="More actions"]').classes()).toContain('mail-action-more')
-
-  const entries = wrapper.findComponent(Menu).props('items').flat() as {
-    label: string
-    onSelect: () => void
-  }[]
-  expect(entries.map(item => item.label)).toEqual(folding)
-  entries.find(item => item.label === 'Reply all')!.onSelect()
-  expect(wrapper.emitted('compose')).toEqual([['reply-all']])
-  entries.find(item => item.label === 'Mark unread')!.onSelect()
-  expect(wrapper.emitted('action')).toEqual([['unread']])
+  await wrapper.get('button[aria-label="Reply"]').trigger('click')
+  expect(wrapper.emitted('compose')).toEqual([['reply']])
+  await wrapper.get('button[aria-label="More actions"]').trigger('click')
+  for (const [label, event, ...args] of [
+    ['Reply all', 'compose', 'reply-all'],
+    ['Forward', 'compose', 'forward'],
+    ['Junk', 'action', 'junk'],
+    ['Mark unread', 'action', 'unread'],
+    ['Flag', 'action', 'flag'],
+    ['Suggest tags with AI', 'suggest'],
+    ['Inspect message', 'inspect'],
+  ] as const) {
+    expect(wrapper.find('button[aria-label="' + label + '"]').exists()).toBe(true)
+    const item = wrapper.findAll('[role=menuitem]').find(button => button.text() === label)!
+    await item.trigger('click')
+    expect(wrapper.emitted(event)?.at(-1)).toEqual(args)
+  }
 })

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import SystemSettings from '../app/components/SystemSettings.vue'
-import { accountQueries } from './ui-queries'
+import { accountQueries } from './helpers/queries'
 
 const refresh = vi.fn()
 let wrapper: VueWrapper | undefined

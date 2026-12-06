@@ -69,8 +69,8 @@ describe('Account database diagnostics', () => {
         expect(prepare.mock.calls.length).toBe(before)
       })
       const statements = prepare.mock.calls.map(([query]) => query).join('\n')
-      expect(statements).toContain('EXPLAIN(FORMAT JSON)')
-      expect(statements).not.toMatch(/EXPLAIN\s*\([^)]*ANALYZE|COUNT\(\*\)|pg_database_size/i)
+      expect(statements).toMatch(/\bEXPLAIN\s*\(\s*FORMAT\s+JSON\s*\)/i)
+      expect(statements).not.toMatch(/\bANALYZE\b|COUNT\s*\(\s*\*\s*\)|pg_database_size/i)
     } finally {
       prepare.mockRestore()
     }

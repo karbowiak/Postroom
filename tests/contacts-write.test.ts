@@ -1,7 +1,14 @@
+import {
+  resetDavFixtures,
+  seedDavCollection,
+  createDavWriteClient,
+  davResponse,
+  seedDavObject,
+} from './helpers/dav'
 import { createTestGroupwareAccount } from './helpers/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import { clearDavCache, contactCard, contactPhoto, listContacts } from '../server/lib/dav'
+import { contactCard, contactPhoto, listContacts } from '../server/lib/dav'
 import {
   buildVcard,
   contactCreateSchema,
@@ -13,19 +20,11 @@ import {
 } from '../server/lib/contacts-write'
 import { parseVcard, readFields } from '../server/lib/vcard'
 import type { ContactField } from '../shared/contact-fields'
-const client = vi.hoisted(() => ({
-  createObject: vi.fn(),
-  updateObject: vi.fn(),
-  deleteObject: vi.fn(),
-  fetchCalendarObjects: vi.fn(),
-  fetchVCards: vi.fn(),
-}))
+const client = createDavWriteClient()
 vi.mock('../server/lib/dav', async importOriginal => ({
   ...(await importOriginal<typeof import('../server/lib/dav')>()),
   davClient: async () => client,
 }))
-const reply = (status: number, etag?: string) =>
-  new Response(null, { status, headers: etag ? { ETag: etag } : {} })
 const existing = [
   'BEGIN:VCARD',
   'VERSION:3.0',
@@ -58,25 +57,18 @@ const fieldsOf = (card: string) => readFields(parseVcard(card))
 let bookId = 0
 const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
-  await db().prepare('DELETE FROM dav_collections').run()
-  clearDavCache()
+  await resetDavFixtures()
   for (const fn of Object.values(client)) fn.mockReset()
-  bookId = Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
-        .run(davService.id, 'contacts', 'https://cloud.test/dav/book/', 'Friends')
-    ).lastInsertRowid,
-  )
+  bookId = await seedDavCollection(davService.id, 'contacts', 'https://cloud.test/dav/book/', 'Friends')
 })
 async function seed(data = existing) {
-  return Number(
-    (
-      await db()
-        .prepare('INSERT INTO dav_objects(collection_id,url,etag,data,synced_at) VALUES(?,?,?,?,?)')
-        .run(bookId, 'https://cloud.test/dav/book/ada-1.vcf', '"v1"', data, '2026-01-01T00:00:00Z')
-    ).lastInsertRowid,
-  )
+  return seedDavObject({
+    collectionId: bookId,
+    url: 'https://cloud.test/dav/book/ada-1.vcf',
+    etag: '"v1"',
+    data,
+    syncedAt: '2026-01-01T00:00:00Z',
+  })
 }
 const row = async (id: number) =>
   (await db().prepare('SELECT etag,data FROM dav_objects WHERE id=?').get(id)) as
@@ -192,7 +184,7 @@ describe('vCard fields', () => {
 })
 describe('contact writes', () => {
   it('creates with If-None-Match and returns the full card', async () => {
-    client.createObject.mockResolvedValue(reply(201, '"n1"'))
+    client.createObject.mockResolvedValue(davResponse(201, '"n1"'))
     const contact = await createContact({
       addressBookId: bookId,
       displayName: 'Grace Hopper',
@@ -215,7 +207,7 @@ describe('contact writes', () => {
   it('updates with If-Match and refreshes the cached contact', async () => {
     const id = await seed()
     expect((await listContacts()).contacts[0]!.name).toBe('Ada Lovelace')
-    client.updateObject.mockResolvedValue(reply(204, '"v2"'))
+    client.updateObject.mockResolvedValue(davResponse(204, '"v2"'))
     const contact = await updateContact(id, { displayName: 'Ada King' })
     expect(client.updateObject).toHaveBeenCalledWith(expect.objectContaining({ etag: '"v1"' }))
     expect(contact.name).toBe('Ada King')
@@ -225,7 +217,7 @@ describe('contact writes', () => {
   })
   it('reports a conflict in contact terms', async () => {
     const id = await seed()
-    client.updateObject.mockResolvedValue(reply(412))
+    client.updateObject.mockResolvedValue(davResponse(412))
     await expect(updateContact(id, { displayName: 'x' })).rejects.toMatchObject({
       statusCode: 409,
       message: 'This contact changed on the server. Reload and try again.',
@@ -234,7 +226,7 @@ describe('contact writes', () => {
   })
   it('deletes remotely and locally, and rejects an unknown address book', async () => {
     const id = await seed()
-    client.deleteObject.mockResolvedValue(reply(204))
+    client.deleteObject.mockResolvedValue(davResponse(204))
     await expect(deleteContact(id)).resolves.toEqual({ ok: true })
     expect(await row(id)).toBeFalsy()
     await expect(

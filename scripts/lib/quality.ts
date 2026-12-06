@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { relative } from 'node:path'
@@ -84,6 +85,12 @@ export function complexityOf(cwd: string, results: ESLint.LintResult[]): Complex
     }
   }
   return metrics
+}
+export function checkComplexity(results: ESLint.LintResult[]) {
+  const observed = complexityOf(process.cwd(), results)
+  assertComplexity(parseComplexity(readFileSync(complexityFile, 'utf8')), observed)
+  console.log('Code smells: no increase in cognitive complexity.')
+  return observed
 }
 export function assertComplexityFile(before: string | null, after: string | null) {
   const current = parseComplexity(after)

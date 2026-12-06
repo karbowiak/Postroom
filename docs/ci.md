@@ -71,10 +71,13 @@ Dependabot checks these sources each Monday:
 
 ### Local container check
 
-1. Start a separate Compose project with `.docker/compose.ci.yml`, disposable passwords and a free PostgreSQL port.
-2. Build the image.
-3. Run `bash scripts/smoke-container.sh <image> <network>` with `POSTROOM_SMOKE_DATABASE_URL` set.
-4. Remove the project with `docker compose down --volumes`.
+1. Set disposable database passwords and a free `POSTROOM_POSTGRES_PORT`.
+2. Start PostgreSQL with `docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml up -d --wait postgres`.
+3. Build the image with `docker build -f .docker/Dockerfile -t postroom:ci .`.
+4. Set `POSTROOM_SMOKE_DATABASE_URL` to the disposable app connection using hostname `postgres` and port `5432`.
+5. Run `bash scripts/smoke-container.sh postroom:ci postroom-ci_default`.
+6. Remove the project with `docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml down --volumes`.
+7. Remove the test image with `docker image rm postroom:ci`.
 
 The script removes only its own app container.
 

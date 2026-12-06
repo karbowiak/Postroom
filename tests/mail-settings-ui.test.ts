@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, reactive, ref, watch, Suspense } from 'vue'
-import { createPinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { accountQueries } from './helpers/queries'
 import { createMemoryHistory, createRouter, useRoute, useRouter } from 'vue-router'
 import {
   SelectContent,
@@ -65,6 +64,14 @@ const Field = defineComponent({
     return () => h('div', { 'data-field': props.label }, slots.default?.())
   },
 })
+async function choose(field: Pick<DOMWrapper<Element>, 'get'>, name: string) {
+  await field.get('[role=combobox]').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  const option = new DOMWrapper(document.body).findAll('[role=option]').find(node => node.text() === name)
+  expect(option, name).toBeDefined()
+  await option!.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+}
 let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
@@ -84,9 +91,9 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
     const body = JSON.parse(JSON.stringify(options.body))
     return url === '/api/settings/groupware/preferences' ? { preferences: body, ...destinations } : body
   })
-  vi.stubGlobal(
-    'useRequestFetch',
-    () => async (url: string) =>
+  const { plugins } = accountQueries(
+    {},
+    vi.fn(async (url: string) =>
       url === '/api/settings/mail'
         ? preferences
         : url === '/api/status'
@@ -144,8 +151,9 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
                 ],
               }
             : { preferences: { ...defaultGroupwarePreferences }, ...destinations },
+    ),
+    'fixture-settings',
   )
-  vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture-settings' } }) }))
   vi.stubGlobal('$fetch', request)
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
@@ -163,7 +171,7 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
     {
       attachTo: document.body,
       global: {
-        plugins: [router, createPinia(), PiniaColada],
+        plugins: [router, ...plugins],
         components: {
           MailSettings,
           AccountsSettings,
@@ -184,7 +192,11 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
           UFormField: Field,
           UIcon: true,
           UButton: { template: '<button><slot /></button>' },
-          UInput: true,
+          UInput: {
+            props: ['modelValue'],
+            template:
+              '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+          },
           UTextarea: true,
           USwitch: true,
           UAlert: true,
@@ -223,20 +235,19 @@ describe('Mail settings', () => {
     const app = await settings()
     await app.section('Accounts')
     const preferences = wrapper!.getComponent(GroupwarePreferences)
-    const selects = preferences.findAllComponents(SelectRoot)
-    expect(selects).toHaveLength(3)
-    selects[0]!.vm.$emit('update:modelValue', 2)
-    selects[1]!.vm.$emit('update:modelValue', 3)
-    selects[2]!.vm.$emit('update:modelValue', 15)
+    const field = (label: string) => preferences.get('[data-field="' + label + '"]')
+    await choose(field('Default calendar'), 'Work')
+    await choose(field('Default address book'), 'People')
+    await choose(field('Default sync interval'), 'Every 15 minutes')
     await preferences.get('form').trigger('submit')
     await flushPromises()
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
       method: 'PUT',
       body: { defaultCalendarId: 2, defaultAddressBookId: 3, syncIntervalMinutes: 15 },
     })
-    selects[0]!.vm.$emit('update:modelValue', 0)
-    selects[1]!.vm.$emit('update:modelValue', 0)
-    selects[2]!.vm.$emit('update:modelValue', 0)
+    await choose(field('Default calendar'), 'No preferred calendar')
+    await choose(field('Default address book'), 'No preferred address book')
+    await choose(field('Default sync interval'), 'Manual refresh only')
     await preferences.get('form').trigger('submit')
     await flushPromises()
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
@@ -251,26 +262,39 @@ describe('Mail settings', () => {
       await app.section('Accounts')
       const accounts = wrapper!.getComponent(AccountsSettings)
       expect(accounts.text()).toContain('Reading')
-      const cards = accounts.findAll('.account-card')
-      expect(cards.map(card => card.find('strong').text())).toEqual(['Work mail', 'Work calendars'])
-      expect(cards[0]!.findAll('.account-cover').map(label => label.text())).toEqual(['Mail'])
-      expect(cards[1]!.findAll('.account-cover').map(label => label.text())).toEqual(['Calendar'])
-      expect(cards[0]!.text()).toContain('imap.example.test')
-      expect(cards[1]!.text()).toContain('2 calendars')
-      await accounts.get('.account-add').trigger('click')
-      expect(accounts.findAll('.account-kind').map(tile => tile.find('strong').text())).toEqual([
-        'iCloud',
-        'Fastmail',
-        'Gmail',
-        'Yahoo',
-        'Nextcloud',
-        'Other mail (IMAP)',
-        'Other calendar (CalDAV)',
-        'Other contacts (CardDAV)',
-      ])
+      const mail = accounts.get('li[data-account="1"]')
+      const calendar = accounts.get('li[data-account="2"]')
+      expect(mail.text()).toContain('Work mail')
+      expect(mail.text()).toContain('imap.example.test')
+      expect(calendar.text()).toContain('Work calendars')
+      expect(calendar.text()).toContain('2 calendars')
+      await accounts
+        .findAll('button')
+        .find(button => button.text() === 'Add another account')!
+        .trigger('click')
+      expect(
+        accounts
+          .findAll('button[data-provider] strong')
+          .map(label => label.text())
+          .sort(),
+      ).toEqual(
+        [
+          'iCloud',
+          'Fastmail',
+          'Gmail',
+          'Yahoo',
+          'Nextcloud',
+          'Other mail (IMAP)',
+          'Other calendar (CalDAV)',
+          'Other contacts (CardDAV)',
+        ].sort(),
+      )
       await accounts.get('[data-provider="nextcloud"]').trigger('click')
       expect(accounts.text()).toContain('Create an app password in Nextcloud')
-      await accounts.find('.account-panel-head button').trigger('click')
+      await accounts
+        .findAll('button')
+        .find(button => button.text() === 'Back')!
+        .trigger('click')
       await accounts.get('[data-provider="icloud"]').trigger('click')
       expect(accounts.text()).toContain('app-specific password')
       await app.section('Notifications')
@@ -281,11 +305,11 @@ describe('Mail settings', () => {
   it('renames an account from its card', async () => {
     const app = await settings()
     await app.section('Accounts')
-    const card = wrapper!.get('.account-card')
+    const card = wrapper!.get('li[data-account="1"]')
     await card.get('[aria-label="Rename Work mail"]').trigger('click')
-    const input = card.get('.account-rename').findComponent({ name: 'UInput' })
-    expect(input.attributes('modelvalue') ?? input.props('modelValue')).toBe('Work mail')
-    input.vm.$emit('update:modelValue', 'Day job')
+    const input = card.get<HTMLInputElement>('input[aria-label="Account name"]')
+    expect(input.element.value).toBe('Work mail')
+    await input.setValue('Day job')
     await card.get('form.account-rename').trigger('submit')
     await flushPromises()
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/accounts/1', {
@@ -299,16 +323,16 @@ describe('Mail settings', () => {
   it('requires a password for a replacement login and leaves untouched SMTP settings implicit', async () => {
     const app = await settings()
     await app.section('Accounts')
-    const card = wrapper!.get('.account-card')
+    const card = wrapper!.get('li[data-account="1"]')
     await card
       .findAll('button')
       .find(button => button.text() === 'Edit')!
       .trigger('click')
-    const field = (label: string) => card.get(`[data-field="${label}"]`).getComponent({ name: 'UInput' })
-    field('IMAP server').vm.$emit('update:modelValue', 'changed.example.test')
+    const field = (label: string) => card.get(`[data-field="${label}"]`).get('input')
+    await field('IMAP server').setValue('changed.example.test')
     await flushPromises()
     expect(field('Password or app password').attributes('required')).toBeDefined()
-    field('Password or app password').vm.$emit('update:modelValue', 'new-password')
+    await field('Password or app password').setValue('new-password')
     await card.get('form.service-form').trigger('submit')
     await flushPromises()
     expect(app.request.mock.lastCall?.[1].body).toMatchObject({ password: 'new-password', smtp: undefined })
@@ -317,14 +341,14 @@ describe('Mail settings', () => {
   it('chooses special folders per mailbox, and keeps them out of the shared mail settings', async () => {
     const app = await settings({ archive: 'Archive' })
     await app.section('Accounts')
-    const card = wrapper!.get('.account-card')
+    const card = wrapper!.get('li[data-account="1"]')
     await card
       .findAll('button')
       .find(button => button.text() === 'Edit')!
       .trigger('click')
-    const archive = card.get('[data-field="Archive"]').getComponent(SelectRoot)
-    expect(archive.props()).toHaveProperty('modelValue', 'Archive')
-    archive.vm.$emit('update:modelValue', 0)
+    const archive = card.get('[data-field="Archive"]')
+    expect(archive.get('[role=combobox]').text()).toBe('Archive')
+    await choose(archive, 'Detect from server')
     await flushPromises()
     await card.get('form.service-form').trigger('submit')
     await flushPromises()
@@ -336,7 +360,7 @@ describe('Mail settings', () => {
       .findAll('button')
       .find(button => button.text() === 'Edit')!
       .trigger('click')
-    card.get('[data-field="Archive"]').getComponent(SelectRoot).vm.$emit('update:modelValue', 'Archive')
+    await choose(card.get('[data-field="Archive"]'), 'Archive')
     await flushPromises()
     await card.get('form.service-form').trigger('submit')
     await flushPromises()

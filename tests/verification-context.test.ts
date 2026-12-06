@@ -50,6 +50,22 @@ describe('verification context', () => {
     expect(await exists(id)).toBe(false)
   })
 
+  it('finishes account cleanup after PostgreSQL rolls back a deadlocked delete', async () => {
+    let id = ''
+    await withVerificationContext(base, async context => {
+      id = (await context.createAccount('harness')).id
+      const prepare = authDb().prepare.bind(authDb())
+      vi.spyOn(authDb(), 'prepare').mockImplementationOnce(sql => {
+        const statement = prepare(sql)
+        vi.spyOn(statement, 'run').mockRejectedValueOnce(
+          Object.assign(new Error('deadlock detected'), { errno: '40P01' }),
+        )
+        return statement
+      })
+    })
+    expect(await exists(id)).toBe(false)
+  })
+
   it('rejects a successful run if a cleanup fails and still removes its account', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     let id = ''

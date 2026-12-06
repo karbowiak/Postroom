@@ -269,22 +269,19 @@ describe('Spotlight search behavior', () => {
     expect(wrapper.find('.spotlight-recent').text()).toContain('invoice')
   })
 
-  it('moves a highlighted quick action with the arrow keys and opens it with Enter', async () => {
+  it.each([
+    { keys: [], target: '/mail/inbox' },
+    { keys: ['ArrowRight'], target: '/mail/all' },
+    { keys: ['ArrowRight', 'ArrowDown'], target: '/activity' },
+    { keys: ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'], target: '/mail/inbox' },
+  ])('opens $target after $keys', async ({ keys, target }) => {
     const navigate = vi.fn()
     vi.stubGlobal('navigateTo', navigate)
     create()
     await hotkey()
-    const input = wrapper.find('input')
-    const tiles = () => wrapper.findAll('.spotlight-actions button')
-    expect(tiles()[0]!.classes()).toContain('active')
-    await input.trigger('keydown', { key: 'ArrowRight' })
-    await input.trigger('keydown', { key: 'ArrowDown' })
-    expect(tiles()[5]!.classes()).toContain('active')
-    await input.trigger('keydown', { key: 'ArrowLeft' })
-    await input.trigger('keydown', { key: 'ArrowUp' })
-    expect(tiles()[0]!.classes()).toContain('active')
-    await input.trigger('keydown', { key: 'ArrowRight' })
-    await wrapper.find('form').trigger('submit')
-    expect(navigate).toHaveBeenCalledWith('/mail/all')
+    const input = wrapper.get('input')
+    for (const key of keys) await input.trigger('keydown', { key })
+    await wrapper.get('form').trigger('submit')
+    expect(navigate).toHaveBeenCalledWith(target)
   })
 })

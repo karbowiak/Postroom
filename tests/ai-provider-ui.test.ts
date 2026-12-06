@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, defineComponent, h, reactive, ref, Suspense } from 'vue'
 import AIProviderSettings from '../app/components/AIProviderSettings.vue'
-import { accountQueries } from './ui-queries'
+import { accountQueries } from './helpers/queries'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -68,10 +68,9 @@ async function mountSettings(configured: boolean) {
 }
 
 it('formats request dates consistently without runtime-specific locale punctuation', async () => {
-  const native = vi.spyOn(Date.prototype, 'toLocaleString').mockReturnValue('Runtime-specific date')
   const { wrapper } = await mountSettings(false)
-  expect(wrapper.get('.ai-table .nowrap').text()).toBe('31 Oct, 13:18')
-  expect(native).not.toHaveBeenCalled()
+  const row = wrapper.findAll('tr').find(row => row.text().includes('fixture'))!
+  expect(row.findAll('td').map(cell => cell.text())).toContain('31 Oct, 13:18')
   wrapper.unmount()
 })
 

@@ -83,7 +83,7 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 
 - Postroom shows HTML mail in a sandboxed frame with no access to the app.
 - The server removes scripts and unsafe markup before the browser receives the message.
-- A one-time ticket delivers the approved document. It expires after 60 seconds and belongs to the current user, session and message. Only the server process that issued it can redeem it.
+- The reader loads the approved document from `GET /api/mail/<id>/frame` with a one-time ticket. It expires after 60 seconds and belongs to the current user, session and message. Only the server process that issued it can redeem it.
 - The response header enforces the sandbox even when someone opens the document in its own tab.
 - A content security policy permits only one fixed Postroom script. That script handles keyboard shortcuts and text contrast.
 - If a message navigates its own frame, Postroom removes the frame and shows the text version.

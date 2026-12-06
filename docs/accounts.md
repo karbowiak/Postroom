@@ -117,6 +117,7 @@ Postroom has no unencrypted option. Each connection verifies the server certific
 - **Rename an account.** Select the pencil icon on its card.
 - **Choose the default mail account.** Select **Make default**. New mail uses the default account.
 - **Move a service.** Drag the service row to a different card, or use its move button. Postroom removes a card that has no services left.
+- **Change the IMAP host, port or username.** Enter the mailbox password again. Postroom rebuilds the local mail index for that service. Queued messages return to Drafts for review.
 - **Set special folders.** Select **Edit** on a mail service, then use **Special folders**.
 - **Sync groupware now.** Select the refresh button on the service row.
 - **Change the sync interval.** Select **Edit** on a groupware service, then use **Sync**.

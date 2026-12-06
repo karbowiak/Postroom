@@ -38,6 +38,7 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 ### Code rules
 
 - TypeScript `any` is an error in the app, the scripts and the tests. There are no exceptions.
+- Ordinary lint uses one ESLint pass for diagnostics and the complexity budget. Fix and prune commands measure complexity after applying changes.
 - The cognitive complexity limit for one function is 20.
 - `eslint-suppressions.json` lists the older findings that are still open. New findings fail.
 - `quality-complexity.json` sets a complexity budget for each file that is over the limit.
@@ -47,16 +48,17 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 
 ### Tests
 
-- `bun run test` needs `DATABASE_ADMIN_URL` and `POSTROOM_DATABASE_PASSWORD`, and a running PostgreSQL.
+- `bun run test` needs a running PostgreSQL and `POSTROOM_DATABASE_PASSWORD`. Set `POSTROOM_TEST_ADMIN_URL` or `DATABASE_ADMIN_URL` for provisioning.
 - The run creates a database with a random name, uses synthetic data, then drops that database.
 - The tests stop if the database name does not start with `postroom_test_`.
+- Shared fixtures live in [`tests/helpers/`](../tests/helpers). They provide synthetic accounts, DAV collections and objects, H3 requests and account-scoped query caches.
 - Server tests are the default. An interface test starts with the directive `// @vitest-environment happy-dom`. Leading whitespace and a byte order mark are allowed. Mentions elsewhere do not select the interface test project.
 - Tests run in one worker.
 - Tests never contact a real mail, groupware or model server.
 
 ### Verification scripts
 
-The live checks create disposable password users and seed synthetic services. Each check removes its users and closes its connections after success or failure.
+The live checks and screenshot script share [`scripts/lib/verification-context.ts`](../scripts/lib/verification-context.ts). It creates disposable users and sessions. It closes registered clients and removes users after success or failure.
 
 The first-run check starts a separate server with an empty database. The mail shortcut check runs a browser fixture without a user or database.
 
@@ -76,7 +78,7 @@ The first-run check starts a separate server with an empty database. The mail sh
 | `bun scripts/verify-connections.ts`    | Connection settings over HTTP. It writes to no remote server.       |
 | `bun run verify:first-run`             | First user, passkey, invite and reset link, on a temporary database |
 
-These commands use your real accounts and print counts only:
+These diagnostic commands use the default user and report connection counts or view timings.
 
 | Command           | Checks                                           |
 | ----------------- | ------------------------------------------------ |

@@ -6,7 +6,7 @@ import { useLiveUpdates } from '../app/composables/useLiveUpdates'
 import { useAccountQuery, useAiConnection } from '../app/composables/useAccountQuery'
 import { useLiveSubscription } from '../app/composables/useLiveSubscription'
 import { useWorkspaceStore } from '../app/stores/workspace'
-import { accountQueries } from './ui-queries'
+import { accountQueries } from './helpers/queries'
 
 const auth = vi.hoisted(() => ({ refresh: vi.fn(), cancel: vi.fn() }))
 vi.mock('../app/composables/useSessionRenewal', () => ({ useSessionRenewal: () => auth }))
