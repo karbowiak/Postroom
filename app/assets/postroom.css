@@ -401,6 +401,12 @@ a {
   animation: postroom-pulse 1.4s ease-in-out infinite;
 }
 
+/* Nothing to connect yet: neither healthy nor a warning. */
+.status-idle .status-dot {
+  background: var(--muted);
+  box-shadow: none;
+}
+
 /* ── Side navigation (Mail folders, calendars, address books) ──────────── */
 
 .side-nav {

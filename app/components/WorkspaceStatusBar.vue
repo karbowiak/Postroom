@@ -23,6 +23,9 @@ const mailLiveLabel = computed(() =>
           ? 'Mail connected'
           : `Mail ${props.status?.mail.live.state || 'connecting'}`,
 )
+/** No mail account yet: nothing connects or counts, so the bar says so without a warning. */
+const noMailbox = computed(() => !!props.status && !props.status.mail.accounts.length)
+const groupwareOff = computed(() => !!props.status && !props.status.groupware?.configured)
 const mailLiveTitle = computed(
   () =>
     `IMAP: ${props.status?.mail.live.state || 'connecting'} · Browser updates: ${live.socketState}. Inbox and viewed folders listen for changes; all folders reconcile every five minutes.`,
@@ -31,7 +34,11 @@ const mailLiveTitle = computed(
 
 <template>
   <footer class="statusbar" aria-label="Index and connection status">
+    <span v-if="noMailbox" class="status-item status-idle" title="Connect a mailbox in Settings → Accounts"
+      ><span class="status-dot" />No mailbox</span
+    >
     <span
+      v-else
       :class="[
         'status-item',
         {
@@ -48,6 +55,7 @@ const mailLiveTitle = computed(
         {
           'status-error': status?.groupware?.configured && latestDav?.status === 'error',
           'status-busy': status?.groupware?.configured && latestDav?.status === 'running',
+          'status-idle': groupwareOff,
         },
       ]"
       ><span class="status-dot" />{{ status?.groupware?.label || 'Groupware' }}
@@ -63,14 +71,14 @@ const mailLiveTitle = computed(
                 : 'waiting'
       }}</span
     >
-    <span class="status-item"
+    <span v-if="!noMailbox" class="status-item"
       ><UIcon
         :name="activeRun ? 'i-lucide-refresh-cw' : 'i-lucide-database'"
         :class="{ 'animate-spin': activeRun }"
       />{{ status?.mail.messages.toLocaleString('en-GB') || 0 }} /
       {{ status?.mail.remoteMessages.toLocaleString('en-GB') || 0 }} mails</span
     >
-    <NuxtLink to="/activity" class="status-item"
+    <NuxtLink v-if="!noMailbox" to="/activity" class="status-item"
       ><UIcon name="i-lucide-brain-circuit" />{{ status?.embeddings.queue.done.toLocaleString('en-GB') || 0 }}
       embedded ·
       {{
