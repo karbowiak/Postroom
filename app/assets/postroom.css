@@ -146,6 +146,11 @@ select {
   outline-offset: 3px;
 }
 
+/* Nuxt UI fields draw their own focus ring; the outline above would add a second ring around it. */
+:is(input, textarea, [role='combobox'])[data-slot='base']:focus-visible {
+  outline: none;
+}
+
 a {
   text-underline-offset: 3px;
 }
