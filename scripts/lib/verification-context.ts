@@ -47,6 +47,18 @@ export async function verificationRequest(base: string, path: string, options: R
   })
 }
 
+async function removeVerificationAccount(id: string) {
+  const remove = authDb().prepare('DELETE FROM accounts WHERE id=?')
+  try {
+    await remove.run(id)
+  } catch (error) {
+    // A final connection-state write can deadlock with the cascading delete.
+    // PostgreSQL rolled back the delete. Retry it once in a fresh transaction.
+    if (!(error instanceof Error && 'errno' in error && error.errno === '40P01')) throw error
+    await remove.run(id)
+  }
+}
+
 /**
  * Runs a verification against a running server. Each resource the context creates is registered for
  * cleanup as soon as it exists. Cleanup runs in reverse order even when work or another cleanup
@@ -71,8 +83,7 @@ export async function withVerificationContext<T>(
           ...mail,
         },
         {
-          created: account =>
-            defer(async () => await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)),
+          created: account => defer(() => removeVerificationAccount(account.id)),
         },
       )
     },
