@@ -603,6 +603,32 @@ const { handleKeydown } = useHotkeys(
 function onMailShortcut(key: MailShortcutKey) {
   handleKeydown(new KeyboardEvent('keydown', { key, cancelable: true }))
 }
+const folderNav = computed(() => ({
+  sidebar: {
+    boxes: status.value?.mail.mailboxes || [],
+    groups: status.value?.mail.collections,
+    total: status.value?.mail.messages || 0,
+    folder: folder.value,
+    collection: queue.value ? undefined : collection.value,
+    queue: queue.value,
+    filtered: !!(keywordFilter.value || mailTab.value === 'review'),
+    accounts: mailAccounts.value,
+    mailAccount: mailAccount.value,
+    onFolder: chooseFolder,
+    onCollection: chooseCollection,
+    onQueue: chooseQueue,
+    onDrop: dropMail,
+    onNewFolder: (id?: number) => editFolder('create', undefined, id),
+  },
+  folderContextItems: folderContextItems.value,
+  keywords: tagData.value?.serverKeywords || [],
+  keywordFilter: keywordFilter.value,
+  pickFolder,
+  pressFolder,
+  swallowPressClick,
+  folderMenuOpen,
+  chooseKeyword,
+}))
 </script>
 
 <template>
@@ -656,49 +682,7 @@ function onMailShortcut(key: MailShortcutKey) {
         />
       </template>
       <template v-if="view === 'mail'" #folders>
-        <div
-          class="mail-sidebar-context mail-sidebar-touch"
-          @contextmenu.capture="pickFolder"
-          @pointerdown.capture="pressFolder"
-          @click.capture="swallowPressClick"
-        >
-          <UContextMenu :items="folderContextItems" @update:open="folderMenuOpen">
-            <div class="mail-sidebar-body">
-              <MailSidebar
-                :boxes="status?.mail.mailboxes || []"
-                :groups="status?.mail.collections"
-                :total="status?.mail.messages || 0"
-                :folder="folder"
-                :collection="queue ? undefined : collection"
-                :queue="queue"
-                :filtered="!!(keywordFilter || mailTab === 'review')"
-                :accounts="mailAccounts"
-                :mail-account="mailAccount"
-                @folder="chooseFolder"
-                @collection="chooseCollection"
-                @queue="chooseQueue"
-                @drop="dropMail"
-                @new-folder="editFolder('create', undefined, $event)"
-              />
-            </div>
-          </UContextMenu>
-        </div>
-        <details v-if="tagData?.serverKeywords.length" class="server-keyword-nav">
-          <summary>Server keywords</summary>
-          <button
-            v-for="item in tagData.serverKeywords"
-            :key="item.keyword"
-            data-server-keyword
-            :class="['side-nav-item', { active: keywordFilter === item.keyword }]"
-            @click="chooseKeyword(item.keyword)"
-          >
-            <UIcon name="i-lucide-tag" /><span class="side-nav-name">{{ item.keyword }}</span
-            ><span class="side-nav-count">{{ item.count.toLocaleString('en-GB') }}</span>
-          </button>
-        </details>
-        <p v-if="!status?.mail.mailboxes.length" class="side-nav-section">
-          Folders appear after the first connection.
-        </p>
+        <MailFolderNav v-bind="folderNav" touch />
       </template>
     </WorkspaceNavigation>
     <MailComposer
@@ -800,43 +784,7 @@ function onMailShortcut(key: MailShortcutKey) {
         @folders="navigationPanel?.show()"
       />
       <aside v-if="view === 'mail'" class="side-nav" aria-label="Mail folders">
-        <div class="mail-sidebar-context" @contextmenu.capture="pickFolder">
-          <UContextMenu :items="folderContextItems">
-            <div class="mail-sidebar-body">
-              <MailSidebar
-                :boxes="status?.mail.mailboxes || []"
-                :groups="status?.mail.collections"
-                :total="status?.mail.messages || 0"
-                :folder="folder"
-                :collection="queue ? undefined : collection"
-                :queue="queue"
-                :filtered="!!(keywordFilter || mailTab === 'review')"
-                :accounts="mailAccounts"
-                :mail-account="mailAccount"
-                @folder="chooseFolder"
-                @collection="chooseCollection"
-                @queue="chooseQueue"
-                @drop="dropMail"
-                @new-folder="editFolder('create', undefined, $event)"
-              />
-            </div>
-          </UContextMenu>
-        </div>
-        <details v-if="tagData?.serverKeywords.length" class="server-keyword-nav">
-          <summary>Server keywords</summary>
-          <button
-            v-for="item in tagData.serverKeywords"
-            :key="item.keyword"
-            :class="['side-nav-item', { active: keywordFilter === item.keyword }]"
-            @click="chooseKeyword(item.keyword)"
-          >
-            <UIcon name="i-lucide-tag" /><span class="side-nav-name">{{ item.keyword }}</span
-            ><span class="side-nav-count">{{ item.count.toLocaleString('en-GB') }}</span>
-          </button>
-        </details>
-        <p v-if="!status?.mail.mailboxes.length" class="side-nav-section">
-          Folders appear after the first connection.
-        </p>
+        <MailFolderNav v-bind="folderNav" />
       </aside>
 
       <main
