@@ -56,6 +56,7 @@ See [PostgreSQL](database.md#data-and-user-isolation).
 - The bundled setup page uses a content security policy that permits local scripts, styles, images, and Tauri IPC. It can read and save the selected server address.
 - The server controls the workspace page’s content security policy. A runtime Tauri capability permits four commands on the selected server origin and workspace window only.
 - These commands check notification permission, show notifications, open web links in the system browser, and update the unread count. Each command also rechecks the workspace origin in Rust.
+- The same capability permits the core window commands for the integrated title bar: drag, double-click maximize, minimize, maximize or restore, close, and read the maximized state. On Linux it also permits resizing from the window edges. These commands act only on the workspace window itself.
 - Notification clicks accept same-origin mail and calendar paths. The selected server has no Tauri permissions for file access, process execution or changing the server address.
 - Desktop alert claims require the account’s signed-in session and device ID. One request claims each alert for that installation. An interrupted response after the claim can lose the alert.
 - The desktop updater uses a separate bundled confirmation window. User confirmation starts the install. Tauri verifies the update signature and its signed version against the bundled public key.

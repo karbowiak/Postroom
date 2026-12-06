@@ -7,6 +7,9 @@ import {
 } from './device'
 import { notificationTarget } from './platform'
 
+export type ResizeEdge =
+  'North' | 'NorthEast' | 'East' | 'SouthEast' | 'South' | 'SouthWest' | 'West' | 'NorthWest'
+
 type DesktopWindow = Window & {
   __TAURI_INTERNALS__?: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> }
 }
@@ -120,6 +123,15 @@ export function listenForDesktopNotifications(settings: () => DeliverySettings) 
     window.removeEventListener(tick, check)
     controller.abort()
   }
+}
+
+// The core window commands act on the calling window when no label is given.
+export const desktopWindow = {
+  minimize: () => invoke<null>('plugin:window|minimize', {}),
+  toggleMaximize: () => invoke<null>('plugin:window|toggle_maximize', {}),
+  close: () => invoke<null>('plugin:window|close', {}),
+  isMaximized: () => invoke<boolean>('plugin:window|is_maximized', {}),
+  startResizing: (edge: ResizeEdge) => invoke<null>('plugin:window|start_resize_dragging', { value: edge }),
 }
 
 export const desktopShell = {

@@ -52,7 +52,10 @@ defineExpose({
 })
 </script>
 <template>
-  <header :class="['topbar', 'adaptive-topbar', { 'mobile-reading': !!backLabel }]">
+  <header
+    :class="['topbar', 'adaptive-topbar', { 'mobile-reading': !!backLabel }]"
+    data-tauri-drag-region="deep"
+  >
     <div class="topbar-start">
       <UButton
         v-if="backLabel"
@@ -169,6 +172,7 @@ defineExpose({
         @click="emit('signOut')"
       />
     </nav>
+    <DesktopTitleBar />
   </header>
   <nav class="mobile-app-tabs" aria-label="Mail, calendar and contacts">
     <NuxtLink

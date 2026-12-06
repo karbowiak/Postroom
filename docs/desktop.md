@@ -37,6 +37,18 @@ The tray keeps the signed-in workspace running after you close its window. The s
 
 By default, the alert says new mail arrived. Turn on **Show sender and message preview** to include the sender, subject and snippet. Turn on **Notify while I’m using Postroom** to receive alerts while the window has focus. Signing out disables delivery for the current desktop session.
 
+### Use the window
+
+The workspace header is the window’s title bar. Drag the window by any empty part of the header. Double-click an empty part to maximize the window, or to restore it.
+
+- On macOS, the traffic lights sit at the left end of the header.
+- On Windows, **Minimize**, **Maximize** and **Close** sit at the right end of the header. Snap layouts open with Windows key+Z, not from a hover over **Maximize**.
+- On Linux, the same three buttons sit at the right end of the header in the GNOME style. Drag an edge or a corner of the window to resize it.
+
+**Close** hides the window to the tray, like the system close button. The sign-in page has the same drag area and buttons at the top of the window. The server setup window keeps the system title bar.
+
+The integrated title bar needs a Postroom server of the same release. A server from before the integrated title bar shows no window buttons on Windows and Linux.
+
 ### Use the tray
 
 - Close the workspace window to keep running in the tray.

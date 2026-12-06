@@ -18,6 +18,12 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt;
 
 const SETUP: &str = "setup";
+#[cfg(target_os = "macos")]
+const TITLE_BAR: &str = "macos";
+#[cfg(target_os = "windows")]
+const TITLE_BAR: &str = "windows";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const TITLE_BAR: &str = "linux";
 const TRAY: &str = "postroom";
 static WORKSPACES: AtomicUsize = AtomicUsize::new(0);
 
@@ -84,23 +90,39 @@ fn open_in_browser(url: &Url) -> Result<(), String> {
 fn build_workspace(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     let origin = url.origin();
     let label = format!("workspace-{}", WORKSPACES.fetch_add(1, Ordering::Relaxed));
-    app.add_capability(json!({
-        "identifier": label,
-        "local": false,
-        "remote": { "urls": [format!("{}/*", origin.ascii_serialization())] },
-        "windows": [label],
-        "permissions": ["allow-desktop-permission", "allow-show-notification", "allow-open-external", "allow-set-unread-count"]
-    }).to_string())?;
+    app.add_capability(
+        json!({
+            "identifier": label,
+            "local": false,
+            "remote": { "urls": [format!("{}/*", origin.ascii_serialization())] },
+            "windows": [label],
+            "permissions": workspace_permissions()
+        })
+        .to_string(),
+    )?;
     let popup_origin = origin.clone();
     let handle = app.clone();
     let popup_window = label.clone();
-    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("Postroom")
         .inner_size(1200.0, 800.0)
         .min_inner_size(420.0, 420.0)
         .visible(false)
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
-        .initialization_script(include_str!("workspace.js"))
+        .initialization_script(
+            include_str!("workspace.js").replace("__POSTROOM_TITLE_BAR__", TITLE_BAR),
+        );
+    // The workspace header becomes the title bar: macOS keeps its traffic lights inset into it,
+    // and Windows and Linux draw their window buttons in the page. The y offset centres the
+    // traffic lights in the 56 px bar.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(18.0, 30.0));
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    builder
         .on_navigation(move |url| url.origin() == origin)
         .on_new_window(move |url, _| {
             if url.origin() == popup_origin {
@@ -113,6 +135,26 @@ fn build_workspace(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
             NewWindowResponse::Deny
         })
         .build()
+}
+
+fn workspace_permissions() -> Vec<&'static str> {
+    let mut permissions = vec![
+        "allow-desktop-permission",
+        "allow-show-notification",
+        "allow-open-external",
+        "allow-set-unread-count",
+        "core:window:allow-start-dragging",
+        "core:window:allow-internal-toggle-maximize",
+        "core:window:allow-minimize",
+        "core:window:allow-toggle-maximize",
+        "core:window:allow-close",
+        "core:window:allow-is-maximized",
+    ];
+    // Linux window managers leave resizing of an undecorated window to the page.
+    if TITLE_BAR == "linux" {
+        permissions.push("core:window:allow-start-resize-dragging");
+    }
+    permissions
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {

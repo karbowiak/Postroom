@@ -1,5 +1,11 @@
-import { hasAndroidServerSettings, hasAndroidUpdates, nativePlatform } from '../utils/native/platform'
+import {
+  desktopTitleBar,
+  hasAndroidServerSettings,
+  hasAndroidUpdates,
+  nativePlatform,
+} from '../utils/native/platform'
 import type { DeliverySettings, LocalNotification, Preferences, PushRoute } from '../utils/native/device'
+import type { ResizeEdge } from '../utils/native/desktop'
 import type { AndroidRelease, UpdateProgress } from '../utils/native/update-release'
 import { webNotifications } from '../utils/native/web'
 
@@ -9,6 +15,7 @@ export function useNativeUpdateRequest() {
 
 export function useNative() {
   const platform = nativePlatform()
+  const titleBar = desktopTitleBar()
   const loadNotifications = async () => {
     if (platform === 'android') return (await import('../utils/native/android')).androidNotifications
     if (platform === 'desktop') return (await import('../utils/native/desktop')).desktopNotifications
@@ -34,6 +41,15 @@ export function useNative() {
     window.open(url.href, '_blank', 'noopener,noreferrer')
   }
 
+  const desktopWindow = async () => (await import('../utils/native/desktop')).desktopWindow
+  const desktopWindowControls = {
+    minimize: async () => (await desktopWindow()).minimize(),
+    toggleMaximize: async () => (await desktopWindow()).toggleMaximize(),
+    close: async () => (await desktopWindow()).close(),
+    isMaximized: async () => (await desktopWindow()).isMaximized(),
+    startResizing: async (edge: ResizeEdge) => (await desktopWindow()).startResizing(edge),
+  }
+
   return {
     platform,
     touchMailSwipe: platform === 'android',
@@ -41,6 +57,8 @@ export function useNative() {
     refreshSessionInBackground: platform === 'desktop',
     serverAddress: platform === 'web' ? null : window.location.origin,
     canChangeServerFromWorkspace: hasAndroidServerSettings(),
+    titleBar,
+    windowControls: titleBar ? desktopWindowControls : null,
     updates: hasAndroidUpdates()
       ? {
           async check() {

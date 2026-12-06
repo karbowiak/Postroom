@@ -1,7 +1,9 @@
 export type NativePlatform = 'web' | 'android' | 'desktop'
+export type DesktopTitleBar = 'macos' | 'windows' | 'linux'
 
 type ShellMarkers = {
   postroomDesktop?: boolean
+  postroomTitleBar?: string
   Capacitor?: {
     getPlatform?: () => string
     isPluginAvailable?: (name: string) => boolean
@@ -24,6 +26,13 @@ let platform: NativePlatform | undefined
 export function nativePlatform() {
   if (typeof window === 'undefined') return 'web'
   return (platform ??= detectNativePlatform(window as Window & ShellMarkers))
+}
+
+// Shells before the integrated title bar keep native decorations and set no marker.
+export function desktopTitleBar(): DesktopTitleBar | null {
+  if (nativePlatform() !== 'desktop') return null
+  const marker = (window as Window & ShellMarkers).postroomTitleBar
+  return marker === 'macos' || marker === 'windows' || marker === 'linux' ? marker : null
 }
 
 export function hasAndroidServerSettings() {
