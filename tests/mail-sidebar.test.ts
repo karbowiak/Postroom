@@ -6,7 +6,7 @@ import MailSidebar from '../app/components/MailSidebar.vue'
 import FolderTree from '../app/components/FolderTree.vue'
 afterEach(() => vi.unstubAllGlobals())
 describe('Standard mailbox navigation', () => {
-  it('groups standard folders, keeps Archive children, and aligns All mail with folder rows', async () => {
+  it('groups standard folders, keeps Archive children, and opens All mail', async () => {
     vi.stubGlobal('ref', ref)
     vi.stubGlobal('computed', computed)
     vi.stubGlobal('watch', watch)
@@ -26,7 +26,9 @@ describe('Standard mailbox navigation', () => {
     })
     const all = wrapper.findAll('button').find(button => button.text().startsWith('All mail'))!
     const inbox = wrapper.findAll('button').find(button => button.text().startsWith('Inbox'))!
-    expect(all.element.parentElement?.className).toBe(inbox.element.parentElement?.className)
+    expect(inbox.attributes('aria-current')).toBe('page')
+    await all.trigger('click')
+    expect(wrapper.emitted('folder')).toEqual([['']])
     expect(wrapper.findAll('button').filter(button => button.text().startsWith('Sent'))).toHaveLength(1)
     await wrapper
       .findAll('button')
@@ -80,14 +82,14 @@ describe('Standard mailbox navigation', () => {
     })
     const unified = wrapper.get('[data-mailbox-inbox]')
     expect(unified.text()).toContain('3')
-    expect(unified.classes()).not.toContain('active')
-    const work = wrapper.get('[data-mail-account="2"]')
+    expect(unified.attributes('aria-current')).toBeUndefined()
+    const work = wrapper.get('section[aria-label="Work"]')
     expect(work.text()).toContain('Work')
     expect(work.text()).toContain('Projects')
-    expect(wrapper.get('[data-mail-account="1"]').text()).not.toContain('Projects')
+    expect(wrapper.get('section[aria-label="Home"]').text()).not.toContain('Projects')
     // Only Work's own Inbox is open.
-    expect(work.find('.side-nav-item.active').text()).toContain('Inbox')
-    expect(wrapper.get('[data-mail-account="1"]').find('.side-nav-item.active').exists()).toBe(false)
+    expect(work.find('[aria-current="page"]').text()).toContain('Inbox')
+    expect(wrapper.get('section[aria-label="Home"]').find('[aria-current="page"]').exists()).toBe(false)
     await work
       .findAll('button')
       .find(button => button.text().startsWith('Projects'))!

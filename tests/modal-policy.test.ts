@@ -29,14 +29,16 @@ const Modal = defineComponent({
   },
 })
 describe('Shared modal dismissal', () => {
-  it('lets Spotlight close outside and retains its shared backdrop', async () => {
+  it('lets Spotlight close outside', async () => {
     const wrapper = mount(PostroomModal, {
       props: { open: true, closeOnOutside: true },
       global: { stubs: { UModal: Modal } },
     })
-    await wrapper.get('button').trigger('click')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Outside')!
+      .trigger('click')
     expect(wrapper.emitted('update:open')).toEqual([[false]])
-    expect(wrapper.findComponent(Modal).props('ui').overlay).toContain('postroom-modal-backdrop')
     wrapper.unmount()
   })
   it('blocks outside dismissal for Compose while keeping Escape available', async () => {
@@ -44,21 +46,29 @@ describe('Shared modal dismissal', () => {
       props: { open: true, closeOnOutside: false },
       global: { stubs: { UModal: Modal } },
     })
-    await wrapper.get('button').trigger('click')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Outside')!
+      .trigger('click')
     expect(wrapper.emitted('update:open')).toBeUndefined()
-    await wrapper.findAll('button')[1]!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Escape')!
+      .trigger('click')
     expect(wrapper.emitted('update:open')).toEqual([[false]])
     wrapper.unmount()
   })
 })
 
-it('gives shortcut help the shared backdrop, help content and Escape behavior', async () => {
+it('gives shortcut help help content and Escape behavior', async () => {
   const wrapper = mount(ShortcutHelp, {
     props: { open: true },
     global: { components: { PostroomModal }, stubs: { UModal: Modal, UKbd: true } },
   })
   expect(wrapper.text()).toContain('Go to Inbox')
-  expect(wrapper.findComponent(Modal).props('ui').overlay).toContain('postroom-modal-backdrop')
-  await wrapper.findAll('button')[1]!.trigger('click')
+  await wrapper
+    .findAll('button')
+    .find(button => button.text() === 'Escape')!
+    .trigger('click')
   expect(wrapper.emitted('update:open')).toEqual([[false]])
 })

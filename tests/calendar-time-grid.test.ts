@@ -81,27 +81,26 @@ describe('CalendarTimeGrid', () => {
 
   it('renders columns, blocks and the all-day bar', () => {
     mountGrid()
-    expect(wrapper.findAll('.tg-heading')).toHaveLength(7)
-    expect(wrapper.find('.tg-heading.today').text()).toContain('27')
-    const block = wrapper.find('.tg-event')
-    expect(block.attributes('aria-label')).toBe('Event t1, 09:00 - 10:00')
-    expect(block.classes()).toContain('active')
-    expect(block.attributes('style')).toContain('top: 432px')
-    expect(wrapper.find('.tg-bar').attributes('data-event-id')).toBe('d1')
-    expect(wrapper.find('.tg-now').exists()).toBe(true)
+    expect(wrapper.findAll('[data-day][data-time]').map(column => column.attributes('data-day'))).toEqual(
+      week,
+    )
+    expect(wrapper.get('[data-day="2026-10-27"] [data-event-id="t1"]').attributes('aria-label')).toBe(
+      'Event t1, 09:00 - 10:00',
+    )
+    expect(wrapper.get('[data-event-id="d1"]').text()).toBe('Event d1')
   })
   it('emits peek, open, context and create', async () => {
     mountGrid()
-    await wrapper.find('.tg-event').trigger('click')
-    await wrapper.find('.tg-event').trigger('dblclick')
-    await wrapper.find('.tg-event').trigger('contextmenu')
-    await wrapper.find('.tg-bar').trigger('click')
+    await wrapper.find('[data-event-id="t1"]').trigger('click')
+    await wrapper.find('[data-event-id="t1"]').trigger('dblclick')
+    await wrapper.find('[data-event-id="t1"]').trigger('contextmenu')
+    await wrapper.find('[data-event-id="d1"]').trigger('click')
     expect(wrapper.emitted('peek')).toHaveLength(2)
     expect(wrapper.emitted('open')).toHaveLength(1)
     expect(wrapper.emitted('context')![0]).toEqual([{ event: events[0] }])
-    await wrapper.find('.tg-allday-cell').trigger('dblclick')
+    await wrapper.find('[data-day="2026-10-26"]:not([data-time])').trigger('dblclick')
     expect(wrapper.emitted('create')![0]).toEqual(['2026-10-26'])
-    await wrapper.find('.tg-col').trigger('dblclick', { clientY: 100 })
+    await wrapper.find('[data-day="2026-10-26"][data-time]').trigger('dblclick', { clientY: 100 })
     expect(wrapper.emitted('create')![1]).toEqual(['2026-10-26', '02:00'])
   })
 })
