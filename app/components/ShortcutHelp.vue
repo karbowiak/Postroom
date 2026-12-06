@@ -16,7 +16,7 @@ const names: Record<string, string> = {
   ctrl: 'Ctrl',
   alt: 'Alt',
 }
-const order: ShortcutGroup[] = ['Navigation', 'Mail', 'Search', 'General']
+const order: ShortcutGroup[] = ['Navigation', 'Mail', 'Calendar', 'Search', 'General']
 // Alternative bindings for one action (J and Shift+↓) share a row.
 const groups = computed(() =>
   order.map(title => {

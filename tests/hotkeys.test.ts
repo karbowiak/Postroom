@@ -77,6 +77,22 @@ describe('useHotkeys', () => {
     expect(allowed).toHaveBeenCalledTimes(1)
   })
 
+  it('navigates the calendar with Alt+arrows and respects editing and dialog focus', () => {
+    const previous = vi.fn()
+    const next = vi.fn()
+    setup(bindShortcuts({ 'calendar-previous': { handler: previous }, 'calendar-next': { handler: next } }))
+    press('ArrowLeft', { altKey: true })
+    expect(press('ArrowRight', { altKey: true }).defaultPrevented).toBe(true)
+    document.body.insertAdjacentHTML('beforeend', '<select></select><div contenteditable="true"></div>')
+    for (const field of document.querySelectorAll('select, [contenteditable]')) {
+      press('ArrowLeft', { altKey: true }, field)
+    }
+    document.body.insertAdjacentHTML('beforeend', '<section role="dialog"></section>')
+    press('ArrowRight', { altKey: true })
+    expect(previous).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledOnce()
+  })
+
   it('respects when()', () => {
     const handler = vi.fn()
     let enabled = false

@@ -449,13 +449,12 @@ function timeRange(event: CalendarEvent) {
     ? `${start.clock} – ${end.clock}`
     : `${shortDay(start.day)} ${start.clock} – ${shortDay(end.day)} ${end.clock}`
 }
-function onKey(event: KeyboardEvent) {
-  if ((event.target as HTMLElement)?.closest('input,textarea,[role=dialog]') || !event.altKey) return
-  if (event.key === 'ArrowLeft') shift(-1)
-  else if (event.key === 'ArrowRight') shift(1)
-}
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+useHotkeys(
+  bindShortcuts({
+    'calendar-previous': { handler: () => shift(-1) },
+    'calendar-next': { handler: () => shift(1) },
+  }),
+)
 </script>
 
 <template>
