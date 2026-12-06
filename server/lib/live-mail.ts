@@ -74,7 +74,7 @@ async function connect(w: Watcher) {
           async () =>
             await withLease(`imap:live:${w.mailAccountId}:${hash(w.folder)}`, async () => {
               if (w.stopped || stopping) return
-              const client = (w.client = await imapClient(undefined, undefined, true))
+              const client = (w.client = await imapClient(true))
               let close!: () => void
               const closed = new Promise<void>(resolve => {
                 close = resolve

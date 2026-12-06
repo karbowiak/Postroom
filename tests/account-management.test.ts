@@ -69,11 +69,6 @@ describe('changing the sign-in email', () => {
     await changeEmail(account.id, password, 'new@example.test')
     expect(await verifyPasswordLogin('new@example.test', password)).toBeTruthy()
   })
-  it('is refused for accounts still signing in through their mailbox', async () => {
-    const account = await user()
-    await authDb().prepare('UPDATE accounts SET password_hash=NULL WHERE id=?').run(account.id)
-    await expect(changeEmail(account.id, password, 'new@example.test')).rejects.toThrow(/Set a password/)
-  })
 })
 
 describe('sessions', () => {

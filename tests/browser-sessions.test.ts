@@ -72,7 +72,6 @@ describe('Browser session lifetime and rotation', () => {
       email: account.email,
       name: '',
       role: 'user',
-      hasPassword: true,
       mailConnected: false,
       expires_at: now + 12 * hour,
       remembered: false,

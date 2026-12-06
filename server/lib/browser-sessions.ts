@@ -16,7 +16,6 @@ type SessionRow = {
   remembered: number
   name: string
   role: 'admin' | 'user'
-  has_password: boolean
   mail_connected: boolean
   last_seen_at: number | null
 }
@@ -44,7 +43,7 @@ export async function sessionById(hash: string) {
   const row = (await authDb()
     .prepare(
       `SELECT s.token_hash AS session_hash,s.account_id,a.email,s.expires_at,
-        COALESCE(b.remembered,0) AS remembered,a.name,a.role,a.password_hash IS NOT NULL AS has_password,
+        COALESCE(b.remembered,0) AS remembered,a.name,a.role,
         a.server_key<>'' AS mail_connected,s.last_seen_at
        FROM sessions s JOIN accounts a ON a.id=s.account_id AND a.disabled_at IS NULL
        LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
@@ -86,7 +85,6 @@ export async function session(event: H3Event) {
     email: row.email,
     name: row.name,
     role: row.role,
-    hasPassword: !!row.has_password,
     mailConnected: !!row.mail_connected,
     expires_at: row.expires_at,
     remembered: !!row.remembered,

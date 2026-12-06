@@ -12,7 +12,6 @@ type User = {
   role: Role
   created_at: number
   disabled_at: number | null
-  has_password: boolean
   has_totp: boolean
   mail_connected: boolean
   passkey_count: number
@@ -29,7 +28,7 @@ type Invite = {
   used_by_email: string | null
 }
 type Overview = {
-  users: { total: number; active: number; admins: number; two_step: number; without_password: number }
+  users: { total: number; active: number; admins: number; two_step: number }
   invites: number
   queue: { running: number; queued: number; done: number; failed: number }
   signup: 'invite' | 'open'
@@ -273,9 +272,6 @@ const tiles = computed(() => {
                 >Administrator</UBadge
               >
               <UBadge v-if="user.disabled_at" size="sm" color="error" variant="subtle">Disabled</UBadge>
-              <UBadge v-if="!user.has_password" size="sm" color="warning" variant="subtle"
-                >No password</UBadge
-              >
               <UBadge v-if="user.has_totp" size="sm" color="neutral" variant="subtle">Two-step</UBadge>
               <UBadge v-if="user.passkey_count" size="sm" color="neutral" variant="subtle"
                 >{{ user.passkey_count }} {{ user.passkey_count === 1 ? 'passkey' : 'passkeys' }}</UBadge
