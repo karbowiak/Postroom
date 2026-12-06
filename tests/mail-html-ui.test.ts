@@ -48,6 +48,7 @@ const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32))
   externalAllowed: allowed,
   alwaysAllowed: always,
   senderVerified: true,
+  trustedReporter: 'mx.receiver.test',
   fallback: null as string | null,
 })
 let wrapper: VueWrapper | undefined
@@ -282,26 +283,43 @@ describe('HTML mail consent and browser isolation', () => {
     expect(wrapper!.get('pre').text()).toBe('Text fallback')
     expect(view.emitted('ready')).toEqual([[17]])
   })
-  it('explains a saved grant that does not apply to an unverified message and keeps Allow once', async () => {
-    const fetcher = vi.fn(async (_path, options) => ({
-      ...result(options.body.external === 'once', true),
-      senderVerified: false,
-    }))
-    vi.stubGlobal('$fetch', fetcher)
+  it.each([
+    ['mx.receiver.test', /did not verify that this message comes from\s+news@example\.test/],
+    [null, /mail server does not report sender verification/],
+  ] as const)(
+    'explains a blocked grant and keeps Allow once with reporter %s',
+    async (trustedReporter, reason) => {
+      const fetcher = vi.fn(async (_path, options) => ({
+        ...result(options.body.external === 'once', true),
+        senderVerified: false,
+        trustedReporter,
+      }))
+      vi.stubGlobal('$fetch', fetcher)
+      reader()
+      await flushPromises()
+      const notice = document.querySelector('.mail-privacy-notice')!
+      expect(notice.textContent).toContain('External content blocked')
+      expect(notice.querySelector('p')?.textContent).toMatch(reason)
+      expect(button('Block sender').disabled).toBe(false)
+      expect(button('Allow once').disabled).toBe(false)
+      await click('Allow once')
+      expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+      expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain(
+        'External content allowed for this message',
+      )
+    },
+  )
+  it('explains a missing trusted reporter even before the sender has a saved grant', async () => {
+    vi.stubGlobal(
+      '$fetch',
+      vi.fn().mockResolvedValue({ ...result(), senderVerified: false, trustedReporter: null }),
+    )
     reader()
     await flushPromises()
-    const notice = document.querySelector('.mail-privacy-notice')!
-    expect(notice.textContent).toContain('External content blocked')
-    expect(notice.querySelector('p')?.textContent).toMatch(
-      /did not verify that this message comes from\s+news@example\.test/,
+    expect(document.querySelector('.mail-privacy-notice p')?.textContent).toContain(
+      'mail server does not report sender verification',
     )
-    expect(button('Block sender').disabled).toBe(false)
     expect(button('Allow once').disabled).toBe(false)
-    await click('Allow once')
-    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
-    expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain(
-      'External content allowed for this message',
-    )
   })
   it('clears a failed Allow once spinner, preserves the blocked document and permits retry', async () => {
     const fetcher = vi

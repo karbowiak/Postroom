@@ -1,4 +1,4 @@
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import { createError } from 'h3'
 import { z } from 'zod'
 import { authDb, currentAccount } from './accounts'

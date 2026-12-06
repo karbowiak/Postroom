@@ -151,6 +151,32 @@ describe('Push-driven frontend state', () => {
     expect(view.request).toHaveBeenCalledTimes(1)
     expect(view.events).toHaveBeenCalledTimes(1)
   })
+  it('backs off after failed refetches and retries until the live data recovers', async () => {
+    const view = await app()
+    view.request.mockRejectedValueOnce(new Error('Offline')).mockRejectedValueOnce(new Error('Offline'))
+    view.socket.receive({
+      type: 'events',
+      accountId: 'fixture',
+      cursor: 1,
+      events: [{ id: 1, topic: 'mail' }],
+    })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(view.cache.getEntries({ key: ['fixture', 'mail-bundles'] })[0]!.state.value.status).toBe('error')
+    expect(view.request).toHaveBeenCalledTimes(1)
+    expect(view.events).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(view.request).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(view.request).toHaveBeenCalledTimes(2)
+    expect(view.events).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(view.request).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(view.request).toHaveBeenCalledTimes(3)
+    expect(view.events).toHaveBeenCalledExactlyOnceWith(new Set(['resync']))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(view.request).toHaveBeenCalledTimes(3)
+  })
   it('registers private snapshot subscriptions and releases them on unmount', async () => {
     const view = await app(true)
     expect(view.store.subscriptions.system).toBe(1)

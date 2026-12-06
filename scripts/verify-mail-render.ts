@@ -18,7 +18,8 @@ import {
 const base = verificationBaseUrl()
 const tokens = new Map<string, string>()
 const messageIds = new Map<string, number>()
-async function add(context: VerificationContext, label: string, authentication: string[]) {
+// Synthetic Inbox history for a reporting or a silent receiving server.
+async function add(context: VerificationContext, label: string, authentication: string[], reporting = true) {
   const account = await context.createAccount(`render-${label}`, { password: 'fixture' })
   tokens.set(account.id, (await context.issueSession(account, 60_000)).token)
   await withAccount(account.id, async () => {
@@ -29,6 +30,18 @@ async function add(context: VerificationContext, label: string, authentication: 
           .run(await testMailAccountId())
       ).lastInsertRowid,
     )
+    for (let uid = 2; uid <= 7; uid++) {
+      const { lastInsertRowid } = await db()
+        .prepare(
+          "INSERT INTO messages(mailbox_id,uid,date,content_hash,indexed_at) VALUES(?,?,'now',?,'now')",
+        )
+        .run(mailbox, uid, hash(`${label}-${uid}`))
+      const header = reporting ? 'Authentication-Results: mx.receiver.test; none\r\n' : ''
+      await cacheParsedMail(
+        lastInsertRowid,
+        await simpleParser(`${header}From: news@sender${uid}.test\r\n\r\nHello`),
+      )
+    }
     const message = await db()
       .prepare(
         "INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,?,'now','Plain original',?,'now')",
@@ -67,6 +80,7 @@ type RenderResponse = {
   externalAllowed: boolean
   alwaysAllowed: boolean
   senderVerified: boolean
+  trustedReporter: string | null
 }
 async function ok<T = RenderResponse>(account: Account, path: string, method = 'POST', body: unknown = {}) {
   const response = await request(account, path, method, body)
@@ -121,6 +135,7 @@ await withVerificationContext(base, async context => {
     'mx.receiver.test; dmarc=fail header.from=example.test',
     'mx.google.com; dkim=pass header.d=example.test; dmarc=pass',
   ])
+  const silent = await add(context, 'silent', ['mx.receiver.test; dmarc=pass'], false)
   const route = '/api/mail/1/render'
   const policy = '/api/mail/1/sender-policy'
   const start = performance.now()
@@ -150,8 +165,16 @@ await withVerificationContext(base, async context => {
   assert.equal(strict.externalAllowed, false)
   assert.equal(strict.alwaysAllowed, true)
   assert.equal(strict.senderVerified, false)
+  assert.equal(strict.trustedReporter, 'mx.receiver.test')
   assert.equal((await ok(bob, route, 'POST', { external: 'once' })).externalAllowed, true)
   await ok(bob, policy, 'PUT', { allow: false })
+  await ok(silent, policy, 'PUT', { allow: true })
+  const noReporter = await ok(silent, route)
+  assert.equal(noReporter.trustedReporter, null)
+  assert.equal(noReporter.senderVerified, false)
+  assert.equal(noReporter.alwaysAllowed, true)
+  assert.equal(noReporter.externalAllowed, false)
+  assert.equal((await ok(silent, route, 'POST', { external: 'once' })).externalAllowed, true)
   assert.equal(
     (await ok<{ senders: { address: string }[] }>(alice, '/api/settings/mail-rendering', 'GET')).senders[0]!
       .address,
@@ -174,6 +197,7 @@ await withVerificationContext(base, async context => {
         once: 'browser URLs enabled without saved permission',
         always: 'exact sender persisted for one account, applied to verified mail only',
         forgedAuthentication: 'grant blocked, Allow once still works',
+        silentReceiver: 'topmost pass ignored, Allow once still works',
         revocation: 'blocked on next render',
         authentication: 'required',
         crossOriginWrites: 'blocked',

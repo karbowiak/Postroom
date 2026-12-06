@@ -32,6 +32,7 @@ export default defineEventHandler(async event => {
       ...output,
       senderAddress: mail.senderAddress,
       alwaysAllowed,
+      trustedReporter: mail.trustedReporter,
       senderVerified,
       externalAllowed: allowed,
     }

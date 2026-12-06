@@ -91,7 +91,9 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 
 Anyone can write any address in the From header. A saved grant therefore loads remote content only when the receiving mail server verified the sender.
 
-- Postroom reads the topmost `Authentication-Results` header only. The receiving server adds that header above the others. A lower header can come from the sender.
+- On each open, Postroom checks the topmost `Authentication-Results` headers of up to 40 recent incoming Inbox messages from that mail account.
+- At least 75% of messages and 75% of sender domains must name the same server ID, with at least five supporting domains. Each domain's newest message supplies its vote.
+- Postroom uses the open message's topmost report only when its server ID matches.
 - A DMARC (Domain-based Message Authentication, Reporting and Conformance) pass verifies the sender.
 - A DKIM (DomainKeys Identified Mail) pass verifies the sender when the signing domain is aligned with the From domain.
 - Two domains are aligned when they are equal, or when one is a subdomain of the other.
@@ -144,7 +146,7 @@ See [MCP tools and permissions](mcp.md).
 - The interface cannot list or revoke OAuth grants. A user can replace the personal token. Disabling a user revokes all of its credentials.
 - A password change keeps MCP credentials and push subscriptions active.
 - Running more than one app replica is not verified. IMAP listeners and workers need review first.
-- Sender verification trusts the topmost `Authentication-Results` header. If your mail server adds no such header, a header that the sender wrote is the topmost one.
+- Once Postroom learns a server ID, it relies on the receiving server to remove incoming reports that claim that ID.
 
 ## Source
 

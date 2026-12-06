@@ -118,7 +118,6 @@ These rules protect real mail and real accounts. They have no exceptions.
 - The build fixes the list of scheduled tasks. A runtime variable cannot remove the scheduler.
 - Startup applies migrations. A new migration runs on the real development database at the next start.
 - The keyword search function is not in the migrations. `bun run db:provision` creates it from `.docker/postgres/access.sql`.
-- `packages/reka-drawer` replaces `vaul-vue` through an override in `package.json`. Keep `packages/` in each copy of the project.
 - `package.json` overrides `tar` to a fixed version for the dependency audit. Remove the override when `@mapbox/node-pre-gyp` needs a fixed `tar` itself.
 - The MCP tools say `label`. The interface settings say `tag`. Both mean the same thing.
 - The mail sidebar shows the name of the mail service, not the name of the account card.

@@ -19,13 +19,7 @@ export default withNuxt(
     },
   },
   {
-    files: [
-      'app/**/*.{ts,vue}',
-      'server/**/*.ts',
-      'shared/**/*.ts',
-      'scripts/**/*.ts',
-      'packages/**/*.{ts,vue}',
-    ],
+    files: ['app/**/*.{ts,vue}', 'server/**/*.ts', 'shared/**/*.ts', 'scripts/**/*.ts'],
     plugins: { sonarjs },
     rules: {
       'sonarjs/cognitive-complexity': ['error', 20],
