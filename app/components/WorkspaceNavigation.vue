@@ -76,6 +76,8 @@ defineExpose({
           content: dragged ? 'workspace-navigation-drawer is-dragged' : 'workspace-navigation-drawer',
           body: 'workspace-navigation-body',
           footer: 'workspace-navigation-footer',
+          header: 'workspace-navigation-header',
+          close: 'workspace-navigation-close',
           description: 'sr-only',
           overlay: 'postroom-modal-backdrop workspace-navigation-scrim',
         }"

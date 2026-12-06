@@ -30,8 +30,19 @@
   transition: opacity 200ms var(--ease-out, ease-out);
 }
 
+/* The menu clears the status bar and a landscape notch; the close button stays level with the title. */
+.workspace-navigation-header {
+  min-height: calc(var(--ui-header-height, 64px) + env(safe-area-inset-top));
+  padding-top: calc(16px + env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+}
+
+.workspace-navigation-close {
+  top: calc(16px + env(safe-area-inset-top));
+}
+
 .workspace-navigation-body {
-  padding: 8px 12px 20px;
+  padding: 8px 12px 20px max(12px, env(safe-area-inset-left));
   overscroll-behavior: contain;
 }
 
@@ -260,6 +271,18 @@
 .workspace-navigation-footer {
   gap: 8px;
   padding-bottom: max(16px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+}
+
+/* Views and bars keep clear of a landscape notch and the gesture bar; each inset is 0 on a desktop. */
+.adaptive-shell .workspace {
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+
+.adaptive-shell .statusbar {
+  padding: 2px max(16px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
 }
 
 .drawer-account {
@@ -273,13 +296,15 @@
 }
 
 @media (700px <= width <= 1179px) {
+  /* A phone in landscape or a tablet: clear the status bar and a side notch. */
   .adaptive-topbar.topbar {
     display: grid;
     grid-template-columns: max-content minmax(44px, 1fr);
     gap: 12px;
-    height: 56px;
-    min-height: 56px;
-    padding: 0 12px;
+    height: auto;
+    min-height: calc(56px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0
+      max(12px, env(safe-area-inset-left));
   }
 
   .adaptive-topbar .topbar-start {
@@ -494,7 +519,7 @@
     flex: 0 0 auto;
     gap: 6px;
     min-height: 52px;
-    padding: 4px 8px;
+    padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
     overflow: visible;
   }
 
@@ -781,6 +806,11 @@
 @media (height < 500px) and (pointer: coarse) {
   .adaptive-shell .statusbar {
     display: none;
+  }
+
+  /* Without the status bar the views, and the floating Compose, clear the gesture bar themselves. */
+  .adaptive-shell .workspace {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   .adaptive-shell .mail-list-pane .pane-header {
