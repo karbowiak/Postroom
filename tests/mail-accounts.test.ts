@@ -112,12 +112,14 @@ describe('several mail accounts', () => {
   it('chooses a root alias for writes in each service and rejects a missing override', async () =>
     asUser(async () => {
       for (const account of [work, home]) {
-        for (const path of ['Projects/Sent Items', 'Sent Items']) {
+        for (const path of ['Projects/Sent Items', 'Sent Mail', 'Sent Items']) {
           await db()
             .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?)')
             .run(account.id, path, path)
         }
         expect(await withMailAccount(account, () => mailFolder('sent'))).toBe('Sent Items')
+        const group = (await mailRoleGroups(undefined, account.id)).find(group => group.role === 'sent')
+        expect(group).toMatchObject({ path: 'Sent Items', paths: ['Sent Items', 'Sent Mail'] })
       }
       await expect(
         withMailAccount({ ...home, folders: { sent: 'Missing' } }, () => mailFolder('sent')),

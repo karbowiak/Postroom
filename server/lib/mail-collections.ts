@@ -23,7 +23,7 @@ export async function accountRoleGroups(boxes?: AccountMailbox[]) {
     boxes ||
     (await db()
       .prepare(
-        `SELECT b.id,b.mail_account_id,b.path,b.name,b.special_use,b.selectable,b.delimiter,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b`,
+        `SELECT b.id,b.mail_account_id,b.path,b.name,b.special_use,b.selectable,b.delimiter,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path,b.id`,
       )
       .all<AccountMailbox>())
   const accounts = await listMailAccounts()
