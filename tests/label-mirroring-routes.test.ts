@@ -3,6 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineEventHandler, readBody } from 'h3'
 import { setRequestAccountResolver } from '../server/lib/account-context'
 import { defaultAccount, authDb } from '../server/lib/accounts'
+import {
+  createMailAccount,
+  currentMailAccount,
+  updateMailAccount,
+  getMailAccount,
+} from '../server/lib/mail-accounts'
 import { db } from '../server/lib/db'
 import { accountJobKey, isPending } from '../server/lib/job-queue'
 import { mailPreferences, saveMailPreferences } from '../server/lib/mail-preferences'
@@ -98,4 +104,20 @@ it('reads a streamed queue retry body once and accepts a form with one work kind
   const form = post('queue/retry', 'kind=notify')
   form.node.req.headers['content-type'] = 'application/x-www-form-urlencoded'
   expect(await retry(form)).toEqual({ retried: 0 })
+})
+
+it('saves shared mail preferences without clearing either service folder override', async () => {
+  const first = (await currentMailAccount())!
+  const other = await createMailAccount({
+    ...first,
+    user: 'another@example.test',
+    folders: { sent: 'Sent B' },
+  })
+  await updateMailAccount(first, { folders: { sent: 'Sent A' } })
+  const { default: put } = await import('../server/api/settings/mail.put')
+  const event = post('settings/mail', JSON.stringify({ signature: 'Shared signature' }))
+  event.node.req.method = 'PUT'
+  expect(await put(event)).toMatchObject({ signature: 'Shared signature', folders: { sent: 'Sent A' } })
+  expect((await getMailAccount(first.id)).folders.sent).toBe('Sent A')
+  expect((await getMailAccount(other.id)).folders.sent).toBe('Sent B')
 })

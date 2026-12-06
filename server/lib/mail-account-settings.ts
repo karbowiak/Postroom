@@ -1,5 +1,6 @@
 import { createError } from 'h3'
 import { z } from 'zod'
+import { validateMailFolders } from './mail-preferences'
 import { verifyMailLogin } from './mail'
 import {
   createMailAccount,
@@ -90,6 +91,7 @@ async function started() {
 /** Adds a mail account once its server accepts the login; it syncs straight away. */
 export async function addMailAccount(input: MailAccountInput) {
   if (!input.password) throw createError({ statusCode: 400, message: 'Enter the mailbox password.' })
+  if (input.folders) await validateMailFolders(undefined, input.folders)
   const server = await verified(input, input.password)
   const account = await createMailAccount({
     label: input.label,
@@ -108,6 +110,7 @@ export async function addMailAccount(input: MailAccountInput) {
 /** Saves changes; a changed server, login or password is checked with the server first. */
 export async function editMailAccount(id: number, input: MailAccountInput) {
   const account = await getMailAccount(id)
+  if (input.folders) await validateMailFolders(id, input.folders)
   const password = input.password || account.password
   const server = parseMailServer(input.server, input.port, input.security)
   const moved =
