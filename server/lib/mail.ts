@@ -273,8 +273,7 @@ export function summarizeMailSync(results: ServiceOutcome[]) {
   return {
     processed: results.reduce((sum, { result }) => sum + ('processed' in result ? result.processed : 0), 0),
     failures: results.reduce(
-      (sum, { result }) =>
-        sum + ('error' in result && result.error ? 1 : 'failures' in result ? result.failures || 0 : 0),
+      (sum, { result }) => sum + ('failures' in result ? (result.failures ?? 1) : Number('error' in result)),
       0,
     ),
     skipped: results.some(({ result }) => 'skipped' in result && result.skipped),
@@ -313,6 +312,7 @@ async function reconcileFolders(accountId: number, all: Awaited<ReturnType<ImapF
 }
 async function refreshFolderCount(client: ImapFlow, accountId: number, path: string) {
   const remote = await client.status(path, { messages: true })
+  if (!remote) return
   await db()
     .prepare('UPDATE mailboxes SET remote_count=? WHERE mail_account_id=? AND path=?')
     .run(remote.messages || 0, accountId, path)
