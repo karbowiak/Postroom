@@ -4,6 +4,8 @@ This changelog records changes to the Postroom Android and desktop apps. The [se
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-06
+
 ### Changed
 
 - Android and desktop use a dedicated update feed and have their own release notes.

@@ -6,9 +6,17 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-06
+
 ### Fixed
 
+- ChatGPT reaches the tools after OAuth. Some MCP clients send their requests to the site root instead of `/mcp`; Postroom now answers an MCP request at `POST /` exactly as at `/mcp`, and the web workspace at `GET /` is unchanged.
 - Open email address links in the Postroom composer on Android and desktop.
+
+### Changed
+
+- Server tags build container images. The Android and desktop apps have their own releases and [changelog](CHANGELOG-apps.md).
+- The MCP request log also records MCP requests at the site root.
 
 ## [0.1.4] - 2026-12-06
 
