@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useAccountQuery } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
-const { data, refresh, error: loadError } = await useFetch('/api/settings/mail-rendering')
+const query = useAccountQuery('mail-rendering', request => request('/api/settings/mail-rendering'))
+const { data, refetch: refresh, error: loadError } = query
+await query.refresh()
 const { busy, error, act } = useSettingsAction(refresh)
 const remove = (address: string) =>
   act(

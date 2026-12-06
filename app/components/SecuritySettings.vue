@@ -7,100 +7,18 @@ import {
   type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser'
 import { useAccountQuery } from '../composables/useAccountQuery'
-import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
-import { describeUserAgent } from '~/utils/user-agent'
-import { relativeTime } from '~/utils/background-jobs'
+import type { AccountProfile } from '~/types/api'
 
-type Profile = {
-  id: string
-  email: string
-  name: string
-  role: 'admin' | 'user'
-  passwordChangedAt: number | null
-  totp: { enabled: boolean; enabledAt: number | null; recoveryCodesLeft: number }
-  passkeys: { id: string; name: string; synced: boolean; createdAt: number; lastUsedAt: number | null }[]
-}
-
-/** Which page of the User settings this renders. */
-withDefaults(defineProps<{ part?: 'profile' | 'security' | 'sessions' }>(), {
-  part: 'profile',
+const profileQuery = useAccountQuery('account', request => request<AccountProfile>('/api/account'), {
+  staleTime: 0,
 })
-const emit = defineEmits<{ signOut: [] }>()
-const profileQuery = useAccountQuery('account', request => request<Profile>('/api/account'), 0)
 const { data: profile, refetch } = profileQuery
 // Loaded before rendering, so the server sends the form already filled in.
 await profileQuery.refresh()
 const toast = useToast()
 const { busy, error, act } = useSettingsAction(refetch)
-
-// Profile
-const name = ref('')
-watch(profile, value => (name.value = value?.name || ''), { immediate: true })
-const saveName = () =>
-  act(
-    'name',
-    async () => {
-      await $fetch('/api/account', { method: 'PATCH', body: { name: name.value } })
-      toast.add({ title: 'Name saved' })
-    },
-    'Could not save your name.',
-  )
-
-// Email
-const emailChange = reactive({ open: false, email: '', password: '' })
-const saveEmail = () =>
-  act(
-    'email',
-    async () => {
-      await $fetch('/api/account/email', {
-        method: 'PUT',
-        body: { email: emailChange.email, password: emailChange.password },
-      })
-      Object.assign(emailChange, { open: false, email: '', password: '' })
-      await refreshNuxtData('auth-session')
-      toast.add({ title: 'Email changed', description: 'Sign in with the new address from now on.' })
-    },
-    'Could not change your email.',
-  )
-
-// Sessions
-type Session = {
-  id: string
-  current: boolean
-  userAgent: string
-  createdAt: number | null
-  lastSeenAt: number | null
-  expiresAt: number
-  remembered: boolean
-}
-const sessionsQuery = useAccountQuery(
-  'account-sessions',
-  request => request<Session[]>('/api/account/sessions'),
-  0,
-)
-const sessions = sessionsQuery.data
-const clock = useNow()
-const endSession = (id: string) =>
-  act(
-    `session:${id}`,
-    async () => {
-      await $fetch(`/api/account/sessions/${id}`, { method: 'DELETE' })
-      await sessionsQuery.refetch()
-    },
-    'Could not sign out that session.',
-  )
-const endOthers = () =>
-  act(
-    'sessions',
-    async () => {
-      const { ended } = await $fetch<{ ended: number }>('/api/account/sessions/others', { method: 'POST' })
-      await sessionsQuery.refetch()
-      toast.add({ title: ended === 1 ? 'Signed out 1 other session' : `Signed out ${ended} other sessions` })
-    },
-    'Could not sign out the other sessions.',
-  )
 
 // Password
 const passwords = reactive({ current: '', next: '', confirm: '' })
@@ -249,62 +167,9 @@ const removePasskey = (id: string) =>
   <div class="settings-stack account-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <SettingsGroup v-if="part === 'profile'" class="setting-group-padded" form title="Profile">
-      <dl class="setting-facts">
-        <dt>Email</dt>
-        <dd>
-          {{ profile?.email }}
-          <UButton
-            v-if="profile && !emailChange.open"
-            size="xs"
-            variant="link"
-            color="neutral"
-            @click="Object.assign(emailChange, { open: true, email: profile.email, password: '' })"
-            >Change</UButton
-          >
-        </dd>
-        <dt>Role</dt>
-        <dd>
-          <UBadge :color="profile?.role === 'admin' ? 'primary' : 'neutral'" variant="subtle">{{
-            profile?.role === 'admin' ? 'Administrator' : 'Member'
-          }}</UBadge>
-        </dd>
-      </dl>
-      <form v-if="emailChange.open" class="settings-form account-email" @submit.prevent="saveEmail">
-        <div class="account-inline">
-          <UFormField label="New email" class="grow"
-            ><UInput v-model="emailChange.email" type="email" autocomplete="email" class="w-full" required
-          /></UFormField>
-          <UFormField label="Your password" class="grow"
-            ><UInput
-              v-model="emailChange.password"
-              type="password"
-              autocomplete="current-password"
-              class="w-full"
-              required
-          /></UFormField>
-        </div>
-        <p class="settings-note muted">
-          This is the email you sign in with. Your mailbox and the address mail is sent from stay the same.
-        </p>
-        <div class="settings-actions">
-          <UButton type="submit" :loading="busy === 'email'">Change email</UButton>
-          <UButton variant="ghost" color="neutral" @click="emailChange.open = false">Cancel</UButton>
-        </div>
-      </form>
-      <form class="account-inline" @submit.prevent="saveName">
-        <UFormField label="Name" class="grow"
-          ><UInput v-model="name" maxlength="120" autocomplete="name" class="w-full"
-        /></UFormField>
-        <UButton type="submit" variant="soft" :loading="busy === 'name'" :disabled="name === profile?.name"
-          >Save</UButton
-        >
-      </form>
-    </SettingsGroup>
-
-    <SettingsGroup v-if="part === 'security'" class="setting-group-padded" form title="Password">
+    <SettingsGroup class="setting-group-padded" form title="Password">
       <p v-if="profile?.passwordChangedAt" class="settings-note muted">
-        Last changed {{ formatDateTime(new Date(profile.passwordChangedAt).toISOString()) }}.
+        Last changed {{ formatDateTime(profile.passwordChangedAt) }}.
       </p>
       <form class="settings-form" @submit.prevent="savePassword">
         <UFormField label="Current password"
@@ -345,11 +210,7 @@ const removePasskey = (id: string) =>
       </form>
     </SettingsGroup>
 
-    <SettingsGroup
-      v-if="part === 'security'"
-      :class="{ 'setting-group-padded': confirm.open }"
-      title="Two-step sign-in"
-    >
+    <SettingsGroup :class="{ 'setting-group-padded': confirm.open }" title="Two-step sign-in">
       <div v-if="recoveryCodes.length" class="recovery-codes">
         <UAlert
           color="warning"
@@ -398,7 +259,7 @@ const removePasskey = (id: string) =>
       <SettingsRow v-else title="Authenticator app">
         <template #description>
           <span v-if="profile?.totp.enabled"
-            >On since {{ formatDateTime(new Date(profile.totp.enabledAt!).toISOString()) }} ·
+            >On since {{ formatDateTime(profile.totp.enabledAt!) }} ·
             {{ profile.totp.recoveryCodesLeft }} recovery codes left</span
           >
           <span v-else>After your password, ask for a code from your phone. Passkeys skip this step.</span>
@@ -442,7 +303,7 @@ const removePasskey = (id: string) =>
       </form>
     </SettingsGroup>
 
-    <SettingsGroup v-if="part === 'security'" class="setting-group-padded" title="Passkeys">
+    <SettingsGroup class="setting-group-padded" title="Passkeys">
       <p class="settings-note muted">
         Sign in with Face ID, Touch ID, Windows Hello or a security key, without typing a password or a code.
       </p>
@@ -455,13 +316,13 @@ const removePasskey = (id: string) =>
             <UButton size="sm" variant="ghost" color="neutral" @click="renaming.id = ''">Cancel</UButton>
           </form>
           <template v-else>
-            <div class="passkey-copy">
+            <div class="account-list-copy">
               <strong>{{ key.name }}</strong>
               <span
                 >{{ key.synced ? 'Synced passkey' : 'This device only' }} · added
-                {{ formatDateTime(new Date(key.createdAt).toISOString())
+                {{ formatDateTime(key.createdAt)
                 }}<template v-if="key.lastUsedAt">
-                  · last used {{ formatDateTime(new Date(key.lastUsedAt).toISOString()) }}</template
+                  · last used {{ formatDateTime(key.lastUsedAt) }}</template
                 ></span
               >
             </div>
@@ -500,71 +361,10 @@ const removePasskey = (id: string) =>
       </form>
       <p v-if="!passkeysSupported" class="settings-note muted">This browser does not support passkeys.</p>
     </SettingsGroup>
-
-    <SettingsGroup v-if="part === 'sessions'" title="Signed-in browsers">
-      <ul class="session-list">
-        <li v-for="item in sessions" :key="item.id">
-          <UIcon :name="describeUserAgent(item.userAgent).icon" />
-          <div class="passkey-copy">
-            <strong
-              >{{ describeUserAgent(item.userAgent).label
-              }}<UBadge v-if="item.current" size="sm" variant="subtle" class="session-current"
-                >This browser</UBadge
-              ></strong
-            >
-            <span
-              ><template v-if="item.lastSeenAt">Active {{ relativeTime(item.lastSeenAt, clock) }}</template
-              ><template v-else>Activity not recorded</template
-              ><template v-if="item.createdAt">
-                · signed in {{ relativeTime(item.createdAt, clock) }}</template
-              >
-              · {{ item.remembered ? 'remembered' : 'expires' }}
-              {{ relativeTime(item.expiresAt, clock) }}</span
-            >
-          </div>
-          <UButton
-            v-if="!item.current"
-            size="sm"
-            variant="ghost"
-            color="neutral"
-            :loading="busy === `session:${item.id}`"
-            @click="endSession(item.id)"
-            >Sign out</UButton
-          >
-        </li>
-      </ul>
-      <UButton
-        v-if="(sessions?.length || 0) > 1"
-        variant="soft"
-        color="neutral"
-        icon="i-lucide-log-out"
-        :loading="busy === 'sessions'"
-        @click="endOthers"
-        >Sign out everywhere else</UButton
-      >
-    </SettingsGroup>
-    <SettingsGroup v-if="part === 'sessions'" title="This browser">
-      <SettingsRow :title="profile?.email" description="Signed in to Postroom on this browser.">
-        <UButton variant="soft" color="neutral" icon="i-lucide-log-out" @click="emit('signOut')"
-          >Sign out</UButton
-        >
-      </SettingsRow>
-    </SettingsGroup>
   </div>
 </template>
 
 <style scoped>
-.account-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.grow {
-  flex: 1 1 200px;
-}
-
 .totp-setup {
   display: flex;
   flex-wrap: wrap;
@@ -612,42 +412,6 @@ const removePasskey = (id: string) =>
   font-size: 14px;
 }
 
-.account-confirm {
-  margin-top: 12px;
-}
-
-.account-email {
-  margin-bottom: 12px;
-}
-
-.session-list {
-  display: grid;
-  padding: 0;
-  margin: 8px 0 12px;
-  list-style: none;
-}
-
-.session-list li {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  min-height: 52px;
-  border-top: 1px solid var(--line);
-}
-
-.session-list li:first-child {
-  border-top: 0;
-}
-
-.session-list > li > .iconify {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.session-current {
-  margin-left: 8px;
-}
-
 .passkey-list {
   display: grid;
   padding: 0;
@@ -670,16 +434,5 @@ const removePasskey = (id: string) =>
 .passkey-list > li > .iconify {
   flex-shrink: 0;
   color: var(--accent);
-}
-
-.passkey-copy {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-
-.passkey-copy span {
-  font-size: 12px;
-  color: var(--muted);
 }
 </style>

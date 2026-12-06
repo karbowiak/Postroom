@@ -222,9 +222,6 @@ onBeforeUnmount(() => {
         </button>
       </div></Teleport
     >
-    <div v-if="pending" class="mail-html-loading" role="status">
-      <UIcon name="i-lucide-loader-circle" class="animate-spin" />Preparing email…
-    </div>
     <UAlert v-if="error" color="warning" :description="error" class="mail-render-error"
       ><template #actions
         ><UButton variant="soft" color="neutral" @click="load()">Retry</UButton></template
@@ -243,7 +240,7 @@ onBeforeUnmount(() => {
       class="mail-html-frame"
       @load="onFrameLoad"
     />
-    <template v-else-if="!pending">
+    <template v-else>
       <p v-if="navigated" class="mail-render-note" role="status">
         This message tried to open another page inside the reader. Showing the text version.
       </p>

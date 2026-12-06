@@ -97,6 +97,22 @@ afterEach(() => {
 })
 
 describe('HTML mail consent and browser isolation', () => {
+  it('shows the text immediately while the formatted body loads', async () => {
+    let finish!: (value: ReturnType<typeof result>) => void
+    vi.stubGlobal(
+      '$fetch',
+      vi.fn(() => new Promise(resolve => (finish = resolve))),
+    )
+    const view = reader()
+    expect(view.get('.safe-mail-view').attributes('aria-busy')).toBe('true')
+    expect(view.get('pre').text()).toBe('Text fallback')
+    expect(view.find('iframe').exists()).toBe(false)
+    finish(result())
+    await flushPromises()
+    expect(view.find('pre').exists()).toBe(false)
+    expect(view.get('iframe').attributes('title')).toBe('Formatted email')
+  })
+
   it('places consent under the timestamp and permits the bridge without same-origin privilege', async () => {
     const fetcher = vi.fn().mockResolvedValue(result())
     vi.stubGlobal('$fetch', fetcher)

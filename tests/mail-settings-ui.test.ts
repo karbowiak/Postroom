@@ -84,16 +84,9 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
     const body = JSON.parse(JSON.stringify(options.body))
     return url === '/api/settings/groupware/preferences' ? { preferences: body, ...destinations } : body
   })
-  vi.stubGlobal('useRequestFetch', () => async () => ({
-    preferences: { ...defaultGroupwarePreferences },
-    ...destinations,
-  }))
-  vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture-settings' } }) }))
-  vi.stubGlobal('$fetch', request)
-  vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
-  vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
-  vi.stubGlobal('useFetch', async (url: string) => ({
-    data: ref(
+  vi.stubGlobal(
+    'useRequestFetch',
+    () => async (url: string) =>
       url === '/api/settings/mail'
         ? preferences
         : url === '/api/status'
@@ -150,21 +143,12 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
                   },
                 ],
               }
-            : {
-                mail: { host: 'imap.example.test', user: 'reader@example.test' },
-                smtp: {
-                  host: 'smtp.example.test',
-                  port: 465,
-                  security: 'tls',
-                  useMailCredentials: true,
-                  user: 'reader@example.test',
-                  hasPassword: true,
-                },
-              },
-    ),
-    error: ref(null),
-    refresh: vi.fn(),
-  }))
+            : { preferences: { ...defaultGroupwarePreferences }, ...destinations },
+  )
+  vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture-settings' } }) }))
+  vi.stubGlobal('$fetch', request)
+  vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+  vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
   for (const [key, value] of Object.entries({ ref, reactive, computed, watch, useRoute, useRouter })) {
     vi.stubGlobal(key, value)
   }

@@ -1,27 +1,18 @@
 <script setup lang="ts">
+import { useTagsQuery } from '~/composables/useAccountQuery'
+import { RadioGroupItem } from 'reka-ui'
+import ChoiceGroup from './ChoiceGroup.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import { requestErrorMessage as message } from '~/utils/request-error'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { type TagColor, type TagPreset, tagColors, tagLibrary } from '../../shared/tag-library'
 
-type Tag = {
-  id: number
-  name: string
-  color: TagColor
-  description: string
-  bundle: boolean
-  count: number
-  suggestions: number
-}
-type TagData = {
-  tags: Tag[]
-  serverKeywords: { keyword: string; count: number }[]
-  mirroring: { pending: number; failed: number; errors: { name: string; error: string }[] }
-}
 type Draft = { name: string; color: TagColor; description: string; bundle: boolean }
 
-const emit = defineEmits<{ changed: [] }>()
-const { data, refresh } = await useFetch<TagData>('/api/tags')
+const query = useTagsQuery()
+const { data, refetch: refresh } = query
+type Tag = NonNullable<typeof data.value>['tags'][number]
+await query.refresh()
 const toast = useToast()
 const editId = ref<number | null>(null)
 const open = ref(false)
@@ -55,7 +46,6 @@ const save = () =>
       else await $fetch('/api/tags', { method: 'POST', body: draft.value })
       open.value = false
       await refresh()
-      emit('changed')
     },
     'Could not save this tag. Try again.',
   )
@@ -81,7 +71,6 @@ async function addPresets(presets: TagPreset[]) {
     if (added) {
       toast.add({ title: added === 1 ? `${presets[0]!.name} added` : `${added} tags added` })
       await refresh()
-      emit('changed')
     }
   }
 }
@@ -123,20 +112,18 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
         ><UInput v-model="draft.name" maxlength="40" required class="w-full"
       /></UFormField>
       <UFormField label="Colour">
-        <div class="tag-swatches" role="radiogroup" aria-label="Tag colour">
-          <button
+        <ChoiceGroup v-model="draft.color" class="tag-swatches" label="Tag colour">
+          <RadioGroupItem
             v-for="color in tagColors"
             :key="color"
             type="button"
-            role="radio"
-            :aria-checked="draft.color === color"
             :aria-label="label(color)"
             :title="label(color)"
             :class="['tag-swatch', `tag-${color}`, { active: draft.color === color }]"
-            @click="draft.color = color"
+            :value="color"
           />
           <span :class="['mail-tag', `tag-${draft.color}`]">{{ draft.name || 'Preview' }}</span>
-        </div>
+        </ChoiceGroup>
       </UFormField>
       <UFormField label="When to use this tag"
         ><UTextarea

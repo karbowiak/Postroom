@@ -1,4 +1,5 @@
-import { useQuery, useQueryCache } from '@pinia/colada'
+import { useAccountId, useAccountQuery, useStatusQuery, useTagsQuery } from './useAccountQuery'
+import { useQueryCache } from '@pinia/colada'
 import { requestErrorMessage } from '~/utils/request-error'
 import type { SearchTarget } from '~/types/search'
 import {
@@ -17,7 +18,7 @@ import type { MailActionResult, MailMoveTarget } from '../../shared/mail'
 import { mailLocationChanged } from '../../shared/mail'
 import { clearNotificationDevice } from '~/utils/notifications'
 import { nextMailAfterFiling } from '~/utils/mail-reader'
-import type { AuthSession, MailMessage, MailSearchResult } from '~/types/api'
+import type { MailMessage, MailSearchResult } from '~/types/api'
 import type { CalendarEvent } from '../../shared/calendar'
 import type { ContactCard } from '~/composables/useContactEditing'
 
@@ -36,8 +37,7 @@ export async function useWorkspace() {
   const store = useWorkspaceStore()
   const cache = useQueryCache()
   const request = useRequestFetch()
-  const { data: session } = useNuxtData<AuthSession>('auth-session')
-  const accountId = session.value?.user?.accountId || ''
+  const accountId = useAccountId()
   const parsed = computed(() => parseWorkspacePath(route.path))
   const view = computed(() => parsed.value?.view || 'mail')
   const primaryNav = [
@@ -50,16 +50,8 @@ export async function useWorkspace() {
     { id: 'activity', label: 'Activity', icon: 'i-lucide-activity' },
     { id: 'settings', label: 'Settings', icon: 'i-lucide-settings-2' },
   ]
-  const statusQuery = useQuery({
-    key: [accountId, 'status'],
-    query: () => request('/api/status'),
-    staleTime: 1000,
-  })
-  const tagsQuery = useQuery({
-    key: [accountId, 'tags'],
-    query: () => request('/api/tags'),
-    staleTime: 1000,
-  })
+  const statusQuery = useStatusQuery()
+  const tagsQuery = useTagsQuery()
   const status = statusQuery.data
   const tagData = tagsQuery.data
   const statusError = statusQuery.error
@@ -75,15 +67,9 @@ export async function useWorkspace() {
   const mailTab = ref(ctx.mailTab)
   const tagFilter = ref(ctx.tagFilter)
   const keywordFilter = ref(ctx.keywordFilter)
-  const bundleCountsQuery = useQuery({
-    key: () => [
-      accountId,
-      'mail-bundles',
-      folder.value,
-      mailAccount.value ?? 0,
-      queue.value || collection.value || '',
-    ],
-    query: () =>
+  const bundleCountsQuery = useAccountQuery(
+    () => ['mail-bundles', folder.value, mailAccount.value ?? 0, queue.value || collection.value || ''],
+    request =>
       request<{ counts: { id: number; count: number }[] }>('/api/mail/bundles', {
         query: {
           folder: queue.value || collection.value ? undefined : folder.value || undefined,
@@ -91,8 +77,8 @@ export async function useWorkspace() {
           mailAccountId: queue.value ? undefined : mailAccount.value,
         },
       }),
-    staleTime: 1000,
-  })
+    { staleTime: 1000 },
+  )
   const refreshTags = () => Promise.all([tagsQuery.refetch(), bundleCountsQuery.refetch()])
   const loading = ref(false)
   const loadError = ref('')
@@ -192,10 +178,6 @@ export async function useWorkspace() {
       if (view.value === 'mail') watchMailbox(queue.value || collection.value)
     },
     { immediate: true },
-  )
-  const activeRun = computed(() => status.value?.runs.find(run => run.status === 'running'))
-  const latestDav = computed(() =>
-    status.value?.runs.find(run => ['groupware', 'nextcloud'].includes(run.source)),
   )
   const allSelected = computed(
     () =>
@@ -672,26 +654,6 @@ export async function useWorkspace() {
       await refreshAnnotations().catch(() => {})
     }
   })
-  // The first browser connection (also during server rendering) counts as live, so the status bar
-  // doesn't change width the moment it lands; a failure shows as reconnecting.
-  const mailLiveHealthy = computed(
-    () => status.value?.mail.live.idling && ['live', 'connecting'].includes(live.state.socketState),
-  )
-  const mailLiveLabel = computed(() =>
-    mailLiveHealthy.value
-      ? 'Mail live'
-      : live.state.socketState === 'reconnecting'
-        ? 'Mail updates reconnecting'
-        : status.value?.mail.live.state === 'polling'
-          ? 'Mail polling'
-          : status.value?.mail.live.connected
-            ? 'Mail connected'
-            : `Mail ${status.value?.mail.live.state || 'connecting'}`,
-  )
-  const mailLiveTitle = computed(
-    () =>
-      `IMAP: ${status.value?.mail.live.state || 'connecting'} · Browser updates: ${live.state.socketState}. Inbox and viewed folders listen for changes; all folders reconcile every five minutes.`,
-  )
   const { data: initial, error: initialError } = await useAsyncData(
     `workspace:${accountId}:${route.fullPath}`,
     async () => {
@@ -751,8 +713,6 @@ export async function useWorkspace() {
     tree,
     folderChoice,
     folderOptions,
-    activeRun,
-    latestDav,
     allSelected,
     title,
     collectionTitle,
@@ -777,8 +737,5 @@ export async function useWorkspace() {
     logout,
     page,
     workspacePath,
-    mailLiveLabel,
-    mailLiveTitle,
-    mailLiveHealthy,
   }
 }

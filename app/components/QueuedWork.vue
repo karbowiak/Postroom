@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useNow } from '../composables/useNow'
-import { relativeTime } from '~/utils/background-jobs'
+import { relativeTime } from '~/utils/time'
 import { formatDateTime } from '~/utils/dates'
 import { requestErrorMessage } from '~/utils/request-error'
 import type { WorkKind, WorkSummary } from '../../shared/work-items'
@@ -17,7 +17,7 @@ const toast = useToast()
 const { data: work, refetch } = useAccountQuery(
   'work-items',
   request => request<WorkSummary[]>('/api/queue/work'),
-  15_000,
+  { staleTime: 15_000 },
 )
 const looks: Record<WorkKind, { label: string; icon: string; tone: string; unit: string }> = {
   embed: { label: 'Semantic index', icon: 'i-lucide-brain-circuit', tone: 'blue', unit: 'chunks' },
@@ -127,7 +127,7 @@ async function retry(kind: WorkKind) {
             >
             <time
               :datetime="new Date(problem.retryAt || problem.at).toISOString()"
-              :title="formatDateTime(new Date(problem.retryAt || problem.at).toISOString())"
+              :title="formatDateTime(problem.retryAt || problem.at)"
               >{{
                 problem.retryAt
                   ? `retry ${relativeTime(problem.retryAt, now)}`

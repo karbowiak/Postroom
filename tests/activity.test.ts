@@ -18,9 +18,9 @@ describe('activity feed helpers', () => {
   })
 
   it('shows only the time for today and adds the day otherwise', () => {
-    const now = new Date(2026, 9, 31, 15, 0)
-    expect(shortTime(new Date(2026, 9, 31, 9, 5).getTime(), now)).toBe('09:05')
-    expect(shortTime(new Date(2026, 9, 30, 9, 5).toISOString(), now)).toBe('30 Oct 09:05')
+    const now = new Date('2026-10-30T23:15:00Z')
+    expect(shortTime(Date.parse('2026-10-31T08:05:00Z'), now)).toBe('09:05')
+    expect(shortTime('2026-10-30T08:05:00Z', now)).toBe('30 Oct 09:05')
   })
 
   it('formats tiny and large costs readably', () => {

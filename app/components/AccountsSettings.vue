@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { createDragType } from '~/utils/drag'
+import { useDropTarget } from '~/composables/useDropTarget'
+import { useAccountQuery, useStatusQuery } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
 import {
   connectedProviders,
@@ -11,17 +14,13 @@ import {
 import type { GroupwareAccountKind } from '../../shared/groupware'
 import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
-import { relativeTime } from '~/utils/background-jobs'
+import { relativeTime } from '~/utils/time'
 
-const {
-  data,
-  error: loadError,
-  refresh,
-} = await useFetch<{ accounts: ConnectedAccountView[] }>('/api/settings/accounts')
-type StatusMailboxes = {
-  mail: { mailboxes: { mail_account_id: number | null; path: string; selectable: number }[] }
-}
-const { data: status, refresh: refreshStatus } = await useFetch<StatusMailboxes>('/api/status')
+const accountsQuery = useAccountQuery('connected-accounts', request => request('/api/settings/accounts'))
+const statusQuery = useStatusQuery()
+const { data, error: loadError, refetch: refresh } = accountsQuery
+const { data: status, refetch: refreshStatus } = statusQuery
+await Promise.all([accountsQuery.refresh(), statusQuery.refresh()])
 const accounts = computed(() => data.value?.accounts || [])
 const toast = useToast()
 const now = useNow()
@@ -141,22 +140,26 @@ const serviceChoices = [
 ] as const
 // ── Moving a service to another account card: drag it there, or use its Move menu ──
 type ServiceRef = { kind: 'mail' | 'groupware'; id: number; from: number }
-const serviceDrag = 'application/x-postroom-service'
-const dropTarget = ref<number | null>(null)
-function dragService(origin: DragEvent, service: ServiceRef) {
-  if (!origin.dataTransfer) return
-  origin.dataTransfer.setData(serviceDrag, JSON.stringify(service))
-  origin.dataTransfer.effectAllowed = 'move'
-}
-function dragOver(origin: DragEvent, account: ConnectedAccountView) {
-  if (!origin.dataTransfer?.types.includes(serviceDrag)) return
-  origin.preventDefault()
-  dropTarget.value = account.id
-}
+const serviceDrag = createDragType<ServiceRef>('application/x-postroom-service', value => {
+  if (!value || typeof value !== 'object') return null
+  const { kind, id, from } = value as Partial<ServiceRef>
+  if ((kind !== 'mail' && kind !== 'groupware') || typeof id !== 'number' || typeof from !== 'number') {
+    return null
+  }
+  if (!Number.isInteger(id) || !Number.isInteger(from)) return null
+  return { kind, id, from }
+})
+const {
+  target: dropTarget,
+  over: overDrop,
+  leave: leaveDrop,
+  drop,
+} = useDropTarget<number, ServiceRef>(serviceDrag)
+const dragService = serviceDrag.start
 function dropService(origin: DragEvent, account: ConnectedAccountView) {
-  dropTarget.value = null
-  const service = JSON.parse(origin.dataTransfer?.getData(serviceDrag) || 'null') as ServiceRef | null
-  if (service && service.from !== account.id) void moveService(service, account)
+  drop(origin, service => {
+    if (service.from !== account.id) void moveService(service, account)
+  })
 }
 const moveService = (service: ServiceRef, account: ConnectedAccountView) =>
   act(
@@ -202,9 +205,9 @@ const isOpen = (kind: string, id?: number) =>
           :key="account.id"
           :class="['account-card', { 'drop-target': dropTarget === account.id }]"
           :data-account="account.id"
-          @dragover="dragOver($event, account)"
-          @dragleave.self="dropTarget = null"
-          @drop.prevent="dropService($event, account)"
+          @dragover="overDrop($event, account.id)"
+          @dragleave.self="leaveDrop"
+          @drop="dropService($event, account)"
         >
           <header class="account-head">
             <span :class="['account-icon', `tone-${look(account.provider).tone}`]"
@@ -608,12 +611,6 @@ const isOpen = (kind: string, id?: number) =>
 
 .account-more > .muted {
   margin-right: 4px;
-}
-
-.account-confirm {
-  padding-top: 10px;
-  font-size: 13px;
-  border-top: 1px solid var(--line);
 }
 
 .account-add {

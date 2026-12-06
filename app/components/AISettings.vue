@@ -2,12 +2,20 @@
 import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { type ProviderModel, readableCharacters } from '../../shared/ai-providers'
-import { useAccountQuery } from '../composables/useAccountQuery'
+import {
+  useAccountQuery,
+  useAiConnection,
+  useStatusQuery,
+  useTagsQuery,
+} from '../composables/useAccountQuery'
 const toast = useToast()
 const settingsQuery = useAccountQuery('ai-settings', request => request('/api/settings/ai'))
 const { data: settingsData, refetch: refresh, error: loadError } = settingsQuery
-const { data: liveStatus } = useAccountQuery('status', request => request('/api/status'), Infinity)
-await settingsQuery.refresh()
+const { data: liveStatus } = useStatusQuery()
+const connectionQuery = useAiConnection()
+const tagsQuery = useTagsQuery()
+const connection = connectionQuery.data
+const tagList = tagsQuery.data
 const data = computed(() =>
   settingsData.value ? { ...settingsData.value, ...liveStatus.value?.classification } : undefined,
 )
@@ -22,9 +30,7 @@ type LearnedRule = {
 const { data: learned } = useAccountQuery('sender-memory', request =>
   request<{ senders: LearnedRule[] }>('/api/ai/sender-memory'),
 )
-const { data: connection } = await useFetch<{ configured: boolean; host: string }>(
-  '/api/settings/ai/connection',
-)
+await Promise.all([settingsQuery.refresh(), connectionQuery.refresh(), tagsQuery.refresh()])
 const draft = ref({
   ...(data.value?.settings || {
     enabled: false,
@@ -48,7 +54,6 @@ const batch = ref(25)
 const info = ref<ProviderModel | null>(null)
 
 const remote = computed(() => draft.value.provider === 'openai')
-const { data: tagList } = await useFetch<{ tags: unknown[] }>('/api/tags')
 // Remote models have far larger contexts than Ollama's 8k-token chat setup.
 const textLimits = computed(() =>
   [3000, 6000, 12_000, ...(remote.value ? [24_000, 48_000, 96_000, 200_000] : [])].map(value => ({

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RadioGroupItem } from 'reka-ui'
+import ChoiceGroup from './ChoiceGroup.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import {
@@ -130,15 +132,18 @@ function reset() {
         />
       </SettingsRow>
       <SettingsRow stacked>
-        <div class="scheme-grid" role="radiogroup" aria-label="Colour scheme">
-          <button
+        <ChoiceGroup
+          class="scheme-grid"
+          label="Colour scheme"
+          :model-value="activeScheme.family"
+          @update:model-value="chooseFamily"
+        >
+          <RadioGroupItem
             v-for="family in families"
             :key="family.id"
             :class="['scheme-card', { active: activeScheme.family === family.id }]"
             :style="previewStyle(family.preview)"
-            role="radio"
-            :aria-checked="activeScheme.family === family.id"
-            @click="chooseFamily(family.id)"
+            :value="family.id"
           >
             <span class="scheme-preview" aria-hidden="true">
               <span class="scheme-preview-rail">
@@ -172,8 +177,8 @@ function reset() {
                 }}
               </span>
             </span>
-          </button>
-        </div>
+          </RadioGroupItem>
+        </ChoiceGroup>
       </SettingsRow>
       <SettingsRow class="scheme-variants">
         <UFormField label="Dark scheme">
@@ -210,32 +215,35 @@ function reset() {
         title="Accent colour"
         description="Selection, unread markers, today and primary buttons. Any colour is tuned to stay readable."
       >
-        <div class="accent-swatches" role="radiogroup" aria-label="Accent colour">
-          <button
-            :class="['accent-swatch', 'scheme', { active: appearance.accent === 'scheme' }]"
-            :style="{ '--swatch': activeScheme.accent }"
-            role="radio"
-            :aria-checked="appearance.accent === 'scheme'"
-            title="Match the colour scheme"
-            @click="update({ accent: 'scheme' })"
+        <div class="accent-swatches">
+          <ChoiceGroup
+            class="accent-choices"
+            label="Accent colour"
+            :model-value="appearance.accent"
+            @update:model-value="accent => update({ accent })"
           >
-            <UIcon :name="appearance.accent === 'scheme' ? 'i-lucide-check' : 'i-lucide-palette'" />
-            <span class="sr-only">Match the colour scheme</span>
-          </button>
-          <span class="accent-divider" aria-hidden="true" />
-          <button
-            v-for="preset in presets"
-            :key="preset"
-            :class="['accent-swatch', { active: appearance.accent === preset }]"
-            :style="{ '--swatch': accentColors[preset] }"
-            role="radio"
-            :aria-checked="appearance.accent === preset"
-            :title="preset"
-            @click="update({ accent: preset })"
-          >
-            <UIcon v-if="appearance.accent === preset" name="i-lucide-check" />
-            <span class="sr-only">{{ preset }}</span>
-          </button>
+            <RadioGroupItem
+              :class="['accent-swatch', 'scheme', { active: appearance.accent === 'scheme' }]"
+              :style="{ '--swatch': activeScheme.accent }"
+              title="Match the colour scheme"
+              value="scheme"
+            >
+              <UIcon :name="appearance.accent === 'scheme' ? 'i-lucide-check' : 'i-lucide-palette'" />
+              <span class="sr-only">Match the colour scheme</span>
+            </RadioGroupItem>
+            <span class="accent-divider" aria-hidden="true" />
+            <RadioGroupItem
+              v-for="preset in presets"
+              :key="preset"
+              :class="['accent-swatch', { active: appearance.accent === preset }]"
+              :style="{ '--swatch': accentColors[preset] }"
+              :title="preset"
+              :value="preset"
+            >
+              <UIcon v-if="appearance.accent === preset" name="i-lucide-check" />
+              <span class="sr-only">{{ preset }}</span>
+            </RadioGroupItem>
+          </ChoiceGroup>
           <label
             :class="['accent-swatch', 'custom', { active: appearance.accent === 'custom' }]"
             :style="{ '--swatch': customColor }"
@@ -277,36 +285,42 @@ function reset() {
         />
       </SettingsRow>
       <SettingsRow stacked title="Typeface" description="The font for menus, lists and headings.">
-        <div class="font-grid" role="radiogroup" aria-label="Typeface">
-          <button
+        <ChoiceGroup
+          class="font-grid"
+          label="Typeface"
+          :model-value="appearance.font"
+          @update:model-value="font => update({ font })"
+        >
+          <RadioGroupItem
             v-for="[value, font] in interfaceFontOptions"
             :key="value"
             :class="['font-card', { active: appearance.font === value }]"
             :style="{ fontFamily: font.stack }"
-            role="radio"
-            :aria-checked="appearance.font === value"
-            @click="update({ font: value })"
+            :value="value"
           >
             <span class="font-glyph" aria-hidden="true">Aa</span>
             <strong>{{ font.label }}<UIcon v-if="appearance.font === value" name="i-lucide-check" /></strong>
             <span class="font-sample">Inbox · 3 unread</span>
             <span class="font-note">{{ font.note }}</span>
-          </button>
-        </div>
+          </RadioGroupItem>
+        </ChoiceGroup>
       </SettingsRow>
       <SettingsRow
         stacked
         title="Reading text"
         description="Font and size for plain-text messages, notes and event descriptions."
       >
-        <div class="font-grid reading" role="radiogroup" aria-label="Reading font">
-          <button
+        <ChoiceGroup
+          class="font-grid reading"
+          label="Reading font"
+          :model-value="appearance.readingFont"
+          @update:model-value="readingFont => update({ readingFont })"
+        >
+          <RadioGroupItem
             v-for="[value, font] in readingFontOptions"
             :key="value"
             :class="['font-card', { active: appearance.readingFont === value }]"
-            role="radio"
-            :aria-checked="appearance.readingFont === value"
-            @click="update({ readingFont: value })"
+            :value="value"
           >
             <span class="font-reading-sample" :style="{ fontFamily: font.stack }">
               Thanks for the notes — let's go through the rest on Friday.
@@ -315,8 +329,8 @@ function reset() {
               >{{ font.label }}<UIcon v-if="appearance.readingFont === value" name="i-lucide-check"
             /></strong>
             <span class="font-note">{{ font.note }}</span>
-          </button>
-        </div>
+          </RadioGroupItem>
+        </ChoiceGroup>
         <div class="range-control">
           <USlider
             :model-value="appearance.readingSize"
@@ -542,7 +556,8 @@ function reset() {
 }
 
 /* Accent swatches show each colour as it will actually render. */
-.accent-swatches {
+.accent-swatches,
+.accent-choices {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;

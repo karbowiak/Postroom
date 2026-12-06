@@ -4,3 +4,11 @@ export type AuthSession = { user: Awaited<ReturnType<typeof session>> }
 export type { MailMessage, MailSearchResult } from '../../server/lib/search'
 export type MailDraft = Awaited<ReturnType<typeof import('../../server/lib/mail-compose').getDraft>>
 export type { SenderVerdict } from '../../server/lib/mail-render/authentication'
+export type CalendarSummary = Awaited<
+  ReturnType<typeof import('../../server/api/calendar/calendars.get').default>
+>['calendars'][number]
+export type AddressBook = Awaited<
+  ReturnType<typeof import('../../server/api/contacts/address-books.get').default>
+>['addressBooks'][number]
+export type AccountProfile = Awaited<ReturnType<typeof import('../../server/lib/users').accountProfile>>
+export type WorkspaceStatus = Awaited<ReturnType<typeof import('../../server/lib/status').status>>

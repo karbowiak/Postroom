@@ -1,32 +1,16 @@
 <script setup lang="ts">
+import { tablistKeys } from '~/utils/tablist'
 import PersonAvatar from './PersonAvatar.vue'
-import { ref, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef, computed } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef, computed, useId } from 'vue'
 import type { SearchTarget } from '~/types/search'
-import { calendarHue, eventMoment, shortDay, todayKey } from '~/utils/calendar'
-import { mailListDate, mailSender } from '~/utils/mail-presentation'
+import { calendarHue, todayKey } from '~/utils/calendar'
 import { useModifierKey } from '~/composables/useModifierKey'
-import type { MailSummary } from '../../shared/mail'
-import type { MailSearchResult } from '~/types/api'
-import type { calendarEvents, listContacts } from '../../server/lib/dav'
-type SearchPage =
-  MailSearchResult | Awaited<ReturnType<typeof calendarEvents>> | Awaited<ReturnType<typeof listContacts>>
-
-type Kind = 'mail' | 'contacts' | 'calendar'
-type Mode = 'keyword' | 'semantic' | 'hybrid'
-type Match = {
-  kind: Kind
-  key: string
-  title: string
-  detail: string
-  meta: string
-  /** Name hashed into an avatar colour (mail and people) or calendar colour (events). */
-  hue: string
-  /** An event's calendar colour, matching the calendar views. */
-  hueValue?: number
-  /** Event date tile: day and month. */
-  day?: [string, string]
-  target: SearchTarget
-}
+import {
+  archiveSearchGroups as groups,
+  useArchiveSearch,
+  type SearchKind,
+  type SearchMode,
+} from '~/composables/useArchiveSearch'
 
 const props = defineProps<{
   view: string
@@ -39,9 +23,10 @@ const hueOf = (event: { calendar: string; calendarId?: number }) => props.hueOf?
 const emit = defineEmits<{ navigate: [target: SearchTarget]; help: [] }>()
 const open = ref(false)
 const query = ref('')
-const scope = ref<'all' | Kind>('all')
+const scope = ref<'all' | SearchKind>('all')
+const scopeId = useId()
 // Hybrid combines exact words with meaning, so it is the most forgiving default.
-const mode = ref<Mode>('hybrid')
+const mode = ref<SearchMode>('hybrid')
 /** One mail account's id, or 0 for all of them. */
 const mailAccount = ref(0)
 const accountName = (id?: number | null) => {
@@ -52,16 +37,10 @@ const accountItems = computed(() => [
   { label: 'All accounts', value: 0 },
   ...(props.mailAccounts || []).map(account => ({ label: accountName(account.id), value: account.id })),
 ])
-const pending = ref(false)
-const error = ref('')
 const active = ref(-1)
 // Highlighted Quick actions tile while the query is empty.
 const tile = ref(0)
 const tileColumns = 4
-const matches = ref<Match[]>([])
-const totals = ref<Partial<Record<Kind, number>>>({})
-const warnings = ref<string[]>([])
-const recent = ref<string[]>([])
 const input = useTemplateRef<HTMLInputElement>('searchInput')
 const mod = useModifierKey()
 
@@ -76,11 +55,6 @@ const modes = [
   { value: 'semantic', label: 'Semantic', icon: 'i-lucide-sparkles', hint: 'By meaning' },
   { value: 'hybrid', label: 'Hybrid', icon: 'i-lucide-blend', hint: 'Both combined' },
 ] as const
-const groups: Record<Kind, { label: string; icon: string }> = {
-  mail: { label: 'Mail', icon: 'i-lucide-mail' },
-  contacts: { label: 'People', icon: 'i-lucide-contact-round' },
-  calendar: { label: 'Events', icon: 'i-lucide-calendar-days' },
-}
 const quickActions = [
   { label: 'Inbox', icon: 'i-lucide-inbox', to: '/mail/inbox' },
   { label: 'All mail', icon: 'i-lucide-mails', to: '/mail/all' },
@@ -91,9 +65,29 @@ const quickActions = [
   { label: 'Appearance', icon: 'i-lucide-palette', to: '/settings/profile' },
   { label: 'Connect MCP', icon: 'i-lucide-plug', to: '/connect' },
 ]
-/** The next few events, shown before typing. */
-const upcoming = ref<Match[]>([])
-const searchesMail = computed(() => scope.value === 'all' || scope.value === 'mail')
+const {
+  matches,
+  totals,
+  warnings,
+  pending,
+  error,
+  upcoming,
+  recent,
+  remember,
+  forgetRecent,
+  searchesMail,
+  run,
+} = useArchiveSearch({
+  query,
+  scope,
+  mode,
+  mailAccount,
+  open,
+  hasSeveralMailAccounts: computed(() => accountItems.value.length > 2),
+  accountName,
+  hueOf,
+})
+watch(matches, rows => (active.value = rows.length ? 0 : -1))
 const terms = computed(() =>
   query.value
     .trim()
@@ -101,222 +95,21 @@ const terms = computed(() =>
     .filter(term => term.length > 1)
     .map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
 )
-const recentKey = 'postroom.recent-searches'
-let timer: ReturnType<typeof setTimeout> | undefined
-let controller: AbortController | undefined
-let sequence = 0
-
 function shortcut(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     open.value = !open.value
   }
 }
-onMounted(() => {
-  window.addEventListener('keydown', shortcut)
-  try {
-    recent.value = JSON.parse(localStorage.getItem(recentKey) || '[]').slice(0, 5)
-  } catch {
-    recent.value = []
-  }
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', shortcut)
-  clearTimeout(timer)
-  controller?.abort()
-})
+onMounted(() => window.addEventListener('keydown', shortcut))
+onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
 watch(open, async value => {
-  if (value) {
-    tile.value = 0
-    await nextTick()
-    input.value?.focus()
-    input.value?.select()
-    if (query.value.trim()) void run()
-    void loadUpcoming()
-  } else {
-    clearTimeout(timer)
-    controller?.abort()
-    ++sequence
-    pending.value = false
-  }
+  if (!value) return
+  tile.value = 0
+  await nextTick()
+  input.value?.focus()
+  input.value?.select()
 })
-watch([query, scope, mode, mailAccount], () => {
-  clearTimeout(timer)
-  controller?.abort()
-  ++sequence
-  matches.value = []
-  error.value = ''
-  warnings.value = []
-  totals.value = {}
-  active.value = -1
-  if (!open.value || !query.value.trim()) {
-    pending.value = false
-    return
-  }
-  pending.value = true
-  timer = setTimeout(() => void run(), mode.value === 'keyword' ? 220 : 450)
-})
-
-function mailMatch(row: MailSummary, now: number): Match {
-  const sender = mailSender(row.sender)
-  // Across several accounts, each result names the one it is in.
-  const account = accountItems.value.length > 2 && !mailAccount.value ? accountName(row.mailAccountId) : ''
-  return {
-    kind: 'mail',
-    key: `mail-${row.id}`,
-    title: row.subject || '(No subject)',
-    detail: account ? `${sender.name} · ${account}` : sender.name,
-    meta: row.date ? mailListDate(row.date, now) : row.folder,
-    hue: sender.email || sender.name,
-    target: { view: 'mail', id: row.id, folder: row.folder, mailAccountId: row.mailAccountId ?? undefined },
-  }
-}
-async function run() {
-  clearTimeout(timer)
-  if (!query.value.trim()) return
-  controller?.abort()
-  controller = new AbortController()
-  const current = ++sequence
-  const signal = controller.signal
-  const text = query.value.trim()
-  pending.value = true
-  error.value = ''
-  const tasks: { kind: Kind; request: Promise<SearchPage> }[] = []
-  if (searchesMail.value) {
-    tasks.push({
-      kind: 'mail',
-      request: $fetch('/api/mail', {
-        query: { query: text, mode: mode.value, mailAccountId: mailAccount.value || undefined, limit: 6 },
-        signal,
-      }),
-    })
-  }
-  if (scope.value === 'all' || scope.value === 'contacts') {
-    tasks.push({
-      kind: 'contacts',
-      request: $fetch('/api/contacts', { query: { query: text, limit: 5 }, signal }),
-    })
-  }
-  if (scope.value === 'all' || scope.value === 'calendar') {
-    tasks.push({
-      kind: 'calendar',
-      request: $fetch('/api/calendar', {
-        query: {
-          query: text,
-          start: new Date(Date.now() - 182 * 86400_000).toISOString(),
-          end: new Date(Date.now() + 182 * 86400_000).toISOString(),
-          limit: 5,
-        },
-        signal,
-      }),
-    })
-  }
-  const responses = await Promise.allSettled(tasks.map(task => task.request))
-  if (current !== sequence) return
-  const rows: Match[] = []
-  const notes: string[] = []
-  const counts: Partial<Record<Kind, number>> = {}
-  const now = Date.now()
-  responses.forEach((response, index) => {
-    const kind = tasks[index]!.kind
-    if (response.status === 'rejected') {
-      notes.push(`${groups[kind].label} search is unavailable right now.`)
-      return
-    }
-    const data = response.value
-    counts[kind] = data.total
-    if ('warnings' in data) notes.push(...data.warnings)
-    if ('messages' in data) rows.push(...data.messages.map(row => mailMatch(row, now)))
-    if ('contacts' in data) {
-      for (const row of data.contacts) {
-        const name = row.name || row.organization || row.emails[0] || 'Unnamed contact'
-        rows.push({
-          kind,
-          key: `contact-${row.id}`,
-          title: name,
-          detail: [row.organization && row.name ? row.organization : '', ...row.emails, ...row.phones]
-            .filter(Boolean)
-            .join(' · '),
-          meta: row.addressBook,
-          hue: name,
-          target: { view: 'contacts', id: row.id },
-        })
-      }
-    }
-    if ('events' in data) {
-      for (const row of data.events) {
-        const start = eventMoment(row.start)
-        rows.push({
-          kind,
-          key: `event-${row.id}`,
-          title: row.summary || 'Untitled event',
-          detail: [row.allDay ? 'All day' : start.clock, row.location || row.calendar]
-            .filter(Boolean)
-            .join(' · '),
-          meta: row.calendar,
-          hue: row.calendar,
-          hueValue: hueOf(row),
-          day: shortDay(start.day).split(' ') as [string, string],
-          target: { view: 'calendar', id: row.id, date: row.start },
-        })
-      }
-    }
-  })
-  matches.value = rows
-  totals.value = counts
-  warnings.value = notes
-  active.value = rows.length ? 0 : -1
-  pending.value = false
-  if (responses.every(response => response.status === 'rejected')) {
-    error.value = 'Search is temporarily unavailable. Try again.'
-  }
-}
-
-function remember() {
-  const text = query.value.trim()
-  if (!text) return
-  recent.value = [text, ...recent.value.filter(item => item.toLowerCase() !== text.toLowerCase())].slice(0, 5)
-  try {
-    localStorage.setItem(recentKey, JSON.stringify(recent.value))
-  } catch {
-    // Private windows may refuse storage; recent searches are a convenience only.
-  }
-}
-function forgetRecent() {
-  recent.value = []
-  try {
-    localStorage.removeItem(recentKey)
-  } catch {
-    // See remember().
-  }
-}
-async function loadUpcoming() {
-  try {
-    const data = await $fetch('/api/calendar', {
-      query: {
-        start: new Date().toISOString(),
-        end: new Date(Date.now() + 14 * 86400_000).toISOString(),
-        limit: 4,
-      },
-    })
-    upcoming.value = data.events.map(row => {
-      const start = eventMoment(row.start)
-      return {
-        kind: 'calendar',
-        key: `upcoming-${row.id}`,
-        title: row.summary || 'Untitled event',
-        detail: row.allDay ? 'All day' : start.clock,
-        meta: row.calendar,
-        hue: row.calendar,
-        hueValue: hueOf(row),
-        day: shortDay(start.day).split(' ') as [string, string],
-        target: { view: 'calendar', id: row.id, date: row.start },
-      } satisfies Match
-    })
-  } catch {
-    upcoming.value = []
-  }
-}
 function visit(path: string) {
   open.value = false
   void navigateTo(path)
@@ -362,7 +155,7 @@ function enter() {
   if (active.value >= 0) choose(active.value)
   else void run()
 }
-function allResults(kind: Kind) {
+function allResults(kind: SearchKind) {
   remember()
   go({
     view: kind,
@@ -453,14 +246,17 @@ function highlight(text: string) {
       </form>
 
       <div class="spotlight-filters">
-        <div class="spotlight-scopes" role="tablist" aria-label="Search category">
+        <div class="spotlight-scopes" role="tablist" aria-label="Search category" @keydown="tablistKeys">
           <button
             v-for="item in scopes"
+            :id="`${scopeId}-${item.value}`"
             :key="item.value"
             type="button"
             role="tab"
             :class="{ active: scope === item.value }"
+            :tabindex="scope === item.value ? 0 : -1"
             :aria-selected="scope === item.value"
+            :aria-controls="`${scopeId}-panel`"
             @click="scope = item.value"
           >
             <UIcon :name="item.icon" />{{ item.label }}
@@ -497,149 +293,149 @@ function highlight(text: string) {
       </div>
 
       <div
-        id="archive-search-results"
+        :id="`${scopeId}-panel`"
+        role="tabpanel"
+        :aria-labelledby="`${scopeId}-${scope}`"
         class="spotlight-results"
-        role="listbox"
-        aria-label="Search results"
-        :aria-busy="pending"
       >
-        <div v-if="!query.trim()" class="spotlight-start">
-          <section aria-labelledby="spotlight-actions">
-            <h3 id="spotlight-actions" class="spotlight-heading">Quick actions</h3>
-            <div class="spotlight-actions">
-              <button
-                v-for="(item, index) in quickActions"
-                :id="`quick-action-${index}`"
-                :key="item.to"
-                type="button"
-                :class="{ active: index === tile }"
-                @pointermove="tile = index"
-                @click="visit(item.to)"
-              >
-                <UIcon :name="item.icon" />
-                <span>{{ item.label }}</span>
-              </button>
-            </div>
-          </section>
-          <div class="spotlight-columns">
-            <section aria-labelledby="spotlight-recent">
-              <h3 id="spotlight-recent" class="spotlight-heading">
-                Recent searches
+        <div id="archive-search-results" role="listbox" aria-label="Search results" :aria-busy="pending">
+          <div v-if="!query.trim()" class="spotlight-start">
+            <section aria-labelledby="spotlight-actions">
+              <h3 id="spotlight-actions" class="spotlight-heading">Quick actions</h3>
+              <div class="spotlight-actions">
                 <button
-                  v-if="recent.length"
+                  v-for="(item, index) in quickActions"
+                  :id="`quick-action-${index}`"
+                  :key="item.to"
                   type="button"
-                  class="spotlight-group-action"
-                  @click="forgetRecent"
+                  :class="{ active: index === tile }"
+                  @pointermove="tile = index"
+                  @click="visit(item.to)"
                 >
-                  Clear
+                  <UIcon :name="item.icon" />
+                  <span>{{ item.label }}</span>
                 </button>
-              </h3>
-              <button
-                v-for="item in recent"
-                :key="item"
-                type="button"
-                class="spotlight-recent"
-                @click="query = item"
-              >
-                <UIcon name="i-lucide-history" /><span class="spotlight-recent-text">{{ item }}</span>
-              </button>
-              <p v-if="!recent.length" class="spotlight-quiet">Searches you open appear here.</p>
+              </div>
             </section>
-            <section aria-labelledby="spotlight-upcoming">
-              <h3 id="spotlight-upcoming" class="spotlight-heading">Coming up</h3>
+            <div class="spotlight-columns">
+              <section aria-labelledby="spotlight-recent">
+                <h3 id="spotlight-recent" class="spotlight-heading">
+                  Recent searches
+                  <button
+                    v-if="recent.length"
+                    type="button"
+                    class="spotlight-group-action"
+                    @click="forgetRecent"
+                  >
+                    Clear
+                  </button>
+                </h3>
+                <button
+                  v-for="item in recent"
+                  :key="item"
+                  type="button"
+                  class="spotlight-recent"
+                  @click="query = item"
+                >
+                  <UIcon name="i-lucide-history" /><span class="spotlight-recent-text">{{ item }}</span>
+                </button>
+                <p v-if="!recent.length" class="spotlight-quiet">Searches you open appear here.</p>
+              </section>
+              <section aria-labelledby="spotlight-upcoming">
+                <h3 id="spotlight-upcoming" class="spotlight-heading">Coming up</h3>
+                <button
+                  v-for="item in upcoming"
+                  :key="item.key"
+                  type="button"
+                  class="spotlight-upcoming"
+                  @click="go(item.target)"
+                >
+                  <span class="spotlight-date" :style="{ '--cal-h': item.hueValue ?? calendarHue(item.hue) }">
+                    <strong>{{ item.day![0] }}</strong><small>{{ item.day![1] }}</small>
+                  </span>
+                  <span class="spotlight-recent-text">{{ item.title }}</span>
+                  <small>{{ item.detail }}</small>
+                </button>
+                <p v-if="!upcoming.length" class="spotlight-quiet">Nothing in the next two weeks.</p>
+              </section>
+            </div>
+          </div>
+
+          <div v-else-if="pending && !matches.length" class="spotlight-loading">
+            <USkeleton v-for="n in 4" :key="n" class="h-11 w-full" />
+            <span class="sr-only" role="status">Searching your archive</span>
+          </div>
+
+          <template v-else-if="matches.length">
+            <template v-for="(match, index) in matches" :key="match.key">
+              <p v-if="isFirstOfGroup(index)" class="spotlight-group">
+                <UIcon :name="groups[match.kind].icon" />{{ groups[match.kind].label }}
+                <span class="spotlight-count">{{ totals[match.kind]?.toLocaleString('en-GB') }}</span>
+                <button type="button" class="spotlight-group-action" @click="allResults(match.kind)">
+                  View all <UIcon name="i-lucide-arrow-right" />
+                </button>
+              </p>
               <button
-                v-for="item in upcoming"
-                :key="item.key"
+                :id="`archive-result-${index}`"
                 type="button"
-                class="spotlight-upcoming"
-                @click="go(item.target)"
+                :class="['spotlight-result', { active: index === active }]"
+                role="option"
+                :aria-selected="index === active"
+                @pointermove="active = index"
+                @click="choose(index)"
               >
-                <span class="spotlight-date" :style="{ '--cal-h': item.hueValue ?? calendarHue(item.hue) }">
-                  <strong>{{ item.day![0] }}</strong><small>{{ item.day![1] }}</small>
+                <span
+                  v-if="match.day"
+                  class="spotlight-date"
+                  :style="{ '--cal-h': match.hueValue ?? calendarHue(match.hue) }"
+                >
+                  <strong>{{ match.day[0] }}</strong><small>{{ match.day[1] }}</small>
                 </span>
-                <span class="spotlight-recent-text">{{ item.title }}</span>
-                <small>{{ item.detail }}</small>
+                <PersonAvatar
+                  v-else
+                  class="spotlight-avatar"
+                  :name="match.kind === 'mail' ? match.detail : match.title"
+                  :hue-key="match.hue"
+                />
+                <span class="spotlight-result-copy">
+                  <strong
+                    ><template v-for="(part, partIndex) in highlight(match.title)" :key="partIndex"
+                      ><mark v-if="part.hit">{{ part.text }}</mark
+                      ><template v-else>{{ part.text }}</template></template
+                    ></strong
+                  >
+                  <span
+                    ><template v-for="(part, partIndex) in highlight(match.detail)" :key="partIndex"
+                      ><mark v-if="part.hit">{{ part.text }}</mark
+                      ><template v-else>{{ part.text }}</template></template
+                    ></span
+                  >
+                </span>
+                <small class="spotlight-meta">{{ match.meta }}</small>
+                <UKbd v-if="index === active" class="spotlight-enter">↵</UKbd>
               </button>
-              <p v-if="!upcoming.length" class="spotlight-quiet">Nothing in the next two weeks.</p>
-            </section>
+            </template>
+          </template>
+
+          <div v-else-if="error" class="spotlight-empty" role="alert">
+            <UIcon name="i-lucide-circle-alert" />
+            <p>{{ error }}</p>
+            <UButton variant="soft" @click="run">Try again</UButton>
+          </div>
+
+          <div v-else class="spotlight-empty">
+            <UIcon name="i-lucide-search-x" />
+            <p>No matches for “{{ query.trim() }}”</p>
+            <span v-if="searchesMail && mode === 'keyword'">
+              Keyword search needs the exact words.
+              <button type="button" class="spotlight-inline-action" @click="mode = 'semantic'">
+                Search by meaning instead
+              </button>
+            </span>
+            <span v-else>Try fewer words or another category.</span>
           </div>
         </div>
-
-        <div v-else-if="pending && !matches.length" class="spotlight-loading">
-          <USkeleton v-for="n in 4" :key="n" class="h-11 w-full" />
-          <span class="sr-only" role="status">Searching your archive</span>
-        </div>
-
-        <template v-else-if="matches.length">
-          <template v-for="(match, index) in matches" :key="match.key">
-            <p v-if="isFirstOfGroup(index)" class="spotlight-group">
-              <UIcon :name="groups[match.kind].icon" />{{ groups[match.kind].label }}
-              <span class="spotlight-count">{{ totals[match.kind]?.toLocaleString('en-GB') }}</span>
-              <button type="button" class="spotlight-group-action" @click="allResults(match.kind)">
-                View all <UIcon name="i-lucide-arrow-right" />
-              </button>
-            </p>
-            <button
-              :id="`archive-result-${index}`"
-              type="button"
-              :class="['spotlight-result', { active: index === active }]"
-              role="option"
-              :aria-selected="index === active"
-              @pointermove="active = index"
-              @click="choose(index)"
-            >
-              <span
-                v-if="match.day"
-                class="spotlight-date"
-                :style="{ '--cal-h': match.hueValue ?? calendarHue(match.hue) }"
-              >
-                <strong>{{ match.day[0] }}</strong><small>{{ match.day[1] }}</small>
-              </span>
-              <PersonAvatar
-                v-else
-                class="spotlight-avatar"
-                :name="match.kind === 'mail' ? match.detail : match.title"
-                :hue-key="match.hue"
-              />
-              <span class="spotlight-result-copy">
-                <strong
-                  ><template v-for="(part, partIndex) in highlight(match.title)" :key="partIndex"
-                    ><mark v-if="part.hit">{{ part.text }}</mark
-                    ><template v-else>{{ part.text }}</template></template
-                  ></strong
-                >
-                <span
-                  ><template v-for="(part, partIndex) in highlight(match.detail)" :key="partIndex"
-                    ><mark v-if="part.hit">{{ part.text }}</mark
-                    ><template v-else>{{ part.text }}</template></template
-                  ></span
-                >
-              </span>
-              <small class="spotlight-meta">{{ match.meta }}</small>
-              <UKbd v-if="index === active" class="spotlight-enter">↵</UKbd>
-            </button>
-          </template>
-        </template>
-
-        <div v-else-if="error" class="spotlight-empty" role="alert">
-          <UIcon name="i-lucide-circle-alert" />
-          <p>{{ error }}</p>
-          <UButton variant="soft" @click="run">Try again</UButton>
-        </div>
-
-        <div v-else class="spotlight-empty">
-          <UIcon name="i-lucide-search-x" />
-          <p>No matches for “{{ query.trim() }}”</p>
-          <span v-if="searchesMail && mode === 'keyword'">
-            Keyword search needs the exact words.
-            <button type="button" class="spotlight-inline-action" @click="mode = 'semantic'">
-              Search by meaning instead
-            </button>
-          </span>
-          <span v-else>Try fewer words or another category.</span>
-        </div>
       </div>
-
       <div v-if="warnings.length" class="spotlight-warnings" role="status">
         <p v-for="warning in warnings" :key="warning">
           <UIcon name="i-lucide-triangle-alert" />{{ warning }}

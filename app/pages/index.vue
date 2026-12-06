@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { sectionMenuItems } from '~/utils/collections'
+import { useMailPreferences } from '~/composables/useAccountQuery'
+import { useMailMenus } from '~/composables/useMailMenus'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
 import { mailActionFeedback } from '~/utils/mail-action-feedback'
 import { useCalendarHues } from '../composables/useCalendarHues'
-import type { FolderSource } from '~/utils/folders'
 import type { FolderDialogMode } from '~/components/FolderDialog.vue'
 import '~/assets/responsive.css'
 import { requestErrorMessage } from '~/utils/request-error'
@@ -14,6 +14,7 @@ if (!parseWorkspacePath(useRoute().path)) throw createError({ statusCode: 404, m
 const mailClock = useMailClock()
 const { appearance } = useAppearance()
 useAppearanceHead(appearance)
+const workspace = await useWorkspace()
 const {
   view,
   primaryNav,
@@ -50,8 +51,6 @@ const {
   mailAccounts,
   folderChoice,
   folderOptions,
-  activeRun,
-  latestDav,
   allSelected,
   title,
   collectionTitle,
@@ -76,13 +75,11 @@ const {
   logout,
   page,
   workspacePath,
-  mailLiveLabel,
-  mailLiveTitle,
-  mailLiveHealthy,
-} = await useWorkspace()
+} = workspace
 const toast = useToast()
-const copyText = useClipboardCopy()
-const { data: mailPreferences, refresh: refreshMailPreferences } = await useFetch('/api/settings/mail')
+const mailPreferencesQuery = useMailPreferences()
+const mailPreferences = mailPreferencesQuery.data
+await mailPreferencesQuery.refresh()
 const actionBusy = ref(false)
 const composeBusy = ref(false)
 const composerOpen = ref(false)
@@ -107,12 +104,6 @@ const markDelay = computed(
 const autoRead = useAutoRead(message, renderedId, markDelay, readerActive, async id => {
   await mailAction('read', undefined, [id], false)
 })
-watch(
-  () => view.value,
-  value => {
-    if (value === 'mail') void refreshMailPreferences()
-  },
-)
 watch(
   () => message.value?.id,
   () => {
@@ -221,256 +212,26 @@ async function act(action: MailActionKind, destination?: string, mailAccountId?:
   await mailAction(action, destination, undefined, true, mailAccountId).catch(() => {})
 }
 // ── Selection, right-click menus and drag and drop ────────────────────────
-type MailRow = { id: number; flags: string[]; attachments?: unknown[] }
-const rows = computed<MailRow[]>(() => result.value?.messages || [])
-const junkPaths = computed<string[]>(
-  () => status.value?.mail.collections?.find((group: { role: string }) => group.role === 'junk')?.paths || [],
-)
-const viewingJunk = computed(() => collection.value === 'junk' || junkPaths.value.includes(folder.value))
-function pick(filter: (row: MailRow) => boolean) {
-  return () => {
-    selected.value = rows.value.filter(filter).map(row => row.id)
-  }
-}
-const selectionItems = computed(() => [
-  [
-    { label: 'Select all', icon: 'i-lucide-check-check', kbds: ['meta', 'a'], onSelect: pick(() => true) },
-    { label: 'Select none', icon: 'i-lucide-x', onSelect: pick(() => false) },
-    {
-      label: 'Invert selection',
-      icon: 'i-lucide-flip-vertical-2',
-      onSelect: pick(row => !selected.value.includes(row.id)),
-    },
-  ],
-  [
-    { label: 'Unread', icon: 'i-lucide-mail-plus', onSelect: pick(row => !row.flags.includes('\\Seen')) },
-    { label: 'Read', icon: 'i-lucide-mail-open', onSelect: pick(row => row.flags.includes('\\Seen')) },
-    { label: 'Flagged', icon: 'i-lucide-flag', onSelect: pick(row => row.flags.includes('\\Flagged')) },
-    {
-      label: 'With attachments',
-      icon: 'i-lucide-paperclip',
-      onSelect: pick(row => !!row.attachments?.length),
-    },
-  ],
-])
+const {
+  selectionItems,
+  mailContextItems,
+  folderContextItems,
+  setContextMessages,
+  pickMessage,
+  pickFolder,
+  pressFolder,
+  swallowPressClick,
+  folderMenuOpen,
+  dropMail,
+  accountBoxes,
+} = useMailMenus(workspace, mailAction, { compose, editFolder })
 
-/** Messages the open right-click menu applies to. */
-const contextIds = ref<number[]>([])
-/** Only message rows open the mail menu; right-clicks on gaps, headers and empty space keep the browser menu. */
-function pickMessage(event: MouseEvent) {
-  if ((event.target as HTMLElement).closest('.message-list-row')) return
-  contextIds.value = []
-  event.stopPropagation()
-}
-async function replyTo(id: number, mode: 'reply' | 'reply-all' | 'forward') {
-  await read(id)
-  await compose(mode)
-}
-const mailContextItems = computed(() => {
-  const ids = contextIds.value
-  if (!ids.length) return []
-  const targets = rows.value.filter(row => ids.includes(row.id))
-  const allSeen = targets.every(row => row.flags.includes('\\Seen'))
-  const allFlagged = targets.every(row => row.flags.includes('\\Flagged'))
-  const run = (kind: MailActionKind, destination?: string, mailAccountId?: number) => () =>
-    void mailAction(kind, destination, ids, true, mailAccountId).catch(() => {})
-  const first = ids[0]!
-  return [
-    ids.length === 1
-      ? [
-          { label: 'Open', icon: 'i-lucide-mail-open', onSelect: () => void read(first) },
-          { label: 'Reply', icon: 'i-lucide-reply', onSelect: () => void replyTo(first, 'reply') },
-          {
-            label: 'Reply all',
-            icon: 'i-lucide-reply-all',
-            onSelect: () => void replyTo(first, 'reply-all'),
-          },
-          { label: 'Forward', icon: 'i-lucide-forward', onSelect: () => void replyTo(first, 'forward') },
-        ]
-      : [{ label: `${ids.length} messages`, type: 'label' as const }],
-    [
-      allSeen
-        ? { label: 'Mark unread', icon: 'i-lucide-mail-plus', onSelect: run('unread') }
-        : { label: 'Mark read', icon: 'i-lucide-mail-open', onSelect: run('read') },
-      allFlagged
-        ? { label: 'Remove flag', icon: 'i-lucide-flag-off', onSelect: run('unflag') }
-        : { label: 'Flag', icon: 'i-lucide-flag', onSelect: run('flag') },
-    ],
-    [
-      { label: 'Archive', icon: 'i-lucide-archive', onSelect: run('archive') },
-      { label: 'Move to Trash', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: run('trash') },
-      viewingJunk.value
-        ? { label: 'Not junk', icon: 'i-lucide-shield-check', onSelect: run('not-junk') }
-        : { label: 'Junk', icon: 'i-lucide-shield-alert', onSelect: run('junk') },
-      {
-        label: 'Move to',
-        icon: 'i-lucide-folder-input',
-        // With several accounts, a group per account: moving into another one copies mail across.
-        children: sectionMenuItems(
-          moveTargets.value.map(target => ({
-            label: target.label,
-            items: target.folders
-              .filter(path => path !== folder.value || target.mailAccountId !== mailAccount.value)
-              .map(name => ({ name, accountId: target.mailAccountId })),
-          })),
-          'i-lucide-folder',
-          item => run('move', item.name, item.accountId)(),
-        ),
-      },
-    ],
-    [{ label: 'Suggest tags with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
-  ]
-})
-
-/** Dropping on Junk, Trash or Archive uses those actions; Inbox from Junk counts as "not junk". */
-function dropMail(target: { path?: string; role?: string; mailAccountId?: number }, ids: number[]) {
-  if (target.role === 'junk' || target.role === 'trash' || target.role === 'archive') {
-    void mailAction(target.role, undefined, ids, true, target.mailAccountId).catch(() => {})
-  } else if (target.path && (target.path !== folder.value || target.mailAccountId !== mailAccount.value)) {
-    const notJunk = target.path.toLowerCase() === 'inbox' && viewingJunk.value
-    void mailAction(
-      notJunk ? 'not-junk' : 'move',
-      notJunk ? undefined : target.path,
-      ids,
-      true,
-      target.mailAccountId,
-    ).catch(() => {})
-  }
-}
-
-/** The folder a right-click landed on; right-clicks elsewhere in the sidebar keep the browser menu. */
-const contextFolder = ref<{
-  path?: string
-  role?: string
-  mailAccountId?: number
-  element?: HTMLElement
-} | null>(null)
-function pickFolder(event: MouseEvent) {
-  const element = (event.target as HTMLElement).closest<HTMLElement>('[data-folder-path],[data-folder-role]')
-  if (!element) {
-    event.stopPropagation()
-    return
-  }
-  const section = element.closest<HTMLElement>('[data-mail-account]')?.dataset.mailAccount
-  contextFolder.value = {
-    path: element.dataset.folderPath,
-    role: element.dataset.folderRole,
-    mailAccountId: section ? Number(section) : undefined,
-    element,
-  }
-}
-/**
- * Touch has no right-click: a long press opens the same folder menu (the context menu handles the
- * timing). The press picks its folder up front; presses elsewhere never start the timer.
- */
-function pressFolder(event: PointerEvent) {
-  if (event.pointerType !== 'mouse') pickFolder(event)
-}
-// Lifting the finger after a long press must not also open the folder underneath it.
-let folderMenuOpenedAt = 0
-function folderMenuOpen(open: boolean) {
-  if (open) folderMenuOpenedAt = Date.now()
-}
-function swallowPressClick(event: MouseEvent) {
-  if (Date.now() - folderMenuOpenedAt < 800) {
-    event.preventDefault()
-    event.stopPropagation()
-  }
-}
-const folderContextItems = computed(() => {
-  const target = contextFolder.value
-  if (!target) return []
-  const open = () =>
-    target.path
-      ? chooseFolder(target.path, target.mailAccountId)
-      : target.role === 'drafts' || target.role === 'outbox'
-        ? chooseQueue(target.role)
-        : chooseCollection(target.role as 'sent' | 'junk' | 'trash' | 'archive', target.mailAccountId)
-  const disclosure = target.element
-    ?.closest('.folder-tree-row')
-    ?.querySelector<HTMLButtonElement>('.folder-disclosure')
-  const canReceive = !!target.path || ['junk', 'trash', 'archive'].includes(target.role || '')
-  const box = accountBoxes(target.mailAccountId).find(item => item.path === target.path)
-  // The server and each mail service's folder roles in Settings → Accounts manage the inbox and special-use folders.
-  const ordinary = !!box && !box.special_use && box.path.toLowerCase() !== 'inbox'
-  return [
-    [
-      { label: 'Open', icon: 'i-lucide-folder-open', onSelect: open },
-      ...(disclosure
-        ? [
-            {
-              label:
-                disclosure.getAttribute('aria-expanded') === 'true'
-                  ? 'Collapse subfolders'
-                  : 'Expand subfolders',
-              icon: 'i-lucide-list-tree',
-              onSelect: () => disclosure.click(),
-            },
-          ]
-        : []),
-    ],
-    ...(selected.value.length && canReceive
-      ? [
-          [
-            {
-              label: `Move ${selected.value.length} selected here`,
-              icon: 'i-lucide-folder-input',
-              onSelect: () =>
-                dropMail({ path: target.path, role: target.role, mailAccountId: target.mailAccountId }, [
-                  ...selected.value,
-                ]),
-            },
-          ],
-        ]
-      : []),
-    ...(target.path
-      ? [
-          [
-            {
-              label: 'New subfolder…',
-              icon: 'i-lucide-folder-plus',
-              onSelect: () => editFolder('create', target.path, target.mailAccountId),
-            },
-            ...(ordinary
-              ? [
-                  {
-                    label: 'Rename…',
-                    icon: 'i-lucide-pencil',
-                    onSelect: () => editFolder('rename', target.path, target.mailAccountId),
-                  },
-                  {
-                    label: 'Delete…',
-                    icon: 'i-lucide-trash-2',
-                    color: 'error' as const,
-                    onSelect: () => editFolder('delete', target.path, target.mailAccountId),
-                  },
-                ]
-              : []),
-          ],
-          [
-            {
-              label: 'Copy folder path',
-              icon: 'i-lucide-copy',
-              onSelect: () => void copyText(target.path!),
-            },
-          ],
-        ]
-      : []),
-  ]
-})
-
-const mailboxes = computed<(FolderSource & { mail_account_id?: number | null })[]>(
-  () => status.value?.mail.mailboxes || [],
-)
-/** One account's folders when there are several (a folder action needs to know which). */
 /** In unified lists across several mail accounts, each row names its account. */
 const unifiedAccountLabels = computed(() =>
   mailAccounts.value.length > 1 && !mailAccount.value
     ? Object.fromEntries(mailAccounts.value.map(account => [account.id, account.label || account.email]))
     : undefined,
 )
-const accountBoxes = (mailAccountId?: number) =>
-  mailAccountId ? mailboxes.value.filter(box => box.mail_account_id === mailAccountId) : mailboxes.value
 const folderDialog = ref<{ open: boolean; mode: FolderDialogMode; path?: string; mailAccountId?: number }>({
   open: false,
   mode: 'create',
@@ -606,6 +367,32 @@ const { handleKeydown } = useHotkeys(
 function onMailShortcut(key: MailShortcutKey) {
   handleKeydown(new KeyboardEvent('keydown', { key, cancelable: true }))
 }
+const folderNav = computed(() => ({
+  sidebar: {
+    boxes: status.value?.mail.mailboxes || [],
+    groups: status.value?.mail.collections,
+    total: status.value?.mail.messages || 0,
+    folder: folder.value,
+    collection: queue.value ? undefined : collection.value,
+    queue: queue.value,
+    filtered: !!(keywordFilter.value || mailTab.value === 'review'),
+    accounts: mailAccounts.value,
+    mailAccount: mailAccount.value,
+    onFolder: chooseFolder,
+    onCollection: chooseCollection,
+    onQueue: chooseQueue,
+    onDrop: dropMail,
+    onNewFolder: (id?: number) => editFolder('create', undefined, id),
+  },
+  folderContextItems: folderContextItems.value,
+  keywords: tagData.value?.serverKeywords || [],
+  keywordFilter: keywordFilter.value,
+  pickFolder,
+  pressFolder,
+  swallowPressClick,
+  folderMenuOpen,
+  chooseKeyword,
+}))
 </script>
 
 <template>
@@ -659,49 +446,7 @@ function onMailShortcut(key: MailShortcutKey) {
         />
       </template>
       <template v-if="view === 'mail'" #folders>
-        <div
-          class="mail-sidebar-context mail-sidebar-touch"
-          @contextmenu.capture="pickFolder"
-          @pointerdown.capture="pressFolder"
-          @click.capture="swallowPressClick"
-        >
-          <UContextMenu :items="folderContextItems" @update:open="folderMenuOpen">
-            <div class="mail-sidebar-body">
-              <MailSidebar
-                :boxes="status?.mail.mailboxes || []"
-                :groups="status?.mail.collections"
-                :total="status?.mail.messages || 0"
-                :folder="folder"
-                :collection="queue ? undefined : collection"
-                :queue="queue"
-                :filtered="!!(keywordFilter || mailTab === 'review')"
-                :accounts="mailAccounts"
-                :mail-account="mailAccount"
-                @folder="chooseFolder"
-                @collection="chooseCollection"
-                @queue="chooseQueue"
-                @drop="dropMail"
-                @new-folder="editFolder('create', undefined, $event)"
-              />
-            </div>
-          </UContextMenu>
-        </div>
-        <details v-if="tagData?.serverKeywords.length" class="server-keyword-nav">
-          <summary>Server keywords</summary>
-          <button
-            v-for="item in tagData.serverKeywords"
-            :key="item.keyword"
-            data-server-keyword
-            :class="['side-nav-item', { active: keywordFilter === item.keyword }]"
-            @click="chooseKeyword(item.keyword)"
-          >
-            <UIcon name="i-lucide-tag" /><span class="side-nav-name">{{ item.keyword }}</span
-            ><span class="side-nav-count">{{ item.count.toLocaleString('en-GB') }}</span>
-          </button>
-        </details>
-        <p v-if="!status?.mail.mailboxes.length" class="side-nav-section">
-          Folders appear after the first connection.
-        </p>
+        <MailFolderNav v-bind="folderNav" touch />
       </template>
     </WorkspaceNavigation>
     <MailComposer
@@ -803,43 +548,7 @@ function onMailShortcut(key: MailShortcutKey) {
         @folders="navigationPanel?.show()"
       />
       <aside v-if="view === 'mail'" class="side-nav" aria-label="Mail folders">
-        <div class="mail-sidebar-context" @contextmenu.capture="pickFolder">
-          <UContextMenu :items="folderContextItems">
-            <div class="mail-sidebar-body">
-              <MailSidebar
-                :boxes="status?.mail.mailboxes || []"
-                :groups="status?.mail.collections"
-                :total="status?.mail.messages || 0"
-                :folder="folder"
-                :collection="queue ? undefined : collection"
-                :queue="queue"
-                :filtered="!!(keywordFilter || mailTab === 'review')"
-                :accounts="mailAccounts"
-                :mail-account="mailAccount"
-                @folder="chooseFolder"
-                @collection="chooseCollection"
-                @queue="chooseQueue"
-                @drop="dropMail"
-                @new-folder="editFolder('create', undefined, $event)"
-              />
-            </div>
-          </UContextMenu>
-        </div>
-        <details v-if="tagData?.serverKeywords.length" class="server-keyword-nav">
-          <summary>Server keywords</summary>
-          <button
-            v-for="item in tagData.serverKeywords"
-            :key="item.keyword"
-            :class="['side-nav-item', { active: keywordFilter === item.keyword }]"
-            @click="chooseKeyword(item.keyword)"
-          >
-            <UIcon name="i-lucide-tag" /><span class="side-nav-name">{{ item.keyword }}</span
-            ><span class="side-nav-count">{{ item.count.toLocaleString('en-GB') }}</span>
-          </button>
-        </details>
-        <p v-if="!status?.mail.mailboxes.length" class="side-nav-section">
-          Folders appear after the first connection.
-        </p>
+        <MailFolderNav v-bind="folderNav" />
       </aside>
 
       <main
@@ -961,7 +670,7 @@ function onMailShortcut(key: MailShortcutKey) {
                 :account-labels="unifiedAccountLabels"
                 @read="read(Number($event))"
                 @select="selected = $event"
-                @context="contextIds = $event"
+                @context="setContextMessages"
               />
             </UContextMenu>
             <div v-else-if="!loading && !loadError" class="pane-empty">
@@ -1072,73 +781,11 @@ function onMailShortcut(key: MailShortcutKey) {
           @sync="sync"
           @open-draft="openDraft"
         />
-        <SettingsView
-          v-else-if="view === 'settings'"
-          :status="status"
-          @sign-out="logout"
-          @tags-changed="refreshTags"
-        />
+        <SettingsView v-else-if="view === 'settings'" :status="status" @sign-out="logout" />
       </main>
     </div>
 
-    <footer class="statusbar" aria-label="Index and connection status">
-      <span
-        :class="[
-          'status-item',
-          {
-            'status-error': status?.mail.live.state === 'error' || status?.mail.live.state === 'disconnected',
-            'status-busy': !mailLiveHealthy,
-          },
-        ]"
-        :title="mailLiveTitle"
-        ><span class="status-dot" />{{ mailLiveLabel }}</span
-      >
-      <span
-        :class="[
-          'status-item',
-          {
-            'status-error': status?.groupware?.configured && latestDav?.status === 'error',
-            'status-busy': status?.groupware?.configured && latestDav?.status === 'running',
-          },
-        ]"
-        ><span class="status-dot" />{{ status?.groupware?.label || 'Groupware' }}
-        {{
-          !status?.groupware?.configured
-            ? 'not connected'
-            : latestDav?.status === 'error'
-              ? 'error'
-              : latestDav?.status === 'running'
-                ? 'syncing'
-                : latestDav?.status === 'success'
-                  ? 'synced'
-                  : 'waiting'
-        }}</span
-      >
-      <span class="status-item"
-        ><UIcon
-          :name="activeRun ? 'i-lucide-refresh-cw' : 'i-lucide-database'"
-          :class="{ 'animate-spin': activeRun }"
-        />{{ status?.mail.messages.toLocaleString('en-GB') || 0 }} /
-        {{ status?.mail.remoteMessages.toLocaleString('en-GB') || 0 }} mails</span
-      >
-      <NuxtLink to="/activity" class="status-item"
-        ><UIcon name="i-lucide-brain-circuit" />{{
-          status?.embeddings.queue.done.toLocaleString('en-GB') || 0
-        }}
-        embedded ·
-        {{
-          (
-            (status?.embeddings.queue.queued || 0) +
-            (status?.embeddings.queue.running || 0) +
-            (status?.embeddings.queue.retry || 0)
-          ).toLocaleString('en-GB')
-        }}
-        queued<template v-if="status?.embeddings.queue.failed">
-          · {{ status.embeddings.queue.failed }} failed</template
-        ></NuxtLink
-      >
-      <span class="status-item"><span class="status-dot" />MCP ready</span>
-    </footer>
+    <WorkspaceStatusBar :status="status" />
   </div>
 </template>
 

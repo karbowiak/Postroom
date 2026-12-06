@@ -1120,7 +1120,9 @@ h1 {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
-} /* Postroom visual layer: colour, depth and motion on top of the structural styles in main.css. */
+}
+
+/* Colour, depth and motion for Postroom components. */
 
 /* Tones shared by folder icons and status accents */
 .tone-emerald {
@@ -1605,10 +1607,46 @@ h1 {
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
+}
 
-  .settings-body {
-    padding: 16px;
-  }
+.account-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.account-settings .grow {
+  flex: 1 1 200px;
+}
+
+.account-settings .account-confirm {
+  margin-top: 12px;
+}
+
+.account-card .account-confirm {
+  padding-top: 10px;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.account-list-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.account-list-copy span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cal-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  background: oklch(68% 0.15 var(--cal-h));
+  border-radius: 50%;
 }
 
 .stat-tiles {

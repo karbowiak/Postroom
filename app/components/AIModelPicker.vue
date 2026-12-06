@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useAccountId, useAccountQuery } from '~/composables/useAccountQuery'
 import { requestErrorMessage } from '~/utils/request-error'
-import { useQuery, useQueryCache } from '@pinia/colada'
+import { useQueryCache } from '@pinia/colada'
 import {
   type AIProvider,
   type ProviderModel,
@@ -46,22 +47,20 @@ const remote = computed(() => props.provider === 'openai')
 const LIMIT = 150
 
 type ModelList = { models: ProviderModel[]; error: string | null }
-const request = useRequestFetch()
 const queryCache = useQueryCache()
-const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
+const accountId = useAccountId()
 const listQuery = (fresh?: boolean) => ({
   provider: props.provider,
   kind: props.kind === 'decision' ? 'decision' : props.kind,
   baseUrl: remote.value ? undefined : props.baseUrl,
   fresh: fresh || undefined,
 })
-const key = () => [session.value?.user?.accountId || '', 'ai-models', JSON.stringify(listQuery())]
+const modelKey = () => ['ai-models', JSON.stringify(listQuery())]
+const key = () => [accountId, ...modelKey()]
 // Listed on the server too, so the picker renders with the page instead of growing after it.
-const modelsQuery = useQuery({
-  key,
-  query: () => request<ModelList>('/api/settings/ai/models', { query: listQuery() }),
-  staleTime: 60_000,
-})
+const modelsQuery = useAccountQuery(modelKey, request =>
+  request<ModelList>('/api/settings/ai/models', { query: listQuery() }),
+)
 const refreshing = ref(false)
 const models = computed(() => modelsQuery.data.value?.models || [])
 const loading = computed(() => refreshing.value || modelsQuery.asyncStatus.value === 'loading')

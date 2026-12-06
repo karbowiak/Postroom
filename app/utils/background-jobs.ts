@@ -57,22 +57,6 @@ export function jobDuration(ms?: number | null) {
   return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
 }
 
-/** "in 40 s", "2 min ago": short relative times for queue rows. */
-export function relativeTime(at: number | null | undefined, now = Date.now()) {
-  if (!at) return '—'
-  const diff = at - now
-  const abs = Math.abs(diff)
-  const text =
-    abs < 45_000
-      ? `${Math.max(1, Math.round(abs / 1000))} s`
-      : abs < 3_600_000
-        ? `${Math.round(abs / 60_000)} min`
-        : abs < 86_400_000
-          ? `${Math.round(abs / 3_600_000)} h`
-          : `${Math.round(abs / 86_400_000)} d`
-  return diff > 0 ? `in ${text}` : `${text} ago`
-}
-
 export function jobRowDetail(row: QueueJobRow) {
   // The state badge already says running or queued; only a retry adds anything.
   if (row.state === 'running' || row.state === 'queued') {

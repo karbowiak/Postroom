@@ -1,6 +1,6 @@
 /*
  * Mail: folders in the side navigation, then a message list card and a reader card.
- * Shared shell, side-nav and pane primitives live in main.css.
+ * Shared shell, side-nav and pane primitives live in postroom.css.
  */
 
 /* ── Folder tree ──────────────────────────────────────────────────────── */
@@ -705,15 +705,6 @@
 .mail-render-note {
   margin-bottom: 10px;
   font-size: 12px;
-  color: var(--muted);
-}
-
-.mail-html-loading {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  min-height: 140px;
-  font-size: 13px;
   color: var(--muted);
 }
 
