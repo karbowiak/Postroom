@@ -6,7 +6,7 @@ import CalendarEventDialog from '../app/components/CalendarEventDialog.vue'
 import ContactDialog from '../app/components/ContactDialog.vue'
 import { useCalendarEditing } from '../app/composables/useCalendarEditing'
 import { useContactCard, useContactEditing } from '../app/composables/useContactEditing'
-import { accountQueries } from './ui-queries'
+import { accountQueries } from './helpers/queries'
 
 afterEach(() => vi.unstubAllGlobals())
 

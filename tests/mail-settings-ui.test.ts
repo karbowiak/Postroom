@@ -2,8 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, reactive, ref, watch, Suspense } from 'vue'
-import { createPinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { accountQueries } from './helpers/queries'
 import { createMemoryHistory, createRouter, useRoute, useRouter } from 'vue-router'
 import {
   SelectContent,
@@ -84,9 +83,9 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
     const body = JSON.parse(JSON.stringify(options.body))
     return url === '/api/settings/groupware/preferences' ? { preferences: body, ...destinations } : body
   })
-  vi.stubGlobal(
-    'useRequestFetch',
-    () => async (url: string) =>
+  const { plugins } = accountQueries(
+    {},
+    vi.fn(async (url: string) =>
       url === '/api/settings/mail'
         ? preferences
         : url === '/api/status'
@@ -144,8 +143,9 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
                 ],
               }
             : { preferences: { ...defaultGroupwarePreferences }, ...destinations },
+    ),
+    'fixture-settings',
   )
-  vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture-settings' } }) }))
   vi.stubGlobal('$fetch', request)
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
@@ -163,7 +163,7 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
     {
       attachTo: document.body,
       global: {
-        plugins: [router, createPinia(), PiniaColada],
+        plugins: [router, ...plugins],
         components: {
           MailSettings,
           AccountsSettings,

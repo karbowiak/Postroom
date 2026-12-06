@@ -2,8 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView, useRoute, useRouter } from 'vue-router'
-import { createPinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { accountQueries } from './helpers/queries'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, Suspense, watch } from 'vue'
 import { useWorkspace } from '../app/composables/useWorkspace'
 import { useWorkspaceStore } from '../app/stores/workspace'
@@ -75,9 +74,6 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
     useRouter,
     useWorkspaceStore,
     useToast: () => ({ add: () => {} }),
-    useQueryCache: undefined,
-    useRequestFetch: () => request,
-    useNuxtData: () => ({ data: ref({ user: { accountId: 'test-user' } }) }),
     useLiveUpdates: () => live,
     useAsyncData: async <T>(_key: string, fn: () => Promise<T>) => ({
       data: ref(await fn()),
@@ -86,6 +82,7 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
   })) {
     if (value) vi.stubGlobal(key, value)
   }
+  const { plugins } = accountQueries({}, request, 'test-user')
   vi.stubGlobal('$fetch', request)
   const Page = defineComponent({
     async setup() {
@@ -105,7 +102,7 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
   await router.isReady()
   wrapper = mount(
     defineComponent({ setup: () => () => h(Suspense, null, { default: () => h(RouterView) }) }),
-    { global: { plugins: [createPinia(), PiniaColada, router] } },
+    { global: { plugins: [...plugins, router] } },
   )
   await flushPromises()
   return {

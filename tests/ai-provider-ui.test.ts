@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, defineComponent, h, reactive, ref, Suspense } from 'vue'
 import AIProviderSettings from '../app/components/AIProviderSettings.vue'
-import { accountQueries } from './ui-queries'
+import { accountQueries } from './helpers/queries'
 
 afterEach(() => {
   vi.restoreAllMocks()
