@@ -57,13 +57,15 @@ Follow the [release procedure](development.md#release-a-version) to prepare and 
 
 ### App updates and the compatibility release
 
-Android and desktop 0.1.5 and later read `latest.json` from the fixed [`app-latest` release](https://github.com/karbowiak/Postroom/releases/tag/app-latest). Stable app releases update that manifest with app notes and links to the versioned downloads. Server releases and app pre-releases leave it alone. Keep the `app-latest` release editable so the workflow can replace its manifest.
+Android and desktop 0.1.6 and later read `latest.json` from the fixed [`app-latest` release](https://github.com/karbowiak/Postroom/releases/tag/app-latest). Stable app releases update that manifest with app notes and links to the versioned downloads. Keep the `app-latest` release editable so the workflow can replace its manifest.
 
-The 0.1.2–0.1.4 apps use GitHub’s Latest endpoints. Those Android shells accept only tags that start with `v`. The `app-v0.1.5` workflow also publishes `v0.1.5` as GitHub Latest. It uses the same signed APK and desktop manifest as `app-v0.1.5`. The old apps upgrade in place to 0.1.5 and then use the fixed feed.
+The 0.1.2–0.1.4 apps use GitHub’s Latest endpoints. Those Android shells accept only tags that start with `v`. Publish `app-v0.1.6` and wait for `app-latest` to update. Then push `v0.1.6` on the same commit.
 
-The workflow reserves `v0.1.5` for that bridge. The first server tag is `v0.1.6`. Keep the bridge GitHub Latest while any 0.1.2–0.1.4 installations still need in-app upgrades. Once those installations are retired or updated, remove the bridge publication step and prerequisite before retiring the compatibility release. Keep the fixed feed.
+The `v0.1.6` server workflow copies the signed APK, desktop bundles, signatures, and `latest.json` from `app-v0.1.6`. It checks the SHA-256 digests and preserves the APK’s version-code label before marking the server release GitHub Latest. Old apps upgrade in place to 0.1.6 and then use the fixed feed.
 
-The Android update dialog comes from the connected server. Use server 0.1.6 or later to show app-channel updates in that dialog. Older servers can still show the legacy 0.1.5 bridge to older Android apps.
+Only the server tag selected by `LEGACY_UPDATE_BRIDGE_TAG` copies app assets and becomes GitHub Latest. Later server releases can ship while `v0.1.6` serves older apps. Clear `LEGACY_UPDATE_BRIDGE_TAG` in `quality.yml` after the 0.1.2–0.1.4 installations have upgraded or retired. Keep the `app-latest` feed for current apps.
+
+Server 0.1.6 or later can show app-channel updates in the Android dialog. Older Android apps show the `v0.1.6` release body, which starts with the app changes and also includes the server changes. The desktop manifest and current Android apps use the app changelog.
 
 ### Android APK
 

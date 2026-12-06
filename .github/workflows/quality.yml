@@ -4,13 +4,17 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v[0-9]*', '!v0.1.5', 'app-v[0-9]*']
+    tags: ['v[0-9]*', 'app-v[0-9]*']
   workflow_dispatch:
   schedule:
     - cron: '29 7 * * 1'
 
 permissions:
   contents: read
+
+env:
+  # Clear once installed 0.1.2–0.1.4 apps no longer need the GitHub Latest bridge.
+  LEGACY_UPDATE_BRIDGE_TAG: v0.1.6
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -231,6 +235,35 @@ jobs:
             app-v*) bun scripts/release.ts app "${GITHUB_REF_NAME#app-v}" "${args[@]}" --run-number "$GITHUB_RUN_NUMBER" ;;
             v*) bun scripts/release.ts server "${GITHUB_REF_NAME#v}" "${args[@]}" ;;
           esac
+      - name: Check that the matching app release and feed are published
+        if: github.ref_name == env.LEGACY_UPDATE_BRIDGE_TAG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          app_tag="app-$GITHUB_REF_NAME"
+          app_commit=$(gh api "repos/$GH_REPO/commits/refs%2Ftags%2F$app_tag" --jq .sha) || {
+            echo "Push $app_tag and wait for its CI run before pushing $GITHUB_REF_NAME." >&2
+            exit 1
+          }
+          if [[ "$app_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "$app_tag and $GITHUB_REF_NAME must point to the same commit." >&2
+            exit 1
+          fi
+          app_manifest=$(gh api "repos/$GH_REPO/releases/tags/$app_tag" | jq -er '
+            select(.draft == false and .prerelease == false) | .assets[]
+            | select(.name == "latest.json" and .state == "uploaded") | .digest | select(startswith("sha256:"))
+          ') || {
+            echo "Wait for the stable $app_tag release to publish." >&2
+            exit 1
+          }
+          feed_manifest=$(gh api "repos/$GH_REPO/releases/tags/app-latest" --jq '.assets[] | select(.name == "latest.json") | .digest')
+          if [[ "$app_manifest" != "$feed_manifest" ]]; then
+            if [[ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" != "$GITHUB_REF_NAME" ]]; then
+              echo "The stable app-latest feed must point to $app_tag before publishing the bridge." >&2
+              exit 1
+            fi
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
@@ -474,7 +507,7 @@ jobs:
     needs: [version, manifest]
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -482,13 +515,11 @@ jobs:
         with:
           name: release-notes
           path: ${{ runner.temp }}/release
-      - name: Publish release and image reference
+      - name: Prepare server release notes
         env:
-          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           IMAGE: ${{ needs.manifest.outputs.image }}
           VERSION: ${{ needs.version.outputs.name }}
-          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         working-directory: ${{ runner.temp }}/release
         run: |
           docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs"
@@ -498,12 +529,76 @@ jobs:
             printf "2. Set \`POSTROOM_IMAGE=%s:%s\` in \`.env\`.\n" "$IMAGE" "$VERSION"
             printf "3. Run \`docker compose pull postroom\` and \`docker compose up -d --no-build\`.\n"
           } >> notes.md
+      - name: Publish release and image reference
+        if: github.ref_name != env.LEGACY_UPDATE_BRIDGE_TAG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.name }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        working-directory: ${{ runner.temp }}/release
+        run: |
           flags=(--title "Postroom Server $VERSION" --notes-file notes.md "--prerelease=$PRERELEASE" --latest=false)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" "${flags[@]}"
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}"
           fi
+      - name: Publish server release with verified app downloads
+        if: github.ref_name == env.LEGACY_UPDATE_BRIDGE_TAG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.name }}
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          app_tag="app-$GITHUB_REF_NAME"
+          assets=(latest.json postroom-android.apk postroom-macos-universal.dmg
+            postroom-macos-universal.app.tar.gz postroom-macos-universal.app.tar.gz.sig
+            postroom-windows-x64.exe postroom-windows-x64.exe.sig
+            postroom-linux-x64.AppImage postroom-linux-x64.AppImage.sig
+            postroom-linux-x64.deb postroom-linux-x64.deb.sig)
+          expected=$(printf '%s\n' "${assets[@]}" | jq -Rsc 'split("\n")[:-1] | sort')
+          asset_records() {
+            jq -ce --argjson expected "$expected" '
+              map(select(.state == "uploaded") | {name, digest, label: (.label // "")}) | sort_by(.name)
+              | select(map(.name) == $expected and all(.[]; .digest | test("^sha256:[0-9a-f]{64}$")))
+            '
+          }
+          gh api "repos/$GH_REPO/releases/tags/$app_tag" --jq .assets | asset_records > app-assets.json
+          jq -r '.[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' app-assets.json > app-checksums.txt
+          gh release download "$app_tag" --pattern '*'
+          sha256sum --check app-checksums.txt
+
+          label=$(jq -er '.[] | select(.name == "postroom-android.apk") | .label
+            | select(test("^versionCode=[1-9][0-9]{0,9}$"))' app-assets.json)
+          jq -e --arg version "$VERSION" --arg tag "$app_tag" --arg label "$label" '
+            .version == $version and .tag_name == $tag and .assets[0].label == $label
+          ' latest.json >/dev/null
+          {
+            printf '## App changes\n\n'
+            jq -er .notes latest.json
+            printf '\n[View the app release](%s/%s/releases/tag/%s).\n\n## Server changes\n\n' "$GITHUB_SERVER_URL" "$GH_REPO" "$app_tag"
+            cat notes.md
+          } > bridge-notes.md
+
+          flags=(--title "Postroom Server $VERSION" --notes-file bridge-notes.md)
+          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft || true)
+          if [[ -z "$state" ]]; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --latest=false "${flags[@]}"
+          fi
+          if [[ "$state" != false ]]; then
+            upload=()
+            for asset in "${assets[@]}"; do
+              if [[ "$asset" == postroom-android.apk ]]; then asset+="#$label"; fi
+              upload+=("$asset")
+            done
+            gh release upload "$GITHUB_REF_NAME" "${upload[@]}" --clobber
+          fi
+          release_id=$(gh release view "$GITHUB_REF_NAME" --json databaseId --jq .databaseId)
+          gh api "repos/$GH_REPO/releases/$release_id/assets" | asset_records > bridge-assets.json
+          diff -u app-assets.json bridge-assets.json
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest "${flags[@]}"
 
   app-release:
     name: Publish app release and updates
@@ -538,12 +633,6 @@ jobs:
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
         working-directory: ${{ runner.temp }}/release
         run: |
-          if [[ "$PRERELEASE" == false && "$VERSION" != 0.1.5 ]]; then
-            if [[ "$(gh release view v0.1.5 --json isDraft --jq .isDraft || true)" != false ]]; then
-              echo 'Publish the stable app-v0.1.5 update bridge before later stable app releases.' >&2
-              exit 1
-            fi
-          fi
           assets=("postroom-android.apk#versionCode=$ANDROID_VERSION_CODE" postroom-macos-universal.dmg postroom-windows-x64.exe postroom-linux-x64.AppImage postroom-linux-x64.deb)
           if [[ "$PRERELEASE" == false ]]; then
             macos=postroom-macos-universal.app.tar.gz
@@ -616,26 +705,4 @@ jobs:
               gh release upload app-latest latest.json --clobber
             fi
             gh release edit app-latest --draft=false "${flags[@]}"
-          fi
-      - name: Publish the update bridge for installed 0.1.2–0.1.4 apps
-        if: needs.version.outputs.name == '0.1.5'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        working-directory: ${{ runner.temp }}/release
-        run: |
-          bridge=v0.1.5
-          state=$(gh release view "$bridge" --json isDraft --jq .isDraft || true)
-          if [[ "$state" == false ]]; then exit 0; fi
-
-          gh release download "$GITHUB_REF_NAME" --pattern latest.json --pattern postroom-android.apk --clobber
-          label=$(jq -er '.assets[0].label' latest.json)
-          printf '\n[View all app installers](%s/%s/releases/tag/%s).\n' "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_REF_NAME" >> notes.md
-          assets=("postroom-android.apk#$label" latest.json)
-          flags=(--title 'Postroom Apps 0.1.5 compatibility update' --notes-file notes.md --latest)
-          if [[ "$state" == true ]]; then
-            gh release upload "$bridge" "${assets[@]}" --clobber
-            gh release edit "$bridge" --draft=false "${flags[@]}"
-          else
-            gh release create "$bridge" "${assets[@]}" --target "$GITHUB_SHA" "${flags[@]}"
           fi

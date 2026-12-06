@@ -63,22 +63,29 @@ describe('release preparation', () => {
     expect(read('notes.md')).toBe('### Fixed\n\n- Restore mail search.\n')
   })
 
-  it('moves only the app notes and version and prints the app tag commands', () => {
+  it('prepares both 0.1.6 tags for the same commit and keeps release notes separate', () => {
     const serverNotes = read('CHANGELOG.md')
-    const result = release('app', '0.1.5')
+    const result = release('app', '0.1.6')
     expect(result.stderr.toString()).toBe('')
     expect(result.exitCode).toBe(0)
-    expect(result.stdout.toString()).toContain('git tag app-v0.1.5\ngit push origin app-v0.1.5')
-    expect(read(appVersionFile)).toContain('"version": "0.1.5"')
-    expect(read('CHANGELOG-apps.md')).toMatch(/## \[Unreleased\]\n\n## \[0\.1\.5\] - \d{4}-\d{2}-\d{2}/)
+    expect(result.stdout.toString()).toContain('git tag app-v0.1.6\ngit push origin app-v0.1.6')
+    expect(result.stdout.toString()).toContain('wait for its CI run before pushing v0.1.6')
+    expect(read(appVersionFile)).toContain('"version": "0.1.6"')
+    expect(read('CHANGELOG-apps.md')).toMatch(/## \[Unreleased\]\n\n## \[0\.1\.6\] - \d{4}-\d{2}-\d{2}/)
     expect(read('CHANGELOG.md')).toBe(serverNotes)
     expect(read('package.json')).toContain('"version": "0.1.0"')
     const args = ['--run-number', '45']
-    expect(metadata('app', '0.1.5', ...args)).toBe(
-      'version=0.1.5\nandroid-version-code=10045\nprerelease=false\n',
+    expect(metadata('app', '0.1.6', ...args)).toBe(
+      'version=0.1.6\nandroid-version-code=10045\nprerelease=false\n',
     )
     expect(read('notes.md')).toBe('- Update the tray.\n')
-    expect(metadata('app', '0.1.5', ...args)).toContain('android-version-code=10045\n')
+    expect(metadata('app', '0.1.6', ...args)).toContain('android-version-code=10045\n')
+    const server = release('server', '0.1.6')
+    expect(server.exitCode).toBe(0)
+    expect(server.stdout.toString()).toContain('git tag v0.1.6\ngit push origin v0.1.6')
+    expect(read('package.json')).toContain('"version": "0.1.6"')
+    expect(metadata('server', '0.1.6')).toContain('image-tags=0.1.6 0.1 latest\n')
+    expect(read('notes.md')).toBe('### Fixed\n\n- Restore mail search.\n')
   })
 
   it('refuses an older or malformed version without writing release files', () => {
@@ -90,10 +97,15 @@ describe('release preparation', () => {
     expect(read('package.json')).toContain('"version": "0.1.0"')
   })
 
-  it('reserves the bridge tag and requires app preparation to start with the bridge', () => {
-    expect(release('server', '0.1.5').stderr.toString()).toContain('v0.1.5 is reserved')
-    expect(release('server', '0.1.5', ...ciOutput).stderr.toString()).toContain('v0.1.5 is reserved')
-    expect(release('app', '0.1.6').stderr.toString()).toContain('Prepare app-v0.1.5')
+  it('skips version 0.1.5 on both release lines', () => {
+    expect(release('server', '0.1.5').stderr.toString()).toContain('Split releases start at 0.1.6')
+    expect(release('server', '0.1.5', ...ciOutput).stderr.toString()).toContain(
+      'Split releases start at 0.1.6',
+    )
+    expect(release('app', '0.1.5').stderr.toString()).toContain('Split releases start at 0.1.6')
+    expect(release('app', '0.1.5', ...ciOutput, '--run-number', '45').stderr.toString()).toContain(
+      'Split releases start at 0.1.6',
+    )
   })
 })
 
@@ -111,34 +123,32 @@ describe('tag validation', () => {
   })
 
   it('uses increasing Android codes from the existing workflow for app candidates and stable tags', () => {
-    expect(release('app', '0.1.5-beta').exitCode).toBe(0)
-    const beta = metadata('app', '0.1.5-beta', '--run-number', '45')
+    expect(release('app', '0.1.6-beta').exitCode).toBe(0)
+    const beta = metadata('app', '0.1.6-beta', '--run-number', '45')
     expect(beta).toContain('android-version-code=10045\nprerelease=true\n')
     fixture(
       'CHANGELOG-apps.md',
       read('CHANGELOG-apps.md').replace('## [Unreleased]', '## [Unreleased]\n\n- Final notes.'),
     )
-    expect(release('app', '0.1.5').exitCode).toBe(0)
-    expect(metadata('app', '0.1.5', '--run-number', '47')).toContain(
+    expect(release('app', '0.1.6').exitCode).toBe(0)
+    expect(metadata('app', '0.1.6', '--run-number', '47')).toContain(
       'android-version-code=10047\nprerelease=false\n',
     )
   })
 
   it.each([
-    ['server', '0.1.0', 'package.json', 'v', []],
-    ['app', '0.1.4', appVersionFile, 'app-v', ['--run-number', '45']],
-  ])(
-    'fails a %s tag with missing notes or a mismatched version file',
-    (kind, version, manifest, prefix, args) => {
-      expect(release(kind, '0.2.0', ...ciOutput, ...args).stderr.toString()).toContain(
-        'Missing a populated 0.2.0 release section',
-      )
-      fixture(manifest, '{"version": "0.2.0"}')
-      expect(release(kind, version, ...ciOutput, ...args).stderr.toString()).toContain(
-        `${manifest} must match the ${prefix}${version} tag`,
-      )
-    },
-  )
+    ['server', 'package.json', 'v', []],
+    ['app', appVersionFile, 'app-v', ['--run-number', '45']],
+  ])('fails a %s tag with missing notes or a mismatched version file', (kind, manifest, prefix, args) => {
+    expect(release(kind, '0.2.0', ...ciOutput, ...args).stderr.toString()).toContain(
+      'Missing a populated 0.2.0 release section',
+    )
+    expect(release(kind, '0.1.6').exitCode).toBe(0)
+    fixture(manifest, '{"version": "0.2.0"}')
+    expect(release(kind, '0.1.6', ...ciOutput, ...args).stderr.toString()).toContain(
+      `${manifest} must match the ${prefix}0.1.6 tag`,
+    )
+  })
 
   it('requires a mode, version, and notes path and accepts a run number only for apps', () => {
     expect(release('0.1.0', ...ciOutput).exitCode).toBe(1)
@@ -149,14 +159,15 @@ describe('tag validation', () => {
   })
 
   it('rejects invalid Android build numbers before writing CI metadata', () => {
+    expect(release('app', '0.1.6').exitCode).toBe(0)
     for (const number of ['0', '01', '-1', '2099990001']) {
-      expect(release('app', '0.1.4', ...ciOutput, `--run-number=${number}`).stderr.toString()).toContain(
+      expect(release('app', '0.1.6', ...ciOutput, `--run-number=${number}`).stderr.toString()).toContain(
         'Use a positive Actions run number within the Android version code range.',
       )
     }
     expect(() => read('output')).toThrow('ENOENT')
     expect(() => read('notes.md')).toThrow('ENOENT')
-    expect(metadata('app', '0.1.4', '--run-number', '2099990000')).toContain(
+    expect(metadata('app', '0.1.6', '--run-number', '2099990000')).toContain(
       'android-version-code=2100000000\n',
     )
   })

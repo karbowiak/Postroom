@@ -42,7 +42,7 @@ Prepare each release from `main`. Finish the tag’s run before you start the ne
 | Release | Preparation command                   | Version file                | Notes                                       |
 | ------- | ------------------------------------- | --------------------------- | ------------------------------------------- |
 | Server  | `bun scripts/release.ts server 0.1.6` | `package.json`              | [`CHANGELOG.md`](../CHANGELOG.md)           |
-| App     | `bun scripts/release.ts app 0.1.5`    | `src-tauri/tauri.conf.json` | [`CHANGELOG-apps.md`](../CHANGELOG-apps.md) |
+| App     | `bun scripts/release.ts app 0.1.6`    | `src-tauri/tauri.conf.json` | [`CHANGELOG-apps.md`](../CHANGELOG-apps.md) |
 
 1. For an app release, set the [Android](android.md#sign-builds-in-github-actions) and [desktop updater](desktop.md#sign-updater-artifacts) signing secrets.
 2. Record user-visible changes under **Unreleased** in the release’s changelog.
@@ -54,7 +54,7 @@ Prepare each release from `main`. Finish the tag’s run before you start the ne
 8. Run the tag command that the script prints while `HEAD` is on the release commit.
 9. Run the tag push command that the script prints.
 
-Use `0.1.6` for the first split server release. The app workflow uses `v0.1.5` for the compatibility release when you publish `app-v0.1.5`.
+For the first split release, prepare both versions as `0.1.6` and commit all four files together. Push `app-v0.1.6` first. Wait for the app tag workflow to publish the installers and update `app-latest`. Then push `v0.1.6` on the same commit to publish the server and its compatibility assets.
 
 After the tag run succeeds, check the GitHub Release. For a server release, check the **Publish multi-platform image** summary. For a stable app release, check the [app update feed](ci.md#app-updates-and-the-compatibility-release).
 

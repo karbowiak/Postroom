@@ -6,7 +6,7 @@ const releaseFiles = {
   app: { changelog: 'CHANGELOG-apps.md', manifest: 'src-tauri/tauri.conf.json', prefix: 'app-v' },
 } as const
 type ReleaseKind = keyof typeof releaseFiles
-const bridgeVersion = '0.1.5'
+const firstSplitVersion = '0.1.6'
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 
 function parseVersion(version: string) {
@@ -74,13 +74,6 @@ async function prepareRelease(
   ) {
     throw new Error(`Choose a version newer than ${manifestVersion}.`)
   }
-  if (
-    kind === 'app' &&
-    Bun.semver.order(manifestVersion, bridgeVersion) < 0 &&
-    Bun.semver.order(version, bridgeVersion) > 0
-  ) {
-    throw new Error(`Prepare app-v${bridgeVersion} before preparing a later app version.`)
-  }
   const { changelog: changelogFile, manifest: manifestFile, prefix } = releaseFiles[kind]
   const date = new Date().toISOString().slice(0, 10)
   const nextChangelog = changelog.replace(/^## \[Unreleased\][ \t]*$/m, `$&\n\n## [${version}] - ${date}`)
@@ -93,6 +86,11 @@ async function prepareRelease(
     `Commit ${changelogFile} and ${manifestFile}, then wait for CI on main.\n\n` +
       `git tag ${prefix}${version}\ngit push origin ${prefix}${version}`,
   )
+  if (version === firstSplitVersion) {
+    console.log(
+      `\nPrepare both ${version} releases in one commit. Push app-v${version} and wait for its CI run before pushing v${version}.`,
+    )
+  }
 }
 
 function manifestVersion(content: string, path: string) {
@@ -130,8 +128,8 @@ async function main() {
     )
   }
   parseVersion(version)
-  if (kind === 'server' && version === bridgeVersion) {
-    throw new Error(`v${bridgeVersion} is reserved for the installed-app update bridge.`)
+  if (Bun.semver.order(version.split('-', 1)[0]!, firstSplitVersion) < 0) {
+    throw new Error(`Split releases start at ${firstSplitVersion}.`)
   }
   const files = releaseFiles[kind]
   const changelog = await readFile(files.changelog, 'utf8')

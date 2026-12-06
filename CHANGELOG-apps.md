@@ -14,4 +14,4 @@ This changelog records changes to the Postroom Android and desktop apps. The [se
 
 ## [0.1.4] - 2026-12-06
 
-- Last version shared with the Postroom server. See the [combined changelog](CHANGELOG.md#014---2026-12-06).
+- Last version with a combined server and app build. See the [combined changelog](CHANGELOG.md#014---2026-12-06).

@@ -40,13 +40,13 @@ describe('Android release metadata', () => {
   })
 
   it('accepts the compatibility release and older combined releases without a code label', () => {
-    const tag = 'v0.1.5'
+    const tag = 'v0.1.6'
     const apk = {
       ...release.assets[0],
       browser_download_url: release.assets[0]!.browser_download_url.replace('app-v1.10.0', tag),
     }
     const legacy = { ...release, tag_name: tag, assets: [apk] }
-    expect(parseAndroidRelease(legacy)).toMatchObject({ tag, version: '0.1.5', versionCode: 10007 })
+    expect(parseAndroidRelease(legacy)).toMatchObject({ tag, version: '0.1.6', versionCode: 10007 })
     expect(parseAndroidRelease({ ...legacy, assets: [{ ...apk, label: '' }] })?.versionCode).toBeUndefined()
   })
 

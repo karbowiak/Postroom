@@ -133,7 +133,7 @@ These rules protect real mail and real accounts. They have no exceptions.
 - A new user gets AI tagging and semantic search turned on, with local Ollama. With no Ollama, that work fails until the user changes the settings.
 - Pushes to `main`, pull requests, manual runs, and the weekly schedule run CI checks only.
 - A `vX.Y.Z` tag push builds container images. An `app-vX.Y.Z` tag push builds the Android APK and desktop installers. Each release waits for its checks and builds.
-- GitHub Latest keeps the `v0.1.5` compatibility release for old apps. Current apps use the manifest on `app-latest`. Prepare releases with `bun scripts/release.ts <server|app> X.Y.Z`.
+- The `v0.1.6` server release copies the signed `app-v0.1.6` assets and serves as GitHub Latest for old apps. Current apps use `app-latest`. Prepare releases with `bun scripts/release.ts <server|app> X.Y.Z`.
 
 ## Where to find more
 
