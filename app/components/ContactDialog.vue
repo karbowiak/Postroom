@@ -520,9 +520,11 @@ async function submit() {
         </section>
 
         <p class="contact-editor-foot">
-          <UIcon name="i-lucide-info" />Use <strong>Add field</strong> for addresses, birthdays, websites,
-          social profiles, related people, groups and your own custom fields. Fields this editor does not show
-          are kept as they are.
+          <UIcon name="i-lucide-info" /><span
+            >Use <strong>Add field</strong> for addresses, birthdays, websites, social profiles, related
+            people, groups and your own custom fields. Fields this editor does not show are kept as they
+            are.</span
+          >
         </p>
         <p
           v-if="problem && !loading && shownName !== 'New contact'"
