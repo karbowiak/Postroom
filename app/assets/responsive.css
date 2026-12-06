@@ -506,7 +506,34 @@
 
   .adaptive-shell .mail-panes {
     display: block;
-    padding: 0 6px 6px;
+  }
+
+  /* Phone views run edge to edge between the top bar and the tabs, without a card frame. */
+  .adaptive-shell .pane-layout,
+  .adaptive-shell .workspace .pane-layout {
+    gap: 0;
+    padding: 0;
+  }
+
+  .adaptive-shell .pane {
+    background: var(--card-solid);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .adaptive-shell .cal-side-stack {
+    gap: 0;
+  }
+
+  .adaptive-shell .cal-panes > * + *,
+  .adaptive-shell .cal-side-stack > .pane + .pane {
+    border-top: 1px solid var(--line);
+  }
+
+  /* The section menu names the settings page. */
+  .adaptive-shell .settings-header h1 {
+    display: none;
   }
 
   .adaptive-shell .mail-list-pane .pane-header {
@@ -613,12 +640,25 @@
     font-size: max(16px, 1em);
   }
 
-  .mail-compose-panel[role='dialog'] {
+  /* Writing dialogs fill the phone, like a native editor. */
+  .mail-compose-panel[role='dialog'],
+  .cal-dialog-panel[role='dialog'],
+  .contact-editor-panel[role='dialog'] {
     width: 100vw;
     max-width: 100vw;
     height: 100dvh;
     max-height: 100dvh;
     border-radius: 0;
+  }
+
+  .cal-dialog-panel .cal-dialog-header,
+  .contact-editor-panel .cal-dialog-header {
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
+
+  .cal-dialog-panel .cal-dialog-body,
+  .contact-editor-panel [data-slot='body'] {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
 
   .mail-compose-panel .mail-compose-header {
@@ -648,10 +688,6 @@
   .adaptive-shell .main-content:has(.settings-panes) {
     padding: 0;
     overflow: hidden;
-  }
-
-  .adaptive-shell .settings-panes {
-    padding: 4px 8px 8px;
   }
 
   .adaptive-shell .setting-group {
@@ -711,7 +747,6 @@
 
   .adaptive-shell .cal-panes {
     grid-template-rows: max-content max-content;
-    gap: 10px;
   }
 
   .adaptive-shell .cal-grid {

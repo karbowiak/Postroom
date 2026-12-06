@@ -693,6 +693,11 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
     border-radius: 30px;
   }
 
+  /* The name always sits under the photo, whatever the width of the phone. */
+  .cd-heading {
+    flex-basis: 100%;
+  }
+
   .cd-heading h2 {
     font-size: 26px;
   }
