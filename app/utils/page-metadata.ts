@@ -14,7 +14,7 @@ const mailPages = {
   drafts: { title: 'Drafts', description: 'Continue writing your saved draft messages.' },
   outbox: { title: 'Outbox', description: 'Review queued messages and their delivery status.' },
   review: { title: 'Needs review', description: 'Review AI tag suggestions for your mail.' },
-  message: { title: 'Message', description: 'Read a message, manage its labels and view its details.' },
+  message: { title: 'Message', description: 'Read a message, manage its tags and view its details.' },
   folder: { title: 'Mail folder', description: 'Browse and organise messages in this folder.' },
   keyword: { title: 'Server keyword', description: 'Browse messages with a mail-server keyword.' },
 } satisfies Record<string, PageMetadata>
@@ -61,7 +61,7 @@ export function pageMetadata(path: string, query: Record<string, unknown> = {}):
     if (typeof query.q === 'string' && query.q.trim()) {
       return {
         title: 'Mail search',
-        description: 'Search your mail by keywords, meaning, folder and labels.',
+        description: 'Search your mail by keywords, meaning, folder and tags.',
       }
     }
     return mailMetadata(route.mail)

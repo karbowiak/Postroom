@@ -27,7 +27,7 @@ async function load() {
     })
     if (current === generation) selection.value = result
   } catch (e) {
-    if (current === generation) error.value = requestErrorMessage(e, 'Could not load labels.')
+    if (current === generation) error.value = requestErrorMessage(e, 'Could not load tags.')
   } finally {
     if (current === generation) loading.value = false
   }
@@ -46,7 +46,7 @@ async function change(tagId: number) {
     await load()
     emit('changed')
   } catch (e) {
-    error.value = requestErrorMessage(e, 'Could not update labels. Try again.')
+    error.value = requestErrorMessage(e, 'Could not update tags. Try again.')
   } finally {
     busy.value = false
   }
@@ -67,7 +67,7 @@ async function create() {
     await load()
     emit('changed')
   } catch (e) {
-    error.value = requestErrorMessage(e, 'Could not create this label.')
+    error.value = requestErrorMessage(e, 'Could not create this tag.')
   } finally {
     busy.value = false
   }
@@ -82,20 +82,20 @@ async function create() {
       class="mail-action"
       data-tone="pink"
       :disabled="!messageIds.length"
-      title="Labels"
-      aria-label="Label selected mail"
-      ><span class="mail-action-label">Labels</span></UButton
+      title="Tags"
+      aria-label="Tag selected mail"
+      ><span class="mail-action-label">Tags</span></UButton
     >
     <template #content
       ><div class="mail-label-menu">
         <p class="tag-menu-title">
-          Labels · {{ messageIds.length }} {{ messageIds.length === 1 ? 'message' : 'messages' }}
+          Tags · {{ messageIds.length }} {{ messageIds.length === 1 ? 'message' : 'messages' }}
         </p>
         <UInput
           v-model="search"
           icon="i-lucide-search"
-          placeholder="Find or create a label"
-          aria-label="Find or create a label"
+          placeholder="Find or create a tag"
+          aria-label="Find or create a tag"
           maxlength="40"
           class="w-full"
         />
@@ -110,7 +110,7 @@ async function create() {
               ><span :class="['mail-tag', `tag-${tag.color}`]">{{ tag.name }}</span></template
             ></UCheckbox
           >
-          <p v-if="!filtered.length" class="muted">No matching labels.</p>
+          <p v-if="!filtered.length" class="muted">No matching tags.</p>
         </div>
         <UButton
           v-if="search.trim() && !tags.some(tag => tag.name.toLowerCase() === search.trim().toLowerCase())"
@@ -121,7 +121,7 @@ async function create() {
           >Create “{{ search.trim() }}”</UButton
         >
         <p v-if="error" role="alert" class="error-text">{{ error }}</p>
-        <NuxtLink to="/settings/tags" class="tag-menu-settings">Manage labels &amp; mirroring</NuxtLink>
+        <NuxtLink to="/settings/tags" class="tag-menu-settings">Manage tags &amp; mirroring</NuxtLink>
       </div></template
     >
   </UPopover>

@@ -118,7 +118,7 @@ A **tag** marks messages. A **bundle** is a tag that shows as a filter in the ma
 - Apply or remove tags with the tag button on a message or a selection.
 - A bundle filters the current mailbox and shows a count for that mailbox.
 - Postroom identifies a message by its Message-ID and content. Tags stay with a message after a move or a new sync.
-- With **Mirror labels as IMAP keywords** on, Postroom writes each accepted tag to the server as a keyword, such as `Postroom-Newsletters-2`.
+- With **Mirror tags as IMAP keywords** on, Postroom writes each accepted tag to the server as a keyword, such as `Postroom-Newsletters-2`.
 - A tag keeps its keyword when you rename it.
 - If a different mail client adds or removes such a keyword, Postroom updates the tag.
 - Tag suggestions from AI stay local until you accept them. See [Search and AI](search-and-ai.md#ai-tagging).
@@ -152,15 +152,15 @@ Postroom can send a browser notification for new mail. Turn it on for each brows
 
 ## Defaults
 
-| Setting                        | Default         | Where                           |
-| ------------------------------ | --------------- | ------------------------------- |
-| Mark a message as read         | After 3 seconds | **Settings → Accounts**         |
-| Mirror labels as IMAP keywords | On              | **Settings → Accounts**         |
-| Undo send window               | 5 seconds       | **Settings → Accounts**         |
-| Signature                      | Empty           | **Settings → Accounts**         |
-| SMTP port                      | 465, TLS        | **Edit** form of a mail service |
-| Full reconciliation            | Each 5 minutes  | Fixed                           |
-| Notifications                  | Off             | **Settings → Notifications**    |
+| Setting                      | Default         | Where                           |
+| ---------------------------- | --------------- | ------------------------------- |
+| Mark a message as read       | After 3 seconds | **Settings → Accounts**         |
+| Mirror tags as IMAP keywords | On              | **Settings → Accounts**         |
+| Undo send window             | 5 seconds       | **Settings → Accounts**         |
+| Signature                    | Empty           | **Settings → Accounts**         |
+| SMTP port                    | 465, TLS        | **Edit** form of a mail service |
+| Full reconciliation          | Each 5 minutes  | Fixed                           |
+| Notifications                | Off             | **Settings → Notifications**    |
 
 ## Failure modes
 

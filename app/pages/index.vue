@@ -316,7 +316,7 @@ const mailContextItems = computed(() => {
         ]),
       },
     ],
-    [{ label: 'Suggest labels with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
+    [{ label: 'Suggest tags with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
   ]
 })
 

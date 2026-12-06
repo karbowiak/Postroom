@@ -89,7 +89,7 @@ The scheduled task `queue:schedule` runs each minute. It queues each job that is
 | `dav:sync`           | Calendars & contacts | A groupware service reaches its sync interval        | Syncs calendars and address books           |
 | `embeddings:process` | Semantic indexing    | Embedding work items wait                            | Creates vectors until the queue is empty    |
 | `ai:classify`        | AI tagging           | Tagging work items wait, one run each minute at most | Makes three model requests at most          |
-| `mail:keywords`      | Label mirroring      | Tag changes wait                                     | Writes tag keywords to the mail server      |
+| `mail:keywords`      | Tag mirroring        | Tag changes wait                                     | Writes tag keywords to the mail server      |
 | `mail:outbox`        | Outbox               | A queued message reaches its send time               | Sends mail and files the Sent copy          |
 
 Queue rules:
@@ -104,7 +104,7 @@ Queue rules:
 | ---------- | -------------------- | -------- | ----------------------------------------- |
 | `embed`    | Semantic index       | 5        | One vector for one part of a message      |
 | `classify` | AI tagging           | 3        | Tag suggestions for one message           |
-| `mirror`   | Label mirroring      | 5        | One tag keyword change on the mail server |
+| `mirror`   | Tag mirroring        | 5        | One tag keyword change on the mail server |
 | `notify`   | Push notifications   | 5        | One notification for one device           |
 
 The scheduled task `maintenance` runs each hour. It removes expired sessions, OAuth codes, invites and reset links. It also recovers expired jobs and removes old history.

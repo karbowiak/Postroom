@@ -21,7 +21,7 @@ const { data: work, refetch } = useAccountQuery(
 const looks: Record<WorkKind, { label: string; icon: string; tone: string; unit: string }> = {
   embed: { label: 'Semantic index', icon: 'i-lucide-brain-circuit', tone: 'blue', unit: 'chunks' },
   classify: { label: 'AI tagging', icon: 'i-lucide-sparkles', tone: 'amber', unit: 'messages' },
-  mirror: { label: 'Label mirroring', icon: 'i-lucide-tags', tone: 'violet', unit: 'labels' },
+  mirror: { label: 'Tag mirroring', icon: 'i-lucide-tags', tone: 'violet', unit: 'tags' },
   notify: { label: 'Push notifications', icon: 'i-lucide-bell', tone: 'sky', unit: 'alerts' },
 }
 const segments = [

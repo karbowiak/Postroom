@@ -54,8 +54,8 @@ async function save() {
       </UFormField>
       <USwitch
         v-model="form.mirrorLabels"
-        label="Mirror labels as IMAP keywords"
-        description="Accepted labels appear in other mail clients. Changes to known Postroom keywords sync back here; AI suggestions stay local."
+        label="Mirror tags as IMAP keywords"
+        description="Accepted tags appear in other mail clients. Changes to known Postroom keywords sync back here; AI suggestions stay local."
       />
     </section>
     <section class="setting-group settings-form">
