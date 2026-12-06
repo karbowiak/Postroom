@@ -54,6 +54,14 @@ To run a published image, see [Deploy with Docker Compose](deploy.md).
 4. Wait for the **CI** run of the tag.
 5. Check the summary of the job **Publish multi-platform image**. It lists the published tags.
 
+### Android APK
+
+The [Android APK workflow](../.github/workflows/android.yml) runs on pushes to `main` and on version tags. It builds and verifies a signed APK with JDK 21 and Android SDK 37.
+
+Every successful run uploads a `postroom-android` artifact. On a version tag, the release job attaches `postroom-android.apk` to the GitHub release. Only that job can write release assets.
+
+The workflow builds with UnifiedPush. Set `ANDROID_GOOGLE_SERVICES_JSON` to include Firebase Cloud Messaging as a second route. With the signing secrets unset, the workflow uses the runner’s debug key. See [Install Postroom on Android](android.md#sign-builds-in-github-actions) for the keystore secrets.
+
 ### Dependency updates
 
 Dependabot checks these sources each Monday:
