@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useNative, useNativeUpdateRequest } from '../composables/useNative'
 import {
+  androidReleasePage,
   androidReleasesPage,
   androidUpdateInterval,
   type AndroidRelease,
@@ -126,6 +127,13 @@ onUnmounted(() => {
         <p v-if="notes" class="max-h-[45dvh] overflow-y-auto whitespace-pre-wrap wrap-anywhere">
           {{ notes }}
         </p>
+        <a
+          :href="androidReleasePage(release.tag)"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-primary underline"
+          >View release on GitHub</a
+        >
         <div v-if="progress" class="space-y-2">
           <p role="status">{{ stages[progress.stage] }}</p>
           <UProgress

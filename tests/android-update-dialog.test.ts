@@ -65,6 +65,11 @@ it('shows safe notes, starts only on confirmation, and displays progress until h
     expect(wrapper.get('h1').text()).toBe('Postroom 1.2.3 is available')
     expect(wrapper.text()).toContain('<img src=x onerror=alert(1)>')
     expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.get('a').attributes()).toMatchObject({
+      href: 'https://github.com/karbowiak/Postroom/releases/tag/v1.2.3',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
     expect(updates.install).not.toHaveBeenCalled()
     await wrapper.findAll('button')[2]!.trigger('click')
     expect(updates.install).toHaveBeenCalledExactlyOnceWith(release, expect.any(Function))

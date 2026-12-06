@@ -8,6 +8,7 @@ use tauri::{
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const WINDOW: &str = "update";
+const RELEASES_PAGE: &str = "https://github.com/karbowiak/Postroom/releases";
 const CHECK_INTERVAL: Duration = Duration::from_secs(3 * 60 * 60);
 
 #[derive(Default)]
@@ -32,13 +33,19 @@ fn show_update(app: &AppHandle, update: Update) -> tauri::Result<()> {
         .lock()
         .expect("lock pending desktop update")
         .replace(update);
+    let handle = app.clone();
     WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("update.html".into()))
         .title("Postroom · Update")
         .inner_size(580.0, 490.0)
         .min_inner_size(390.0, 375.0)
         .center()
         .on_navigation(super::bundled_navigation(app, "update.html"))
-        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_new_window(move |url, _| {
+            if url.as_str() == RELEASES_PAGE {
+                let _ = super::open_in_browser(&handle, &url);
+            }
+            NewWindowResponse::Deny
+        })
         .build()?;
     Ok(())
 }

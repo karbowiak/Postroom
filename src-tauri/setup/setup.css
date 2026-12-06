@@ -131,6 +131,13 @@ button:disabled {
   border-radius: 6px;
 }
 
+.update a {
+  display: block;
+  inline-size: fit-content;
+  margin-block-end: 14px;
+  color: var(--accent);
+}
+
 .update-actions {
   display: flex;
   flex-wrap: wrap;
