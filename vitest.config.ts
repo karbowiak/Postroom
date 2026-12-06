@@ -1,3 +1,4 @@
+import { isInterfaceTest } from './tests/test-environment.ts'
 import { defineConfig } from 'vitest/config'
 import { globSync, readFileSync } from 'node:fs'
 import vue from '@vitejs/plugin-vue'
@@ -5,8 +6,12 @@ import { createRequire } from 'node:module'
 // Match Nitro's H3 runtime and Nuxt's generated types, rather than a transitive H3 major at the root.
 const nitroRequire = createRequire(createRequire(import.meta.url).resolve('@nuxt/nitro-server/package.json'))
 const allTests = globSync('tests/**/*.test.ts')
-const uiTests = allTests.filter(path => readFileSync(path, 'utf8').includes('@vitest-environment happy-dom'))
-const serverTests = allTests.filter(path => !uiTests.includes(path))
+const uiTests: string[] = []
+const serverTests: string[] = []
+for (const path of allTests) {
+  const group = isInterfaceTest(readFileSync(path, 'utf8')) ? uiTests : serverTests
+  group.push(path)
+}
 process.env.PUBLIC_URL = 'http://localhost:3010'
 process.env.SYNC_ON_START = 'false'
 export default defineConfig({

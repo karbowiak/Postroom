@@ -50,7 +50,7 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 - `bun run test` needs `DATABASE_ADMIN_URL` and `POSTROOM_DATABASE_PASSWORD`, and a running PostgreSQL.
 - The run creates a database with a random name, uses synthetic data, then drops that database.
 - The tests stop if the database name does not start with `postroom_test_`.
-- Server tests are the default. A test file with the comment `@vitest-environment happy-dom` is an interface test.
+- Server tests are the default. An interface test starts with the directive `// @vitest-environment happy-dom`. Leading whitespace and a byte order mark are allowed. Mentions elsewhere do not select the interface test project.
 - Tests run in one worker.
 - Tests never contact a real mail, groupware or model server.
 
