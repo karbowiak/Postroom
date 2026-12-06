@@ -90,7 +90,9 @@ export async function backfillEmbeddingBatch(afterId = 0, limit = 500) {
 export async function saveEmbeddingSettings(input: EmbeddingSettings, rebuild = false) {
   const settings = embeddingSettingsSchema.parse(input)
   return await transaction(async () => {
-    const changed = (await embeddingIndex(settings)).key !== (await embeddingIndex()).key
+    await db().prepare("SELECT 1 FROM app_settings WHERE key='ai.embeddings' FOR UPDATE").get()
+    const previous = await embeddingSettings()
+    const changed = (await embeddingIndex(settings)).key !== (await embeddingIndex(previous)).key
     if (changed && !rebuild) {
       throw new Error(
         'Changing the embedding provider, model, dimensions or prefixes requires rebuilding the vector index.',
@@ -103,9 +105,10 @@ export async function saveEmbeddingSettings(input: EmbeddingSettings, rebuild = 
       await db().prepare('UPDATE chunks SET embedded_model=NULL').run()
     }
     await writeSetting('ai.embeddings', settings)
-    const result = await backfillEmbeddings()
+    const resumed = settings.enabled && !previous.enabled
+    const { queued } = settings.enabled && (resumed || rebuild) ? await backfillEmbeddings() : { queued: 0 }
     await publishEvent('settings', { section: 'embeddings' })
-    return { settings, ...result, rebuilt: rebuild }
+    return { settings, queued, rebuilt: rebuild, resumed }
   })
 }
 export async function embeddingCorpus() {

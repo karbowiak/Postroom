@@ -54,6 +54,12 @@ export async function validateMailFolders(
 export async function saveMailPreferences(input: unknown) {
   const { folders, ...shared } = mailPreferencesSchema.parse(input)
   return await transaction(async () => {
+    // Serialize partial saves even when this user still has the default settings and no row.
+    await db()
+      .prepare(
+        "SELECT pg_advisory_xact_lock(hashtextextended('postroom:mail.preferences:' || app.current_account()::text,0))",
+      )
+      .run()
     const { folders: _folders, ...current } = await mailPreferences()
     const value = { ...current, ...shared }
     if (folders) {
@@ -62,7 +68,7 @@ export async function saveMailPreferences(input: unknown) {
       if (account) await updateMailAccount(account, { folders })
     }
     await writeSetting('mail.preferences', value)
-    if (value.mirrorLabels) {
+    if (value.mirrorLabels && !current.mirrorLabels) {
       await db()
         .prepare(
           `INSERT INTO work_items(kind,item_key,ref,subject,available_at,created_at,updated_at)

@@ -12,7 +12,7 @@ import {
 import { db } from '../server/lib/db'
 import { accountJobKey, isPending } from '../server/lib/job-queue'
 import { mailPreferences, saveMailPreferences } from '../server/lib/mail-preferences'
-import { enqueueWork } from '../server/lib/work-items'
+import { claimWork, enqueueWork } from '../server/lib/work-items'
 import { listTags } from '../server/lib/tags'
 import { validateInput } from '../server/utils/validation'
 import { requestEvent } from './helpers/http'
@@ -120,4 +120,43 @@ it('saves shared mail preferences without clearing either service folder overrid
   expect(await put(event)).toMatchObject({ signature: 'Shared signature', folders: { sent: 'Sent A' } })
   expect((await getMailAccount(first.id)).folders.sent).toBe('Sent A')
   expect((await getMailAccount(other.id)).folders.sent).toBe('Sent B')
+})
+
+it('queues accepted tags only when mirroring turns on', async () => {
+  await db().prepare('DELETE FROM mail_annotations').run()
+  const tagId = (await listTags())[0]!.id
+  await db()
+    .prepare(
+      `INSERT INTO mail_annotations(identity,tag_id,source,state,updated_at)
+       VALUES('mirror-accepted',?,'manual','accepted',?),('mirror-suggested',?,'ai','suggested',?)`,
+    )
+    .run(tagId, Date.now(), tagId, Date.now())
+  const work = db().prepare(
+    "SELECT subject,state,attempts,lease_token FROM work_items WHERE kind='mirror' AND subject LIKE 'mirror-%'",
+  )
+
+  await db().prepare("DELETE FROM app_settings WHERE key='mail.preferences'").run()
+  expect(await saveMailPreferences({ markReadDelay: 8 })).toMatchObject({ mirrorLabels: true })
+  await saveMailPreferences({ mirrorLabels: false })
+  await saveMailPreferences({ mirrorLabels: false, sendDelay: 2 })
+  expect(await work.all()).toEqual([])
+
+  await saveMailPreferences({ mirrorLabels: true })
+  expect(await work.all()).toEqual([
+    { subject: 'mirror-accepted', state: 'queued', attempts: 0, lease_token: null },
+  ])
+  const [claimed] = await claimWork('mirror', 1)
+  expect(claimed?.lease_token).toBeTruthy()
+
+  await saveMailPreferences({ signature: 'Shared signature' })
+  await saveMailPreferences({ mirrorLabels: true })
+  expect(await work.all()).toEqual([
+    { subject: 'mirror-accepted', state: 'running', attempts: 1, lease_token: claimed!.lease_token },
+  ])
+})
+
+it('merges concurrent partial saves when mail settings still use their defaults', async () => {
+  await db().prepare("DELETE FROM app_settings WHERE key='mail.preferences'").run()
+  await Promise.all([saveMailPreferences({ markReadDelay: 8 }), saveMailPreferences({ sendDelay: 2 })])
+  expect(await mailPreferences()).toMatchObject({ markReadDelay: 8, sendDelay: 2, mirrorLabels: true })
 })

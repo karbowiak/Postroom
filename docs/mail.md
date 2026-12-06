@@ -152,6 +152,7 @@ A **tag** marks messages. A **bundle** is a tag that shows as a filter in the ma
 - A bundle filters the current mailbox and shows a count for that mailbox.
 - Postroom identifies a message by its Message-ID and content. Tags stay with a message after a move or a new sync.
 - With **Mirror tags as IMAP keywords** on, Postroom writes each accepted tag to the server as a keyword, such as `Postroom-Newsletters-2`.
+- Turning on mirroring queues the tags you already accepted.
 - A tag keeps its keyword when you rename it.
 - If a different mail client adds or removes such a keyword, Postroom updates the tag.
 - Tag suggestions from AI stay local until you accept them. See [Search and AI](search-and-ai.md#ai-tagging).

@@ -191,6 +191,19 @@ describe('second factor', () => {
 })
 
 describe('administration', () => {
+  it('audits only transitions in the sign-up policy', async () => {
+    await authDb().prepare("DELETE FROM instance_settings WHERE key='signup'").run()
+    await setSignupMode('invite', fixture)
+    expect((await audit.listAudit()).filter(entry => entry.action === 'signup.change')).toEqual([])
+
+    await Promise.all([setSignupMode('open', fixture), setSignupMode('open', fixture)])
+    expect(await authOptions()).toMatchObject({ signup: true })
+    await setSignupMode('invite', fixture)
+    await setSignupMode('invite', fixture)
+    const changes = (await audit.listAudit()).filter(entry => entry.action === 'signup.change')
+    expect(changes.map(entry => entry.detail)).toEqual(['Invite only', 'Open sign-up'])
+  })
+
   it('rolls back a role change when its audit insert fails', async () => {
     const member = await registerUser({
       email: 'audit@example.test',

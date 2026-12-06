@@ -34,12 +34,21 @@ export async function signupMode(): Promise<SignupMode> {
     .get<{ value: string }>()
   return row?.value === 'open' ? 'open' : 'invite'
 }
-export async function setSignupMode(mode: SignupMode) {
+export async function setSignupMode(mode: SignupMode, actorId?: string) {
   await authDb()
-    .prepare(
-      "INSERT INTO instance_settings(key,value) VALUES('signup',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-    .run(mode)
+    .transaction(async () => {
+      await authDb().prepare("SELECT pg_advisory_xact_lock(hashtextextended('postroom:signup',0))").run()
+      if ((await signupMode()) === mode) return
+      await authDb()
+        .prepare(
+          "INSERT INTO instance_settings(key,value) VALUES('signup',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .run(mode)
+      if (actorId) {
+        await recordAudit(actorId, 'signup.change', null, mode === 'open' ? 'Open sign-up' : 'Invite only')
+      }
+    })
+    .immediate()
 }
 
 export async function authOptions() {

@@ -218,4 +218,19 @@ describe('Ollama embeddings', () => {
     expect(await db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 1 })
     expect((await embeddingIndex()).table).toBe(table)
   })
+
+  it('backfills missing embeddings when resumed and skips routine saves', async () => {
+    await message()
+    await db().prepare("DELETE FROM work_items WHERE kind='embed'").run()
+    const current = await embeddingSettings()
+    expect(await saveEmbeddingSettings(current)).toMatchObject({ queued: 0, resumed: false })
+    const tuned = { ...current, batchSize: 8 }
+    expect(await saveEmbeddingSettings(tuned)).toMatchObject({ queued: 0, resumed: false })
+    expect(await saveEmbeddingSettings({ ...tuned, enabled: false })).toMatchObject({
+      queued: 0,
+      resumed: false,
+    })
+    expect(await saveEmbeddingSettings(tuned)).toMatchObject({ queued: 1, resumed: true })
+    expect(await saveEmbeddingSettings(tuned)).toMatchObject({ queued: 0, resumed: false })
+  })
 })

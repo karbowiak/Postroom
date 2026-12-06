@@ -12,8 +12,8 @@ export default defineEventHandler(async event => {
     await embed(['Synthetic embedding configuration test'], 'passage', input.settings)
   }
   try {
-    const result = await saveEmbeddingSettings(input.settings, input.rebuild)
-    await queueAccountJob('embeddings:process')
+    const { resumed, ...result } = await saveEmbeddingSettings(input.settings, input.rebuild)
+    if (resumed || result.queued > 0) await queueAccountJob('embeddings:process')
     return result
   } catch (error) {
     throw createError({
