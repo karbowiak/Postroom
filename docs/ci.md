@@ -1,6 +1,6 @@
 # CI and container releases
 
-This reference describes Postroom’s GitHub Actions checks, container images, Android APKs, and releases.
+This reference describes Postroom’s GitHub Actions checks, container images, Android APKs, desktop installers, and releases.
 
 ## Contract
 
@@ -8,17 +8,17 @@ This reference describes Postroom’s GitHub Actions checks, container images, A
 
 The **CI** workflow is [`.github/workflows/quality.yml`](../.github/workflows/quality.yml).
 
-| Trigger                               | Checks | Build and smoke-test both images | Build APK and publish release |
-| ------------------------------------- | ------ | -------------------------------- | ----------------------------- |
-| Pull request or push to `main`        | Yes    |                                  |                               |
-| Weekly schedule or manual run         | Yes    | Yes                              |                               |
-| Push a version tag matching `v[0-9]*` | Yes    | Yes                              | Yes                           |
+| Trigger                               | Checks | Build and smoke-test both images | Build installers and publish release |
+| ------------------------------------- | ------ | -------------------------------- | ------------------------------------ |
+| Pull request or push to `main`        | Yes    |                                  |                                      |
+| Weekly schedule or manual run         | Yes    | Yes                              |                                      |
+| Push a version tag matching `v[0-9]*` | Yes    | Yes                              | Yes                                  |
 
 The workflow runs actionlint, Gitleaks, the dependency audit, the lint baseline, Prettier, ESLint, Stylelint, TypeScript, and Vitest in parallel jobs. Each of the six Vitest shards starts its own disposable PostgreSQL service. The format and lint job saves Bun’s package cache for later runs. The other jobs can restore it.
 
 The container smoke test checks database startup, the sign-in page, and authentication for mail and MCP. Each tested platform image includes a software bill of materials (SBOM) and a build provenance attestation.
 
-The publish job waits for all checks, both container builds and smoke tests, the signed APK, and the changelog validation. It pushes each tested image by digest and creates the multi-platform manifest. The GitHub Release job runs after the manifest publishes.
+The publish job waits for all checks, both container builds and smoke tests, the signed APK, all desktop builds, and changelog validation. It pushes each tested image by digest and creates the multi-platform manifest. The GitHub Release job runs after the manifest publishes.
 
 Actions use pinned commit SHAs. The publish job has package write access. The release job has release write access through `GITHUB_TOKEN`.
 
@@ -42,7 +42,7 @@ To run a published image, see [Deploy with Docker Compose](deploy.md).
 
 Follow the [release procedure](development.md#release-a-version) to prepare and push the tag. The tag must match `package.json` and the first version section under **Unreleased** in [`CHANGELOG.md`](../CHANGELOG.md).
 
-After CI succeeds, the GitHub Release **Postroom X.Y.Z** contains that version’s changelog, installation steps, the versioned image reference, and `postroom-android.apk`. For a tag with a pre-release suffix, GitHub marks the release as a pre-release and CI publishes only the exact image tag.
+After CI succeeds, the GitHub Release **Postroom X.Y.Z** contains that version’s changelog, installation steps, versioned image reference, Android APK, and desktop installers. For a tag with a pre-release suffix, GitHub marks the release as a pre-release and CI publishes only the exact image tag.
 
 ### Android APK
 
@@ -51,6 +51,12 @@ The [Android APK workflow](../.github/workflows/android.yml) builds and verifies
 The APK version name is the tag without the `v`. Its version code is 10,000 plus the position of that tag in the changelog, counted from the oldest release. Keep all earlier release sections so that upgrades, including upgrades from a pre-release, get a higher code.
 
 The workflow builds with UnifiedPush. Set `ANDROID_GOOGLE_SERVICES_JSON` to include Firebase Cloud Messaging as a second route. Set all four [Android signing secrets](android.md#sign-builds-in-github-actions) before you push the first release tag.
+
+### Desktop installers
+
+The **CI** workflow tests and builds the Tauri shell on macOS, Windows, and Linux for version tag pushes. The macOS disk image contains both Apple silicon and Intel builds. Windows gets an x64 installer. Linux gets x64 AppImage and Debian packages.
+
+The release notes report the macOS and Windows signature status. Set the platform’s [desktop signing secrets](desktop.md#sign-builds-in-github-actions) to sign later releases.
 
 ### Dependency updates
 
