@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PersonAvatar from './PersonAvatar.vue'
 import StatTile from './StatTile.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
@@ -267,9 +268,7 @@ const tiles = computed(() => {
       </p>
       <ul class="admin-users">
         <li v-for="user in users" :key="user.id" :class="{ disabled: user.disabled_at }">
-          <span class="admin-avatar" aria-hidden="true">{{
-            (user.name || user.email)[0]!.toUpperCase()
-          }}</span>
+          <PersonAvatar :name="user.name || user.email" class="admin-avatar" aria-hidden="true" />
           <div class="admin-user-copy">
             <strong
               >{{ user.name || user.email }}<span v-if="user.id === me" class="muted"> · you</span></strong
@@ -515,15 +514,8 @@ const tiles = computed(() => {
 }
 
 .admin-avatar {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
   width: 34px;
   height: 34px;
-  font-weight: 700;
-  color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 16%, transparent);
-  border-radius: 50%;
 }
 
 .admin-user-copy {

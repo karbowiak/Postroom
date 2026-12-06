@@ -756,6 +756,10 @@ a {
   border-radius: 12px;
 }
 
+.avatar-photo {
+  overflow: hidden;
+}
+
 h1 {
   font-size: 26px;
   font-weight: 600;

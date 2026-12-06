@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import PersonAvatar from './PersonAvatar.vue'
 import { mailSearch } from '~/utils/contact-format'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { collectionSections, sectionMenuItems } from '~/utils/collections'
 import { useQuery } from '@pinia/colada'
-import { personHue, personInitials } from '~/utils/people'
+import { personHue } from '~/utils/people'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
 import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/useContactEditing'
 
@@ -365,10 +366,11 @@ watch(
                   draggable="true"
                   @dragstart="dragContact($event, contact)"
                 >
-                  <span class="avatar ppl-photo" :style="personHue(displayName(contact))">
-                    <img v-if="contact.hasPhoto" :src="contactPhotoUrl(contact)" alt="" loading="lazy" />
-                    <template v-else>{{ personInitials(displayName(contact)) }}</template>
-                  </span>
+                  <PersonAvatar
+                    loading="lazy"
+                    :name="displayName(contact)"
+                    :photo="contactPhotoUrl(contact)"
+                  />
                   <span class="ppl-row-copy">
                     <strong>{{ displayName(contact) }}</strong>
                     <span>{{ subtitle(contact) }}</span>
@@ -446,15 +448,12 @@ watch(
       <section v-else class="pane ppl-detail" aria-label="Contact">
         <div class="pane-empty">
           <div class="ppl-orbit" aria-hidden="true">
-            <span
+            <PersonAvatar
               v-for="contact in all.slice(0, 5)"
               :key="contact.id"
-              class="avatar ppl-photo"
-              :style="personHue(displayName(contact))"
-              ><img v-if="contact.hasPhoto" :src="contactPhotoUrl(contact)" alt="" /><template v-else>{{
-                personInitials(displayName(contact))
-              }}</template></span
-            >
+              :name="displayName(contact)"
+              :photo="contactPhotoUrl(contact)"
+            />
           </div>
           <h2>{{ all.length ? 'Pick someone to see their details' : 'Your address book' }}</h2>
           <p>
@@ -637,10 +636,6 @@ watch(
   .ppl-location {
     display: none;
   }
-}
-
-.ppl-photo {
-  overflow: hidden;
 }
 
 .ppl-new {
