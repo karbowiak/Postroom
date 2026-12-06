@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import PersonAvatar from './PersonAvatar.vue'
 import { ref, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef, computed } from 'vue'
 import type { SearchTarget } from '~/types/search'
 import { calendarHue, eventMoment, shortDay, todayKey } from '~/utils/calendar'
 import { mailListDate, mailSender } from '~/utils/mail-presentation'
-import { personHue, personInitials } from '~/utils/people'
 import { useModifierKey } from '~/composables/useModifierKey'
 import type { MailSummary } from '../../shared/mail'
 import type { MailSearchResult } from '~/types/api'
@@ -595,9 +595,12 @@ function highlight(text: string) {
               >
                 <strong>{{ match.day[0] }}</strong><small>{{ match.day[1] }}</small>
               </span>
-              <span v-else class="avatar spotlight-avatar" :style="personHue(match.hue)">{{
-                personInitials(match.kind === 'mail' ? match.detail : match.title)
-              }}</span>
+              <PersonAvatar
+                v-else
+                class="spotlight-avatar"
+                :name="match.kind === 'mail' ? match.detail : match.title"
+                :hue-key="match.hue"
+              />
               <span class="spotlight-result-copy">
                 <strong
                   ><template v-for="(part, partIndex) in highlight(match.title)" :key="partIndex"

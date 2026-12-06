@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import type { ConnectionSecurity } from '../../shared/connections'
 import type { MailServiceSummary } from '../../shared/connected-accounts'
 import { mailRoleLabels } from '../../shared/mail-folders'
@@ -13,9 +13,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ saved: []; cancel: [] }>()
 const editing = computed(() => !!props.account)
-const busy = ref('')
-const error = ref('')
-const notice = ref('')
+const { busy, error, notice, act } = useSettingsAction()
 const smtp = props.account?.smtp
 const draft = reactive({
   label: props.account?.label || '',
@@ -53,9 +51,7 @@ const folderItems = computed(() => [
     .map(box => ({ label: box.path, value: box.path })),
 ])
 
-async function save() {
-  busy.value = 'save'
-  error.value = notice.value = ''
+function save() {
   // A new mailbox without an outgoing server sends through its IMAP host.
   const smtpBody = outgoing.host
     ? {
@@ -78,30 +74,27 @@ async function save() {
       : undefined,
     connectedAccountId: props.connectedAccountId,
   }
-  try {
-    await $fetch(
-      props.account ? `/api/settings/mail/accounts/${props.account.id}` : '/api/settings/mail/accounts',
-      { method: props.account ? 'PUT' : 'POST', body },
-    )
-    emit('saved')
-  } catch (caught) {
-    error.value = requestErrorMessage(caught, 'Could not save this mailbox.')
-  } finally {
-    busy.value = ''
-  }
+  return act(
+    'save',
+    async () => {
+      await $fetch(
+        props.account ? `/api/settings/mail/accounts/${props.account.id}` : '/api/settings/mail/accounts',
+        { method: props.account ? 'PUT' : 'POST', body },
+      )
+      emit('saved')
+    },
+    'Could not save this mailbox.',
+  )
 }
-async function testSending() {
-  busy.value = 'test'
-  error.value = notice.value = ''
-  try {
-    await $fetch('/api/settings/smtp/test', { method: 'POST', query: { mailAccountId: props.account!.id } })
-    notice.value = 'Outgoing login and TLS verified. No email was sent.'
-  } catch (caught) {
-    error.value = requestErrorMessage(caught, 'The outgoing server did not accept this login.')
-  } finally {
-    busy.value = ''
-  }
-}
+const testSending = () =>
+  act(
+    'test',
+    async () => {
+      await $fetch('/api/settings/smtp/test', { method: 'POST', query: { mailAccountId: props.account!.id } })
+      return 'Outgoing login and TLS verified. No email was sent.'
+    },
+    'The outgoing server did not accept this login.',
+  )
 </script>
 <template>
   <form class="service-form settings-form" @submit.prevent="save">

@@ -16,7 +16,7 @@ const names: Record<string, string> = {
   ctrl: 'Ctrl',
   alt: 'Alt',
 }
-const order: ShortcutGroup[] = ['Navigation', 'Mail', 'Search', 'General']
+const order: ShortcutGroup[] = ['Navigation', 'Mail', 'Calendar', 'Search', 'General']
 // Alternative bindings for one action (J and Shift+↓) share a row.
 const groups = computed(() =>
   order.map(title => {
@@ -39,7 +39,7 @@ const groups = computed(() =>
 </script>
 
 <template>
-  <UModal
+  <PostroomModal
     v-model:open="open"
     title="Keyboard shortcuts"
     description="Shortcuts work anywhere except while typing in a field or with a dialog open."
@@ -68,7 +68,7 @@ const groups = computed(() =>
         </section>
       </div>
     </template>
-  </UModal>
+  </PostroomModal>
 </template>
 
 <style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sectionMenuItems } from '~/utils/collections'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
@@ -80,6 +81,7 @@ const {
   mailLiveHealthy,
 } = await useWorkspace()
 const toast = useToast()
+const copyText = useClipboardCopy()
 const { data: mailPreferences, refresh: refreshMailPreferences } = await useFetch('/api/settings/mail')
 const actionBusy = ref(false)
 const composeBusy = ref(false)
@@ -304,16 +306,16 @@ const mailContextItems = computed(() => {
         label: 'Move to',
         icon: 'i-lucide-folder-input',
         // With several accounts, a group per account: moving into another one copies mail across.
-        children: moveTargets.value.map(target => [
-          ...(target.label ? [{ type: 'label' as const, label: target.label }] : []),
-          ...target.folders
-            .filter(path => path !== folder.value || target.mailAccountId !== mailAccount.value)
-            .map(path => ({
-              label: path,
-              icon: 'i-lucide-folder',
-              onSelect: run('move', path, target.mailAccountId),
-            })),
-        ]),
+        children: sectionMenuItems(
+          moveTargets.value.map(target => ({
+            label: target.label,
+            items: target.folders
+              .filter(path => path !== folder.value || target.mailAccountId !== mailAccount.value)
+              .map(name => ({ name, accountId: target.mailAccountId })),
+          })),
+          'i-lucide-folder',
+          item => run('move', item.name, item.accountId)(),
+        ),
       },
     ],
     [{ label: 'Suggest tags with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
@@ -449,7 +451,7 @@ const folderContextItems = computed(() => {
             {
               label: 'Copy folder path',
               icon: 'i-lucide-copy',
-              onSelect: () => void navigator.clipboard.writeText(target.path!).catch(() => {}),
+              onSelect: () => void copyText(target.path!),
             },
           ],
         ]
@@ -924,17 +926,11 @@ function onMailShortcut(key: MailShortcutKey) {
                     />
                   </UDropdownMenu>
                 </div>
-                <div class="segmented" role="group" aria-label="Filter messages">
-                  <button
-                    v-for="tab in mailTabs.filter(tab => tab.value !== 'review')"
-                    :key="tab.value"
-                    :class="{ active: mailTab === tab.value }"
-                    :aria-pressed="mailTab === tab.value"
-                    @click="mailTab = tab.value"
-                  >
-                    {{ tab.label }}
-                  </button>
-                </div>
+                <SegmentedControl
+                  v-model="mailTab"
+                  label="Filter messages"
+                  :items="mailTabs.filter(tab => tab.value !== 'review')"
+                />
               </div>
               <button
                 v-if="search"
@@ -975,29 +971,17 @@ function onMailShortcut(key: MailShortcutKey) {
                 {{ search ? 'Try fewer words or another search mode.' : 'Try another folder or filter.' }}
               </p>
             </div>
-            <div
+            <ListPager
               v-if="result?.messages?.length && (offset || result.nextOffset !== null)"
-              class="pane-footer"
-            >
-              <UButton
-                icon="i-lucide-chevron-left"
-                aria-label="Previous messages"
-                variant="ghost"
-                color="neutral"
-                :disabled="!offset || loading"
-                @click="page(false)"
-              /><span class="muted"
-                >{{ offset + 1 }}–{{ Math.min(offset + 50, result.total) }} of
-                {{ result.total.toLocaleString('en-GB') }}</span
-              ><UButton
-                icon="i-lucide-chevron-right"
-                aria-label="Next messages"
-                variant="ghost"
-                color="neutral"
-                :disabled="result.nextOffset === null || loading"
-                @click="page(true)"
-              />
-            </div>
+              :offset="offset"
+              :total="result.total"
+              :has-next="result.nextOffset !== null"
+              :disabled="loading"
+              previous-label="Previous messages"
+              next-label="Next messages"
+              @previous="page(false)"
+              @next="page(true)"
+            />
           </section>
           <section class="pane mail-reader-pane" aria-label="Message reader">
             <div v-if="message" class="pane-toolbar mail-reader-toolbar">

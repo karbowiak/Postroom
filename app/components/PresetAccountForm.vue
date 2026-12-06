@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { connectedProviders, type ConnectedProvider } from '../../shared/connected-accounts'
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 
 /** A well-known provider: just an address and an app password; the servers are filled in. */
 const props = defineProps<{
@@ -19,27 +19,23 @@ const offered = computed(() =>
 )
 const draft = reactive({ label: '', email: '', password: '' })
 const services = reactive<Record<string, boolean>>({ mail: true, calendars: true, contacts: true })
-const busy = ref(false)
-const error = ref('')
-async function save() {
-  busy.value = true
-  error.value = ''
-  try {
-    await $fetch('/api/settings/accounts', {
-      method: 'POST',
-      body: {
-        provider: props.provider,
-        ...draft,
-        services: offered.value.map(([value]) => value).filter(value => services[value]),
-      },
-    })
-    emit('saved')
-  } catch (caught) {
-    error.value = requestErrorMessage(caught, `Could not connect ${preset.value.label}.`)
-  } finally {
-    busy.value = false
-  }
-}
+const { busy, error, act } = useSettingsAction()
+const save = () =>
+  act(
+    'save',
+    async () => {
+      await $fetch('/api/settings/accounts', {
+        method: 'POST',
+        body: {
+          provider: props.provider,
+          ...draft,
+          services: offered.value.map(([value]) => value).filter(value => services[value]),
+        },
+      })
+      emit('saved')
+    },
+    `Could not connect ${preset.value.label}.`,
+  )
 </script>
 <template>
   <form class="service-form settings-form" @submit.prevent="save">
@@ -70,7 +66,7 @@ async function save() {
     </div>
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
     <div class="settings-actions">
-      <UButton type="submit" :loading="busy">Connect {{ preset.label }}</UButton>
+      <UButton type="submit" :loading="!!busy">Connect {{ preset.label }}</UButton>
       <UButton variant="ghost" color="neutral" @click="emit('cancel')">Cancel</UButton>
     </div>
   </form>

@@ -91,6 +91,7 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
   vi.stubGlobal('useNuxtData', () => ({ data: ref({ user: { accountId: 'fixture-settings' } }) }))
   vi.stubGlobal('$fetch', request)
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+  vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
   vi.stubGlobal('useFetch', async (url: string) => ({
     data: ref(
       url === '/api/settings/mail'

@@ -54,18 +54,3 @@ export function assignCalendarHues(calendars: CalendarSource[]) {
   for (const calendar of calendars) if (!hues.has(calendar.id)) take(calendar.id, next())
   return hues
 }
-
-/**
- * Calendars or address books in sections per account, like Apple Calendar. A single account gets one
- * untitled section, so its list shows no heading.
- */
-export function collectionSections<T extends Omit<CalendarSource, 'color'>>(items: T[]) {
-  const sections = new Map<string, { label: string; items: T[] }>()
-  for (const item of items) {
-    const key = String(item.accountId ?? '')
-    if (!sections.has(key)) sections.set(key, { label: item.accountLabel || 'Other', items: [] })
-    sections.get(key)!.items.push(item)
-  }
-  const list = [...sections.values()]
-  return list.length > 1 ? list : list.map(section => ({ ...section, label: '' }))
-}

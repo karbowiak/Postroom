@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StatTile from './StatTile.vue'
+import SettingsGroup from './SettingsGroup.vue'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
 import type { SystemInfo } from '../utils/system-info'
@@ -86,31 +88,38 @@ const storage = computed(() => {
     </div>
     <p v-else-if="!info" role="status" class="settings-note">Loading system information…</p>
     <template v-if="info && admin">
-      <div class="system-tiles">
-        <div class="system-tile tone-emerald">
-          <span class="system-tile-label"><UIcon name="i-lucide-users" />Users</span>
-          <strong>{{ number(usage?.totals.users) }}</strong>
-          <span>{{ number(usage?.totals.accounts) }} connected accounts</span>
-        </div>
-        <div class="system-tile tone-blue">
-          <span class="system-tile-label"><UIcon name="i-lucide-mail" />Mail</span>
-          <strong>{{ number(usage?.totals.messages) }}</strong>
-          <span>messages across all users</span>
-        </div>
-        <div class="system-tile tone-violet">
-          <span class="system-tile-label"><UIcon name="i-lucide-database" />Database</span>
-          <strong>{{ bytes(usage?.database) }}</strong>
-          <span>PostgreSQL on disk</span>
-        </div>
-        <div class="system-tile tone-amber">
-          <span class="system-tile-label"><UIcon name="i-lucide-activity" />Uptime</span>
-          <strong>{{ duration(info?.runtime.uptime) }}</strong>
-          <span>{{ info?.runtime.name }} {{ info?.runtime.version }}</span>
-        </div>
+      <div class="stat-tiles system-tiles">
+        <StatTile
+          icon="i-lucide-users"
+          label="Users"
+          :value="number(usage?.totals.users)"
+          tone="emerald"
+          :detail="`${number(usage?.totals.accounts)} connected accounts`"
+        />
+        <StatTile
+          icon="i-lucide-mail"
+          label="Mail"
+          :value="number(usage?.totals.messages)"
+          tone="blue"
+          detail="messages across all users"
+        />
+        <StatTile
+          icon="i-lucide-database"
+          label="Database"
+          :value="bytes(usage?.database)"
+          tone="violet"
+          detail="PostgreSQL on disk"
+        />
+        <StatTile
+          icon="i-lucide-activity"
+          label="Uptime"
+          :value="duration(info?.runtime.uptime)"
+          tone="amber"
+          :detail="`${info?.runtime.name} ${info?.runtime.version}`"
+        />
       </div>
 
-      <section v-if="usage" class="setting-group" aria-labelledby="system-users">
-        <h3 id="system-users" class="setting-group-title">Usage by user</h3>
+      <SettingsGroup v-if="usage" title="Usage by user">
         <div class="usage-table-wrap">
           <table class="usage-table">
             <thead>
@@ -139,19 +148,24 @@ const storage = computed(() => {
         <p class="settings-note muted">
           Storage is estimated per user; the database also holds shared indexes.
         </p>
-      </section>
+      </SettingsGroup>
     </template>
     <template v-if="info">
-      <div v-if="!admin" class="system-tiles">
-        <div class="system-tile tone-emerald">
-          <span class="system-tile-label"><UIcon name="i-lucide-mail" />Mail index</span>
-          <strong>{{ number(info?.counts.messages) }}</strong>
-          <span>messages in {{ number(info?.counts.mailboxes) }} folders</span>
-        </div>
-        <div class="system-tile tone-blue">
-          <span class="system-tile-label"><UIcon name="i-lucide-brain-circuit" />Semantic index</span>
-          <strong>{{ semantic }}%</strong>
-          <span>{{ number(info?.counts.vectors) }} of {{ number(info?.counts.chunks) }} chunks</span>
+      <div v-if="!admin" class="stat-tiles system-tiles">
+        <StatTile
+          icon="i-lucide-mail"
+          label="Mail index"
+          :value="number(info?.counts.messages)"
+          tone="emerald"
+          :detail="`messages in ${number(info?.counts.mailboxes)} folders`"
+        />
+        <StatTile
+          icon="i-lucide-brain-circuit"
+          label="Semantic index"
+          :value="`${semantic}%`"
+          tone="blue"
+          :detail="`${number(info?.counts.vectors)} of ${number(info?.counts.chunks)} chunks`"
+        >
           <div
             class="meter"
             role="progressbar"
@@ -161,16 +175,17 @@ const storage = computed(() => {
           >
             <span :style="{ transform: `scaleX(${semantic / 100})` }" />
           </div>
-        </div>
-        <div class="system-tile tone-violet">
-          <span class="system-tile-label"><UIcon name="i-lucide-database" />Storage</span>
-          <strong>{{ bytes(info.storage.database) }}</strong>
-          <span>Your account</span>
-        </div>
+        </StatTile>
+        <StatTile
+          icon="i-lucide-database"
+          label="Storage"
+          :value="bytes(info.storage.database)"
+          tone="violet"
+          detail="Your account"
+        />
       </div>
 
-      <section v-if="!admin" class="setting-group" aria-labelledby="system-storage">
-        <h3 id="system-storage" class="setting-group-title">Storage</h3>
+      <SettingsGroup v-if="!admin" title="Storage">
         <div class="storage-bar" aria-hidden="true">
           <span
             v-for="part in storage"
@@ -186,15 +201,15 @@ const storage = computed(() => {
           </div>
         </dl>
         <p class="settings-note muted">Estimated account usage.</p>
-      </section>
+      </SettingsGroup>
 
-      <section v-if="admin" class="setting-group" aria-labelledby="system-postgres">
-        <h3 id="system-postgres" class="setting-group-title">
+      <SettingsGroup v-if="admin" heading-id="system-postgres" title="PostgreSQL">
+        <template #title>
           PostgreSQL <span class="muted">{{ info.postgres.version }}</span>
-        </h3>
+        </template>
         <div class="system-grid postgres-grid">
           <div>
-            <h4>Connection</h4>
+            <h3>Connection</h3>
             <dl class="setting-facts">
               <dt>Driver</dt>
               <dd>{{ info.postgres.driver }}</dd>
@@ -207,7 +222,7 @@ const storage = computed(() => {
             </dl>
           </div>
           <div>
-            <h4>Your database activity</h4>
+            <h3>Your database activity</h3>
             <dl class="setting-facts">
               <dt>Completed calls</dt>
               <dd>{{ number(info.postgres.activity.calls) }}</dd>
@@ -247,11 +262,10 @@ const storage = computed(() => {
             </dd>
           </dl>
         </details>
-      </section>
+      </SettingsGroup>
 
       <div v-if="!admin" class="system-grid">
-        <section class="setting-group" aria-labelledby="system-index">
-          <h3 id="system-index" class="setting-group-title">Index &amp; AI</h3>
+        <SettingsGroup title="Index &amp; AI">
           <dl class="setting-facts">
             <dt>Database</dt>
             <dd>PostgreSQL {{ info?.engines.postgres || '' }} · Full-text search</dd>
@@ -281,10 +295,9 @@ const storage = computed(() => {
             <dd>{{ number(info?.counts.aiRequests) }} <span class="muted">in the last 30 days</span></dd>
           </dl>
           <UAlert v-if="status?.embeddings?.error" color="error" :description="status.embeddings.error" />
-        </section>
+        </SettingsGroup>
 
-        <section class="setting-group" aria-labelledby="system-groupware">
-          <h3 id="system-groupware" class="setting-group-title">Calendars &amp; contacts</h3>
+        <SettingsGroup title="Calendars &amp; contacts">
           <dl class="setting-facts">
             <dt>Calendars</dt>
             <dd>
@@ -297,13 +310,12 @@ const storage = computed(() => {
               <span class="muted">· {{ number(info?.counts.contacts) }} contacts</span>
             </dd>
           </dl>
-        </section>
+        </SettingsGroup>
       </div>
 
       <QueueHealth v-if="admin" :groupware-schedule="status?.schedules?.groupware" />
 
-      <section v-if="admin" class="setting-group" aria-labelledby="system-runtime">
-        <h3 id="system-runtime" class="setting-group-title">Server</h3>
+      <SettingsGroup v-if="admin" title="Server">
         <dl class="setting-facts">
           <dt>Runtime</dt>
           <dd>
@@ -326,7 +338,7 @@ const storage = computed(() => {
             >
           </dd>
         </dl>
-      </section>
+      </SettingsGroup>
     </template>
   </div>
 </template>
@@ -369,47 +381,6 @@ const storage = computed(() => {
   text-overflow: ellipsis;
   font-size: 12px;
   font-weight: 400;
-}
-
-.system-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-
-.system-tile {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  padding: 14px 16px;
-  font-size: 12px;
-  color: var(--muted);
-  background: color-mix(in oklab, var(--subtle) 40%, transparent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-}
-
-.system-tile strong {
-  font-size: 24px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
-  letter-spacing: -0.02em;
-}
-
-.system-tile-label {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font-weight: 600;
-}
-
-.system-tile-label .iconify {
-  color: var(--tone);
-}
-
-.system-tile .meter {
-  margin-top: 4px;
 }
 
 .storage-bar {
@@ -474,7 +445,7 @@ const storage = computed(() => {
   margin-block: 12px;
 }
 
-.postgres-grid h4 {
+.postgres-grid h3 {
   margin-bottom: 4px;
   font-size: 13px;
   font-weight: 600;
@@ -507,29 +478,6 @@ const storage = computed(() => {
 
 .system-settings dd {
   overflow-wrap: anywhere;
-}
-
-/* Local copies: the shared meter and legend styles only load with the Activity page. */
-.meter {
-  height: 6px;
-  overflow: hidden;
-  background: var(--subtle);
-  border-radius: 999px;
-}
-
-.meter span {
-  display: block;
-  height: 100%;
-  background: var(--tone);
-  border-radius: inherit;
-  transform-origin: left;
-}
-
-.legend-dot {
-  width: 8px;
-  height: 8px;
-  background: var(--tone);
-  border-radius: 50%;
 }
 
 code {

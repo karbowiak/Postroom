@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import PersonAvatar from './PersonAvatar.vue'
 import { computed, ref, watch } from 'vue'
 import { mailSender, mailHeaderDate } from '~/utils/mail-presentation'
-import { personHue, personInitials } from '~/utils/people'
 import type { MailSummary } from '../../shared/mail'
 const props = defineProps<{
   message: Pick<
@@ -25,9 +25,7 @@ watch(
 <template>
   <header class="reader-message-header">
     <div class="reader-header-summary">
-      <span class="avatar avatar-lg" :style="personHue(sender.email || sender.name)" aria-hidden="true">{{
-        personInitials(sender.name)
-      }}</span>
+      <PersonAvatar :name="sender.name" :hue-key="sender.email || sender.name" size="lg" aria-hidden="true" />
       <div class="reader-message-info">
         <div class="reader-sender-line">
           <strong :title="sender.email">{{ sender.name }}</strong><span

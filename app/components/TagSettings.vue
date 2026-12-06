@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { requestErrorMessage as message } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { type TagColor, type TagPreset, tagColors, tagLibrary } from '../../shared/tag-library'
 
 type Tag = {
@@ -23,20 +25,20 @@ const { data, refresh } = await useFetch<TagData>('/api/tags')
 const toast = useToast()
 const editId = ref<number | null>(null)
 const open = ref(false)
-const busy = ref(false)
+const { busy, error, act } = useSettingsAction()
 const adding = ref<string | null>(null)
-const error = ref('')
 const empty = (): Draft => ({ name: '', color: 'emerald', description: '', bundle: true })
 const draft = ref<Draft>(empty())
 
-async function retryMirroring() {
-  try {
-    await $fetch('/api/mail/labels/retry', { method: 'POST' })
-    await refresh()
-  } catch (e) {
-    error.value = message(e, 'Could not retry tag mirroring.')
-  }
-}
+const retryMirroring = () =>
+  act(
+    'retry',
+    async () => {
+      await $fetch('/api/mail/labels/retry', { method: 'POST' })
+      await refresh()
+    },
+    'Could not retry tag mirroring.',
+  )
 function edit(tag?: Tag) {
   editId.value = tag?.id || null
   draft.value = tag
@@ -45,21 +47,18 @@ function edit(tag?: Tag) {
   open.value = true
   error.value = ''
 }
-async function save() {
-  busy.value = true
-  error.value = ''
-  try {
-    if (editId.value) await $fetch(`/api/tags/${editId.value}`, { method: 'PUT', body: draft.value })
-    else await $fetch('/api/tags', { method: 'POST', body: draft.value })
-    open.value = false
-    await refresh()
-    emit('changed')
-  } catch (e) {
-    error.value = message(e, 'Could not save this tag. Try again.')
-  } finally {
-    busy.value = false
-  }
-}
+const save = () =>
+  act(
+    'save',
+    async () => {
+      if (editId.value) await $fetch(`/api/tags/${editId.value}`, { method: 'PUT', body: draft.value })
+      else await $fetch('/api/tags', { method: 'POST', body: draft.value })
+      open.value = false
+      await refresh()
+      emit('changed')
+    },
+    'Could not save this tag. Try again.',
+  )
 
 // Presets whose name is not taken yet (names are unique regardless of case).
 const available = computed(() => {
@@ -90,17 +89,15 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
 </script>
 
 <template>
-  <section class="tag-settings" aria-labelledby="tag-heading">
-    <div class="settings-section-heading">
-      <div>
-        <h2 id="tag-heading" class="sr-only">Tags &amp; bundles</h2>
-        <p class="muted">
-          Tag descriptions guide the classifier, so say what belongs and what does not. Bundles appear as
-          shortcuts above the message list.
-        </p>
-      </div>
+  <SettingsGroup
+    class="tag-settings setting-group-padded"
+    title-hidden
+    title="Tags &amp; bundles"
+    description="Tag descriptions guide the classifier, so say what belongs and what does not. Bundles appear as shortcuts above the message list."
+  >
+    <template #actions>
       <UButton icon="i-lucide-plus" variant="soft" @click="edit()">New tag</UButton>
-    </div>
+    </template>
 
     <ul class="tag-rows">
       <li v-for="tag in data?.tags" :key="tag.id" class="tag-row">
@@ -151,7 +148,7 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
       /></UFormField>
       <USwitch v-model="draft.bundle" label="Show as a bundle in mail navigation" />
       <div class="settings-actions">
-        <UButton type="submit" :loading="busy">Save tag</UButton
+        <UButton type="submit" :loading="busy === 'save'">Save tag</UButton
         ><UButton variant="ghost" color="neutral" @click="open = false">Cancel</UButton>
       </div>
     </form>
@@ -223,7 +220,7 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
       >
       <p v-if="!data?.serverKeywords.length" class="muted">No custom keywords in the current index.</p>
     </div>
-  </section>
+  </SettingsGroup>
 </template>
 
 <style scoped>

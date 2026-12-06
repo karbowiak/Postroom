@@ -1,23 +1,23 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 const { data, refresh, error: loadError } = await useFetch('/api/settings/mail-rendering')
-const busy = ref('')
-const error = ref('')
-async function remove(address: string) {
-  busy.value = address
-  error.value = ''
-  try {
-    await $fetch('/api/settings/mail-rendering', { method: 'DELETE', body: { address } })
-    await refresh()
-  } catch {
-    error.value = 'Could not remove this sender. Try again.'
-  } finally {
-    busy.value = ''
-  }
-}
+const { busy, error, act } = useSettingsAction(refresh)
+const remove = (address: string) =>
+  act(
+    address,
+    async () => {
+      await $fetch('/api/settings/mail-rendering', { method: 'DELETE', body: { address } })
+    },
+    'Could not remove this sender. Try again.',
+  )
 </script>
 <template>
-  <section class="mail-privacy-settings" aria-labelledby="mail-privacy-heading">
-    <h2 id="mail-privacy-heading" class="sr-only">External email content</h2>
+  <SettingsGroup
+    class="mail-privacy-settings setting-group-padded"
+    title-hidden
+    title="External email content"
+  >
     <p class="muted">
       External content is blocked by default. Mail from these exact sender addresses loads it automatically
       when the receiving server verified the sender with DMARC, or with DKIM for the sender's domain. Email
@@ -40,5 +40,5 @@ async function remove(address: string) {
       </li>
     </ul>
     <p v-else-if="!loadError" class="muted">No senders are always allowed.</p>
-  </section>
+  </SettingsGroup>
 </template>

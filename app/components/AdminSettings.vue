@@ -1,5 +1,11 @@
 <script setup lang="ts">
+import PersonAvatar from './PersonAvatar.vue'
+import StatTile from './StatTile.vue'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { useAccountQuery } from '../composables/useAccountQuery'
+import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
 import { relativeTime } from '~/utils/background-jobs'
@@ -77,7 +83,7 @@ const showAllAudit = ref(false)
 
 const toast = useToast()
 const { busy, error, act } = useSettingsAction(refresh)
-const now = ref(Date.now())
+const now = useNow()
 const date = (value: number) => formatDateTime(new Date(value).toISOString())
 
 // Users
@@ -176,14 +182,9 @@ const createInvite = () =>
     },
     'Could not create the invite.',
   )
-async function copyLink(url: string) {
-  try {
-    await navigator.clipboard.writeText(url)
-    toast.add({ title: 'Link copied' })
-  } catch {
-    toast.add({ title: 'Copy the link from the box instead', color: 'warning' })
-  }
-}
+const copy = useClipboardCopy()
+const copyLink = (url: string) =>
+  copy(url, { success: 'Link copied', failure: 'Copy the link from the box instead' })
 const revokeInvite = (invite: Invite) =>
   act(
     `revoke:${invite.id}`,
@@ -244,25 +245,30 @@ const tiles = computed(() => {
   <div class="settings-stack admin-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <div v-if="part === 'users'" class="admin-tiles">
-      <div v-for="tile in tiles" :key="tile.label" :class="['admin-tile', `tone-${tile.tone}`]">
-        <span class="admin-tile-label"><UIcon :name="tile.icon" />{{ tile.label }}</span>
-        <strong>{{ (tile.value ?? 0).toLocaleString('en-GB') }}</strong>
-        <span>{{ tile.detail }}</span>
-      </div>
+    <div v-if="part === 'users'" class="stat-tiles admin-tiles">
+      <StatTile
+        v-for="tile in tiles"
+        :key="tile.label"
+        :icon="tile.icon"
+        :label="tile.label"
+        :tone="tile.tone"
+        :value="(tile.value ?? 0).toLocaleString('en-GB')"
+        :detail="tile.detail"
+      />
     </div>
 
-    <section v-if="part === 'users'" class="setting-group" aria-labelledby="admin-users">
-      <h3 id="admin-users" class="setting-group-title">Users</h3>
+    <SettingsGroup
+      v-if="part === 'users'"
+      :class="{ 'setting-group-padded': resetting || deleting }"
+      title="Users"
+    >
       <p class="settings-note muted">
         Administrators manage accounts and invites. They cannot read anyone else's mail, calendars or
         contacts.
       </p>
       <ul class="admin-users">
         <li v-for="user in users" :key="user.id" :class="{ disabled: user.disabled_at }">
-          <span class="admin-avatar" aria-hidden="true">{{
-            (user.name || user.email)[0]!.toUpperCase()
-          }}</span>
+          <PersonAvatar :name="user.name || user.email" class="admin-avatar" aria-hidden="true" />
           <div class="admin-user-copy">
             <strong
               >{{ user.name || user.email }}<span v-if="user.id === me" class="muted"> · you</span></strong
@@ -347,25 +353,20 @@ const tiles = computed(() => {
           <UButton variant="ghost" color="neutral" @click="deleting = null">Cancel</UButton>
         </div>
       </form>
-    </section>
+    </SettingsGroup>
 
-    <section v-if="part === 'users'" class="setting-group" aria-labelledby="admin-invites">
-      <h3 id="admin-invites" class="setting-group-title">Invites</h3>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Open sign-up</strong>
-          <span
-            >Anyone who can reach this Postroom may create an account. Otherwise, only invite links
-            work.</span
-          >
-        </div>
+    <SettingsGroup v-if="part === 'users'" class="setting-group-padded" title="Invites">
+      <SettingsRow
+        title="Open sign-up"
+        description="Anyone who can reach this Postroom may create an account. Otherwise, only invite links work."
+      >
         <USwitch
           :model-value="signupOpen"
           :loading="busy === 'signup'"
           aria-label="Open sign-up"
           @update:model-value="setSignup"
         />
-      </div>
+      </SettingsRow>
       <form class="settings-form admin-invite-form" @submit.prevent="createInvite">
         <div class="admin-invite-grid">
           <UFormField label="Email (optional)" help="Locks the invite to this address."
@@ -448,10 +449,9 @@ const tiles = computed(() => {
           >
         </li>
       </ul>
-    </section>
+    </SettingsGroup>
 
-    <section v-if="part === 'audit'" class="setting-group" aria-labelledby="admin-audit">
-      <h3 id="admin-audit" class="setting-group-title">Audit log</h3>
+    <SettingsGroup v-if="part === 'audit'" title="Audit log">
       <p class="settings-note muted">Changes to users, invites and sign-up, newest first.</p>
       <ol v-if="audit?.length" class="admin-audit">
         <li v-for="entry in showAllAudit ? audit : audit.slice(0, 8)" :key="entry.id">
@@ -476,45 +476,14 @@ const tiles = computed(() => {
         @click="showAllAudit = !showAllAudit"
         >{{ showAllAudit ? 'Show fewer' : `Show all ${audit!.length}` }}</UButton
       >
-    </section>
+    </SettingsGroup>
   </div>
 </template>
 
 <style scoped>
 .admin-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
-}
-
-.admin-tile {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  padding: 14px 16px;
-  font-size: 12px;
-  color: var(--muted);
-  background: color-mix(in oklab, var(--subtle) 40%, transparent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-}
-
-.admin-tile strong {
-  font-size: 24px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
-}
-
-.admin-tile-label {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font-weight: 600;
-}
-
-.admin-tile-label .iconify {
-  color: var(--tone);
+  --stat-min: 170px;
+  --stat-tracking: normal;
 }
 
 .admin-users,
@@ -545,15 +514,8 @@ const tiles = computed(() => {
 }
 
 .admin-avatar {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
   width: 34px;
   height: 34px;
-  font-weight: 700;
-  color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 16%, transparent);
-  border-radius: 50%;
 }
 
 .admin-user-copy {

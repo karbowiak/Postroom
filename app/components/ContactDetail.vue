@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { type ContactField, contactFields, fieldSpec } from '../../shared/contact-fields'
 import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/useContactEditing'
+import { useNow } from '~/composables/useNow'
 import {
+  mailSearch,
   describeDate,
   displayHost,
   fieldTag,
@@ -18,7 +21,7 @@ import { personHue, personInitials } from '~/utils/people'
 /** The summary renders at once; the full card fills in the rest when it arrives. */
 const props = defineProps<{ contact: Contact; card?: ContactCard | null; name: string }>()
 const emit = defineEmits<{ edit: [] }>()
-const toast = useToast()
+const copy = useClipboardCopy()
 
 const fields = computed(() => props.card?.fields || [])
 const all = (name: string) => fields.value.filter(field => field.name === name)
@@ -80,14 +83,9 @@ const custom = computed(() => fields.value.filter(field => fieldSpec(field.name)
 const note = computed(() => first('note')?.value[0] || (fields.value.length ? '' : props.contact.note))
 
 /** A clock that ticks once a minute, for the contact's local time. */
-const now = ref(new Date())
-let clock: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  clock = setInterval(() => (now.value = new Date()), 60_000)
-})
-onBeforeUnmount(() => clearInterval(clock))
+const now = useNow()
 const zone = computed(() => first('tz')?.value[0] || '')
-const zoneTime = computed(() => (zone.value ? localTime(zone.value, now.value) : ''))
+const zoneTime = computed(() => (zone.value ? localTime(zone.value, new Date(now.value)) : ''))
 
 function fieldLabel(field: ContactField) {
   if (field.name === 'org') return 'Company'
@@ -131,15 +129,6 @@ const onlineIcon = (field: ContactField) => {
   )
 }
 
-async function copy(value: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    toast.add({ title: `${label} copied`, icon: 'i-lucide-check' })
-  } catch {
-    toast.add({ title: 'Could not copy to the clipboard', color: 'warning' })
-  }
-}
-const mailSearch = (email: string) => ({ path: '/mail/all', query: { q: email } })
 const hasDetails = computed(
   () =>
     !!(
@@ -235,7 +224,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
             color="neutral"
             size="xs"
             :aria-label="`Copy ${field.value[0]}`"
-            @click="copy(field.value[0]!, 'Email address')"
+            @click="copy(field.value[0]!, { success: 'Email address copied', icon: 'i-lucide-check' })"
           />
           <UButton
             :to="mailSearch(field.value[0]!)"
@@ -260,7 +249,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
             color="neutral"
             size="xs"
             :aria-label="`Copy ${field.value[0]}`"
-            @click="copy(field.value[0]!, 'Phone number')"
+            @click="copy(field.value[0]!, { success: 'Phone number copied', icon: 'i-lucide-check' })"
           />
         </div>
       </section>
@@ -292,7 +281,12 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
             color="neutral"
             size="xs"
             aria-label="Copy address"
-            @click="copy(formatAddress(field.value).join('\n'), 'Address')"
+            @click="
+              copy(formatAddress(field.value).join('\n'), {
+                success: 'Address copied',
+                icon: 'i-lucide-check',
+              })
+            "
           />
         </div>
         <div v-if="geo" class="cd-row">
@@ -347,7 +341,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
             color="neutral"
             size="xs"
             :aria-label="`Copy ${field.value[0]}`"
-            @click="copy(field.value[0]!, fieldLabel(field))"
+            @click="copy(field.value[0]!, { success: fieldLabel(field) + ' copied', icon: 'i-lucide-check' })"
           />
         </div>
       </section>

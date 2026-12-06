@@ -10,13 +10,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ expand: []; close: []; delete: [occurrence: boolean] }>()
 const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event.calendar))
-const confirming = ref(false)
-watch(
-  () => props.event.id,
-  () => {
-    confirming.value = false
-  },
-)
 const mapLink = computed(
   () => `https://www.openstreetmap.org/search?query=${encodeURIComponent(props.event.location)}`,
 )
@@ -67,22 +60,22 @@ const mapLink = computed(
     </dl>
     <p v-if="event.description" class="cal-card-description">{{ event.description }}</p>
     <footer v-if="editable" class="cal-card-actions">
-      <template v-if="!confirming">
-        <UButton icon="i-lucide-pencil" size="sm" variant="soft" @click="emit('expand')">Edit</UButton>
-        <UButton icon="i-lucide-trash-2" size="sm" variant="ghost" color="error" @click="confirming = true"
-          >Delete</UButton
-        >
-      </template>
-      <template v-else>
-        <span class="cal-card-confirm">{{ event.recurring ? 'Delete which?' : 'Delete this event?' }}</span>
-        <UButton v-if="event.recurring" size="sm" color="error" variant="soft" @click="emit('delete', true)"
-          >This occurrence</UButton
-        >
-        <UButton size="sm" color="error" @click="emit('delete', false)">{{
-          event.recurring ? 'Whole series' : 'Delete'
-        }}</UButton>
-        <UButton size="sm" variant="ghost" color="neutral" @click="confirming = false">Cancel</UButton>
-      </template>
+      <EventDeleteConfirm
+        :key="event.id"
+        :recurring="!!event.recurring"
+        confirm-label="Delete"
+        @delete="value => emit('delete', value)"
+      >
+        <template #trigger="{ begin }">
+          <UButton icon="i-lucide-pencil" size="sm" variant="soft" @click="emit('expand')">Edit</UButton>
+          <UButton icon="i-lucide-trash-2" size="sm" variant="ghost" color="error" @click="begin"
+            >Delete</UButton
+          >
+        </template>
+        <template #prompt>
+          <span class="cal-card-confirm">{{ event.recurring ? 'Delete which?' : 'Delete this event?' }}</span>
+        </template>
+      </EventDeleteConfirm>
     </footer>
   </article>
 </template>

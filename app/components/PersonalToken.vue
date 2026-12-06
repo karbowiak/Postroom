@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
 const token = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -30,12 +31,16 @@ async function generate() {
     busy.value = false
   }
 }
+const copyText = useClipboardCopy()
 async function copy() {
-  try {
-    await navigator.clipboard.writeText(token.value)
+  if (
+    await copyText(token.value, {
+      onFailure: () => {
+        error.value = 'Select and copy the token from the field.'
+      },
+    })
+  ) {
     copied.value = true
-  } catch {
-    error.value = 'Select and copy the token from the field.'
   }
 }
 </script>

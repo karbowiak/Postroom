@@ -29,7 +29,6 @@ type Form = {
 }
 const form = ref<Form>(blank())
 const busy = ref(false)
-const confirming = ref(false)
 const isNew = computed(() => !props.event)
 const calendar = computed(() =>
   (calendars.value || []).find(item => item.id === (props.event?.calendarId ?? form.value.calendarId)),
@@ -91,7 +90,6 @@ watch(
   () => {
     if (!open.value) return
     form.value = props.event ? fromEvent(props.event) : blank()
-    confirming.value = false
   },
   { immediate: true },
 )
@@ -187,33 +185,19 @@ async function destroy(occurrence: boolean) {
     </template>
     <template #actions>
       <div class="cal-dialog-actions">
-        <template v-if="!isNew && editable">
-          <template v-if="!confirming">
-            <UButton
-              icon="i-lucide-trash-2"
-              variant="ghost"
-              color="error"
-              :disabled="busy"
-              @click="confirming = true"
+        <EventDeleteConfirm
+          v-if="open && event && editable"
+          :key="event.id"
+          :recurring="!!event.recurring"
+          :busy="busy"
+          @delete="destroy"
+        >
+          <template #trigger="{ begin }">
+            <UButton icon="i-lucide-trash-2" variant="ghost" color="error" :disabled="busy" @click="begin"
               >Delete</UButton
             >
           </template>
-          <template v-else>
-            <UButton
-              v-if="event?.recurring"
-              size="sm"
-              variant="soft"
-              color="error"
-              :loading="busy"
-              @click="destroy(true)"
-              >This occurrence</UButton
-            >
-            <UButton size="sm" color="error" :loading="busy" @click="destroy(false)">{{
-              event?.recurring ? 'Whole series' : 'Confirm delete'
-            }}</UButton>
-            <UButton size="sm" variant="ghost" color="neutral" @click="confirming = false">Cancel</UButton>
-          </template>
-        </template>
+        </EventDeleteConfirm>
         <UButton
           v-if="editable"
           icon="i-lucide-check"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import type { SystemInfo } from '../utils/system-info'
 import { useAccountQuery } from '../composables/useAccountQuery'
 
@@ -63,8 +64,7 @@ const principles = [
       </div>
     </section>
 
-    <section class="setting-group" aria-labelledby="about-features">
-      <h3 id="about-features" class="setting-group-title">What it does</h3>
+    <SettingsGroup title="What it does">
       <div class="about-features">
         <div
           v-for="feature in features"
@@ -78,24 +78,22 @@ const principles = [
           </div>
         </div>
       </div>
-    </section>
+    </SettingsGroup>
 
-    <section class="setting-group" aria-labelledby="about-privacy">
-      <h3 id="about-privacy" class="setting-group-title">How it treats your data</h3>
+    <SettingsGroup title="How it treats your data">
       <ul class="about-principles">
         <li v-for="item in principles" :key="item"><UIcon name="i-lucide-check" />{{ item }}</li>
       </ul>
-    </section>
+    </SettingsGroup>
 
-    <section class="setting-group" aria-labelledby="about-stack">
-      <h3 id="about-stack" class="setting-group-title">Built with</h3>
+    <SettingsGroup title="Built with">
       <div class="about-stack">
         <span v-for="item in info?.stack || []" :key="item.name" class="about-chip"
           >{{ item.name }}<span v-if="item.version" class="muted">{{ item.version }}</span></span
         >
       </div>
       <p class="settings-note muted">Press <kbd>?</kbd> anywhere for keyboard shortcuts.</p>
-    </section>
+    </SettingsGroup>
   </div>
 </template>
 

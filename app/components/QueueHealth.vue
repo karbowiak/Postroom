@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StatTile from './StatTile.vue'
+import SettingsGroup from './SettingsGroup.vue'
 import { jobDuration, jobLook, jobLooks, relativeTime } from '~/utils/background-jobs'
 import { useAccountQueue } from '../composables/useAccountQueue'
 
@@ -23,16 +25,20 @@ const tiles = computed(() => [
 </script>
 
 <template>
-  <section class="setting-group queue-health" aria-labelledby="system-queue">
-    <h3 id="system-queue" class="setting-group-title">Background work</h3>
+  <SettingsGroup heading-id="system-queue" class="queue-health" title="Background work">
     <p class="settings-note muted">
       A scheduler checks once a minute what is due for your account and queues it; workers run the queue.
     </p>
-    <div class="queue-tiles">
-      <div v-for="tile in tiles" :key="tile.label" :class="['queue-tile', `tone-${tile.tone}`]">
-        <span><UIcon :name="tile.icon" />{{ tile.label }}</span>
-        <strong>{{ (tile.value ?? 0).toLocaleString('en-GB') }}</strong>
-      </div>
+    <div class="stat-tiles queue-tiles">
+      <StatTile
+        v-for="tile in tiles"
+        :key="tile.label"
+        :icon="tile.icon"
+        :label="tile.label"
+        :tone="tile.tone"
+        :value="(tile.value ?? 0).toLocaleString('en-GB')"
+        size="compact"
+      />
     </div>
     <div class="queue-table" role="table" aria-label="Background jobs">
       <div class="queue-row queue-head" role="row">
@@ -83,42 +89,15 @@ const tiles = computed(() => [
         </span>
       </div>
     </div>
-  </section>
+  </SettingsGroup>
 </template>
 
 <style scoped>
 .queue-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  --stat-min: 120px;
+
   gap: 10px;
   margin: 12px 0 14px;
-}
-
-.queue-tile {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
-  font-size: 12px;
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-}
-
-.queue-tile > span {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.queue-tile .iconify {
-  color: var(--tone);
-}
-
-.queue-tile strong {
-  font-size: 20px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
 }
 
 .queue-table {

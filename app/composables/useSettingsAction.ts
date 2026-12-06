@@ -1,22 +1,32 @@
 import { ref } from 'vue'
 import { requestErrorMessage } from '~/utils/request-error'
 
-/** Shared pending/error lifecycle for settings mutations, with the caller's own refresh scope. */
-export function useSettingsAction(refresh: () => Promise<unknown>) {
+/**
+ * Shared pending/error/notice lifecycle for settings mutations, with the caller's own refresh scope.
+ * `work` may return the notice text to show. `onError` sends failures elsewhere (a toast) instead of `error`.
+ */
+export function useSettingsAction(
+  refresh?: () => Promise<unknown>,
+  options: { onError?: (message: string) => void } = {},
+) {
   const busy = ref('')
   const error = ref('')
+  const notice = ref('')
   async function act(name: string, work: () => Promise<unknown>, fallback: string) {
     if (busy.value) return
     busy.value = name
-    error.value = ''
+    error.value = notice.value = ''
     try {
-      await work()
-      await refresh()
+      const done = await work()
+      await refresh?.()
+      if (typeof done === 'string') notice.value = done
     } catch (cause) {
-      error.value = requestErrorMessage(cause, fallback)
+      const message = requestErrorMessage(cause, fallback)
+      if (options.onError) options.onError(message)
+      else error.value = message
     } finally {
       busy.value = ''
     }
   }
-  return { busy, error, act }
+  return { busy, error, notice, act }
 }

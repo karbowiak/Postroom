@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { requestErrorMessage } from '~/utils/request-error'
+import SettingsGroup from './SettingsGroup.vue'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
 const { data, error: loadError } = await useFetch('/api/settings/mail')
 const form = ref<MailPreferences>({
@@ -7,24 +8,18 @@ const form = ref<MailPreferences>({
   ...data.value,
   folders: { ...(data.value?.folders || defaultMailPreferences.folders) },
 })
-const busy = ref(false)
-const error = ref('')
-const notice = ref('')
-async function save() {
-  busy.value = true
-  error.value = ''
-  notice.value = ''
-  try {
-    // Special folders are chosen per mailbox, under each account; they are not sent from here.
-    const { folders: _folders, ...preferences } = form.value
-    form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: preferences })
-    notice.value = 'Mail settings saved.'
-  } catch (e) {
-    error.value = requestErrorMessage(e, 'Could not save mail settings.')
-  } finally {
-    busy.value = false
-  }
-}
+const { busy, error, notice, act } = useSettingsAction()
+const save = () =>
+  act(
+    'save',
+    async () => {
+      // Special folders are chosen per mailbox, under each account; they are not sent from here.
+      const { folders: _folders, ...preferences } = form.value
+      form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: preferences })
+      return 'Mail settings saved.'
+    },
+    'Could not save mail settings.',
+  )
 </script>
 <template>
   <UAlert
@@ -33,8 +28,7 @@ async function save() {
     description="Mail settings could not be loaded. Refresh before editing."
   />
   <form v-else class="settings-stack" @submit.prevent="save">
-    <section class="setting-group settings-form">
-      <h3 class="setting-group-title">Reading</h3>
+    <SettingsGroup form title="Reading">
       <UFormField
         label="Mark a message as read"
         help="Only while its content is open in the active browser tab. Marking it unread keeps it unread until you reopen it."
@@ -57,9 +51,8 @@ async function save() {
         label="Mirror tags as IMAP keywords"
         description="Accepted tags appear in other mail clients. Changes to known Postroom keywords sync back here; AI suggestions stay local."
       />
-    </section>
-    <section class="setting-group settings-form">
-      <h3 class="setting-group-title">Sending</h3>
+    </SettingsGroup>
+    <SettingsGroup form title="Sending">
       <UFormField label="Undo send window" help="Mail stays in the Outbox until this delay expires."
         ><USelect
           v-model="form.sendDelay"
@@ -78,9 +71,9 @@ async function save() {
           class="w-full"
           placeholder="Your signature"
       /></UFormField>
-    </section>
+    </SettingsGroup>
     <UAlert v-if="error" color="error" :description="error" />
     <p v-if="notice" role="status" class="muted">{{ notice }}</p>
-    <div><UButton type="submit" :loading="busy">Save mail settings</UButton></div>
+    <div><UButton type="submit" :loading="!!busy">Save mail settings</UButton></div>
   </form>
 </template>

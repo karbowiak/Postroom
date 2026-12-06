@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { collectionSections } from '~/utils/calendar-colors'
+import PersonAvatar from './PersonAvatar.vue'
+import { mailSearch } from '~/utils/contact-format'
+import { useClipboardCopy } from '~/composables/useClipboardCopy'
+import { collectionSections, sectionMenuItems } from '~/utils/collections'
 import { useQuery } from '@pinia/colada'
-import { personHue, personInitials } from '~/utils/people'
+import { personHue } from '~/utils/people'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
 import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/useContactEditing'
 
@@ -13,7 +16,7 @@ useViewportSegments(panes)
 const route = useRoute()
 const router = useRouter()
 const request = useRequestFetch()
-const toast = useToast()
+const copy = useClipboardCopy()
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const accountId = session.value?.user?.accountId || ''
 const filter = ref(props.search || '')
@@ -120,17 +123,7 @@ function jump(letter: string) {
     ?.querySelector(`[data-letter="${letter}"]`)
     ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
-async function copy(value: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    toast.add({ title: `${label} copied`, icon: 'i-lucide-check' })
-  } catch {
-    toast.add({ title: 'Could not copy to the clipboard', color: 'warning' })
-  }
-}
-function mailSearch(email: string) {
-  return { path: '/mail/all', query: { q: email } }
-}
+
 function close() {
   void router.push('/contacts')
 }
@@ -207,15 +200,10 @@ const contactMenu = computed(() => {
             {
               label: 'Move to',
               icon: 'i-lucide-folder-input',
-              children: collectionSections(books.value.filter(item => item.id !== contact.addressBookId)).map(
-                section => [
-                  ...(section.label ? [{ type: 'label' as const, label: section.label }] : []),
-                  ...section.items.map(item => ({
-                    label: item.name,
-                    icon: 'i-lucide-book-user',
-                    onSelect: () => void moveTo(contact, item),
-                  })),
-                ],
+              children: sectionMenuItems(
+                collectionSections(books.value.filter(item => item.id !== contact.addressBookId)),
+                'i-lucide-book-user',
+                item => void moveTo(contact, item),
               ),
             },
           ]
@@ -225,7 +213,8 @@ const contactMenu = computed(() => {
             {
               label: 'Copy email address',
               icon: 'i-lucide-copy',
-              onSelect: () => copy(contact.emails[0]!, 'Email address'),
+              onSelect: () =>
+                copy(contact.emails[0]!, { success: 'Email address copied', icon: 'i-lucide-check' }),
             },
             {
               label: 'Find mail',
@@ -377,10 +366,11 @@ watch(
                   draggable="true"
                   @dragstart="dragContact($event, contact)"
                 >
-                  <span class="avatar ppl-photo" :style="personHue(displayName(contact))">
-                    <img v-if="contact.hasPhoto" :src="contactPhotoUrl(contact)" alt="" loading="lazy" />
-                    <template v-else>{{ personInitials(displayName(contact)) }}</template>
-                  </span>
+                  <PersonAvatar
+                    loading="lazy"
+                    :name="displayName(contact)"
+                    :photo="contactPhotoUrl(contact)"
+                  />
                   <span class="ppl-row-copy">
                     <strong>{{ displayName(contact) }}</strong>
                     <span>{{ subtitle(contact) }}</span>
@@ -458,15 +448,12 @@ watch(
       <section v-else class="pane ppl-detail" aria-label="Contact">
         <div class="pane-empty">
           <div class="ppl-orbit" aria-hidden="true">
-            <span
+            <PersonAvatar
               v-for="contact in all.slice(0, 5)"
               :key="contact.id"
-              class="avatar ppl-photo"
-              :style="personHue(displayName(contact))"
-              ><img v-if="contact.hasPhoto" :src="contactPhotoUrl(contact)" alt="" /><template v-else>{{
-                personInitials(displayName(contact))
-              }}</template></span
-            >
+              :name="displayName(contact)"
+              :photo="contactPhotoUrl(contact)"
+            />
           </div>
           <h2>{{ all.length ? 'Pick someone to see their details' : 'Your address book' }}</h2>
           <p>
@@ -649,10 +636,6 @@ watch(
   .ppl-location {
     display: none;
   }
-}
-
-.ppl-photo {
-  overflow: hidden;
 }
 
 .ppl-new {

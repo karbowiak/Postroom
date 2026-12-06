@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 
-export type ShortcutGroup = 'Navigation' | 'Mail' | 'Search' | 'General'
+export type ShortcutGroup = 'Navigation' | 'Mail' | 'Calendar' | 'Search' | 'General'
 
 /** Documentation for one shortcut. Keys are space separated steps, each `mod+shift+key`. */
 export type ShortcutInfo = {
@@ -39,6 +39,13 @@ export const shortcuts = [
   { id: 'trash-backspace', keys: 'Backspace', description: 'Move to Trash', group: 'Mail' },
   { id: 'search', keys: '/', description: 'Search your archive', group: 'Search' },
   { id: 'search-mod', keys: 'mod+k', description: 'Search your archive', group: 'Search', external: true },
+  {
+    id: 'calendar-previous',
+    keys: 'alt+ArrowLeft',
+    description: 'Previous calendar period',
+    group: 'Calendar',
+  },
+  { id: 'calendar-next', keys: 'alt+ArrowRight', description: 'Next calendar period', group: 'Calendar' },
   { id: 'help', keys: '?', description: 'Show keyboard shortcuts', group: 'General' },
 ] as const satisfies readonly ShortcutInfo[]
 

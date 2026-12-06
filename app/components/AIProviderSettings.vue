@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { requestErrorMessage } from '~/utils/request-error'
+import SettingsGroup from './SettingsGroup.vue'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { aiPresets } from '../../shared/ai-providers'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
@@ -44,36 +45,30 @@ const sameHost = computed(() => {
     return false
   }
 })
-const busy = ref(false)
-const error = ref('')
+const { busy, error, act } = useSettingsAction(refreshConnection)
 
-async function save() {
-  busy.value = true
-  error.value = ''
-  try {
-    const result = await $fetch<Connection & { models: number }>('/api/settings/ai/connection', {
-      method: 'PUT',
-      body: { baseUrl: draft.baseUrl, apiKey: draft.apiKey || undefined },
-    })
-    draft.apiKey = ''
-    toast.add({ title: `Connected to ${result.host} · ${result.models.toLocaleString('en-GB')} models` })
-    await refreshConnection()
-  } catch (e: unknown) {
-    error.value = requestErrorMessage(e, 'Could not connect. Check the key.')
-  } finally {
-    busy.value = false
-  }
-}
-async function disconnect() {
-  busy.value = true
-  try {
-    await $fetch('/api/settings/ai/connection', { method: 'DELETE' })
-    toast.add({ title: 'AI provider disconnected' })
-    await refreshConnection()
-  } finally {
-    busy.value = false
-  }
-}
+const save = () =>
+  act(
+    'save',
+    async () => {
+      const result = await $fetch<Connection & { models: number }>('/api/settings/ai/connection', {
+        method: 'PUT',
+        body: { baseUrl: draft.baseUrl, apiKey: draft.apiKey || undefined },
+      })
+      draft.apiKey = ''
+      toast.add({ title: `Connected to ${result.host} · ${result.models.toLocaleString('en-GB')} models` })
+    },
+    'Could not connect. Check the key.',
+  )
+const disconnect = () =>
+  act(
+    'disconnect',
+    async () => {
+      await $fetch('/api/settings/ai/connection', { method: 'DELETE' })
+      toast.add({ title: 'AI provider disconnected' })
+    },
+    'Could not disconnect the AI provider. Try again.',
+  )
 
 const number = (value: number) => value.toLocaleString('en-GB')
 function money(value: number | null) {
@@ -94,19 +89,17 @@ const purposes: Record<string, string> = {
 
 <template>
   <div class="settings-stack">
-    <section class="setting-group" aria-labelledby="ai-provider-heading">
-      <div class="settings-section-heading">
-        <div>
-          <h2 id="ai-provider-heading" class="sr-only">AI provider</h2>
-          <p class="muted">
-            An OpenAI-compatible endpoint such as Requesty or OpenRouter. Tagging and semantic search can each
-            use it instead of local Ollama. The key is stored encrypted with your account.
-          </p>
-        </div>
+    <SettingsGroup
+      class="setting-group-padded"
+      title-hidden
+      title="AI provider"
+      description="An OpenAI-compatible endpoint such as Requesty or OpenRouter. Tagging and semantic search can each use it instead of local Ollama. The key is stored encrypted with your account."
+    >
+      <template #actions>
         <UBadge :color="connection?.configured ? 'primary' : 'neutral'" variant="subtle">{{
           connection?.configured ? connection.host : 'Not connected'
         }}</UBadge>
-      </div>
+      </template>
       <form class="settings-form" @submit.prevent="save">
         <div class="settings-form-grid">
           <UFormField label="Provider"
@@ -133,24 +126,23 @@ const purposes: Record<string, string> = {
         </div>
         <UAlert v-if="error" color="error" variant="soft" :description="error" />
         <div class="settings-actions">
-          <UButton type="submit" :loading="busy">{{
+          <UButton type="submit" :loading="!!busy">{{
             connection?.configured ? 'Save & test' : 'Connect'
           }}</UButton>
           <UButton
             v-if="connection?.configured"
             variant="ghost"
             color="neutral"
-            :disabled="busy"
+            :disabled="!!busy"
             @click="disconnect"
             >Disconnect</UButton
           >
           <span class="settings-note muted">The key is checked by listing the provider's models.</span>
         </div>
       </form>
-    </section>
+    </SettingsGroup>
 
-    <section class="setting-group" aria-labelledby="ai-usage-heading">
-      <h3 id="ai-usage-heading" class="setting-group-title">Requests</h3>
+    <SettingsGroup title="Requests">
       <div class="ai-usage-totals">
         <div
           v-for="[label, totals] in [
@@ -240,7 +232,7 @@ const purposes: Record<string, string> = {
           </tbody>
         </table>
       </div>
-    </section>
+    </SettingsGroup>
   </div>
 </template>
 
