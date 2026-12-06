@@ -567,6 +567,27 @@ export const shots: Shot[] = [
     },
   },
   {
+    // The Android shell adds Change server and Check for updates; fake its markers, not its plugins.
+    page: 'drawer-android',
+    applicable: drawerOnly,
+    run: async ({ page, open }) => {
+      await page.addInitScript(() => {
+        Object.assign(window, {
+          Capacitor: {
+            getPlatform: () => 'android',
+            isPluginAvailable: (name: string) => ['PostroomNative', 'PostroomUpdates'].includes(name),
+            PluginHeaders: [{ name: 'PostroomNative', methods: [{ name: 'changeServer' }] }],
+          },
+        })
+      })
+      await openInbox(page, open)
+      await page.getByRole('button', { name: 'Open navigation and folders' }).click()
+      const menu = page.getByRole('dialog', { name: 'Navigation' })
+      await menu.getByRole('button', { name: 'Check for updates' }).scrollIntoViewIfNeeded()
+      await page.waitForTimeout(400)
+    },
+  },
+  {
     page: 'drawer-drag',
     applicable: drawerOnly,
     run: async ({ page, open }) => {
