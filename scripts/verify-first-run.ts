@@ -58,8 +58,7 @@ const adminPassword = 'first admin passphrase'
 const memberEmail = 'invited-member@example.test'
 
 try {
-  await provisionDatabase(adminUrl, appPassword)
-  await admin.unsafe(`CREATE DATABASE ${name} OWNER postroom_app`)
+  await admin.unsafe(`CREATE DATABASE ${name}`)
   const target = new URL(adminUrl)
   target.pathname = '/' + name
   await provisionDatabase(target.href, appPassword)
