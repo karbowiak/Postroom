@@ -1,0 +1,141 @@
+# Configuration
+
+This reference lists the environment variables that Postroom reads. Users configure providers, AI and preferences in the web interface, not in environment variables.
+
+## Contract
+
+Postroom reads `.env` from the working directory and validates the values at startup. An invalid value stops startup with an error.
+
+### Server
+
+| Variable           | Default                 | Purpose                                                                        |
+| ------------------ | ----------------------- | ------------------------------------------------------------------------------ |
+| `PUBLIC_URL`       | `http://localhost:3010` | The exact origin that browsers use. Must be HTTPS, or HTTP on a loopback host. |
+| `HOST`             | Set in `.env.example`   | Listen address of a production build. The container image uses `0.0.0.0`.      |
+| `PORT`             | `3010`                  | Listen port of a production build.                                             |
+| `TRUST_PROXY`      | `false`                 | `true` makes rate limits use the `X-Forwarded-For` header.                     |
+| `DATA_DIR`         | `.data`                 | Directory for the encryption key file.                                         |
+| `WEB_PUSH_SUBJECT` | Empty                   | Contact for push services: a `mailto:` address or an HTTPS URL.                |
+
+`PUBLIC_URL` also sets the passkey domain, the OAuth issuer, and the address in invite and reset links. Use an origin with no path.
+
+`bun run dev` always listens on `127.0.0.1:3010`.
+
+### Database
+
+| Variable                     | Default | Purpose                                                             |
+| ---------------------------- | ------- | ------------------------------------------------------------------- |
+| `DATABASE_URL`               | Empty   | Connection for the app. Use the restricted role `postroom_app`.     |
+| `DATABASE_POOL_SIZE`         | `10`    | Query connections for each app process. Range 1 to 100.             |
+| `DATABASE_ADMIN_URL`         | Empty   | Administrator connection. Only `db:provision` and the tests use it. |
+| `POSTROOM_DATABASE_PASSWORD` | Empty   | Password that provisioning gives to `postroom_app`.                 |
+
+Each app process uses one more connection for live updates. That connection cannot go through a transaction pooler.
+
+### Encryption
+
+| Variable                       | Default | Purpose                                                               |
+| ------------------------------ | ------- | --------------------------------------------------------------------- |
+| `POSTROOM_MASTER_KEY`          | Empty   | 32-byte key as 64 hex characters. If empty, Postroom uses a key file. |
+| `POSTROOM_RETIRED_MASTER_KEYS` | Empty   | Earlier keys, separated by commas. Used during key rotation only.     |
+
+See [Security](security.md#encryption-key-rotation).
+
+### Background work
+
+| Variable                     | Default | Purpose                                                                        |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `POSTROOM_BACKGROUND_TASKS`  | `true`  | `false` stops queue workers, IMAP listeners and push delivery in this process. |
+| `POSTROOM_QUEUE_CONCURRENCY` | `4`     | Jobs that one process runs at the same time. Range 1 to 32.                    |
+| `SYNC_ON_START`              | `true`  | `true` queues the work that is due immediately after startup.                  |
+
+`SYNC_ON_START` does not force a full sync. The scheduler queues due work one time each minute in all cases.
+
+The build fixes the list of scheduled tasks. To remove the scheduler too, set `POSTROOM_BACKGROUND_TASKS=false` when you build.
+
+### Outbound servers
+
+| Variable                   | Default | Purpose                                                                    |
+| -------------------------- | ------- | -------------------------------------------------------------------------- |
+| `POSTROOM_PRIVATE_SERVERS` | Empty   | Private mail and DAV hosts that users can connect to, separated by commas. |
+| `IMAP_HOST`                | Empty   | Older setting. Postroom adds this host to the private server allowlist.    |
+| `IMAP_PORT`                | `993`   | Older setting. Used with `IMAP_HOST` on the mailbox sign-in form.          |
+| `NEXTCLOUD_URL`            | Empty   | Older setting. Postroom adds this host to the private server allowlist.    |
+
+- Enter exact hostnames or IP addresses. Do not add a port or a network range.
+- A public server needs no entry.
+
+See [Security](security.md#outbound-servers).
+
+### AI endpoints
+
+| Variable                  | Default                                      | Purpose                                          |
+| ------------------------- | -------------------------------------------- | ------------------------------------------------ |
+| `POSTROOM_OLLAMA_ORIGINS` | Loopback Ollama on port `11434`              | Ollama origins that users can select.            |
+| `POSTROOM_AI_ORIGINS`     | Requesty, Requesty EU, OpenRouter and OpenAI | OpenAI-compatible origins that users can select. |
+
+- Separate origins with commas, for example `http://ollama.internal:11434`.
+- When you set `POSTROOM_AI_ORIGINS`, it replaces the default list.
+- The Ollama origins are always permitted as OpenAI-compatible endpoints too.
+- An Ollama host must also be a loopback, private-network or cluster-service address.
+- Postroom saves the Ollama default in the database on first startup. Set the variable to change it later.
+
+See [Search and AI](search-and-ai.md).
+
+### Docker Compose variables
+
+Compose reads these variables from `.env`:
+
+| Variable                     | Default                 | Purpose                                  |
+| ---------------------------- | ----------------------- | ---------------------------------------- |
+| `POSTROOM_IMAGE`             | `postroom:local`        | App image to run.                        |
+| `POSTROOM_PORT`              | `3011`                  | Loopback port of the app.                |
+| `POSTROOM_PUBLIC_URL`        | `http://localhost:3011` | Becomes `PUBLIC_URL` in the container.   |
+| `POSTROOM_POSTGRES_PORT`     | `55432`                 | Loopback port of PostgreSQL.             |
+| `POSTROOM_POSTGRES_PASSWORD` | None, required          | PostgreSQL administrator password.       |
+| `POSTROOM_DATABASE_PASSWORD` | None, required          | Password of the app role `postroom_app`. |
+
+Compose passes this fixed list to the app container: `SYNC_ON_START`, `TRUST_PROXY`, `POSTROOM_MASTER_KEY`, `POSTROOM_PRIVATE_SERVERS`, `POSTROOM_OLLAMA_ORIGINS` and `WEB_PUSH_SUBJECT`. It builds `PUBLIC_URL` and `DATABASE_URL` from the table above.
+
+Compose does not pass other variables. To use one, add it to the `environment` list of the `postroom` service in `docker-compose.yml`. This applies to `POSTROOM_AI_ORIGINS`, `POSTROOM_RETIRED_MASTER_KEYS`, `POSTROOM_QUEUE_CONCURRENCY`, `POSTROOM_BACKGROUND_TASKS` and `DATABASE_POOL_SIZE`.
+
+In Compose, the default Ollama origin is `http://host.docker.internal:11434`.
+
+### Tools and tests
+
+| Variable                     | Used by                       | Purpose                                                             |
+| ---------------------------- | ----------------------------- | ------------------------------------------------------------------- |
+| `POSTROOM_TEST_ADMIN_URL`    | `bun run test`                | Administrator connection for tests. Overrides `DATABASE_ADMIN_URL`. |
+| `PLAYWRIGHT_CHROMIUM`        | Screenshot and browser checks | Path of a Chromium executable.                                      |
+| `OLLAMA_HOST`                | `bun run ai:models`           | Ollama address. Default `http://127.0.0.1:11434`.                   |
+| `POSTROOM_SKIP_HOOK_INSTALL` | `bun install`                 | `1` skips the Git hook installation.                                |
+
+## Defaults
+
+With an unchanged `.env.example` and both passwords set:
+
+- The development server listens on <http://localhost:3010>.
+- The Compose app listens on <http://localhost:3011>.
+- PostgreSQL listens on `127.0.0.1:55432`.
+- Background work is on, with 4 parallel jobs in each process.
+- Only public mail and DAV servers are permitted.
+- Only loopback Ollama and the four preset AI providers are permitted.
+
+## Failure modes
+
+| Startup error                                                                           | Cause                                                           |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `PUBLIC_URL must be an HTTPS origin, or an HTTP loopback origin for local development.` | `PUBLIC_URL` has a path, credentials, or HTTP on a public host. |
+| `DATABASE_URL must use a non-superuser role without BYPASSRLS`                          | `DATABASE_URL` uses the administrator role.                     |
+| `POSTROOM_MASTER_KEY must be 32 bytes encoded as hex`                                   | The key is not 64 hex characters.                               |
+| `Failed to connect`                                                                     | PostgreSQL is not running, or `DATABASE_URL` is wrong.          |
+
+Postroom ignores these older variables: `IMAP_USER`, `IMAP_PASSWORD`, `NEXTCLOUD_USER`, `NEXTCLOUD_PASSWORD` and `MCP_API_TOKEN`. They do not create users or accounts.
+
+## Source
+
+- Validation and defaults: [`server/lib/config.ts`](../server/lib/config.ts)
+- Example file: [`.env.example`](../.env.example)
+- Compose services: [`docker-compose.yml`](../docker-compose.yml)
+- AI allowlists: [`server/lib/ai-provider.ts`](../server/lib/ai-provider.ts) and [`server/lib/accounts.ts`](../server/lib/accounts.ts)
+- Private servers: [`server/lib/outbound-servers.ts`](../server/lib/outbound-servers.ts)

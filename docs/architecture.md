@@ -1,0 +1,163 @@
+# Architecture
+
+This reference describes the parts of Postroom and how they work together. Read it before you change the server, the queue or the data flow.
+
+## Contract
+
+### Parts
+
+```mermaid
+flowchart LR
+  Browser[Browser] -->|HTTPS and WebSocket| App
+  Client[MCP client] -->|Streamable HTTP| App
+  subgraph Server[One Bun process]
+    App[Nuxt and Nitro app]
+    Workers[Queue workers and IMAP listeners]
+  end
+  App --> DB[(PostgreSQL with pgvector)]
+  Workers --> DB
+  Workers --> Mail[IMAP and SMTP servers]
+  Workers --> Dav[CalDAV and CardDAV servers]
+  Workers --> Models[Model endpoints]
+  Workers --> Push[Browser push services]
+```
+
+- Postroom is one Nuxt application. Nitro serves pages, the API, the MCP endpoint and the live WebSocket.
+- The runtime is Bun. The production build is a Nitro `node-server` bundle in `.output/`.
+- PostgreSQL holds all state. The only other state is the encryption key.
+- Queue workers and IMAP listeners run in the same process as the web server.
+- Pages read the local index. A page load does not contact a mail or groupware server.
+
+### Source layout
+
+| Path                        | Content                                                               |
+| --------------------------- | --------------------------------------------------------------------- |
+| `app/pages/`                | Three pages: the workspace, sign-in and OAuth consent                 |
+| `app/components/`           | Views and dialogs for mail, calendar, contacts, settings and activity |
+| `app/composables/`          | Workspace state, editing, hotkeys, notifications, session renewal     |
+| `app/stores/`               | Pinia stores for the workspace and appearance                         |
+| `app/assets/`               | Global CSS in the `postroom` cascade layer                            |
+| `shared/`                   | Types and pure functions that the browser and the server both use     |
+| `server/api/`               | HTTP API routes, one file for each route and method                   |
+| `server/lib/`               | Domain logic: mail, DAV, search, AI, queue, sign-in, encryption       |
+| `server/mcp/tools/`         | One file for each MCP tool                                            |
+| `server/routes/`            | OAuth endpoints and metadata                                          |
+| `server/middleware/`        | Security headers, origin check and session check                      |
+| `server/plugins/`           | Startup: migrations first, then workers                               |
+| `server/tasks/`             | Scheduled tasks: the scheduler and hourly maintenance                 |
+| `server/database/postgres/` | Numbered migrations                                                   |
+| `scripts/`                  | Checks, database commands, screenshots and verification scripts       |
+| `tests/`                    | Vitest suites for the server and the interface                        |
+| `packages/reka-drawer/`     | A local adapter that replaces the retired `vaul-vue` drawer           |
+
+### Request flow
+
+1. The security middleware adds headers and checks the origin and the session.
+2. The session sets the user for the request.
+3. Each database query runs in a transaction with the identity of that user.
+4. Row-level security in PostgreSQL filters each table to that user.
+5. The page renders on the server from PostgreSQL. The browser uses the same data again.
+
+Background work has no request. A worker sets the user with `withAccount(userId, work)`.
+
+### Startup
+
+Startup runs in this order:
+
+1. Apply pending database migrations.
+2. Upgrade stored secrets to the current encryption format.
+3. Move data from earlier single-account versions into accounts.
+4. Start the live WebSocket hub.
+5. Start IMAP listeners, push delivery and queue workers.
+6. Queue the work that is due.
+
+Steps 5 and 6 run only with `POSTROOM_BACKGROUND_TASKS=true`. Step 6 runs only with `SYNC_ON_START=true`.
+
+### Background work
+
+Background work has two levels.
+
+- A **job** is one run of a task for one user. Jobs are rows in `queue.jobs`.
+- A **work item** is one small unit that a job processes in batches. Work items are rows in `app.work_items`.
+
+The scheduled task `queue:schedule` runs each minute. It queues each job that is due, and it runs no work. Queue workers run the jobs.
+
+| Job                  | Name in Activity     | Runs when                                            | Does                                        |
+| -------------------- | -------------------- | ---------------------------------------------------- | ------------------------------------------- |
+| `mail:sync`          | Mail reconciliation  | Each 5 minutes, at sign-in, and on **Sync now**      | Reconciles all folders of all mail accounts |
+| `mail:folders`       | Folder updates       | An IMAP listener reports a change                    | Syncs the changed folder                    |
+| `dav:sync`           | Calendars & contacts | A groupware service reaches its sync interval        | Syncs calendars and address books           |
+| `embeddings:process` | Semantic indexing    | Embedding work items wait                            | Creates vectors until the queue is empty    |
+| `ai:classify`        | AI tagging           | Tagging work items wait, one run each minute at most | Makes three model requests at most          |
+| `mail:keywords`      | Label mirroring      | Tag changes wait                                     | Writes tag keywords to the mail server      |
+| `mail:outbox`        | Outbox               | A queued message reaches its send time               | Sends mail and files the Sent copy          |
+
+Queue rules:
+
+- Workers claim jobs with `FOR UPDATE SKIP LOCKED` and wake on a PostgreSQL notification.
+- One job type runs one time for each user at a moment. A second request waits and runs after.
+- One user has two running jobs at most. A large import cannot block other users.
+- A running job holds a lease and renews it. If the process stops, the lease expires and the job runs again.
+- A failed job runs again after a delay that doubles, from 15 seconds to 1 hour at most.
+
+| Work item  | Shown in Activity as | Attempts | Purpose                                   |
+| ---------- | -------------------- | -------- | ----------------------------------------- |
+| `embed`    | Semantic index       | 5        | One vector for one part of a message      |
+| `classify` | AI tagging           | 3        | Tag suggestions for one message           |
+| `mirror`   | Label mirroring      | 5        | One tag keyword change on the mail server |
+| `notify`   | Push notifications   | 5        | One notification for one device           |
+
+The scheduled task `maintenance` runs each hour. It removes expired sessions, OAuth codes, invites and reset links. It also recovers expired jobs and removes old history.
+
+### Live updates
+
+- The browser opens one WebSocket at `/live`. The server checks the session and the exact origin.
+- A database change sends a PostgreSQL notification. The server sends an event to the browser connections of that user.
+- The browser then loads the changed data again. It does not poll while the connection works.
+- A hidden tab keeps its connection and delays its data requests.
+- Revoking a session closes its connection.
+
+See [PostgreSQL](database.md#live-updates).
+
+### Interface
+
+- The interface uses Nuxt UI 4 and Tailwind CSS 4.
+- Pinia holds workspace state. Pinia Colada holds query data, with keys that start with the user ID.
+- Pages render in their final layout on the server. Visible content does not wait for the browser.
+- The address is the state: each mailbox, message, event, contact and settings page has an address.
+- The interface adapts to phones, tablets and foldable screens with container queries.
+
+## Defaults
+
+| Item                              | Default                          |
+| --------------------------------- | -------------------------------- |
+| Jobs in parallel for each process | 4 (`POSTROOM_QUEUE_CONCURRENCY`) |
+| Running jobs for each user        | 2                                |
+| Attempts for a job                | 3                                |
+| Job lease                         | 5 minutes, 10 for sync jobs      |
+| History of completed jobs         | 7 days                           |
+| History of failed jobs            | 30 days                          |
+| Mail reconciliation               | Each 5 minutes                   |
+| Groupware sync                    | Each 5 minutes                   |
+
+## Failure modes
+
+| Symptom                                        | Cause and action                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A job shows **Retrying** in **Activity**       | The run failed. Postroom runs it again after the delay.                                    |
+| A job shows **Failed**                         | All attempts failed. Correct the cause. The scheduler queues the job again when it is due. |
+| `The worker stopped before finishing`          | The process stopped during a job. No action is necessary.                                  |
+| Failed items in **Queued work**                | Work items used all attempts. Select **Retry**.                                            |
+| No background work runs                        | `POSTROOM_BACKGROUND_TASKS` is `false`, or the process has no workers.                     |
+| The footer shows **Mail updates reconnecting** | An IMAP listener lost its connection. Reconciliation still runs each 5 minutes.            |
+
+## Source
+
+- Job definitions: [`server/lib/background-jobs.ts`](../server/lib/background-jobs.ts)
+- Queue: [`server/lib/job-queue.ts`](../server/lib/job-queue.ts)
+- Work items: [`server/lib/work-items.ts`](../server/lib/work-items.ts)
+- Startup: [`server/plugins/`](../server/plugins)
+- Scheduled tasks: [`server/tasks/`](../server/tasks) and [`nuxt.config.ts`](../nuxt.config.ts)
+- User identity for queries: [`server/lib/account-context.ts`](../server/lib/account-context.ts)
+- IMAP listeners: [`server/lib/live-mail.ts`](../server/lib/live-mail.ts)
+- Live WebSocket: [`server/lib/live-socket.ts`](../server/lib/live-socket.ts)

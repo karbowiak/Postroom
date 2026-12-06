@@ -1,63 +1,95 @@
 # Postroom
 
-Postroom is a self-hosted webmail, calendar and contacts workspace with an authenticated Model Context Protocol (MCP) interface. It runs on Nuxt/Nitro, Bun and PostgreSQL. Bring your own mail and groupware servers; no Google Workspace account is required.
+Postroom is a self-hosted workspace for mail, calendars and contacts, with a Model Context Protocol (MCP) interface for AI clients. It runs on Nuxt, Bun and PostgreSQL, and it connects to your own mail and groupware servers.
 
-[Run locally](#run-locally) · [Synthetic demo](docs/demo.md) · [Connect an MCP client](#connect-an-mcp-client) · [Documentation](#documentation)
+[Run locally](#run-locally) · [Deploy](#deploy-with-docker-compose) · [Connect an MCP client](#connect-an-mcp-client) · [Documentation](docs/index.md)
 
-[![Postroom inbox in dark mode with a fictional message open](docs/demo-screenshots/mail-dark.png)](docs/demo.md#example-captures)
+[![Postroom inbox in dark mode with a fictional message open](docs/screenshots/mail-dark.png)](docs/index.md#tour)
 
-_The screenshot uses fictional mail. See [light and dark captures of Mail, Calendar and Contacts](docs/demo.md#example-captures)._
+_The screenshot uses fictional mail. See the [tour](docs/index.md#tour) for calendar, contacts, search and MCP._
 
-## What you can do
+## What Postroom does
 
-- **Mail:** Read, search and organize your mail in a three-pane inbox. Compose, reply and manage drafts, tags and bundles. Connect over IMAP and SMTP.
-- **Calendar and contacts:** Browse and edit calendars and address books using CalDAV and CardDAV or Nextcloud.
-- **Search and MCP:** Search your local index from the web UI or let an authorized MCP client work with your account. Optional local Ollama adds semantic mail search and classification.
+- **Mail.** Read, search, file and send mail from several mail accounts in one inbox. Postroom uses IMAP and SMTP.
+- **Calendar and contacts.** Browse and edit calendars and address books from Nextcloud, CalDAV and CardDAV servers.
+- **Search.** Find mail, contacts and events with one search, by keyword or by meaning.
+- **MCP.** Give an AI client access through 63 tools, with separate permissions to read, write and send.
+- **Tags.** Organize mail with tags and bundles. Optional AI tagging suggests tags for new mail.
+- **Users.** Sign in with a password, two-step sign-in or a passkey. Invite other users.
+- **Privacy.** Your data stays in your PostgreSQL database. Postroom encrypts provider passwords and isolates each user.
+
+Provider presets exist for iCloud, Fastmail, Gmail and Yahoo. AI features work with local Ollama or an OpenAI-compatible provider, and they are optional.
 
 ## Run locally
 
-You need Bun (the version is pinned in `package.json`) and Docker Compose for the PostgreSQL 18 database with pgvector.
+You need [Bun](https://bun.sh) 1.4.4 or later and Docker with Docker Compose.
 
-```sh
-bun install --frozen-lockfile
-# Only for a new checkout. Do not overwrite an existing .env.
-cp .env.example .env
-```
+1. Install the dependencies.
 
-Set separate random admin and application passwords and matching database URLs in `.env`, then run:
+   ```sh
+   bun install --frozen-lockfile
+   ```
 
-```sh
-docker compose up -d --wait postgres
-bun run db:migrate
-bun run dev
-```
+2. Copy the example environment file.
 
-Open <http://localhost:3010>. For a real setup, enter your IMAP server and account details. Set outgoing mail in **Settings → Mail → Connections** and set up CalDAV/CardDAV or Nextcloud in **Settings → Groupware**. For a demo with no real provider credentials, follow the [synthetic demo guide](docs/demo.md) instead.
+   ```sh
+   cp .env.example .env
+   ```
 
-Ollama is **optional**. If you want local classification and semantic search, start Ollama and run `bun run ai:models postroom-d3:4k postroom-embedding:4k`. See [operations](docs/operations.md#mail-actions-and-composing) for the corresponding settings.
+3. Set the two database passwords in `.env`. See [Run Postroom locally](docs/install.md#procedure).
+4. Start PostgreSQL, apply the migrations, then start the server.
 
-## Docker Compose
+   ```sh
+   docker compose up -d --wait postgres
+   bun run db:migrate
+   bun run dev
+   ```
 
-Once `.env` is configured, `docker compose up -d --build` runs the full stack. The Compose app defaults to <http://localhost:3011>. Prebuilt AMD64 and ARM64 images and private-registry instructions are documented under [container releases](docs/ci.md#images).
+5. Open <http://localhost:3010> and create the first user.
+6. Connect a mail account in **Settings → Accounts**. See [Connect your accounts](docs/accounts.md).
 
-Before moving or restoring an instance, [back up PostgreSQL and the credential encryption key together](docs/database.md#persistent-storage-and-backups). See [operations](docs/operations.md#docker-compose) for settings, persistent volumes and existing database setup.
+## Deploy with Docker Compose
+
+`docker compose up -d --build` builds the production image and starts it with PostgreSQL. The app listens on <http://localhost:3011>.
+
+CI publishes images for `linux/amd64` and `linux/arm64` to `ghcr.io/karbowiak/postroom`. See [Deploy with Docker Compose](docs/deploy.md) and [image tags](docs/ci.md#images).
+
+Before you move or update an installation, [back up the database and the encryption key together](docs/backup.md).
 
 ## Connect an MCP client
 
-The local endpoint is `http://localhost:3010/mcp` (Streamable HTTP). Use an account-specific token from Postroom's **MCP** page for a local client. For a remote client, deploy behind HTTPS with `PUBLIC_URL` set to the external origin and use OAuth. Authorize only the scopes the client needs. Read access is separate from scopes for writing or sending mail, editing calendars and changing contacts.
+The endpoint is `http://localhost:3010/mcp`, with Streamable HTTP.
 
-See the [MCP guide](docs/MCP.md) for available operations and [connection details](docs/operations.md#connect-an-mcp-client) for setup and verification.
+- For a local client, create a personal token on the **MCP** page of Postroom.
+- For a remote client, deploy Postroom on HTTPS and use OAuth.
+- Grant only the permissions that the client needs. Read access is separate from write and send access.
+
+See [Connect an MCP client](docs/mcp-connect.md) and [MCP tools and permissions](docs/mcp.md).
 
 ## Documentation
 
-| Guide                                             | What it covers                                                                      |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| [Synthetic demo and screenshots](docs/demo.md)    | Capture the real UI with fictional data, in light or dark mode.                     |
-| [Operations and architecture](docs/operations.md) | Providers, background jobs, notifications, search, mail workflows and verification. |
-| [Database operations](docs/database.md)           | PostgreSQL, account isolation, backups, migrations and diagnostics.                 |
-| [MCP workflows](docs/MCP.md)                      | Mail, calendar and contacts tools, scopes and DAV capabilities.                     |
-| [CI and container releases](docs/ci.md)           | GitHub Actions, checks, Git hooks and container images.                             |
+The [documentation index](docs/index.md) lists each document.
 
-## Verification
+| Topic   | Documents                                                                                                                                  |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Set up  | [Install](docs/install.md), [Deploy](docs/deploy.md), [Accounts](docs/accounts.md), [Backup](docs/backup.md)                               |
+| Use     | [Mail](docs/mail.md), [Calendar and contacts](docs/groupware.md), [Search and AI](docs/search-and-ai.md), [Users](docs/users.md)           |
+| MCP     | [Connect a client](docs/mcp-connect.md), [Tools and permissions](docs/mcp.md)                                                              |
+| Operate | [Configuration](docs/configuration.md), [Security](docs/security.md), [PostgreSQL](docs/database.md), [Architecture](docs/architecture.md) |
+| Develop | [Development](docs/development.md), [CI and releases](docs/ci.md), [Demo and screenshots](docs/demo.md), [Agent guide](AGENTS.md)          |
 
-Run `bun run typecheck` to check types. With a disposable PostgreSQL instance configured, run `bun run test` for the test suite. See the [verification reference](docs/operations.md#verification) for the full check matrix and the difference between synthetic tests and optional live provider checks.
+## Develop
+
+Run all checks before you push:
+
+```sh
+bun run check
+```
+
+The checks need a running PostgreSQL and the administrator URL in `.env`. The tests create a disposable database and never touch real mail. See [Development](docs/development.md).
+
+Coding agents: read [AGENTS.md](AGENTS.md) first.
+
+## License
+
+[MIT](LICENSE)

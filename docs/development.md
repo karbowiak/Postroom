@@ -1,0 +1,123 @@
+# Development
+
+This reference lists the commands, checks and rules for work on the Postroom source. To start a development server, see [Run Postroom locally](install.md).
+
+## Contract
+
+### Commands
+
+| Command                | Purpose                                                         |
+| ---------------------- | --------------------------------------------------------------- |
+| `bun run dev`          | Development server on `127.0.0.1:3010` with hot reload          |
+| `bun run build`        | Production build in `.output/`                                  |
+| `bun run start`        | Run the production build with `.env`                            |
+| `bun run check`        | All checks: budgets, format, lint, types and tests              |
+| `bun run fix`          | Apply the formatter and the lint fixes                          |
+| `bun run format:check` | Prettier check                                                  |
+| `bun run lint`         | ESLint, the complexity check and Stylelint                      |
+| `bun run typecheck`    | Types of the app, the scripts and the tests                     |
+| `bun run test`         | Vitest, on a disposable database                                |
+| `bun run audit`        | Dependency audit for high and critical advisories               |
+| `bun run db:status`    | Migration status. See [PostgreSQL](database.md#migrations).     |
+| `bun run screenshots`  | Screenshots with synthetic data. See [Synthetic demo](demo.md). |
+
+Do not run `bun run build` in a checkout while `bun run dev` runs there. Both write to `.nuxt/`. Use a second checkout or a Git worktree.
+
+### Quality gates
+
+| Gate   | Runs                                                                                     |
+| ------ | ---------------------------------------------------------------------------------------- |
+| Commit | Whitespace, Prettier, ESLint, Stylelint and the budgets, on the staged content only      |
+| Push   | Install, format, lint, types and tests, on a clean copy of each commit that you push     |
+| GitHub | The same checks, a dependency audit, a secret scan and container tests. See [CI](ci.md). |
+
+- `bun install` installs the hooks from `.githooks/`. Run `bun run hooks:install` to repair them.
+- The hooks check and do not change files. Run `bun run fix`, review the result, then stage it.
+- `bun run check:staged` and `bun run check:push` run the hook checks by hand.
+
+### Code rules
+
+- TypeScript `any` is an error in the app, the scripts and the tests. There are no exceptions.
+- The cognitive complexity limit for one function is 20.
+- `eslint-suppressions.json` lists the older findings that are still open. New findings fail.
+- `quality-complexity.json` sets a complexity budget for each file that is over the limit.
+- No budget can grow. A commit, a push and CI each compare with the earlier state.
+- After you reduce older findings, run `bun run lint:prune`. It lowers the budgets.
+- Duplicate branches and identical function bodies are errors.
+
+### Tests
+
+- `bun run test` needs `DATABASE_ADMIN_URL` and `POSTROOM_DATABASE_PASSWORD`, and a running PostgreSQL.
+- The run creates a database with a random name, uses synthetic data, then drops that database.
+- The tests stop if the database name does not start with `postroom_test_`.
+- Server tests are the default. A test file with the comment `@vitest-environment happy-dom` is an interface test.
+- Tests run in one worker.
+- Tests never contact a real mail, groupware or model server.
+
+### Verification scripts
+
+These scripts test a running development server. Each one creates a disposable user with synthetic data and removes it at the end.
+
+`POSTROOM_TEST_URL` selects the server. The default is `http://localhost:3010`.
+
+| Script                                 | Checks                                                              |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| `bun scripts/verify-live.ts`           | HTTP, server rendering, MCP and WebSocket                           |
+| `bun scripts/verify-mcp.ts`            | MCP discovery, scopes, isolation, search and drafts                 |
+| `bun scripts/verify-mail-writes.ts`    | Draft writes, permissions and limits. It sends no mail.             |
+| `bun scripts/verify-mail-render.ts`    | Remote content consent and sender grants                            |
+| `bun scripts/verify-mail-shortcuts.ts` | Keyboard shortcuts in Chromium and WebKit                           |
+| `bun scripts/verify-notifications.ts`  | Push subscriptions with a synthetic browser                         |
+| `bun scripts/verify-sessions.ts`       | Session rotation and revocation                                     |
+| `bun scripts/verify-connections.ts`    | Connection settings over HTTP. It writes to no remote server.       |
+| `bun run verify:first-run`             | First user, passkey, invite and reset link, on a temporary database |
+
+These commands use your real accounts and print counts only:
+
+| Command           | Checks                                                            |
+| ----------------- | ----------------------------------------------------------------- |
+| `bun run inspect` | The IMAP and DAV connections of the default user                  |
+| `bun run smoke`   | Sign-in, pages, MCP tools, search and OAuth on the running server |
+| `bun run profile` | View timings from the local index                                 |
+
+### Database tools
+
+| Command                                                 | Purpose                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------- |
+| `bun run db:profile`                                    | `EXPLAIN ANALYZE` in a read-only transaction on your data     |
+| `bun run db:benchmark -- --rows 2000000 --accounts 100` | A benchmark on a synthetic database that it creates and drops |
+
+### Compilers
+
+- TypeScript 7 supplies the native `tsc` through the alias `@typescript/native`.
+- Vue and ESLint use the TypeScript 6 compatibility package through the alias `typescript`.
+- Vitest runs with in-memory transforms. Its file cache fails with the Bun database setup.
+
+## Defaults
+
+| Item                | Default                                             |
+| ------------------- | --------------------------------------------------- |
+| Bun version         | 1.4.4, from `package.json`                          |
+| Format              | Prettier: no semicolons, single quotes, 110 columns |
+| Test environment    | Server project, one worker                          |
+| Development address | <http://localhost:3010>                             |
+
+## Failure modes
+
+| Error or symptom                                                   | Cause and action                                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `Run bun install (or bun run prepare) before committing.`          | `.nuxt/` is missing. Run `bun install`.                                  |
+| `formatting differs from Prettier`                                 | Run `bun run fix`, then stage the files again.                           |
+| `The Git index changed during checks. Retry the commit.`           | A tool changed the index during the hook. Commit again.                  |
+| `Tests require POSTROOM_TEST_ADMIN_URL or DATABASE_ADMIN_URL`      | `.env` has no administrator URL. See [Run Postroom locally](install.md). |
+| A budget error after a refactor                                    | A file has more over-limit complexity than before. Split the function.   |
+| `vue-tsc` reports `TS2339` on a template with `//` in an attribute | Write `&#47;&#47;` in the attribute.                                     |
+| The development server breaks after a build                        | A build ran in the same checkout. Restart `bun run dev`.                 |
+
+## Source
+
+- Scripts: [`package.json`](../package.json) and [`scripts/`](../scripts)
+- Hooks: [`.githooks/`](../.githooks), [`scripts/check-staged.ts`](../scripts/check-staged.ts) and [`scripts/check-push.ts`](../scripts/check-push.ts)
+- Lint rules: [`eslint.config.mjs`](../eslint.config.mjs)
+- Budgets: [`eslint-suppressions.json`](../eslint-suppressions.json) and [`quality-complexity.json`](../quality-complexity.json)
+- Test setup: [`vitest.config.ts`](../vitest.config.ts), [`tests/postgres-setup.ts`](../tests/postgres-setup.ts) and [`tests/postgres-fixture.ts`](../tests/postgres-fixture.ts)

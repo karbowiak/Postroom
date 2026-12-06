@@ -1,38 +1,109 @@
 # CI and container releases
 
-The [CI workflow](https://github.com/karbowiak/Postroom/actions/workflows/quality.yml) runs on pull requests, pushes to `main`, version tags, manual dispatches and a weekly schedule.
+This reference describes the GitHub Actions workflow of Postroom, the container images that it publishes, and dependency updates.
 
-- Code quality runs formatting, ESLint/SonarJS, Stylelint, type checks, tests and the existing debt budgets against a disposable PostgreSQL database.
-- Repository checks validate Actions workflows and embedded shell, then scan Git history for secrets. Two exact historical keyboard shortcut findings are documented in `.gitleaksignore`; no source directory is excluded.
-- The dependency audit rejects high or critical advisories.
-- Native AMD64 and ARM64 runners build the production image and test its database startup, login page and unauthenticated mail/MCP boundaries. PR jobs have read-only repository permissions and never log into GHCR.
-- After every check succeeds, trusted `main`/version-tag runs publish both platforms and assemble one multi-platform image. Build provenance and SBOM attestations are attached to each platform. A failed platform cannot advance release tags.
+## Contract
 
-## Images
+### Workflow
 
-Images are published to [the repository's container package](https://github.com/karbowiak/Postroom/pkgs/container/postroom):
+The workflow is [`.github/workflows/quality.yml`](../.github/workflows/quality.yml). Its name in GitHub is **CI**.
 
-- `ghcr.io/karbowiak/postroom:latest` and `:main` follow successful `main` builds.
-- `:sha-<full-commit-sha>` identifies the source revision. Pin a registry digest when a deployment must remain immutable across rebuilds.
-- A `v1.2.3` Git tag publishes `:1.2.3`, `:1.2` and `:1`; `v0.x` tags do not publish a shared `:0` alias. Prereleases do not replace `latest`.
+It runs on each pull request, each push to `main`, each version tag, a manual start, and one time each week.
 
-Set `POSTROOM_IMAGE=ghcr.io/karbowiak/postroom:latest` in `.env`, then run:
+| Job                          | Checks                                                                |
+| ---------------------------- | --------------------------------------------------------------------- |
+| Workflow and secret checks   | Validates the workflow files. Scans the full Git history for secrets. |
+| Code quality                 | Runs `bun run check` with a disposable PostgreSQL database.           |
+| Dependency audit             | Runs `bun audit --audit-level=high`.                                  |
+| Container (amd64)            | Builds the image on a native AMD64 runner and tests it.               |
+| Container (arm64)            | Builds the image on a native ARM64 runner and tests it.               |
+| Publish (amd64 and arm64)    | Pushes each platform image by digest.                                 |
+| Publish multi-platform image | Joins both digests under the release tags.                            |
 
-```sh
-docker compose pull postroom
-docker compose up -d --no-build
-```
+- The container test starts the image with a disposable database. It checks database startup, the sign-in page, and that mail and MCP need authentication.
+- The publish jobs run only after all four check jobs pass.
+- The publish jobs run only for a push to `main` or a version tag. A pull request never publishes.
+- A failed platform stops the release tags.
+- Each platform image has a software bill of materials (SBOM) and a build provenance attestation.
+- Each action is pinned to a commit SHA.
+- Only the publish jobs can write packages. They use the `GITHUB_TOKEN` of the workflow.
+- Application credentials are not CI secrets and are not image inputs.
 
-While the package is private, authenticate with `docker login ghcr.io` using a token with package read access. Publishing uses the workflow's built-in `GITHUB_TOKEN`, with package-write permission confined to the publishing jobs. Application credentials are not CI secrets or image inputs.
+### Images
 
-## Dependency updates and hooks
+Images are published to `ghcr.io/karbowiak/postroom` for `linux/amd64` and `linux/arm64`.
 
-Dependabot checks Bun, GitHub Actions, the Bun base image and the PostgreSQL Compose image weekly. Minor/patch application and tooling updates are grouped separately; major package updates remain individual PRs. Updates are reviewed and pass the normal CI checks; they are not automatically merged. Vulnerability alerts and automatic security update PRs are enabled in the repository.
+| Tag                     | Follows                               |
+| ----------------------- | ------------------------------------- |
+| `latest`                | The newest successful build of `main` |
+| `main`                  | The newest successful build of `main` |
+| `sha-<full-commit-sha>` | One source commit                     |
+| `1.2.3`, `1.2` and `1`  | The Git tag `v1.2.3`                  |
 
-Direct pushes remain available. `bun install` installs the repository's existing `.githooks` through `prepare`; use `bun run hooks:install` to repair a local installation. Pre-commit validates staged source. Pre-push installs and checks the committed snapshot in a temporary directory, including disposable database tests. CI repeats those checks independently.
+- A `v0.x` tag does not publish the tag `0`.
+- A deployment that must not change needs a registry digest, not a tag.
+- The package is private at this time. Run `docker login ghcr.io` with a token that has package read access.
 
-TypeScript 7 provides the native `tsc` executable through the `@typescript/native` alias. Vue and ESLint use the official `@typescript/typescript6` compatibility package through the `typescript` alias, following [Microsoft's side-by-side setup](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-60). This keeps the native compiler current without removing the compiler API those tools require.
+To run a published image, see [Deploy with Docker Compose](deploy.md).
 
-Vitest 5.0.5 runs with in-memory transforms. Its filesystem-cache path currently passes a Buffer to Vite's string-based source-map reader during Bun database bootstrap. Disabling `fsModuleCache` avoids that startup error while preserving source maps, mocks and the complete test suite; revisit the setting when upgrading the runner.
+### Release a version
 
-The CI Compose override uses a named database volume, keeping pipeline tests out of `.data/postgres`. For a local container smoke check, start a separate Compose project with `.docker/compose.ci.yml`, disposable passwords and a free PostgreSQL host port. Pass its image, network and container-side database URL to `bash scripts/smoke-container.sh`; the script removes only its own application container. Tear down the separate project with `docker compose down --volumes` afterwards.
+1. Make sure that the **CI** run for `main` is green.
+2. Create the tag, for example `git tag v0.2.0`.
+3. Push the tag with `git push origin v0.2.0`.
+4. Wait for the **CI** run of the tag.
+5. Check the summary of the job **Publish multi-platform image**. It lists the published tags.
+
+### Dependency updates
+
+Dependabot checks these sources each Monday:
+
+| Source               | Grouping                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| Bun packages         | Minor and patch updates in two groups: runtime and tooling. Each major update is separate. |
+| GitHub Actions       | One group                                                                                  |
+| The Bun base image   | Separate                                                                                   |
+| The PostgreSQL image | Separate                                                                                   |
+
+- Updates are pull requests. They run the normal checks and are not merged automatically.
+- The audit job fails on a high or critical advisory. The weekly run finds new advisories in unchanged code.
+- An `overrides` entry in `package.json` replaces a transitive dependency when its parent has no fixed release.
+
+### Local container check
+
+1. Start a separate Compose project with `.docker/compose.ci.yml`, disposable passwords and a free PostgreSQL port.
+2. Build the image.
+3. Run `bash scripts/smoke-container.sh <image> <network>` with `POSTROOM_SMOKE_DATABASE_URL` set.
+4. Remove the project with `docker compose down --volumes`.
+
+The script removes only its own app container.
+
+## Defaults
+
+| Item                               | Default                             |
+| ---------------------------------- | ----------------------------------- |
+| Bun version in CI and in the image | From `package.json`                 |
+| Runner for AMD64                   | `ubuntu-24.04`                      |
+| Runner for ARM64                   | `ubuntu-24.04-arm`                  |
+| Weekly run                         | Monday, 07:29 UTC                   |
+| Concurrent runs for one branch     | The newer run cancels the older run |
+
+## Failure modes
+
+| Failed job                 | Usual cause and action                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| Dependency audit           | A new advisory. Update the package, or add an override. Run `bun run audit` to confirm. |
+| Code quality               | A check fails. Run `bun run check` locally.                                             |
+| Workflow and secret checks | A secret is in Git history, or a workflow file is invalid.                              |
+| Container                  | The build or the startup fails. Read the container log in the job output.               |
+| Publish jobs are skipped   | A check job failed, or the run is a pull request.                                       |
+
+Two known keyboard shortcut strings match the secret scanner. `.gitleaksignore` lists them. No directory is excluded from the scan.
+
+## Source
+
+- Workflow: [`.github/workflows/quality.yml`](../.github/workflows/quality.yml)
+- Dependabot: [`.github/dependabot.yml`](../.github/dependabot.yml)
+- Image: [`.docker/Dockerfile`](../.docker/Dockerfile)
+- Container test: [`scripts/smoke-container.sh`](../scripts/smoke-container.sh) and [`.docker/compose.ci.yml`](../.docker/compose.ci.yml)
+- Scanner exceptions: [`.gitleaksignore`](../.gitleaksignore)

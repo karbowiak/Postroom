@@ -1,46 +1,78 @@
 # Synthetic demo and screenshots
 
-Use the existing screenshot harness to show the real Postroom UI without an IMAP account, Nextcloud, a DAV server or any model provider. It seeds a disposable user and fictional mail, calendars and contacts in an isolated PostgreSQL database, then opens the normal authenticated app routes. No public demo endpoint or authentication bypass is needed.
+This procedure captures the real Postroom interface with fictional data. The result is a set of PNG files that contain no real mail, calendar or contact data.
 
-## Start a disposable local instance
+The screenshot script creates a disposable user with synthetic mail, calendars and contacts. It signs in, captures each page, then deletes that user. It needs no mail server, no groupware server and no model provider.
 
-Use a separate checkout (or Git worktree) and a fresh PostgreSQL 18 instance with pgvector. Do not point the harness at a production or personal database. For the standard Docker setup, follow the database and Bun steps in [Run locally](../README.md#run-locally) from that separate checkout. The Compose database defaults to port `55432`; if it conflicts with another instance, choose another `POSTROOM_POSTGRES_PORT` and update both database URLs to match.
+## Prerequisites
 
-Use these settings in the demo checkout's `.env`, in addition to the fresh database URLs and passwords:
+- A separate checkout or Git worktree with its own PostgreSQL database. See [Run Postroom locally](install.md).
+- A local Chromium. Set `PLAYWRIGHT_CHROMIUM` to its path, or run `bunx playwright-core install chromium`.
 
-```dotenv
-PUBLIC_URL=http://127.0.0.1:3010
-POSTROOM_BACKGROUND_TASKS=false
-SYNC_ON_START=false
-```
+Do not use a database that holds real data. The disposable user is an administrator, so the **Users** and **System** pages show all users of that database.
 
-Keep the server on loopback. Leave `IMAP_HOST` and `NEXTCLOUD_URL` unset and do not set `POSTROOM_SHOTS_AI_KEY_FILE`. No Ollama setup or provider credentials are needed. Start the regular dev entry point and keep it running:
+## Procedure
 
-```sh
-bun run dev
-```
+1. In `.env` of the demo checkout, set `PUBLIC_URL=http://127.0.0.1:3010`.
+2. In the same file, set `POSTROOM_BACKGROUND_TASKS=false`.
+3. In the same file, set `SYNC_ON_START=false`.
+4. Leave `IMAP_HOST` and `NEXTCLOUD_URL` empty.
+5. Start the development server. Keep it open.
 
-If the environment cannot run the development server (for example, because it disallows Unix sockets), use `bun run build` followed by `bun run start` with the same loopback and database settings. The demo harness also works against that production build.
+   ```sh
+   bun run dev
+   ```
 
-## Capture the real UI
+6. In a second terminal, capture the pages.
 
-Set `PLAYWRIGHT_CHROMIUM` to the path to a local Chromium executable, or run `bunx playwright-core install chromium` first. From another terminal in the same checkout:
+   ```sh
+   bun run screenshots ./screenshots-demo --base=http://127.0.0.1:3010 \
+     --page=mail,calendar,contacts --viewport=desktop --scheme=light
+   ```
 
-```sh
-bun run screenshots ./screenshots-demo --base=http://127.0.0.1:3010 \
-  --page=mail,calendar,contacts --viewport=desktop --scheme=light
-```
+7. For dark mode, run the command again with `--scheme=dark`.
+8. Stop the development server.
+9. Remove the demo database.
 
-For matching dark mode captures, repeat the command with `--scheme=dark`. Use `--viewport=phone` for compact layouts. Filenames identify the viewport, page and theme. The harness cleans up the fixture session and tenant on exit; stop the dev server and dispose of the separate database when finished.
+If the environment cannot run the development server, use `bun run build`, then `bun run start`. The script works with a production build too.
 
-The script can capture a page even after a failed interaction, so check the log for `failed` and `pageerror` and inspect each PNG before sharing it. Use Mail, Calendar and Contacts together to show the product; they are not screenshots of a live inbox or a production account.
+## Options
+
+| Option              | Values                                                     | Default                 |
+| ------------------- | ---------------------------------------------------------- | ----------------------- |
+| First argument      | Output directory                                           | `screenshots`           |
+| `--base=`           | Address of the running server                              | `http://localhost:3010` |
+| `--page=`           | Page names, separated by commas                            | All pages               |
+| `--viewport=`       | `desktop`, `laptop`, `tablet`, `foldable` or `phone`       | All viewports           |
+| `--scheme=`         | `light` or `dark`                                          | Both                    |
+| `--mail-accounts=2` | Adds a second mail account to the synthetic data           | One mail account        |
+| `--shifts`          | Also saves the server-rendered page and logs layout shifts | Off                     |
+
+The file name of each capture has the viewport, the page and the scheme, for example `desktop-mail-dark.png`. The page names are in [`scripts/screenshots.ts`](../scripts/screenshots.ts).
+
+## Verification
+
+- The log ends with `cleaned up` and the ID of the disposable user.
+- The log has no line that starts with `failed` or `pageerror`.
+- Each PNG shows fictional names, such as Ada Lovelace and Grace Hopper.
+- No PNG shows a real name, address or message.
+
+The script can save a capture after a failed step. Read the log and open each file before you share it.
+
+## Recovery
+
+- **The script reports `No Chromium found`.** Set `PLAYWRIGHT_CHROMIUM`, or install Chromium with the command in Prerequisites.
+- **The script stops before `cleaned up`.** A disposable user can remain. Its email starts with `postroom-shots-`. Delete it in **Settings → Users**.
+- **A capture shows a sync error in the footer.** Background work ran against the synthetic accounts. Set `POSTROOM_BACKGROUND_TASKS=false`, then capture again.
 
 ## Example captures
 
-These screenshots show the same Postroom workspace in both themes. All mail, events and contacts are fictional test fixtures.
+These captures show one synthetic workspace in both color schemes. All mail, events and contacts are fictional.
 
-| View     | Light mode                                       | Dark mode                                             |
-| -------- | ------------------------------------------------ | ----------------------------------------------------- |
-| Mail     | [Inbox and reader](demo-screenshots/mail.png)    | [Inbox and reader](demo-screenshots/mail-dark.png)    |
-| Calendar | [Month view](demo-screenshots/calendar.png)      | [Month view](demo-screenshots/calendar-dark.png)      |
-| Contacts | [Contact details](demo-screenshots/contacts.png) | [Contact details](demo-screenshots/contacts-dark.png) |
+| View     | Light                                          | Dark                                          |
+| -------- | ---------------------------------------------- | --------------------------------------------- |
+| Mail     | [Inbox and reader](screenshots/mail-light.png) | [Inbox and reader](screenshots/mail-dark.png) |
+| Calendar | [Month view](screenshots/calendar-light.png)   | [Month view](screenshots/calendar-dark.png)   |
+| Contacts | [Contact page](screenshots/contacts-light.png) | [Contact page](screenshots/contacts-dark.png) |
+
+The files in [`docs/screenshots/`](screenshots) come from this command, with `--mail-accounts=2`.

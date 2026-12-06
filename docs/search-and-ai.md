@@ -1,0 +1,148 @@
+# Search and AI
+
+This reference describes search, semantic search and AI tagging in Postroom, and the model providers that they use. Keyword search works with no model. The AI features are optional.
+
+![Search dialog with mail and event results for the word review](screenshots/search-light.png)
+
+## Contract
+
+### Search
+
+Open search with `Ctrl+K`, `Cmd+K` or `/`. Search covers mail, contacts and calendar events.
+
+| Mode     | How it matches                                          | Needs a model |
+| -------- | ------------------------------------------------------- | ------------- |
+| Keyword  | Each word must match the start of a word in the message | No            |
+| Semantic | By meaning, with vector similarity                      | Yes           |
+| Hybrid   | Merges the keyword results and the semantic results     | Yes           |
+
+- The search dialog uses **Hybrid** as its default. The API and the MCP tool `mail_search` use `keyword`.
+- Keyword search ignores accents. It ranks a match in the subject highest, then sender, recipients and body.
+- Semantic and hybrid search rank 200 messages at most.
+- If the semantic index is not available, hybrid search returns keyword results with a warning.
+- Search works during an import. A warning shows when the index is incomplete.
+- With more than one mail account, a filter limits search to one account.
+- Postroom does not search the content of attachments.
+
+### Model providers
+
+Each user selects where models run. AI tagging and semantic search each select a provider and a model.
+
+| Provider     | Endpoint                                     | Cost tracking              |
+| ------------ | -------------------------------------------- | -------------------------- |
+| Local Ollama | An Ollama server that the operator permits   | Always zero                |
+| AI provider  | One OpenAI-compatible endpoint for each user | From the provider response |
+
+To connect an OpenAI-compatible endpoint:
+
+1. Open **Settings → AI provider**.
+2. Select a provider: Requesty, Requesty EU, OpenRouter, OpenAI, or a different compatible endpoint.
+3. Enter the API key.
+4. Select **Connect**. Postroom reads the model list to test the key.
+
+- Postroom stores the API key in encrypted form. The interface shows only the last four characters.
+- The operator controls the permitted endpoints. See [Configuration](configuration.md#ai-endpoints).
+- A remote endpoint must use HTTPS.
+- With local Ollama, Postroom rejects cloud models and remote models.
+
+### Semantic search
+
+Configure it in **Settings → Semantic search**.
+
+- **Generate embeddings in the background** turns the feature on or off.
+- Postroom splits each message into parts of 1,400 characters and creates one vector for each part.
+- **Vector dimensions**, **Batch size** and **Parallel requests** control the model requests.
+- **Retrieval instructions** set a prefix for search queries and a prefix for documents.
+- Postroom tests the model before it saves the settings.
+
+A change of provider, model, dimensions or prefixes needs a rebuild. A rebuild deletes all vectors and creates them again. Keyword search stays available during a rebuild.
+
+Postroom stores vectors with pgvector. Fewer than 5,000 candidate messages get an exact search. A larger set gets an approximate index search, then an exact rank of the best candidates.
+
+### AI tagging
+
+AI tagging suggests [tags](mail.md#tags-and-bundles) for new mail. Configure it in **Settings → AI tagging**.
+
+- The model sees the tag names, the tag descriptions and the message text. It does not see attachments.
+- Postroom removes hidden padding and tracking parameters from the text before it sends the text.
+- **Message text** sets the maximum number of characters for each message.
+- A suggestion waits in **Needs review** until you accept or dismiss it.
+- With **Automatically apply matching tags** on, Postroom applies a tag when the model score reaches **Minimum model score**.
+- Your own decisions always have priority. AI tagging does not apply a tag that you removed.
+- AI tagging skips junk mail.
+- New mail is queued automatically. For older mail, use **Queue archive batch** with 25, 100 or 250 messages.
+- A change of tags, model or settings cancels queued work for the old settings.
+
+AI tagging has two engines:
+
+| Engine   | How it works                                                         | Models                               |
+| -------- | -------------------------------------------------------------------- | ------------------------------------ |
+| Decision | Asks one yes-or-no question for each tag. Keeps the best three tags. | Decision models, such as Clef or Jev |
+| Chat     | Asks for a structured JSON answer with three tags at most            | Chat models                          |
+
+**Learn from your tagging, per sender** uses your own decisions. After you tag a sender the same way several times, Postroom applies that tag with no model request. A tag that you often remove for a sender is blocked for that sender.
+
+### Cost and pace
+
+- Each model request is recorded with its purpose, model, tokens, cost and duration.
+- **Activity** shows **AI spend · 30 days**. **Settings → AI provider** shows requests by model.
+- Postroom keeps request records for 90 days.
+- One AI tagging run makes three model requests at most, and runs start one time each minute. This limits the cost.
+- Semantic indexing runs until its queue is empty.
+
+### Local models with Ollama
+
+`bun run ai:models` downloads the development models to a local Ollama server. It creates aliases with a 4,096-token context.
+
+```sh
+bun run ai:models postroom-d3:4k postroom-embedding:4k
+```
+
+- `postroom-d3:4k` is the default model for AI tagging.
+- `postroom-embedding:4k` is the default model for semantic search.
+- With no arguments, the command sets up five models.
+- `OLLAMA_HOST` selects the Ollama server.
+
+`bun run benchmark:ai` compares decision models on 18 synthetic messages. It writes `.data/benchmarks/classification.json`.
+
+## Defaults
+
+A new user gets these settings:
+
+| Setting                             | Default                                                 |
+| ----------------------------------- | ------------------------------------------------------- |
+| Tags                                | Purchases, Finance, Travel, Newsletters, Personal, Work |
+| AI tagging                          | On, with local Ollama                                   |
+| AI tagging engine and model         | Decision, `postroom-d3:4k`                              |
+| Automatically apply matching tags   | Off                                                     |
+| Minimum model score                 | 90%                                                     |
+| Message text                        | 6,000 characters                                        |
+| Learn from your tagging, per sender | On, after 3 decisions                                   |
+| Semantic search                     | On, with local Ollama                                   |
+| Embedding model and dimensions      | `postroom-embedding:4k`, 1,024                          |
+| Batch size and parallel requests    | 16 and 1                                                |
+
+Both AI features point at `http://127.0.0.1:11434`. If you do not run Ollama, turn them off or select an AI provider. If you do neither, their work fails and shows in **Activity**.
+
+## Failure modes
+
+| Message or symptom                                                | Cause and action                                                                  |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `This Ollama address is not approved for this Postroom instance.` | The operator must add the origin to `POSTROOM_OLLAMA_ORIGINS`.                    |
+| `Semantic search is disabled`                                     | Turn on **Generate embeddings in the background**, or use keyword search.         |
+| `Semantic index is incomplete`                                    | Indexing is in progress. Results cover the indexed part only.                     |
+| `Set the classification engine to Decision`                       | The selected model is a decision model. Change the engine.                        |
+| Failed items in **Activity → Queued work**                        | The model endpoint failed. Correct the settings, then select **Retry**.           |
+| The settings page refuses to save new embedding settings          | The change needs a rebuild. Confirm the rebuild, then save.                       |
+| A tag suggestion looks wrong                                      | Scores are model estimates. Dismiss the suggestion, and keep automatic apply off. |
+
+## Source
+
+- Search modes and ranking: [`server/lib/search.ts`](../server/lib/search.ts)
+- Search dialog: [`app/components/ArchiveSearch.vue`](../app/components/ArchiveSearch.vue)
+- Providers and cost tracking: [`server/lib/ai-provider.ts`](../server/lib/ai-provider.ts) and [`shared/ai-providers.ts`](../shared/ai-providers.ts)
+- Embeddings: [`server/lib/embeddings.ts`](../server/lib/embeddings.ts) and [`server/lib/embedding-config.ts`](../server/lib/embedding-config.ts)
+- AI tagging: [`server/lib/ai.ts`](../server/lib/ai.ts) and [`server/lib/sender-memory.ts`](../server/lib/sender-memory.ts)
+- Junk exclusion: [`server/lib/mail-classification-scope.ts`](../server/lib/mail-classification-scope.ts)
+- Defaults for a new user: [`server/lib/seed-account.ts`](../server/lib/seed-account.ts)
+- Model setup: [`scripts/setup-ai-models.ts`](../scripts/setup-ai-models.ts)

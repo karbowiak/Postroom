@@ -1,0 +1,188 @@
+# Mail
+
+This reference describes how Postroom synchronizes, shows, changes and sends mail. To connect a mail account, see [Connect your accounts](accounts.md).
+
+![Inbox with the unified sidebar, the message list and an open message](screenshots/mail-light.png)
+
+## Contract
+
+### Local index
+
+- Postroom keeps a local copy of your mail in PostgreSQL. Page loads read this copy and do not contact the mail server.
+- Postroom indexes message text. It stores attachment names, types and sizes only.
+- Postroom downloads an attachment from the mail server when you open it.
+- A local message ID is never used again for a different message.
+
+### Mail accounts
+
+- Each mail account has its own IMAP login, SMTP settings and special folders.
+- The **default** mail account is the first one in **Settings → Accounts**. Select **Make default** to change it.
+- New mail uses the default mail account. The **From** field in the composer can select a different one.
+- A reply or a forward uses the mail account that holds the original message.
+- Tags, bundles, sender rules and mail preferences are shared across all mail accounts of one user.
+
+If a mail account has no SMTP settings, Postroom sends through the IMAP host with the IMAP login, on port 465 with TLS.
+
+### Sidebar and addresses
+
+With one mail account, the sidebar shows the standard mailboxes and a folder tree. With more than one, it shows unified mailboxes first, then one section for each account.
+
+| Mailbox  | Address         | Content                                         |
+| -------- | --------------- | ----------------------------------------------- |
+| Inbox    | `/mail/inbox`   | The Inbox of each mail account                  |
+| All mail | `/mail/all`     | Each indexed message                            |
+| Drafts   | `/mail/drafts`  | Local drafts and server drafts                  |
+| Outbox   | `/mail/outbox`  | Queued, sending, uncertain and unfiled messages |
+| Sent     | `/mail/sent`    | The sent folders of each mail account           |
+| Junk     | `/mail/junk`    | The junk folders of each mail account           |
+| Deleted  | `/mail/deleted` | The trash folders of each mail account          |
+| Archive  | `/mail/archive` | The archive folders of each mail account        |
+
+Other addresses:
+
+- `/mail/review` lists the messages with tag suggestions that wait for your decision.
+- `/mail/<message-id>` opens one message.
+- `/mail/folder/<path>` opens one folder.
+- `/mail/account/<id>/inbox` opens a mailbox of one mail account. The same form works for `all`, `sent`, `junk`, `deleted`, `archive` and `folder/<path>`.
+- `/mail/bundle/<tag-id>/inbox` filters a mailbox by one bundle.
+
+### Special folders
+
+Postroom finds the Drafts, Sent, Junk, Trash and Archive folders of each mail account in this order:
+
+1. The folder that you select in **Special folders**, in the **Edit** form of the mail service.
+2. The folder that the server marks with a special-use flag.
+3. For the sidebar only: a root folder with a common name, such as `Spam` or `Sent Items`.
+
+Actions use rules 1 and 2 only. If the server sets no flags, select the folders in **Special folders**.
+
+### Synchronization
+
+- A listener uses IMAP IDLE on the Inbox of each mail account. It also follows up to three folders that you have open.
+- A change on the server queues a sync of that folder.
+- A full reconciliation of all folders runs each five minutes. It also runs at sign-in and when you select **Sync now**.
+- Synchronization opens folders read-only and does not mark messages as read.
+- New messages load newest first, with the Inbox before other folders.
+- If a folder gets a new UIDVALIDITY value, Postroom loads that folder again.
+- Synchronization continues when no browser is open.
+
+The footer shows the listener state, the indexed message count and the semantic index state. **Activity** shows each run and each background job.
+
+![Activity page with index status, recent runs and background jobs](screenshots/activity-dark.png)
+
+### Reading
+
+- The message list has the filters **All**, **Unread**, **Starred** and **Attachments**.
+- Postroom marks an open message as read after a delay. The timer runs only in the active, visible browser tab.
+- A message that you mark as unread stays unread until you open it again.
+- HTML mail shows in a sandboxed frame with remote content blocked. See [Security](security.md#html-mail).
+- **Show text version** shows the plain text of a message.
+- The inspector shows headers, the HTML source, the MIME structure and an `.eml` download.
+
+### Actions
+
+Actions are read, unread, star, archive, trash, junk, not junk, move and tag. They work on the open message or on a selection.
+
+- After an action on the open message, Postroom opens the next message in the list.
+- A notification names the action and offers **Undo**. **Activity** keeps the action history.
+- Undo does not overwrite a newer change.
+- Postroom has no permanent delete. Trash is a move that you can reverse.
+- A move needs the IMAP `MOVE` extension, and `UIDPLUS` or IMAP4rev2. Postroom never uses a broad expunge.
+- A move keeps the local message, its address, its tags and its search data.
+
+A move to a different mail account works in this way:
+
+1. Postroom copies the message to the destination folder.
+2. Postroom waits for the destination server to confirm the copy.
+3. Postroom moves the original to the Trash of the source account.
+
+The original stays in that Trash, so no step deletes mail. **Undo** moves the original back and removes the copy.
+
+### Composing and sending
+
+- The composer writes plain text. It supports To, Cc, Bcc, attachments, replies, reply all and forwards.
+- An attachment can be 10 MB. All attachments of one draft can total 20 MB.
+- Postroom saves each draft revision locally, then copies it to the Drafts folder of the server.
+- If two tabs edit one draft, Postroom rejects the older revision.
+- **Send** puts the message in the Outbox for the undo-send delay. You can cancel during this delay.
+- After submission starts, you cannot cancel.
+- SMTP uses verified TLS on port 465, or required STARTTLS on port 587.
+- Postroom files a copy in the Sent folder. A filing failure does not send the message again.
+- Bcc recipients are not in the headers of the transmitted message.
+
+### Tags and bundles
+
+A **tag** marks messages. A **bundle** is a tag that shows as a filter in the mail toolbar. The mail toolbar and the MCP tools call a tag a label.
+
+- Manage tags in **Settings → Tags & bundles**: name, color, description and bundle visibility.
+- Apply or remove tags with the tag button on a message or a selection.
+- A bundle filters the current mailbox and shows a count for that mailbox.
+- Postroom identifies a message by its Message-ID and content. Tags stay with a message after a move or a new sync.
+- With **Mirror labels as IMAP keywords** on, Postroom writes each accepted tag to the server as a keyword, such as `Postroom-Newsletters-2`.
+- A tag keeps its keyword when you rename it.
+- If a different mail client adds or removes such a keyword, Postroom updates the tag.
+- Tag suggestions from AI stay local until you accept them. See [Search and AI](search-and-ai.md#ai-tagging).
+
+### Notifications
+
+Postroom can send a browser notification for new mail. Turn it on for each browser in **Settings → Notifications**.
+
+- No push provider account is necessary. Postroom creates its own keys.
+- Only new, unread Inbox mail causes a notification. A first import, an old message or a move does not.
+- A notification has no sender or preview text unless you turn on **Show sender and message preview**.
+- Postroom skips a notification while you use Postroom in a focused tab on that device.
+- On an iPhone or iPad, install Postroom on the Home Screen first.
+- A production server needs HTTPS for notifications.
+
+### Keyboard shortcuts
+
+| Keys                     | Action                  |
+| ------------------------ | ----------------------- |
+| `Ctrl+K`, `Cmd+K` or `/` | Search                  |
+| `j` or `Shift+Down`      | Next message            |
+| `k` or `Shift+Up`        | Previous message        |
+| `Escape`                 | Close the open message  |
+| `Delete` or `Backspace`  | Move to Trash           |
+| `g` then `i`             | Go to Inbox             |
+| `g` then `a`             | Go to All mail          |
+| `g` then `c`             | Go to Calendar          |
+| `g` then `p`             | Go to Contacts          |
+| `g` then `s`             | Go to Settings          |
+| `?`                      | Show keyboard shortcuts |
+
+## Defaults
+
+| Setting                        | Default         | Where                           |
+| ------------------------------ | --------------- | ------------------------------- |
+| Mark a message as read         | After 3 seconds | **Settings → Accounts**         |
+| Mirror labels as IMAP keywords | On              | **Settings → Accounts**         |
+| Undo send window               | 5 seconds       | **Settings → Accounts**         |
+| Signature                      | Empty           | **Settings → Accounts**         |
+| SMTP port                      | 465, TLS        | **Edit** form of a mail service |
+| Full reconciliation            | Each 5 minutes  | Fixed                           |
+| Notifications                  | Off             | **Settings → Notifications**    |
+
+## Failure modes
+
+| Symptom                                                     | Cause and action                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| An archive, trash or junk action fails                      | Postroom cannot find that special folder. Select it in **Special folders**.                                         |
+| `This account has no Trash folder to keep the original in.` | A move to a different account needs a Trash folder in the source account.                                           |
+| An action shows `Server result needs reconciliation`        | The server reply was lost. The next sync shows the real state. Do not repeat the action before it.                  |
+| A sent message shows **uncertain**                          | The connection failed after the data was sent. Postroom does not send again. Check the Sent folder of the provider. |
+| A message returns to Drafts after **Send**                  | The server refused the message. Correct the draft, then send again.                                                 |
+| The footer shows **Mail updates reconnecting**              | The listener lost its connection. The five-minute reconciliation still runs.                                        |
+| New mail arrives late                                       | The server has no IDLE support. Postroom finds new mail at each reconciliation.                                     |
+| A tag does not appear in a different mail client            | Mirroring is off or failed. See **Settings → Tags & bundles** and **Activity**.                                     |
+
+## Source
+
+- Synchronization: [`server/lib/mail.ts`](../server/lib/mail.ts) and [`server/lib/live-mail.ts`](../server/lib/live-mail.ts)
+- Actions and undo: [`server/lib/mail-actions.ts`](../server/lib/mail-actions.ts)
+- Moves between accounts: [`server/lib/mail-transfer.ts`](../server/lib/mail-transfer.ts)
+- Composer, Outbox and SMTP: [`server/lib/mail-compose.ts`](../server/lib/mail-compose.ts)
+- Special folders: [`shared/mail-folders.ts`](../shared/mail-folders.ts) and [`server/lib/mail-preferences.ts`](../server/lib/mail-preferences.ts)
+- Tags and keyword mirroring: [`server/lib/tags.ts`](../server/lib/tags.ts) and [`server/lib/mail-keywords.ts`](../server/lib/mail-keywords.ts)
+- Notifications: [`server/lib/mail-arrivals.ts`](../server/lib/mail-arrivals.ts) and [`server/lib/notifications.ts`](../server/lib/notifications.ts)
+- Addresses: [`app/utils/workspace-routes.ts`](../app/utils/workspace-routes.ts)
+- Shortcuts: [`app/composables/useHotkeys.ts`](../app/composables/useHotkeys.ts)
