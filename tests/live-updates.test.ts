@@ -94,6 +94,28 @@ async function app(subscription = false, settings = false) {
   return { ...queries, socket, events, live, store: useWorkspaceStore(queries.pinia) }
 }
 describe('Push-driven frontend state', () => {
+  it('updates the app badge with Inbox counts when a mail snapshot is present', async () => {
+    const setAppBadge = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { setAppBadge })
+    const view = await app()
+    expect(setAppBadge).not.toHaveBeenCalled()
+    view.socket.receive({
+      type: 'events',
+      accountId: 'fixture',
+      cursor: 1,
+      events: [],
+      status: {
+        mail: {
+          mailboxes: [
+            { path: 'INBOX', unread: 2 },
+            { path: 'Inbox', unread: 3 },
+            { path: 'Junk', unread: 8 },
+          ],
+        },
+      },
+    })
+    expect(setAppBadge).toHaveBeenCalledExactlyOnceWith(5)
+  })
   it('refreshes the shared AI connection once when settings change', async () => {
     const view = await app(false, true)
     view.socket.receive({

@@ -1,4 +1,10 @@
-import { pushSettingsFor, type LocalNotification, type NotificationDevice, type Preferences } from './device'
+import {
+  pushSettingsFor,
+  type DeliverySettings,
+  type LocalNotification,
+  type NotificationDevice,
+  type Preferences,
+} from './device'
 import { notificationTarget } from './platform'
 
 type DesktopWindow = Window & {
@@ -76,11 +82,11 @@ export const desktopNotifications: NotificationDevice = {
   },
 }
 
-export function listenForDesktopNotifications(deviceId: () => string | null) {
+export function listenForDesktopNotifications(settings: () => DeliverySettings) {
   const controller = new AbortController()
   let busy = false
   async function pull() {
-    const id = deviceId()
+    const { id } = settings()
     if (!id || busy || controller.signal.aborted) return
     busy = true
     try {
@@ -91,11 +97,16 @@ export function listenForDesktopNotifications(deviceId: () => string | null) {
         signal: controller.signal,
         retry: 0,
       })
-      if (controller.signal.aborted || deviceId() !== id) return
+      if (controller.signal.aborted || settings().id !== id) return
       await desktopShell.setUnreadCount(unread).catch(() => {})
       for (const notification of notifications) {
-        if (controller.signal.aborted || deviceId() !== id) return
-        if (notification.expiresAt > Date.now()) await display(notification).catch(() => {})
+        const current = settings()
+        if (controller.signal.aborted || current.id !== id) return
+        if (notification.expiresAt <= Date.now()) continue
+        const alert = current.preview
+          ? notification
+          : { ...notification, title: 'Postroom', body: 'New mail in your Inbox.' }
+        await display(alert).catch(() => {})
       }
     } finally {
       busy = false

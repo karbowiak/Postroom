@@ -39,8 +39,9 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     }
   }
   function applySnapshots(input: LiveSnapshots) {
-    if (input.status) {
-      const unread = input.status.mail.mailboxes.reduce(
+    const mailboxes = input.status?.mail?.mailboxes
+    if (mailboxes) {
+      const unread = mailboxes.reduce(
         (total, mailbox) => total + (mailbox.path.toLowerCase() === 'inbox' ? mailbox.unread : 0),
         0,
       )
@@ -246,9 +247,10 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     store.accountId = accountId
     connect()
     void notifications.initialize()
-    stopNotifications = native.listenForNotifications(() =>
-      stopped || paused ? null : notifications.state.value.id,
-    )
+    stopNotifications = native.listenForNotifications(() => ({
+      id: stopped || paused ? null : notifications.state.value.id,
+      preview: notifications.state.value.preview,
+    }))
     document.addEventListener('visibilitychange', visibility)
     document.addEventListener('freeze', freeze)
     document.addEventListener('resume', resume)

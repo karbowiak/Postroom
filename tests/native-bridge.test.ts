@@ -95,7 +95,7 @@ describe('Native platform', () => {
     expect(native.touchMailSwipe).toBe(false)
     expect(await native.lightImpact()).toBeUndefined()
     expect(await native.setUnreadCount(2)).toBeUndefined()
-    native.listenForNotifications(() => 'device')()
+    native.listenForNotifications(() => ({ id: 'device', preview: false }))()
     await native.registerPush('account', preferences)
     expect(worker.register).toHaveBeenCalledWith('/notifications-sw.js', {
       scope: '/',
@@ -175,6 +175,37 @@ describe('Native platform', () => {
     await native.setUnreadCount(3)
     expect(invoke).toHaveBeenLastCalledWith('set_unread_count', { count: 3 })
     expect(registerPlugin).not.toHaveBeenCalled()
+  })
+
+  it('pulls notifications from Postroom and hides previews when the device setting is off', async () => {
+    desktop()
+    invoke.mockResolvedValue('granted')
+    fetch.mockResolvedValueOnce({
+      unread: 2,
+      notifications: [
+        { title: 'Private sender', body: 'Private preview', url: '/mail/12', expiresAt: Date.now() + 60_000 },
+      ],
+    })
+    const { useNative } = await import('../app/composables/useNative')
+    const stop = useNative().listenForNotifications(() => ({ id: 'device', preview: false }))
+    try {
+      await vi.waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('show_notification', {
+          title: 'Postroom',
+          body: 'New mail in your Inbox.',
+          path: '/mail/12',
+        }),
+      )
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        '/api/settings/notifications/desktop',
+        expect.objectContaining({
+          method: 'POST',
+          body: { id: 'device', active: expect.any(Boolean) },
+        }),
+      )
+    } finally {
+      stop()
+    }
   })
 
   it('pulses at each crossed swipe threshold and when dispatching a mail action', async () => {

@@ -12,6 +12,7 @@ export type DeviceStatus = Partial<Omit<SavedDevice, 'id' | 'error'>> & {
 }
 
 export type LocalNotification = { title: string; body: string; url?: string; id?: string }
+export type DeliverySettings = { id: string | null; preview: boolean }
 export type NotificationDevice = {
   read(accountId: string): Promise<DeviceStatus>
   permission(request: boolean): Promise<NotificationPermission>

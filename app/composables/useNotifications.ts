@@ -98,6 +98,7 @@ export function useNotifications(accountId: string) {
 
   async function save(preview: boolean, alwaysNotify: boolean) {
     await action(async () => {
+      if (!preview) state.value.preview = false
       const result = await native.savePush(accountId, { preview, alwaysNotify })
       Object.assign(state.value, result, { error: '', notice: 'Notification preferences saved.' })
     }, 'Preferences could not be saved. Try again.')

@@ -66,7 +66,7 @@ export async function observeMailArrival(input: {
   ) {
     return
   }
-  const id = hash(`${(await currentAccount())!.id}:INBOX:${input.validity}:${input.uid}`)
+  const id = hash(`${(await currentAccount())!.id}:${input.mailboxId}:${input.validity}:${input.uid}`)
   const now = Date.now()
   await db()
     .prepare(

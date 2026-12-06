@@ -85,7 +85,7 @@ async function unregisterFcm() {
 async function clearPush() {
   const state = await PostroomNative.getState()
   await PostroomNative.clearPush()
-  if (state.binding?.transport === 'fcm') await unregisterFcm()
+  if (state.binding?.transport === 'fcm') await unregisterFcm().catch(() => {})
 }
 
 async function saveDevice(

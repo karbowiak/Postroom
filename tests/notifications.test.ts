@@ -20,6 +20,7 @@ import {
 } from '../server/lib/push-subscriptions'
 import { claimDesktopNotifications, processNotifications, testPush } from '../server/lib/notifications'
 import { enqueueWork } from '../server/lib/work-items'
+import { createMailAccount } from '../server/lib/mail-accounts'
 import {
   socketOpen,
   socketMessage,
@@ -65,6 +66,7 @@ async function add(
     identity?: string
     recovered?: boolean
     baseline?: number
+    mailboxId?: number
   } = {},
 ) {
   const folder = options.folder || 'INBOX'
@@ -72,13 +74,14 @@ async function add(
     .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?) ON CONFLICT DO NOTHING')
     .run(await testMailAccountId(), folder, folder)
   const box =
-    folder === 'INBOX'
+    options.mailboxId ??
+    (folder === 'INBOX'
       ? mailbox
       : (
           (await db().prepare('SELECT id FROM mailboxes WHERE path=?').get(folder)) as {
             id: number
           }
-        ).id
+        ).id)
   const flags = options.flags || []
   const identity = options.identity || `<notification-${uid}@example.test>`
   return await transaction(async () => {
@@ -147,6 +150,31 @@ afterAll(async () => {
 })
 
 describe('Desktop delivery', () => {
+  it('delivers both new messages when separate Inbox folders reuse the same IMAP UID', async () =>
+    await asAccount(async () => {
+      const { id } = await savePushSubscription(desktopRegistration(), desktopSession)
+      const second = await createMailAccount({
+        label: '',
+        email: 'second-inbox@example.test',
+        host: 'mail.example.test',
+        port: 993,
+        security: 'tls',
+        user: 'second-inbox@example.test',
+        password: 'fixture',
+      })
+      const box = await db()
+        .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox') RETURNING id")
+        .get<{ id: number }>(second.id)
+      const firstMessage = await add(16)
+      const secondMessage = await add(16, { mailboxId: box!.id, identity: '<second-inbox@example.test>' })
+      await pending()
+      const { notifications } = await claimDesktopNotifications(id, desktopSession, false)
+      expect(notifications.map(notification => notification.url)).toEqual([
+        `/mail/${firstMessage}`,
+        `/mail/${secondMessage}`,
+      ])
+    }))
+
   it('waits for classification and claims an arrival once per installation', async () =>
     await asAccount(async () => {
       const { id } = await savePushSubscription(desktopRegistration(), desktopSession)

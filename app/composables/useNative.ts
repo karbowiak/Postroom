@@ -1,5 +1,5 @@
 import { nativePlatform } from '../utils/native/platform'
-import type { LocalNotification, Preferences, PushRoute } from '../utils/native/device'
+import type { DeliverySettings, LocalNotification, Preferences, PushRoute } from '../utils/native/device'
 import { webNotifications } from '../utils/native/web'
 
 export function useNative() {
@@ -76,12 +76,12 @@ export function useNative() {
     async testPush(id: string) {
       return (await loadNotifications()).test(id)
     },
-    listenForNotifications(deviceId: () => string | null) {
+    listenForNotifications(settings: () => DeliverySettings) {
       let disposed = false
       let stop: (() => void) | undefined
       if (platform === 'desktop') {
         void import('../utils/native/desktop').then(module => {
-          if (!disposed) stop = module.desktopShell.listenForNotifications(deviceId)
+          if (!disposed) stop = module.desktopShell.listenForNotifications(settings)
         })
       }
       return () => {
