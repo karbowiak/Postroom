@@ -4,6 +4,16 @@ This changelog records user-visible changes to Postroom. It follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-06
+
+### Fixed
+
+- ChatGPT keeps its connection after OAuth. Postroom serves its authorization server metadata at `/.well-known/openid-configuration` too, and its bearer challenge names the metadata of the `/mcp` resource.
+
+### Changed
+
+- The MCP request log records the requested and granted OAuth scopes, never tokens or codes.
+
 ## [0.1.3] - 2026-12-06
 
 ### Added
