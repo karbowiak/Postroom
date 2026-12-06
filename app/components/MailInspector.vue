@@ -116,6 +116,7 @@ function attachmentIcon(type: string) {
 <template>
   <PostroomModal
     v-model:open="open"
+    close
     title="Inspect message"
     description="Original source and the sanitized view. Source is shown as text."
     :ui="{ content: 'mail-inspect-panel', header: 'mail-inspect-header', body: 'mail-inspect-body' }"

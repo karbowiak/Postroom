@@ -27,6 +27,7 @@ watch(preview, () => {
 <template>
   <PostroomModal
     v-model:open="open"
+    close
     :title="file?.filename || 'Preview'"
     :description="file ? `${formatFileSize(file.size)} · ${file.contentType}` : undefined"
     :ui="{

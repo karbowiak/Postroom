@@ -41,6 +41,7 @@ const groups = computed(() =>
 <template>
   <PostroomModal
     v-model:open="open"
+    close
     title="Keyboard shortcuts"
     description="Shortcuts work anywhere except while typing in a field or with a dialog open."
     :ui="{ content: 'shortcut-help-panel' }"

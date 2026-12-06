@@ -103,7 +103,7 @@ async function submit() {
 </script>
 
 <template>
-  <PostroomModal v-model:open="open" :title="title" :ui="{ content: 'max-w-md' }">
+  <PostroomModal v-model:open="open" :title="title" close :ui="{ content: 'max-w-md' }">
     <template #body>
       <form id="folder-dialog-form" class="folder-dialog" @submit.prevent="submit">
         <template v-if="mode === 'delete'">
