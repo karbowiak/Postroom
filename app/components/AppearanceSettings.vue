@@ -122,17 +122,12 @@ function reset() {
         title="Mode"
         description="Follow your system, or keep one mode. Each mode remembers its own scheme."
       >
-        <div class="segmented" role="group" aria-label="Colour mode">
-          <button
-            v-for="mode in modes"
-            :key="mode.value"
-            :class="{ active: previewMode.preference === mode.value }"
-            :aria-pressed="previewMode.preference === mode.value"
-            @click="colorMode.preference = mode.value"
-          >
-            <UIcon :name="mode.icon" />{{ mode.label }}
-          </button>
-        </div>
+        <SegmentedControl
+          label="Colour mode"
+          :items="modes"
+          :model-value="previewMode.preference"
+          @update:model-value="value => (colorMode.preference = value)"
+        />
       </SettingsRow>
       <SettingsRow stacked>
         <div class="scheme-grid" role="radiogroup" aria-label="Colour scheme">
@@ -274,17 +269,12 @@ function reset() {
 
     <SettingsGroup title="Text and layout">
       <SettingsRow title="Interface size" description="Scales navigation, lists and controls together.">
-        <div class="segmented" role="group" aria-label="Interface size">
-          <button
-            v-for="scale in scales"
-            :key="scale.value"
-            :class="{ active: appearance.scale === scale.value }"
-            :aria-pressed="appearance.scale === scale.value"
-            @click="update({ scale: scale.value })"
-          >
-            {{ scale.label }}
-          </button>
-        </div>
+        <SegmentedControl
+          label="Interface size"
+          :items="scales"
+          :model-value="appearance.scale"
+          @update:model-value="value => update({ scale: value })"
+        />
       </SettingsRow>
       <SettingsRow stacked title="Typeface" description="The font for menus, lists and headings.">
         <div class="font-grid" role="radiogroup" aria-label="Typeface">
@@ -340,17 +330,12 @@ function reset() {
         </div>
       </SettingsRow>
       <SettingsRow title="Density" description="Compact fits more messages, people and days on screen.">
-        <div class="segmented" role="group" aria-label="Density">
-          <button
-            v-for="density in densities"
-            :key="density.value"
-            :class="{ active: appearance.density === density.value }"
-            :aria-pressed="appearance.density === density.value"
-            @click="update({ density: density.value })"
-          >
-            {{ density.label }}
-          </button>
-        </div>
+        <SegmentedControl
+          label="Density"
+          :items="densities"
+          :model-value="appearance.density"
+          @update:model-value="value => update({ density: value })"
+        />
       </SettingsRow>
     </SettingsGroup>
 
@@ -359,30 +344,24 @@ function reset() {
         title="Depth"
         description="Elevated cards float with soft shadows and frosted bars; flat keeps crisp edges."
       >
-        <div class="segmented" role="group" aria-label="Depth">
-          <button
-            v-for="depth in depths"
-            :key="depth.value"
-            :class="{ active: appearance.depth === depth.value }"
-            :aria-pressed="appearance.depth === depth.value"
-            @click="update({ depth: depth.value })"
-          >
-            {{ depth.label }}
-          </button>
-        </div>
+        <SegmentedControl
+          label="Depth"
+          :items="depths"
+          :model-value="appearance.depth"
+          @update:model-value="value => update({ depth: value })"
+        />
       </SettingsRow>
       <SettingsRow title="Corners" description="Roundness of cards, rows and controls.">
-        <div class="segmented" role="group" aria-label="Corners">
-          <button
-            v-for="corner in corners"
-            :key="corner.value"
-            :class="{ active: appearance.corners === corner.value }"
-            :aria-pressed="appearance.corners === corner.value"
-            @click="update({ corners: corner.value })"
-          >
-            <span :class="['corner-glyph', `corner-${corner.value}`]" aria-hidden="true" />{{ corner.label }}
-          </button>
-        </div>
+        <SegmentedControl
+          label="Corners"
+          :items="corners"
+          :model-value="appearance.corners"
+          @update:model-value="value => update({ corners: value })"
+        >
+          <template #item="{ item }">
+            <span :class="['corner-glyph', `corner-${item.value}`]" aria-hidden="true" />{{ item.label }}
+          </template>
+        </SegmentedControl>
       </SettingsRow>
       <SettingsRow title="Reduce motion" description="Turns off pulses, fades and slide transitions.">
         <USwitch

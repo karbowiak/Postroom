@@ -925,17 +925,11 @@ function onMailShortcut(key: MailShortcutKey) {
                     />
                   </UDropdownMenu>
                 </div>
-                <div class="segmented" role="group" aria-label="Filter messages">
-                  <button
-                    v-for="tab in mailTabs.filter(tab => tab.value !== 'review')"
-                    :key="tab.value"
-                    :class="{ active: mailTab === tab.value }"
-                    :aria-pressed="mailTab === tab.value"
-                    @click="mailTab = tab.value"
-                  >
-                    {{ tab.label }}
-                  </button>
-                </div>
+                <SegmentedControl
+                  v-model="mailTab"
+                  label="Filter messages"
+                  :items="mailTabs.filter(tab => tab.value !== 'review')"
+                />
               </div>
               <button
                 v-if="search"

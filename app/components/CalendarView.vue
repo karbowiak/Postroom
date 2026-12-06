@@ -546,17 +546,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     </div>
                   </template>
                 </UPopover>
-                <div class="segmented cal-modes" role="group" aria-label="Calendar view">
-                  <button
-                    v-for="item in modes"
-                    :key="item.value"
-                    :class="{ active: mode === item.value }"
-                    :aria-pressed="mode === item.value"
-                    @click="mode = item.value"
-                  >
-                    {{ item.label }}
-                  </button>
-                </div>
+                <SegmentedControl v-model="mode" label="Calendar view" :items="modes" class="cal-modes" />
                 <UIcon
                   v-if="eventsQuery.isPlaceholderData.value"
                   name="i-lucide-loader-circle"
