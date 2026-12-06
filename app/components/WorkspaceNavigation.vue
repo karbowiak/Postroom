@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useNative } from '../composables/useNative'
+import { useNative, useNativeUpdateRequest } from '../composables/useNative'
 import { useEdgeDrawer } from '../composables/useEdgeDrawer'
 
 type Destination = { id: string; label: string; icon: string; to: string }
@@ -14,6 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{ back: []; signOut: [] }>()
 const open = ref(false)
 const native = useNative()
+const updateRequest = useNativeUpdateRequest()
 const toast = useToast()
 const route = useRoute()
 // The drawer exists below the desktop layout, where the menu button shows.
@@ -25,6 +26,10 @@ async function changeServer() {
   } catch {
     toast.add({ title: 'Could not open server settings', color: 'error' })
   }
+}
+function checkForUpdates() {
+  open.value = false
+  updateRequest.value++
 }
 watch(
   () => route.fullPath,
@@ -116,6 +121,9 @@ defineExpose({
               @click="changeServer"
             >
               <UIcon name="i-lucide-server" /><span>Change server</span>
+            </button>
+            <button v-if="native.updates" type="button" class="side-nav-item" @click="checkForUpdates">
+              <UIcon name="i-lucide-refresh-cw" /><span>Check for updates</span>
             </button>
           </nav>
         </template>

@@ -1,6 +1,11 @@
-import { hasAndroidServerSettings, nativePlatform } from '../utils/native/platform'
+import { hasAndroidServerSettings, hasAndroidUpdates, nativePlatform } from '../utils/native/platform'
 import type { DeliverySettings, LocalNotification, Preferences, PushRoute } from '../utils/native/device'
+import type { AndroidRelease, UpdateProgress } from '../utils/native/update-release'
 import { webNotifications } from '../utils/native/web'
+
+export function useNativeUpdateRequest() {
+  return useState('native-update-request', () => 0)
+}
 
 export function useNative() {
   const platform = nativePlatform()
@@ -36,6 +41,23 @@ export function useNative() {
     refreshSessionInBackground: platform === 'desktop',
     serverAddress: platform === 'web' ? null : window.location.origin,
     canChangeServerFromWorkspace: hasAndroidServerSettings(),
+    updates: hasAndroidUpdates()
+      ? {
+          async check() {
+            return (await import('../utils/native/android-updates')).androidUpdates.check()
+          },
+          async skip(release: AndroidRelease) {
+            return (await import('../utils/native/android-updates')).androidUpdates.skip(release)
+          },
+          async install(release: AndroidRelease, onProgress: (progress: UpdateProgress) => void) {
+            return (await import('../utils/native/android-updates')).androidUpdates.install(
+              release,
+              onProgress,
+              openExternal,
+            )
+          },
+        }
+      : null,
     async changeServer() {
       if (hasAndroidServerSettings()) {
         return (await import('../utils/native/android')).androidShell.changeServer()

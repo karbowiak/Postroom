@@ -13,6 +13,10 @@ const {
   fetch,
   registerPlugin,
   changeServer,
+  checkForUpdate,
+  installUpdate,
+  listenForUpdateProgress,
+  openExternal,
 } = vi.hoisted(() => ({
   impact: vi.fn().mockResolvedValue(undefined),
   getState: vi.fn(),
@@ -24,13 +28,27 @@ const {
   invoke: vi.fn(),
   fetch: vi.fn(),
   registerPlugin: vi.fn(),
+  checkForUpdate: vi.fn(),
+  installUpdate: vi.fn(),
+  listenForUpdateProgress: vi.fn(),
+  openExternal: vi.fn(),
 }))
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isPluginAvailable: () => true },
-  registerPlugin: () => {
+  registerPlugin: (name: string) => {
     registerPlugin()
-    return { getState, configurePush, clearPush, registerUnifiedPush: unifiedPush, changeServer }
+    if (name === 'PostroomUpdates') {
+      return { checkForUpdate, install: installUpdate, addListener: listenForUpdateProgress }
+    }
+    return {
+      getState,
+      configurePush,
+      clearPush,
+      registerUnifiedPush: unifiedPush,
+      changeServer,
+      openExternal,
+    }
   },
 }))
 vi.mock('@capacitor/haptics', () => ({ ImpactStyle: { Light: 'LIGHT' }, Haptics: { impact } }))
@@ -174,6 +192,50 @@ describe('Native platform', () => {
     expect(useNative().canChangeServerFromWorkspace).toBe(true)
     await useNative().changeServer()
     expect(changeServer).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks for stable releases and falls back to the release page if Android rejects the APK', async () => {
+    vi.stubGlobal('Capacitor', {
+      getPlatform: () => 'android',
+      isPluginAvailable: (name: string) => name === 'PostroomNative',
+    })
+    const { useNative } = await import('../app/composables/useNative')
+    expect(useNative().updates).toBeNull()
+    android()
+    const remove = vi.fn().mockResolvedValue(undefined)
+    const progress = vi.fn()
+    listenForUpdateProgress.mockResolvedValue({ remove })
+    installUpdate.mockRejectedValue(new Error('Certificate mismatch'))
+    openExternal.mockResolvedValue(undefined)
+    const release = { tag: 'v1.2.3', version: '1.2.3', versionCode: 10003, notes: 'Update notes' }
+    checkForUpdate.mockResolvedValue({
+      version: '1.2.2',
+      code: 10002,
+      skippedVersion: '1.2.3',
+      release: {
+        tag_name: release.tag,
+        draft: false,
+        prerelease: false,
+        body: release.notes,
+        assets: [
+          {
+            name: 'postroom-android.apk',
+            state: 'uploaded',
+            label: 'versionCode=10003',
+            browser_download_url:
+              'https://github.com/karbowiak/Postroom/releases/download/v1.2.3/postroom-android.apk',
+          },
+        ],
+      },
+    })
+    expect(await useNative().updates?.check()).toEqual({ release, skipped: true })
+    expect(await useNative().updates?.install(release, progress)).toBe('browser')
+    expect(listenForUpdateProgress).toHaveBeenCalledExactlyOnceWith('updateProgress', progress)
+    expect(installUpdate).toHaveBeenCalledExactlyOnceWith({ tag: release.tag, versionCode: 10003 })
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith({
+      url: 'https://github.com/karbowiak/Postroom/releases/tag/v1.2.3',
+    })
+    expect(remove).toHaveBeenCalledTimes(1)
   })
 
   it('registers the installation with Postroom and creates a desktop notification through the shell', async () => {

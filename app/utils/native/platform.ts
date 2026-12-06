@@ -33,6 +33,12 @@ export function hasAndroidServerSettings() {
   return bridge?.methods.some(method => method.name === 'changeServer') === true
 }
 
+export function hasAndroidUpdates() {
+  if (nativePlatform() !== 'android') return false
+  const shell = window as Window & ShellMarkers
+  return shell.Capacitor?.isPluginAvailable?.('PostroomUpdates') === true
+}
+
 export function notificationTarget(path?: string) {
   if (!path?.startsWith('/') || path.startsWith('//')) return undefined
   const url = new URL(path, window.location.origin)

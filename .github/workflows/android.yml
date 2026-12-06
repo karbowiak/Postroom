@@ -49,6 +49,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Test the APK download and release cache policy
+        working-directory: android/app/src
+        run: |
+          classes="$RUNNER_TEMP/postroom-policy"
+          src="java/io/github/karbowiak/postroom"
+          javac -d "$classes" "main/$src/AndroidUpdatePolicy.java" "test/$src/AndroidUpdatePolicyTest.java"
+          java -cp "$classes" io.github.karbowiak.postroom.AndroidUpdatePolicyTest
       - name: Install Android SDK packages
         run: |
           sdkmanager="${ANDROID_HOME:?Android SDK not found}/cmdline-tools/latest/bin/sdkmanager"

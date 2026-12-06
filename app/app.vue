@@ -3,5 +3,8 @@ usePageMetadata()
 </script>
 
 <template>
-  <UApp><NuxtPage /></UApp>
+  <UApp>
+    <NuxtPage />
+    <NativeUpdateDialog />
+  </UApp>
 </template>

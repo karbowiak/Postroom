@@ -19,8 +19,13 @@ import MailFolderRail from '../app/components/MailFolderRail.vue'
 const native = vi.hoisted(() => ({
   canChangeServerFromWorkspace: true,
   changeServer: vi.fn().mockResolvedValue(undefined),
+  updates: {},
 }))
-vi.mock('../app/composables/useNative', () => ({ useNative: () => native }))
+const updateRequest = ref(0)
+vi.mock('../app/composables/useNative', () => ({
+  useNative: () => native,
+  useNativeUpdateRequest: () => updateRequest,
+}))
 
 // Keep the real accessible dialog and router behavior in this shell integration test.
 const Slideover = defineComponent({
@@ -111,6 +116,16 @@ describe('Adaptive workspace navigation', () => {
     changeServer!.click()
     await flushPromises()
     expect(native.changeServer).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await wrapper.get('.navigation-menu-trigger').trigger('click')
+    await flushPromises()
+    const checkForUpdates = [...document.querySelectorAll('button')].find(
+      button => button.textContent === 'Check for updates',
+    )
+    expect(checkForUpdates?.previousElementSibling?.textContent).toBe('Change server')
+    checkForUpdates!.click()
+    await flushPromises()
+    expect(updateRequest.value).toBe(1)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     await wrapper.setProps({ backLabel: 'Back to message list' })
     await wrapper.get('.mobile-reader-back').trigger('click')

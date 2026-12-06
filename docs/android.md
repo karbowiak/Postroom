@@ -23,6 +23,21 @@ Use the Android app to sign in to a self-hosted Postroom server and receive Inbo
 
 The app checks the Postroom web manifest before saving the address. On Android 17, grant local network access if your HTTPS server is reachable only over your local network. Open the navigation menu and select **Change server** to select another instance. Enable notifications again after you change servers. Android Back goes through the workspace history. When no page remains, the Android menu offers **Change server** and **Close Postroom**.
 
+### Update Postroom
+
+Postroom checks GitHub for stable releases when the workspace opens. It reuses the result for at least three hours, including for manual checks.
+
+1. Open the navigation menu and tap **Check for updates**.
+2. Read the release notes when Postroom offers a new version.
+3. Tap **Update** to download the APK.
+4. If Android opens **Install unknown apps**, turn on **Allow from this source** for Postroom.
+5. Return to Postroom.
+6. Confirm the update in the Android installer.
+
+Tap **Later** to close the notice for this session. Tap **Skip this version** to hide automatic notices for that version. A manual check can still show a skipped version.
+
+Postroom checks the downloaded APK against the signing certificate of the installed app before opening the Android installer. If the in-app update fails, Postroom opens the release in your browser.
+
 ### Turn on UnifiedPush
 
 1. Install and open a UnifiedPush distributor such as ntfy.
@@ -81,4 +96,5 @@ Drag from the left edge of the screen to pull out the navigation menu. Drag it b
 - If the server check fails, confirm that you entered the direct HTTPS address and that the phone trusts the certificate.
 - If the notification settings report no route, install and open a UnifiedPush distributor. Then reopen notification settings.
 - If notifications are blocked, open Android’s app settings for Postroom and allow notifications. Try the test again.
+- If Android blocks installs from Postroom, look for **Install unknown apps** in Android settings. Allow Postroom and retry the update. If your device policy blocks this setting, ask your administrator.
 - If a new APK has a different signature, uninstall the earlier build before installing it. Then reconnect to your server and enable notifications again.

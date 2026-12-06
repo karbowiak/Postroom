@@ -486,10 +486,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           IMAGE: ${{ needs.manifest.outputs.image }}
           VERSION: ${{ needs.version.outputs.name }}
+          ANDROID_VERSION_CODE: ${{ needs.version.outputs.android-code }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
         working-directory: ${{ runner.temp }}/release
         run: |
-          assets=(postroom-android.apk postroom-macos-universal.dmg postroom-windows-x64.exe postroom-linux-x64.AppImage postroom-linux-x64.deb)
+          assets=("postroom-android.apk#versionCode=$ANDROID_VERSION_CODE" postroom-macos-universal.dmg postroom-windows-x64.exe postroom-linux-x64.AppImage postroom-linux-x64.deb)
           if [[ "$PRERELEASE" == false ]]; then
             macos=postroom-macos-universal.app.tar.gz
             windows=postroom-windows-x64.exe
@@ -518,7 +519,7 @@ jobs:
             printf '\nOn desktop, download the installer for your platform and follow the [desktop setup](%s/desktop.md).\n\n' "$docs"
             cat signing-macos.md signing-windows.md
           } >> notes.md
-          for asset in "${assets[@]}"; do test -s "$asset"; done
+          for asset in "${assets[@]}"; do test -s "${asset%%#*}"; done
           flags=(--title "Postroom $VERSION" --notes-file notes.md "--prerelease=$PRERELEASE")
           if [[ "$PRERELEASE" == true ]]; then flags+=(--latest=false); fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
