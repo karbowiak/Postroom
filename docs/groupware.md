@@ -74,6 +74,7 @@ This move has no undo. The delete in step 3 is permanent on most servers.
 
 **Settings → Accounts → Defaults & synchronization** stores a default calendar, a default address book and a default sync interval.
 
+- A new item in the web interface starts in the book or writable calendar you are browsing. When several collections are visible, the dialog uses the default, then the first available destination.
 - An MCP tool that creates an item without a destination uses the default.
 - If no default is set, the MCP client must give a destination.
 - An edit never moves an item to the default.
@@ -113,7 +114,6 @@ These features are available through [MCP tools](mcp.md) only. The web interface
 
 ## Known limits
 
-- The event and contact dialogs do not use the default calendar and address book. A new event starts in the first calendar that permits writes.
 - Postroom shows tasks and journals through MCP tools only.
 - A calendar query covers 366 days at most.
 

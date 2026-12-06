@@ -222,6 +222,11 @@ function expand(event: CalendarEvent) {
     void router.replace({ path: `/calendar/${encodeURIComponent(event.id)}`, query: route.query })
   }
 }
+const browsedCalendar = computed(() => {
+  if (!hidden.value.length) return undefined
+  const shown = calendarList.value?.filter(item => !hidden.value.includes(item.id))
+  return shown?.length === 1 ? shown[0]?.id : undefined
+})
 const dialogAllDay = ref(false)
 const dialogTime = ref<string | undefined>()
 function create(day = selectedDay.value, allDay = false, time?: string) {
@@ -848,6 +853,7 @@ useHotkeys(
       v-model:open="dialogOpen"
       :event="dialogEvent"
       :day="dialogDay"
+      :calendar-id="browsedCalendar"
       :all-day="dialogAllDay"
       :time="dialogTime"
     />

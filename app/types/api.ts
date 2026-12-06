@@ -7,3 +7,6 @@ export type { SenderVerdict } from '../../server/lib/mail-render/authentication'
 export type CalendarSummary = Awaited<
   ReturnType<typeof import('../../server/api/calendar/calendars.get').default>
 >['calendars'][number]
+export type AddressBook = Awaited<
+  ReturnType<typeof import('../../server/api/contacts/address-books.get').default>
+>['addressBooks'][number]

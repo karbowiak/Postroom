@@ -34,6 +34,10 @@ type Form = {
 let nextKey = 0
 /** Sizes of the structured values the identity block edits directly. */
 const shapes: Record<string, number> = { n: 5, org: 2, adr: 7, gender: 2 }
+const preferredBook = computed(() => {
+  const list = addressBooks.value || []
+  return list.find(item => item.isDefault) ?? list[0]
+})
 const form = ref<Form>(fromCard(null))
 const busy = ref(false)
 const moreName = ref(false)
@@ -74,7 +78,7 @@ function fromCard(source: ContactCard | null): Form {
   if (!source) rows.push(row({ name: 'email' }), row({ name: 'tel', types: ['cell'] }))
   const displayName = source?.displayName || ''
   return {
-    addressBookId: source?.addressBookId || props.addressBookId || addressBooks.value?.[0]?.id || 0,
+    addressBookId: source?.addressBookId ?? props.addressBookId ?? preferredBook.value?.id ?? 0,
     displayName,
     autoName: !displayName || displayName === composed(rows),
     rows,
@@ -91,8 +95,8 @@ watch(
   },
   { immediate: true },
 )
-watch(addressBooks, list => {
-  if (isNew.value && !form.value.addressBookId && list?.[0]) form.value.addressBookId = list[0].id
+watch(preferredBook, item => {
+  if (isNew.value && !form.value.addressBookId && item) form.value.addressBookId = item.id
 })
 
 const nameRow = computed(() => form.value.rows.find(item => item.name === 'n')!)

@@ -11,7 +11,13 @@ import type { EventDraft } from '~/composables/useCalendarEditing'
 import { useCalendarHues } from '../composables/useCalendarHues'
 
 /** `allDay` and `time` only shape a new event: an all-day event, or one starting at that HH:MM. */
-const props = defineProps<{ event: CalendarEvent | null; day: string; allDay?: boolean; time?: string }>()
+const props = defineProps<{
+  event: CalendarEvent | null
+  day: string
+  allDay?: boolean
+  time?: string
+  calendarId?: number
+}>()
 const emit = defineEmits<{ saved: [event: CalendarEvent]; deleted: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 const { calendars, writableCalendars, save, remove } = useCalendarEditing()
@@ -27,6 +33,10 @@ type Form = {
   endDay: string
   endTime: string
 }
+const preferredCalendar = computed(() => {
+  const list = writableCalendars.value
+  return list.find(item => item.id === props.calendarId) ?? list.find(item => item.isDefault) ?? list[0]
+})
 const form = ref<Form>(blank())
 const busy = ref(false)
 const isNew = computed(() => !props.event)
@@ -54,7 +64,7 @@ const calendarHueValue = computed(() =>
 
 function blank(): Form {
   return {
-    calendarId: writableCalendars.value[0]?.id || 0,
+    calendarId: preferredCalendar.value?.id ?? 0,
     summary: '',
     location: '',
     description: '',
@@ -93,8 +103,8 @@ watch(
   },
   { immediate: true },
 )
-watch(writableCalendars, list => {
-  if (isNew.value && !form.value.calendarId && list[0]) form.value.calendarId = list[0].id
+watch(preferredCalendar, item => {
+  if (isNew.value && !form.value.calendarId && item) form.value.calendarId = item.id
 })
 
 function draft(): EventDraft {
