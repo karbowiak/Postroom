@@ -1012,10 +1012,20 @@ function highlight(text: string) {
     padding: 2px 10px 12px;
   }
 
+  /* A fade marks each side that has more categories to scroll to. */
   .spotlight-scopes {
     width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--scopes-fade-start),
+      #000 calc(100% - var(--scopes-fade-end)),
+      transparent
+    );
+    animation: spotlight-scopes-fade linear both;
+    animation-timeline: scroll(self inline);
   }
 
   .spotlight-scopes button,
@@ -1040,6 +1050,39 @@ function highlight(text: string) {
 
   .spotlight-result {
     padding-block: 10px;
+  }
+}
+
+/* Driven by the categories' own scroll position; without a scroll timeline neither edge fades. */
+@property --scopes-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --scopes-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@keyframes spotlight-scopes-fade {
+  0% {
+    --scopes-fade-start: 0;
+    --scopes-fade-end: 28px;
+  }
+
+  8% {
+    --scopes-fade-start: 28px;
+  }
+
+  92% {
+    --scopes-fade-end: 28px;
+  }
+
+  100% {
+    --scopes-fade-start: 28px;
+    --scopes-fade-end: 0;
   }
 }
 </style>
