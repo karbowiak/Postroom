@@ -95,6 +95,7 @@ describe('IMAP listener lifecycle', () => {
     network.accounts = [account]
     const client = new LiveClient()
     client.capabilities.clear()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     const logout = vi.spyOn(client, 'logout')
     network.make.mockReset().mockResolvedValue(client)
     await startLiveMail()
@@ -104,8 +105,7 @@ describe('IMAP listener lifecycle', () => {
         await account.run(() => db().prepare("SELECT 1 FROM leases WHERE name LIKE 'imap:live:%'").get()),
       ).toBeNull(),
     )
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + 120000)
+    await vi.advanceTimersByTimeAsync(120_000)
     await startAccountLive(account.id)
     expect(await account.run(liveMailStatus)).toMatchObject({ state: 'polling', connected: false })
     expect(network.make).toHaveBeenCalledTimes(1)
