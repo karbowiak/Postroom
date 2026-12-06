@@ -971,29 +971,17 @@ function onMailShortcut(key: MailShortcutKey) {
                 {{ search ? 'Try fewer words or another search mode.' : 'Try another folder or filter.' }}
               </p>
             </div>
-            <div
+            <ListPager
               v-if="result?.messages?.length && (offset || result.nextOffset !== null)"
-              class="pane-footer"
-            >
-              <UButton
-                icon="i-lucide-chevron-left"
-                aria-label="Previous messages"
-                variant="ghost"
-                color="neutral"
-                :disabled="!offset || loading"
-                @click="page(false)"
-              /><span class="muted"
-                >{{ offset + 1 }}–{{ Math.min(offset + 50, result.total) }} of
-                {{ result.total.toLocaleString('en-GB') }}</span
-              ><UButton
-                icon="i-lucide-chevron-right"
-                aria-label="Next messages"
-                variant="ghost"
-                color="neutral"
-                :disabled="result.nextOffset === null || loading"
-                @click="page(true)"
-              />
-            </div>
+              :offset="offset"
+              :total="result.total"
+              :has-next="result.nextOffset !== null"
+              :disabled="loading"
+              previous-label="Previous messages"
+              next-label="Next messages"
+              @previous="page(false)"
+              @next="page(true)"
+            />
           </section>
           <section class="pane mail-reader-pane" aria-label="Message reader">
             <div v-if="message" class="pane-toolbar mail-reader-toolbar">

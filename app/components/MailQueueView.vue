@@ -174,26 +174,14 @@ defineExpose({ refresh })
           }}
         </p>
       </div>
-      <div v-if="offset || list.data.value?.nextOffset != null" class="pane-footer">
-        <UButton
-          icon="i-lucide-chevron-left"
-          aria-label="Previous page"
-          variant="ghost"
-          color="neutral"
-          :disabled="!offset"
-          @click="offset = Math.max(0, offset - 50)"
-        /><span class="muted"
-          >{{ offset + 1 }}–{{ Math.min(offset + 50, list.data.value?.total || 0) }} of
-          {{ list.data.value?.total }}</span
-        ><UButton
-          icon="i-lucide-chevron-right"
-          aria-label="Next page"
-          variant="ghost"
-          color="neutral"
-          :disabled="list.data.value?.nextOffset == null"
-          @click="offset = list.data.value?.nextOffset || 0"
-        />
-      </div>
+      <ListPager
+        v-if="offset || list.data.value?.nextOffset != null"
+        :offset="offset"
+        :total="list.data.value?.total || 0"
+        :has-next="list.data.value?.nextOffset != null"
+        @previous="offset = Math.max(0, offset - 50)"
+        @next="offset = list.data.value?.nextOffset || 0"
+      />
     </section>
     <section class="pane mail-reader-pane" aria-label="Message preview">
       <div v-if="selected" class="pane-toolbar mail-reader-toolbar">
