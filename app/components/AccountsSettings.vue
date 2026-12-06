@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAccountQuery, useStatusQuery } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
 import {
   connectedProviders,
@@ -13,15 +14,11 @@ import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { relativeTime } from '~/utils/background-jobs'
 
-const {
-  data,
-  error: loadError,
-  refresh,
-} = await useFetch<{ accounts: ConnectedAccountView[] }>('/api/settings/accounts')
-type StatusMailboxes = {
-  mail: { mailboxes: { mail_account_id: number | null; path: string; selectable: number }[] }
-}
-const { data: status, refresh: refreshStatus } = await useFetch<StatusMailboxes>('/api/status')
+const accountsQuery = useAccountQuery('connected-accounts', request => request('/api/settings/accounts'))
+const statusQuery = useStatusQuery()
+const { data, error: loadError, refetch: refresh } = accountsQuery
+const { data: status, refetch: refreshStatus } = statusQuery
+await Promise.all([accountsQuery.refresh(), statusQuery.refresh()])
 const accounts = computed(() => data.value?.accounts || [])
 const toast = useToast()
 const now = useNow()

@@ -1,15 +1,8 @@
-import { useQuery, useQueryCache } from '@pinia/colada'
+import { useAccountId, useCalendarList } from './useAccountQuery'
+import { useQueryCache } from '@pinia/colada'
 import type { CalendarEvent } from '~/utils/calendar'
 import { requestErrorMessage } from '~/utils/request-error'
 
-export type CalendarSummary = {
-  id: number
-  name: string
-  color: string | null
-  writable: boolean
-  accountId?: number | null
-  accountLabel?: string | null
-}
 /** What the event form edits. All-day dates are YYYY-MM-DD with an exclusive end; timed ones are ISO. */
 export type EventDraft = {
   calendarId: number
@@ -23,19 +16,10 @@ export type EventDraft = {
 
 /** Calendar writes through the connected DAV provider. Every change refreshes the calendar views. */
 export function useCalendarEditing() {
-  const request = useRequestFetch()
   const cache = useQueryCache()
   const toast = useToast()
-  const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-  const accountId = session.value?.user?.accountId || ''
-  const calendarsQuery = useQuery({
-    key: [accountId, 'calendar-list'],
-    query: () =>
-      request<{ calendars: CalendarSummary[] }>('/api/calendar/calendars').then(
-        response => response.calendars,
-      ),
-    staleTime: 60_000,
-  })
+  const accountId = useAccountId()
+  const calendarsQuery = useCalendarList()
   const writableCalendars = computed(() => (calendarsQuery.data.value || []).filter(item => item.writable))
 
   async function refresh() {

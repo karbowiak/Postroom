@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { useLiveUpdates } from '../app/composables/useLiveUpdates'
-import { useAccountQuery } from '../app/composables/useAccountQuery'
+import { useAccountQuery, useAiConnection } from '../app/composables/useAccountQuery'
 import { useLiveSubscription } from '../app/composables/useLiveSubscription'
 import { useWorkspaceStore } from '../app/stores/workspace'
 import { accountQueries } from './ui-queries'
@@ -60,7 +60,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
-async function app(subscription = false) {
+async function app(subscription = false, settings = false) {
   let live!: ReturnType<typeof useLiveUpdates>
   const initial = { account: { id: 'fixture' }, serverTime: 'initial' }
   const queries = accountQueries({
@@ -75,6 +75,10 @@ async function app(subscription = false) {
         live = useLiveUpdates('fixture', events)
         useAccountQuery('mail-bundles', request => request('/api/mail/bundles'))
         if (subscription) useLiveSubscription('system')
+        if (settings) {
+          useAiConnection()
+          useAiConnection()
+        }
         return () => h('div')
       },
     }),
@@ -90,6 +94,17 @@ async function app(subscription = false) {
   return { ...queries, socket, events, live, store: useWorkspaceStore(queries.pinia) }
 }
 describe('Push-driven frontend state', () => {
+  it('refreshes the shared AI connection once when settings change', async () => {
+    const view = await app(false, true)
+    view.socket.receive({
+      type: 'events',
+      accountId: 'fixture',
+      cursor: 1,
+      events: [{ id: 1, topic: 'settings' }],
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(view.request.mock.calls.filter(([url]) => url === '/api/settings/ai/connection')).toHaveLength(1)
+  })
   it('keeps healthy idle connections free of data API polling', async () => {
     const view = await app()
     for (let i = 0; i < 6; i++) {

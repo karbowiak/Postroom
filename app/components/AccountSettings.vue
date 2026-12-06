@@ -28,7 +28,7 @@ withDefaults(defineProps<{ part?: 'profile' | 'security' | 'sessions' }>(), {
   part: 'profile',
 })
 const emit = defineEmits<{ signOut: [] }>()
-const profileQuery = useAccountQuery('account', request => request<Profile>('/api/account'), 0)
+const profileQuery = useAccountQuery('account', request => request<Profile>('/api/account'), { staleTime: 0 })
 const { data: profile, refetch } = profileQuery
 // Loaded before rendering, so the server sends the form already filled in.
 await profileQuery.refresh()
@@ -78,7 +78,7 @@ type Session = {
 const sessionsQuery = useAccountQuery(
   'account-sessions',
   request => request<Session[]>('/api/account/sessions'),
-  0,
+  { staleTime: 0 },
 )
 const sessions = sessionsQuery.data
 const clock = useNow()

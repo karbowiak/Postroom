@@ -17,7 +17,7 @@ const toast = useToast()
 const { data: work, refetch } = useAccountQuery(
   'work-items',
   request => request<WorkSummary[]>('/api/queue/work'),
-  15_000,
+  { staleTime: 15_000 },
 )
 const looks: Record<WorkKind, { label: string; icon: string; tone: string; unit: string }> = {
   embed: { label: 'Semantic index', icon: 'i-lucide-brain-circuit', tone: 'blue', unit: 'chunks' },

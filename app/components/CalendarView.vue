@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { useAccountQuery } from '~/composables/useAccountQuery'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
-import { useQuery } from '@pinia/colada'
 import {
   type CalendarEvent,
   eventMoment,
@@ -27,9 +27,6 @@ const panes = useTemplateRef<HTMLElement>('panes')
 useViewportSegments(panes)
 const route = useRoute()
 const router = useRouter()
-const request = useRequestFetch()
-const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-const accountId = session.value?.user?.accountId || ''
 const { remove, save, move } = useCalendarEditing()
 const { calendars: calendarList, hueOf } = useCalendarHues()
 const copy = useClipboardCopy()
@@ -54,9 +51,9 @@ const range = computed(() => ({
   end: new Date(`${addDays(grid.value[41]!, 2)}T00:00:00Z`).toISOString(),
 }))
 
-const eventsQuery = useQuery({
-  key: () => [accountId, 'calendar-month', month.value, props.search || ''],
-  query: async () => {
+const eventsQuery = useAccountQuery(
+  () => ['calendar-month', month.value, props.search || ''],
+  async request => {
     const events: CalendarEvent[] = []
     const warnings: string[] = []
     // The API caps a page at 200 occurrences; busy months need a few pages.
@@ -71,14 +68,16 @@ const eventsQuery = useQuery({
     }
     return { events, warnings }
   },
-  staleTime: 5000,
-  // Keep the previous month on screen while the next one loads; live refetches stay silent.
-  placeholderData: previous => previous,
-})
+  {
+    staleTime: 5000,
+    // Keep the previous month on screen while the next one loads; live refetches stay silent.
+    placeholderData: previous => previous,
+  },
+)
 /** The next two weeks from today, independent of the month on screen. */
-const upcomingQuery = useQuery({
-  key: () => [accountId, 'calendar-upcoming', today],
-  query: () =>
+const upcomingQuery = useAccountQuery(
+  () => ['calendar-upcoming', today],
+  request =>
     request<EventPage>('/api/calendar', {
       query: {
         start: new Date().toISOString(),
@@ -86,8 +85,8 @@ const upcomingQuery = useQuery({
         limit: 200,
       },
     }).then(response => response.events),
-  staleTime: 30_000,
-})
+  { staleTime: 30_000 },
+)
 
 const allEvents = computed(() => eventsQuery.data.value?.events || [])
 const visible = computed(() => allEvents.value.filter(event => !isHidden(event)))

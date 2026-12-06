@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { useAccountQuery } from '~/composables/useAccountQuery'
 import { requestErrorMessage } from '~/utils/request-error'
-import { useQuery } from '@pinia/colada'
 import { mailQueuePath, mailBundlePath, parseWorkspacePath } from '~/utils/workspace-routes'
 import { mailQueueState, type MailQueue, type MailQueuePage } from '../../shared/mail-queue'
 const props = defineProps<{ queue: MailQueue; refreshKey: number; tagId?: number }>()
@@ -9,10 +9,8 @@ const route = useRoute()
 const panes = useTemplateRef<HTMLElement>('panes')
 useViewportSegments(panes)
 const router = useRouter()
-const request = useRequestFetch()
 const clock = useMailClock()
 const { data: session } = useNuxtData<{ user?: { accountId: string; email?: string } }>('auth-session')
-const accountId = session.value?.user?.accountId || ''
 const selected = computed(() => parseWorkspacePath(route.path)?.mail?.queueItem || '')
 const offset = ref(0)
 const filter = ref('')
@@ -34,24 +32,24 @@ watch(
     offset.value = 0
   },
 )
-const list = useQuery({
-  key: () => [accountId, 'mail-queue', props.queue, offset.value, filter.value, props.tagId ?? ''],
-  query: () =>
+const list = useAccountQuery(
+  () => ['mail-queue', props.queue, offset.value, filter.value, props.tagId ?? ''],
+  request =>
     request<MailQueuePage>('/api/mail/queue', {
       query: { queue: props.queue, offset: offset.value, limit: 50, query: filter.value, tagId: props.tagId },
     }),
-  staleTime: 1000,
-})
-const preview = useQuery({
-  key: () => [accountId, 'mail-queue-item', selected.value],
-  query: async () => {
+  { staleTime: 1000 },
+)
+const preview = useAccountQuery(
+  () => ['mail-queue-item', selected.value],
+  async request => {
     const [kind, id] = selected.value.split(':')
     if (!id) return null
     if (kind === 'draft') return request(`/api/mail/drafts/${id}`)
     return request(`/api/mail/${Number(id)}`)
   },
-  staleTime: 1000,
-})
+  { staleTime: 1000 },
+)
 const local = computed(() => selected.value.startsWith('draft:'))
 const entry = computed(() =>
   String(preview.data.value?.id) === selected.value.split(':')[1] ? preview.data.value : null,

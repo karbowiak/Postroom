@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { useAccountQuery, useAiConnection } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
 import type { ProviderModel } from '../../shared/ai-providers'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 const toast = useToast()
-const { data, error: loadError } = await useFetch('/api/settings/embeddings')
-const { data: connection } = await useFetch<{ configured: boolean; host: string }>(
-  '/api/settings/ai/connection',
-)
+const query = useAccountQuery('embedding-settings', request => request('/api/settings/embeddings'))
+const { data, error: loadError } = query
+const connectionQuery = useAiConnection()
+const connection = connectionQuery.data
+await Promise.all([query.refresh(), connectionQuery.refresh()])
 const draft = ref({
   ...(data.value?.settings || {
     enabled: true,
@@ -67,7 +69,7 @@ const save = () =>
           ? `Vector index reset · ${result.queued.toLocaleString('en-GB')} chunks queued`
           : 'Embedding settings saved',
       })
-      await refreshNuxtData()
+      await query.refetch()
     },
     'Could not verify the embedding model. Check the provider and try again.',
   )

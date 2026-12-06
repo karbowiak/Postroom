@@ -44,13 +44,15 @@ type Overview = {
 withDefaults(defineProps<{ part?: 'users' | 'audit' }>(), { part: 'users' })
 const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
 const me = computed(() => session.value?.user?.accountId)
-const overviewQuery = useAccountQuery(
-  'admin-overview',
-  request => request<Overview>('/api/admin/overview'),
-  0,
-)
-const usersQuery = useAccountQuery('admin-users', request => request<User[]>('/api/admin/users'), 0)
-const invitesQuery = useAccountQuery('admin-invites', request => request<Invite[]>('/api/admin/invites'), 0)
+const overviewQuery = useAccountQuery('admin-overview', request => request<Overview>('/api/admin/overview'), {
+  staleTime: 0,
+})
+const usersQuery = useAccountQuery('admin-users', request => request<User[]>('/api/admin/users'), {
+  staleTime: 0,
+})
+const invitesQuery = useAccountQuery('admin-invites', request => request<Invite[]>('/api/admin/invites'), {
+  staleTime: 0,
+})
 const overview = overviewQuery.data
 const users = usersQuery.data
 const invites = invitesQuery.data
@@ -62,7 +64,9 @@ type AuditEntry = {
   detail: string
   created_at: number
 }
-const auditQuery = useAccountQuery('admin-audit', request => request<AuditEntry[]>('/api/admin/audit'), 0)
+const auditQuery = useAccountQuery('admin-audit', request => request<AuditEntry[]>('/api/admin/audit'), {
+  staleTime: 0,
+})
 const audit = auditQuery.data
 const refresh = () =>
   Promise.all([overviewQuery.refetch(), usersQuery.refetch(), invitesQuery.refetch(), auditQuery.refetch()])

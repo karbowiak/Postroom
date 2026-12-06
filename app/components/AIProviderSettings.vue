@@ -2,27 +2,19 @@
 import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { aiPresets } from '../../shared/ai-providers'
-import { useAccountQuery } from '../composables/useAccountQuery'
+import { useAccountQuery, useAiConnection } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
 import type { AIUsage } from '../../shared/live'
 import { formatDateTime } from '../utils/dates'
 
-type Connection = {
-  baseUrl: string
-  configured: boolean
-  hasKey: boolean
-  keyHint: string
-  host: string
-  origins: string[]
-}
+type Connection = Awaited<ReturnType<typeof import('../../server/lib/ai-provider').aiConnectionSettings>>
 const toast = useToast()
-const { data: connection, refresh: refreshConnection } = await useFetch<Connection>(
-  '/api/settings/ai/connection',
-)
+const connectionQuery = useAiConnection()
+const { data: connection, refetch: refreshConnection } = connectionQuery
 const usageQuery = useAccountQuery('ai-usage', request => request<AIUsage>('/api/settings/ai/usage'))
 const usage = usageQuery.data
 useLiveSubscription('ai-usage')
-await usageQuery.refresh()
+await Promise.all([connectionQuery.refresh(), usageQuery.refresh()])
 
 const CUSTOM = '__custom'
 const draft = reactive({ baseUrl: connection.value?.baseUrl || (aiPresets[0].baseUrl as string), apiKey: '' })

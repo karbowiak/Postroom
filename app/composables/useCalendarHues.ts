@@ -1,20 +1,10 @@
-import { useQuery } from '@pinia/colada'
+import { useCalendarList } from './useAccountQuery'
 import { calendarHue, type CalendarEvent } from '~/utils/calendar'
-import { assignCalendarHues, type CalendarSource } from '~/utils/calendar-colors'
+import { assignCalendarHues } from '~/utils/calendar-colors'
 
 /** The calendar list and each calendar's distinct hue, shared by every calendar view. */
 export function useCalendarHues() {
-  const request = useRequestFetch()
-  const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-  const accountId = session.value?.user?.accountId || ''
-  const query = useQuery({
-    key: [accountId, 'calendar-list'],
-    query: () =>
-      request<{ calendars: (CalendarSource & { writable: boolean })[] }>('/api/calendar/calendars').then(
-        response => response.calendars,
-      ),
-    staleTime: 60_000,
-  })
+  const query = useCalendarList()
   const hues = computed(() => assignCalendarHues(query.data.value || []))
   /** By calendar id when known; events from search results may only carry the calendar's name. */
   function hueOf(target: Pick<CalendarEvent, 'calendar' | 'calendarId'> | number) {

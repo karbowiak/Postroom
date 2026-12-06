@@ -35,19 +35,18 @@ async function mountSettings(configured: boolean) {
   for (const [name, value] of Object.entries({ computed, reactive, ref })) vi.stubGlobal(name, value)
   const toast = { add: vi.fn() }
   vi.stubGlobal('useToast', () => toast)
-  const refresh = vi.fn(async () => {})
-  const queries = accountQueries({ 'ai-usage': usage })
-  vi.stubGlobal('useFetch', async () => ({
-    data: ref({
-      configured,
-      baseUrl: 'https://api.example.test/v1',
-      host: 'api.example.test',
-      hasKey: configured,
-      keyHint: '',
-      origins: [],
-    }),
-    refresh,
-  }))
+  const connection = {
+    configured,
+    baseUrl: 'https://api.example.test/v1',
+    host: 'api.example.test',
+    hasKey: configured,
+    keyHint: '',
+    origins: [],
+  }
+  const queries = accountQueries(
+    { 'ai-usage': usage, 'ai-connection': connection },
+    vi.fn(async () => connection),
+  )
   const wrapper = mount(
     defineComponent({ setup: () => () => h(Suspense, null, { default: () => h(AIProviderSettings) }) }),
     {
@@ -65,7 +64,7 @@ async function mountSettings(configured: boolean) {
     },
   )
   await flushPromises()
-  return { wrapper, toast, refresh }
+  return { wrapper, toast, refresh: queries.request }
 }
 
 it('formats request dates consistently without runtime-specific locale punctuation', async () => {

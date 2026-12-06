@@ -8,7 +8,7 @@ type SettingsStatus = {
 }
 
 defineProps<{ status?: SettingsStatus | null }>()
-const emit = defineEmits<{ signOut: []; tagsChanged: [] }>()
+const emit = defineEmits<{ signOut: [] }>()
 const route = useRoute()
 const router = useRouter()
 
@@ -113,7 +113,7 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
                 <AIProviderSettings v-else-if="active.value === 'ai-provider'" />
                 <AISettings v-else-if="active.value === 'ai'" />
                 <EmbeddingSettings v-else-if="active.value === 'search'" />
-                <TagSettings v-else-if="active.value === 'tags'" @changed="emit('tagsChanged')" />
+                <TagSettings v-else-if="active.value === 'tags'" />
                 <SystemSettings v-else-if="active.value === 'system'" scope="admin" :status="status" />
                 <AdminSettings v-else-if="active.value === 'users'" part="users" />
                 <AdminSettings v-else-if="active.value === 'audit'" part="audit" />

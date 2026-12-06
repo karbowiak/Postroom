@@ -1,21 +1,21 @@
 <script setup lang="ts">
+import { useAccountId, useAccountQuery } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
-import { useQuery, useQueryCache } from '@pinia/colada'
+import { useQueryCache } from '@pinia/colada'
 import {
   defaultGroupwarePreferences,
   groupwareSyncIntervals,
   type GroupwarePreferences,
 } from '../../shared/groupware'
-const request = useRequestFetch()
-const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-const key = [session.value?.user?.accountId || '', 'groupware-preferences']
+const accountId = useAccountId()
+const key = [accountId, 'groupware-preferences']
 const cache = useQueryCache()
-const query = useQuery({
-  key,
-  query: () => request('/api/settings/groupware/preferences'),
-  staleTime: 30_000,
-})
+const query = useAccountQuery(
+  'groupware-preferences',
+  request => request('/api/settings/groupware/preferences'),
+  { staleTime: 30_000 },
+)
 // Loaded before rendering, so the server sends the form already filled in.
 await query.refresh()
 const form = ref<GroupwarePreferences>({ ...defaultGroupwarePreferences })
@@ -45,7 +45,7 @@ const save = () =>
       cache.setQueryData(key, result)
       await Promise.all(
         ['calendar-list', 'contacts-books', 'status'].map(kind =>
-          cache.invalidateQueries({ key: [key[0]!, kind] }),
+          cache.invalidateQueries({ key: [accountId, kind] }),
         ),
       )
       return 'Defaults and synchronization schedule saved.'

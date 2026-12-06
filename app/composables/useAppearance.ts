@@ -1,4 +1,5 @@
-import { useQuery, useQueryCache } from '@pinia/colada'
+import { useAccountId, useAccountQuery } from '~/composables/useAccountQuery'
+import { useQueryCache } from '@pinia/colada'
 import {
   accentSource,
   defaultAppearance,
@@ -19,17 +20,14 @@ let queue: ReturnType<typeof createLatestQueue<Appearance, { settings: Appearanc
  * events refresh it, but unsaved local edits always take precedence (see useAppearanceStore).
  */
 export function useAppearance() {
-  const request = useRequestFetch()
   const cache = useQueryCache()
   const store = useAppearanceStore()
   const toast = useToast()
-  const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-  const key = [session.value?.user?.accountId || '', 'appearance']
-  const query = useQuery({
-    key,
-    query: () =>
-      request<{ settings: Appearance }>('/api/settings/appearance').then(response => response.settings),
-    staleTime: 60_000,
+  const accountId = useAccountId()
+  const key = [accountId, 'appearance']
+  const query = useAccountQuery('appearance', async request => {
+    const { settings } = await request<{ settings: Appearance }>('/api/settings/appearance')
+    return settings
   })
   const appearance = computed<Appearance>(() => ({
     ...defaultAppearance,

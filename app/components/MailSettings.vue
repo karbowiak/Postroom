@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { useQueryCache } from '@pinia/colada'
+import { useAccountId, useMailPreferences } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
-const { data, error: loadError } = await useFetch('/api/settings/mail')
+const cache = useQueryCache()
+const key = [useAccountId(), 'mail-preferences']
+const query = useMailPreferences()
+const { data, error: loadError } = query
+await query.refresh()
 const form = ref<MailPreferences>({
   ...defaultMailPreferences,
   ...data.value,
@@ -16,6 +22,7 @@ const save = () =>
       // Special folders are chosen per mailbox, under each account; they are not sent from here.
       const { folders: _folders, ...preferences } = form.value
       form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: preferences })
+      cache.setQueryData(key, { ...form.value, folders: { ...form.value.folders } })
       return 'Mail settings saved.'
     },
     'Could not save mail settings.',

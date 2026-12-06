@@ -1,4 +1,5 @@
-import { useQuery, useQueryCache } from '@pinia/colada'
+import { useAccountId, useAccountQuery } from './useAccountQuery'
+import { useQueryCache } from '@pinia/colada'
 import type { ContactField } from '../../shared/contact-fields'
 import { requestErrorMessage } from '~/utils/request-error'
 
@@ -41,18 +42,12 @@ export function contactPhotoUrl(contact: Pick<Contact, 'id' | 'hasPhoto' | 'vers
 
 /** Contact writes through the connected DAV provider. Every change refreshes the directory. */
 export function useContactEditing() {
-  const request = useRequestFetch()
   const cache = useQueryCache()
   const toast = useToast()
-  const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-  const accountId = session.value?.user?.accountId || ''
-  const booksQuery = useQuery({
-    key: [accountId, 'contacts-books'],
-    query: () =>
-      request<{ addressBooks: AddressBook[] }>('/api/contacts/address-books').then(
-        response => response.addressBooks,
-      ),
-    staleTime: 60_000,
+  const accountId = useAccountId()
+  const booksQuery = useAccountQuery('contacts-books', async request => {
+    const { addressBooks } = await request<{ addressBooks: AddressBook[] }>('/api/contacts/address-books')
+    return addressBooks
   })
 
   function failure(error: unknown, fallback: string) {
@@ -111,13 +106,9 @@ export function useContactEditing() {
 
 /** The full card behind a directory entry, fetched when it opens and refreshed after every write. */
 export function useContactCard(id: Ref<number | undefined>) {
-  const request = useRequestFetch()
-  const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-  const accountId = session.value?.user?.accountId || ''
-  return useQuery({
-    key: () => [accountId, 'contacts-card', id.value ?? 0],
-    query: () => request<ContactCard>(`/api/contacts/${id.value}`),
-    enabled: () => !!id.value,
-    staleTime: 30_000,
-  })
+  return useAccountQuery(
+    () => ['contacts-card', id.value ?? 0],
+    request => request<ContactCard>(`/api/contacts/${id.value}`),
+    { enabled: () => !!id.value, staleTime: 30_000 },
+  )
 }

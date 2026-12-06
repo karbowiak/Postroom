@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMailPreferences } from '~/composables/useAccountQuery'
 import { sectionMenuItems } from '~/utils/collections'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
@@ -82,7 +83,9 @@ const {
 } = await useWorkspace()
 const toast = useToast()
 const copyText = useClipboardCopy()
-const { data: mailPreferences, refresh: refreshMailPreferences } = await useFetch('/api/settings/mail')
+const mailPreferencesQuery = useMailPreferences()
+const mailPreferences = mailPreferencesQuery.data
+await mailPreferencesQuery.refresh()
 const actionBusy = ref(false)
 const composeBusy = ref(false)
 const composerOpen = ref(false)
@@ -107,12 +110,6 @@ const markDelay = computed(
 const autoRead = useAutoRead(message, renderedId, markDelay, readerActive, async id => {
   await mailAction('read', undefined, [id], false)
 })
-watch(
-  () => view.value,
-  value => {
-    if (value === 'mail') void refreshMailPreferences()
-  },
-)
 watch(
   () => message.value?.id,
   () => {
@@ -1072,12 +1069,7 @@ function onMailShortcut(key: MailShortcutKey) {
           @sync="sync"
           @open-draft="openDraft"
         />
-        <SettingsView
-          v-else-if="view === 'settings'"
-          :status="status"
-          @sign-out="logout"
-          @tags-changed="refreshTags"
-        />
+        <SettingsView v-else-if="view === 'settings'" :status="status" @sign-out="logout" />
       </main>
     </div>
 

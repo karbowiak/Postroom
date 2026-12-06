@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { useAccountQuery } from '~/composables/useAccountQuery'
 import PersonAvatar from './PersonAvatar.vue'
 import { mailSearch } from '~/utils/contact-format'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { collectionSections, sectionMenuItems } from '~/utils/collections'
-import { useQuery } from '@pinia/colada'
 import { personHue } from '~/utils/people'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
 import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/useContactEditing'
@@ -15,10 +15,7 @@ const panes = useTemplateRef<HTMLElement>('panes')
 useViewportSegments(panes)
 const route = useRoute()
 const router = useRouter()
-const request = useRequestFetch()
 const copy = useClipboardCopy()
-const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-const accountId = session.value?.user?.accountId || ''
 const filter = ref(props.search || '')
 /** The address book being browsed, by id: two accounts can each have one called "Contacts". */
 const book = ref<number | null>(null)
@@ -29,9 +26,9 @@ watch(
   },
 )
 
-const contactsQuery = useQuery({
-  key: () => [accountId, 'contacts-directory'],
-  query: async () => {
+const contactsQuery = useAccountQuery(
+  'contacts-directory',
+  async request => {
     const contacts: Contact[] = []
     // The directory is local and small enough to hold in full, so filtering is instant.
     for (let offset = 0, page = 0; page < 50; page++) {
@@ -42,8 +39,8 @@ const contactsQuery = useQuery({
     }
     return contacts
   },
-  staleTime: 30_000,
-})
+  { staleTime: 30_000 },
+)
 
 const all = computed(() => contactsQuery.data.value || [])
 const books = computed(() => {
