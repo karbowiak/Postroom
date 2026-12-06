@@ -11,3 +11,4 @@ export type AddressBook = Awaited<
   ReturnType<typeof import('../../server/api/contacts/address-books.get').default>
 >['addressBooks'][number]
 export type AccountProfile = Awaited<ReturnType<typeof import('../../server/lib/users').accountProfile>>
+export type WorkspaceStatus = Awaited<ReturnType<typeof import('../../server/lib/status').status>>

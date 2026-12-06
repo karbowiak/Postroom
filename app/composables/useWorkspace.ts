@@ -179,10 +179,6 @@ export async function useWorkspace() {
     },
     { immediate: true },
   )
-  const activeRun = computed(() => status.value?.runs.find(run => run.status === 'running'))
-  const latestDav = computed(() =>
-    status.value?.runs.find(run => ['groupware', 'nextcloud'].includes(run.source)),
-  )
   const allSelected = computed(
     () =>
       !!result.value?.messages?.length && result.value.messages.every(row => selected.value.includes(row.id)),
@@ -658,26 +654,6 @@ export async function useWorkspace() {
       await refreshAnnotations().catch(() => {})
     }
   })
-  // The first browser connection (also during server rendering) counts as live, so the status bar
-  // doesn't change width the moment it lands; a failure shows as reconnecting.
-  const mailLiveHealthy = computed(
-    () => status.value?.mail.live.idling && ['live', 'connecting'].includes(live.state.socketState),
-  )
-  const mailLiveLabel = computed(() =>
-    mailLiveHealthy.value
-      ? 'Mail live'
-      : live.state.socketState === 'reconnecting'
-        ? 'Mail updates reconnecting'
-        : status.value?.mail.live.state === 'polling'
-          ? 'Mail polling'
-          : status.value?.mail.live.connected
-            ? 'Mail connected'
-            : `Mail ${status.value?.mail.live.state || 'connecting'}`,
-  )
-  const mailLiveTitle = computed(
-    () =>
-      `IMAP: ${status.value?.mail.live.state || 'connecting'} · Browser updates: ${live.state.socketState}. Inbox and viewed folders listen for changes; all folders reconcile every five minutes.`,
-  )
   const { data: initial, error: initialError } = await useAsyncData(
     `workspace:${accountId}:${route.fullPath}`,
     async () => {
@@ -737,8 +713,6 @@ export async function useWorkspace() {
     tree,
     folderChoice,
     folderOptions,
-    activeRun,
-    latestDav,
     allSelected,
     title,
     collectionTitle,
@@ -763,8 +737,5 @@ export async function useWorkspace() {
     logout,
     page,
     workspacePath,
-    mailLiveLabel,
-    mailLiveTitle,
-    mailLiveHealthy,
   }
 }
