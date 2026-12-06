@@ -132,7 +132,6 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       if (!input || typeof input !== 'object') return
       if ((input.type === 'events' || input.type === 'resync') && input.accountId !== accountId) return
       lastMessage = Date.now()
-      store.lastEventAt = lastMessage
       if (input.type === 'ready') {
         store.socketState = 'live'
         socket?.send(

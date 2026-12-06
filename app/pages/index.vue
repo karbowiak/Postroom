@@ -64,7 +64,6 @@ const {
   chooseBundle,
   chooseKeyword,
   showReview,
-  toggle,
   toggleAll,
   clearSearch,
   tagsChanged,
@@ -965,7 +964,6 @@ function onMailShortcut(key: MailShortcutKey) {
                 :reference-time="mailClock"
                 :account-labels="unifiedAccountLabels"
                 @read="read(Number($event))"
-                @toggle="toggle(Number($event))"
                 @select="selected = $event"
                 @context="contextIds = $event"
               />

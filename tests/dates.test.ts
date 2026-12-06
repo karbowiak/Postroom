@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatDateTime } from '../app/utils/dates'
+import { formatDateTime, formatFullDateTime } from '../app/utils/dates'
 
 describe('Deterministic server/browser dates', () => {
   it('uses stable month names and punctuation', () => {
-    expect(formatDate('2026-09-03T12:16:00Z')).toBe('3 Sep 2026')
+    expect(formatFullDateTime('2026-09-03T12:16:00Z')).toBe('3 Sep 2026, 14:16')
     expect(formatDateTime('2026-10-30T12:16:00Z')).toBe('30 Oct, 13:16')
   })
   it('applies Copenhagen daylight saving time', () => {

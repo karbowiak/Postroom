@@ -16,15 +16,7 @@ const mail = [
   'mail-drafts',
   'work-items',
 ]
-const settings = [
-  ...groupware,
-  'tags',
-  'mail-bundles',
-  'appearance',
-  'ai-settings',
-  'ai-connection',
-  'sender-memory',
-]
+const settings = [...groupware, 'tags', 'mail-bundles', 'appearance', 'ai-settings', 'sender-memory']
 const affected: Record<string, string[]> = {
   mail,
   tags: ['tags', 'mail-bundles', 'sender-memory', 'work-items'],

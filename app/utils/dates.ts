@@ -27,10 +27,6 @@ function parts(value: string) {
   }
 }
 // Compose punctuation explicitly: ICU/CLDR versions differ between Bun and browsers.
-export function formatDate(value: string) {
-  const p = parts(value)
-  return p ? `${p.day} ${p.month} ${p.year}` : 'Unknown date'
-}
 export function formatFullDateTime(value: string) {
   const p = parts(value)
   return p ? `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}` : 'Unknown date'
