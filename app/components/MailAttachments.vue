@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { MailAttachment } from '../../shared/mail'
 import { mailFilePreview } from '../../shared/mail-files'
 import { attachmentUrl, formatFileSize } from '~/utils/files'
 import type { PreviewFile } from './AttachmentPreview.vue'
 
 const props = defineProps<{ messageId: number; files: (MailAttachment & { index: number })[] }>()
+// Inline images show in the body, so only real files get a chip.
+const visible = computed(() => props.files.filter(file => !file.inline))
 const previewing = ref<PreviewFile | null>(null)
 const open = ref(false)
 function show(file: MailAttachment & { index: number }) {
@@ -14,8 +16,8 @@ function show(file: MailAttachment & { index: number }) {
 }
 </script>
 <template>
-  <ul class="attachments" aria-label="Attachments">
-    <li v-for="file in files" :key="file.index" class="attachment-chip">
+  <ul v-if="visible.length" class="attachments" aria-label="Attachments">
+    <li v-for="file in visible" :key="file.index" class="attachment-chip">
       <UButton
         v-if="mailFilePreview(file.contentType, file.filename)"
         icon="i-lucide-eye"

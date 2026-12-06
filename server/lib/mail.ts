@@ -7,6 +7,7 @@ import { publishEvent } from './events'
 import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './mail-arrivals'
 import { db, hash, safeError, transaction, withLease } from './db'
 import { chunkSource, indexUnlessJunk, junkRule, reconcileJunkIndex } from './junk-index'
+import { syncedInline } from './attachment-inline'
 import { aiSettings, enqueueClassification } from './ai'
 import {
   listMailAccounts,
@@ -174,6 +175,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
             filename: file.filename || 'attachment',
             contentType: file.contentType,
             size: file.size,
+            inline: syncedInline(file, parsed.html),
           }))
           let messageId = 0
           await transaction(async () => {

@@ -71,6 +71,18 @@ describe('Attachment preview', () => {
     expect(wrapper.find('a[href="/api/mail/7/attachments/1"]').text()).toContain('data.zip')
   })
 
+  it('leaves inline images to the body, with no chip and no list when nothing else remains', () => {
+    const logo = { index: 0, filename: 'logo.png', contentType: 'image/png', size: 10, inline: true }
+    const mixed = mount(MailAttachments, {
+      props: { messageId: 7, files: [logo, { ...logo, index: 1, filename: 'photo.png', inline: false }] },
+      global: { stubs },
+    })
+    expect(mixed.find('[aria-label="Preview logo.png"]').exists()).toBe(false)
+    expect(mixed.find('[aria-label="Preview photo.png"]').exists()).toBe(true)
+    const only = mount(MailAttachments, { props: { messageId: 7, files: [logo] }, global: { stubs } })
+    expect(only.find('ul').exists()).toBe(false)
+  })
+
   it.each([
     ['application/pdf', 'x', 'pdf'],
     ['image/jpeg', 'x.jpg', 'image'],

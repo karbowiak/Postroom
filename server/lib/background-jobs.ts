@@ -15,6 +15,7 @@ import { aiSettings, classifierRevision, processClassifications } from './ai'
 import { processKeywords } from './mail-keywords'
 import { mailPreferences } from './mail-preferences'
 import { processOutbox } from './mail-outbox'
+import { checkInlineAttachments, inlineCheckDue } from './inline-attachments'
 
 /**
  * Every kind of per-account background work. The scheduler asks each `due` check once a minute and
@@ -100,6 +101,13 @@ const jobs = {
         Date.now() - 3000,
       ),
     priority: 10,
+  },
+  // Marks inline images of mail synced before the mark existed. Not drained: a folder that waits for
+  // sync stays due, and one run a minute keeps that to one IMAP connection a minute.
+  'mail:inline': {
+    run: async () => await checkInlineAttachments(),
+    due: inlineCheckDue,
+    timeoutMs: 5 * 60_000,
   },
 } satisfies Record<string, AccountJob>
 

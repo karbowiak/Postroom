@@ -30,25 +30,25 @@ flowchart LR
 
 ### Source layout
 
-| Path                        | Content                                                               |
-| --------------------------- | --------------------------------------------------------------------- |
-| `app/pages/`                | Three pages: the workspace, sign-in and OAuth consent                 |
-| `app/components/`           | Views and dialogs for mail, calendar, contacts, settings and activity |
-| `app/composables/`          | Workspace state, editing, hotkeys, notifications, session renewal     |
-| `app/stores/`               | Pinia stores for the workspace and appearance                         |
-| `app/assets/`               | Global CSS in the `postroom` cascade layer                            |
-| `shared/`                   | Types and pure functions that the browser and the server both use     |
-| `server/api/`               | HTTP API routes, one file for each route and method                   |
-| `server/lib/`               | Domain logic: mail, DAV, search, AI, queue, sign-in, encryption       |
-| `server/mcp/tools/`         | One file for each MCP tool                                            |
-| `mcp-views/`                | Read-only MCP Apps views bundled as Nitro server assets               |
-| `server/routes/`            | OAuth endpoints and metadata                                          |
-| `server/middleware/`        | Security headers, origin check and session check                      |
-| `server/plugins/`           | Startup: migrations first, then workers                               |
-| `server/tasks/`             | Scheduled tasks: the scheduler and hourly maintenance                 |
-| `server/database/postgres/` | Numbered migrations                                                   |
-| `scripts/`                  | Checks, database commands, screenshots and verification scripts       |
-| `tests/`                    | Vitest suites for the server and the interface                        |
+| Path                        | Content                                                                      |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| `app/pages/`                | Three pages: the workspace, sign-in and OAuth consent                        |
+| `app/components/`           | Views and dialogs for mail, calendar, contacts, files, settings and activity |
+| `app/composables/`          | Workspace state, editing, hotkeys, notifications, session renewal            |
+| `app/stores/`               | Pinia stores for the workspace and appearance                                |
+| `app/assets/`               | Global CSS in the `postroom` cascade layer                                   |
+| `shared/`                   | Types and pure functions that the browser and the server both use            |
+| `server/api/`               | HTTP API routes, one file for each route and method                          |
+| `server/lib/`               | Domain logic: mail, DAV, search, AI, queue, sign-in, encryption              |
+| `server/mcp/tools/`         | One file for each MCP tool                                                   |
+| `mcp-views/`                | Read-only MCP Apps views bundled as Nitro server assets                      |
+| `server/routes/`            | OAuth endpoints and metadata                                                 |
+| `server/middleware/`        | Security headers, origin check and session check                             |
+| `server/plugins/`           | Startup: migrations first, then workers                                      |
+| `server/tasks/`             | Scheduled tasks: the scheduler and hourly maintenance                        |
+| `server/database/postgres/` | Numbered migrations                                                          |
+| `scripts/`                  | Checks, database commands, screenshots and verification scripts              |
+| `tests/`                    | Vitest suites for the server and the interface                               |
 
 ### Request flow
 
@@ -81,15 +81,16 @@ Background work has two levels.
 
 The scheduled task `queue:schedule` runs each minute. It queues each job that is due, and it runs no work. Queue workers run the jobs.
 
-| Job                  | Name in Activity     | Runs when                                            | Does                                        |
-| -------------------- | -------------------- | ---------------------------------------------------- | ------------------------------------------- |
-| `mail:sync`          | Mail reconciliation  | Each 5 minutes, at sign-in, and on **Sync now**      | Reconciles all folders of all mail accounts |
-| `mail:folders`       | Folder updates       | An IMAP listener reports a change                    | Syncs the changed folder                    |
-| `dav:sync`           | Calendars & contacts | A groupware service reaches its sync interval        | Syncs calendars and address books           |
-| `embeddings:process` | Semantic indexing    | Embedding work items wait                            | Creates vectors until the queue is empty    |
-| `ai:classify`        | AI tagging           | Tagging work items wait, one run each minute at most | Makes three model requests at most          |
-| `mail:keywords`      | Tag mirroring        | Tag changes wait                                     | Writes tag keywords to the mail server      |
-| `mail:outbox`        | Outbox               | A queued message reaches its send time               | Sends mail and files the Sent copy          |
+| Job                  | Name in Activity     | Runs when                                                                         | Does                                                                    |
+| -------------------- | -------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `mail:sync`          | Mail reconciliation  | Each 5 minutes, at sign-in, and on **Sync now**                                   | Reconciles all folders of all mail accounts                             |
+| `mail:folders`       | Folder updates       | An IMAP listener reports a change                                                 | Syncs the changed folder                                                |
+| `dav:sync`           | Calendars & contacts | A groupware service reaches its sync interval                                     | Syncs calendars and address books                                       |
+| `embeddings:process` | Semantic indexing    | Embedding work items wait                                                         | Creates vectors until the queue is empty                                |
+| `ai:classify`        | AI tagging           | Tagging work items wait, one run each minute at most                              | Makes three model requests at most                                      |
+| `mail:keywords`      | Tag mirroring        | Tag changes wait                                                                  | Writes tag keywords to the mail server                                  |
+| `mail:outbox`        | Outbox               | A queued message reaches its send time                                            | Sends mail and files the Sent copy                                      |
+| `mail:inline`        | Inline image check   | Older mail has image attachments with no inline mark, one run each minute at most | Reads the BODYSTRUCTURE of 500 messages at most and marks inline images |
 
 Queue rules:
 

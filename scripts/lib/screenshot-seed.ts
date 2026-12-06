@@ -144,6 +144,7 @@ export async function seedScreenshotAccount(secondMailAccount: boolean) {
       filename,
       contentType,
       size,
+      inline: false,
     }))
     const id = Number(
       (

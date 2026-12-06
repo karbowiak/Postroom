@@ -10,6 +10,8 @@ This reference describes how Postroom synchronizes, shows, changes and sends mai
 
 - Postroom keeps a local copy of your mail in PostgreSQL. Page loads read this copy and do not contact the mail server.
 - Postroom indexes message text. It stores attachment names, types and sizes only.
+- Postroom marks an image attachment as inline when the HTML part shows it by its Content-ID, such as a signature logo. Sync marks new mail. The **Inline image check** job marks older mail from the IMAP BODYSTRUCTURE, without a download. There, an image with a Content-ID in a `multipart/related` part counts as inline.
+- Junk mail gets no semantic index. See [Search and AI](search-and-ai.md#semantic-search).
 - Postroom downloads an attachment from the mail server when you open it. The entire source message must be 50 MiB or smaller.
 - A local message ID is never used again for a different message.
 
@@ -93,6 +95,7 @@ The footer shows the listener state, the indexed message count and the semantic 
 - The inspector also shows the authentication results that the receiving server reported, and whether the sender is verified.
 - Select a PDF or image attachment to preview it in a dialog. The dialog also opens the file in a new tab. PDFs use the PDF viewer of the browser.
 - Other attachments download. The preview supports PNG, JPEG, GIF, WebP and AVIF images. SVG files always download.
+- Inline images show in the message body and get no attachment button.
 
 ### Files
 
@@ -106,7 +109,7 @@ The footer shows the listener state, the indexed message count and the semantic 
 - Search by file name. Sort by date, name or size.
 - The filters are part of the address, for example `/files?kind=pdf&sort=largest`.
 
-Files never lists the attachments of mail in a Junk folder or with a junk flag. A message that moves out of Junk shows its files again. Files also hides mail in Drafts and the Outbox. It shows mail in a Trash folder only with the **Deleted** filter.
+Files never lists the attachments of mail in a Junk folder or with a junk flag. A message that moves out of Junk shows its files again. Files also hides inline images, and mail in Drafts and the Outbox. It shows mail in a Trash folder only with the **Deleted** filter.
 
 ### Actions
 

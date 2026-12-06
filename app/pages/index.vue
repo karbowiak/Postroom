@@ -745,11 +745,7 @@ const folderNav = computed(() => ({
             <article v-if="readerMessage" class="pane-scroll">
               <MailMessageHeader :message="readerMessage" @review="reviewTag" />
               <div v-if="message" class="reader-body-content">
-                <MailAttachments
-                  v-if="message.attachments.length"
-                  :message-id="message.id"
-                  :files="message.attachments"
-                />
+                <MailAttachments :message-id="message.id" :files="message.attachments" />
                 <MailHtmlView
                   :key="message.id"
                   :message-id="message.id"

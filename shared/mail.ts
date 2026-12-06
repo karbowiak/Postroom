@@ -36,7 +36,8 @@ export type MailTag = MailAnnotation & {
   bundle: boolean
   updated_at: number
 }
-export type MailAttachment = { filename: string; contentType: string; size: number }
+/** `inline` marks an image that the body shows, such as a signature logo. Older mail may not have it yet. */
+export type MailAttachment = { filename: string; contentType: string; size: number; inline?: boolean }
 /** Metadata shared by search, mailbox lists and the message reader. */
 export type MailSummary = {
   id: number

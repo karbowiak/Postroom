@@ -143,7 +143,7 @@ export async function listMailFiles(input: MailFileQuery) {
           ${inList('m.mailbox_id', sentIds)} AS sent
         FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
         CROSS JOIN LATERAL jsonb_array_elements(m.attachments) WITH ORDINALITY f(value,ord)
-        WHERE ${message.sql.join(' AND ')}
+        WHERE ${message.sql.join(' AND ')} AND f.value->'inline' IS DISTINCT FROM 'true'::jsonb
       )
       SELECT *,count(*) OVER() AS total FROM files
       ${file.sql.length ? 'WHERE ' + file.sql.join(' AND ') : ''}

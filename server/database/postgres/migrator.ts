@@ -16,6 +16,7 @@ import { senderVerdictMigration } from './0013-sender-verdict'
 import { serviceOwnershipMigration } from './0015-service-ownership'
 import { mcpAccessMigration } from './0016-mcp-access'
 import { eventPlacesMigration } from './0017-event-places'
+import { inlineAttachmentsMigration } from './0018-inline-attachments'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -43,6 +44,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   serviceOwnershipMigration,
   mcpAccessMigration,
   eventPlacesMigration,
+  inlineAttachmentsMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')
