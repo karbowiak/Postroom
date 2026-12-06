@@ -88,10 +88,17 @@ export async function listGroupwareAccounts() {
     .all<Row>()
   return await Promise.all(rows.map(decode))
 }
-export async function hasNextcloudAccount() {
-  return !!(await db()
-    .prepare("SELECT 1 AS found FROM groupware_accounts WHERE kind='nextcloud' LIMIT 1")
-    .get())
+// Status and tool discovery summarize enabled providers without selecting credentials.
+export async function groupwareConnection(knownServices?: Pick<GroupwareAccount, 'kind'>[]) {
+  const services =
+    knownServices ??
+    (await db().prepare('SELECT DISTINCT kind FROM groupware_accounts').all<Pick<GroupwareAccount, 'kind'>>())
+  if (!services.length) return null
+  return {
+    provider: services.some(service => service.kind === 'nextcloud')
+      ? ('nextcloud' as const)
+      : ('generic' as const),
+  }
 }
 export async function getGroupwareAccount(id: number) {
   const row = await db().prepare(`SELECT ${columns} FROM groupware_accounts WHERE id=?`).get<Row>(id)
