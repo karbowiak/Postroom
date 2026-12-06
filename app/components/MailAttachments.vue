@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { MailAttachment } from '../../shared/mail'
+import { fileAttachments, type MailAttachment } from '../../shared/mail'
 import { mailFilePreview } from '../../shared/mail-files'
 import { attachmentUrl, formatFileSize } from '~/utils/files'
 import type { PreviewFile } from './AttachmentPreview.vue'
 
 const props = defineProps<{ messageId: number; files: (MailAttachment & { index: number })[] }>()
 // Inline images show in the body, so only real files get a chip.
-const visible = computed(() => props.files.filter(file => !file.inline))
+const visible = computed(() => fileAttachments(props.files))
 const previewing = ref<PreviewFile | null>(null)
 const open = ref(false)
 function show(file: MailAttachment & { index: number }) {

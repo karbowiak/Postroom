@@ -38,6 +38,10 @@ export type MailTag = MailAnnotation & {
 }
 /** `inline` marks an image that the body shows, such as a signature logo. Older mail may not have it yet. */
 export type MailAttachment = { filename: string; contentType: string; size: number; inline?: boolean }
+/** The attachments that are files of their own; inline images belong to the body. Matches `has_attachments`. */
+export function fileAttachments<T extends { inline?: boolean }>(attachments: T[] | undefined) {
+  return (attachments || []).filter(file => !file.inline)
+}
 /** Metadata shared by search, mailbox lists and the message reader. */
 export type MailSummary = {
   id: number

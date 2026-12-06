@@ -106,6 +106,7 @@ A label in these tools is a [tag](mail.md#tags-and-bundles) in the web interface
 - `mail_search` modes are `keyword`, `semantic` and `hybrid`. The default is `keyword`.
 - `mail_get` returns plain text. For a long message, call it again with `nextOffset`.
 - Attachment metadata in `mail_get` and `mail_search` has `index`, `filename`, `contentType`, `size` and `inline`. `inline` is `true` for an image that the message body shows. Mail that the inline image check has not reached yet has no `inline` field.
+- `mail_search` with `hasAttachments: true` matches messages with at least one attachment that is not inline. A message whose only attachment is an inline image does not match. An attachment with no `inline` field counts.
 - `mail_attachment_get` returns base64 data in parts. It also returns text for text types.
 - No tool fetches a URL or reads a file path.
 

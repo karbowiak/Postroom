@@ -5,6 +5,7 @@ import { db, hash } from '../server/lib/db'
 import { checkInlineAttachments, inlineCheckDue } from '../server/lib/inline-attachments'
 import { markInline, structureInlineParts, syncedInline } from '../server/lib/attachment-inline'
 import { listMailFiles } from '../server/lib/mail-files'
+import { searchMail } from '../server/lib/search'
 import { createTestAccount, testMailAccountId } from './helpers/accounts'
 
 const network = vi.hoisted(() => ({ make: vi.fn() }))
@@ -244,4 +245,59 @@ describe('Inline image backfill from BODYSTRUCTURE', () => {
       ).map(file => file.inline),
     ).toEqual([false, true, true])
   })
+})
+
+describe('Messages with attachments', () => {
+  const hasAttachments = async (subject: string) =>
+    (await db()
+      .prepare('SELECT has_attachments FROM messages WHERE subject=?')
+      .get<{ has_attachments: boolean }>(subject))!.has_attachments
+  it('counts files only, follows the inline check, and filters the same way', () =>
+    account.run(async () => {
+      await insert('INBOX', 1, 'Logo only', [{ filename: 'logo.png', contentType: 'image/png' }])
+      await insert('INBOX', 2, 'Logo and file', [
+        { filename: 'logo.png', contentType: 'image/png' },
+        { filename: 'report.pdf', contentType: 'application/pdf' },
+      ])
+      await insert('INBOX', 3, 'Plain', [])
+      // Unchecked images count until the check marks them.
+      expect(await hasAttachments('Logo only')).toBe(true)
+      network.make.mockResolvedValue(
+        folder({
+          structures: {
+            1: {
+              type: 'multipart/related',
+              childNodes: [
+                { type: 'text/html' },
+                { type: 'image/png', id: '<l>', parameters: { name: 'logo.png' } },
+              ],
+            },
+            2: signedStructure,
+          },
+        }),
+      )
+      await checkInlineAttachments()
+      expect(await hasAttachments('Logo only')).toBe(false)
+      expect(await hasAttachments('Logo and file')).toBe(true)
+      expect(await hasAttachments('Plain')).toBe(false)
+      const subjects = async (hasAttachments: boolean) =>
+        (await searchMail({ hasAttachments })).messages.map(row => row.subject).sort()
+      expect(await subjects(true)).toEqual(['Logo and file'])
+      expect(await subjects(false)).toEqual(['Logo only', 'Plain'])
+    }))
+
+  it('counts files only for mail that sync marks', () =>
+    account.run(async () => {
+      await syncMailbox(
+        folder({
+          source: signedMail.replace(
+            /--m\r\nContent-Type: image\/png; name="photo.png"[\s\S]*?(?=--m--)/,
+            '',
+          ),
+        }) as unknown as ImapFlow,
+        'INBOX',
+      )
+      expect(await attachments('Signed')).toMatchObject([{ filename: 'logo.png', inline: true }])
+      expect(await hasAttachments('Signed')).toBe(false)
+    }))
 })

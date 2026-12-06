@@ -1,4 +1,4 @@
-import type { MailActionKind } from '../../shared/mail'
+import { fileAttachments, type MailActionKind } from '../../shared/mail'
 import type { FolderDialogMode } from '~/components/FolderDialog.vue'
 import { sectionMenuItems } from '~/utils/collections'
 import type { FolderSource } from '~/utils/folders'
@@ -57,7 +57,7 @@ export function useMailMenus(
   // A folder action needs to know which account owns the folder.
   const accountBoxes = (mailAccountId?: number) =>
     mailAccountId ? mailboxes.value.filter(box => box.mail_account_id === mailAccountId) : mailboxes.value
-  type MailRow = { id: number; flags: string[]; attachments?: unknown[] }
+  type MailRow = { id: number; flags: string[]; attachments?: { inline?: boolean }[] }
   const rows = computed<MailRow[]>(() => result.value?.messages || [])
   const junkPaths = computed<string[]>(
     () =>
@@ -86,7 +86,7 @@ export function useMailMenus(
       {
         label: 'With attachments',
         icon: 'i-lucide-paperclip',
-        onSelect: pick(row => !!row.attachments?.length),
+        onSelect: pick(row => fileAttachments(row.attachments).length > 0),
       },
     ],
   ])

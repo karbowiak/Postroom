@@ -85,6 +85,7 @@ The footer shows the listener state, the indexed message count and the semantic 
 ### Reading
 
 - The message list has the filters **All**, **Unread**, **Starred** and **Attachments**.
+- The paperclip, the **Attachments** filter and the **With attachments** selection count files only. A message whose only attachment is an inline image, such as a signature logo, has no paperclip.
 - Postroom marks an open message as read after a delay. The timer runs only in the active, visible browser tab.
 - A message that you mark as unread stays unread until you open it again.
 - HTML mail shows in a sandboxed frame with remote content blocked. See [Security](security.md#html-mail).

@@ -5,6 +5,7 @@ import AttachmentPreview from '../app/components/AttachmentPreview.vue'
 import MailAttachments from '../app/components/MailAttachments.vue'
 import { mailFileFilterQuery, parseMailFileFilters } from '../app/composables/useMailFiles'
 import { mailFilePreview } from '../shared/mail-files'
+import { fileAttachments } from '../shared/mail'
 import { parseWorkspacePath, workspacePath } from '../app/utils/workspace-routes'
 
 const stubs = {
@@ -81,6 +82,11 @@ describe('Attachment preview', () => {
     expect(mixed.find('[aria-label="Preview photo.png"]').exists()).toBe(true)
     const only = mount(MailAttachments, { props: { messageId: 7, files: [logo] }, global: { stubs } })
     expect(only.find('ul').exists()).toBe(false)
+  })
+
+  it('counts unmarked and non-inline attachments as files', () => {
+    expect(fileAttachments([{ inline: true }, { inline: false }, {}])).toEqual([{ inline: false }, {}])
+    expect(fileAttachments(undefined)).toEqual([])
   })
 
   it.each([

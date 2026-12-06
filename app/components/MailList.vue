@@ -3,7 +3,7 @@ import { ref, nextTick } from 'vue'
 import { startMailDrag } from '~/utils/mail-drag'
 import { mailQueueState } from '../../shared/mail-queue'
 import type { MailQueueItem } from '../../shared/mail-queue'
-import type { MailSummary } from '../../shared/mail'
+import { fileAttachments, type MailSummary } from '../../shared/mail'
 import { mailSender, mailPreview, mailListDate, mailHeaderDate } from '~/utils/mail-presentation'
 const props = withDefaults(
   defineProps<{
@@ -190,7 +190,7 @@ async function navigate(event: KeyboardEvent, index: number) {
                   class="message-flag"
                   title="Flagged"
                 /><UIcon
-                  v-if="row.attachments.length"
+                  v-if="fileAttachments(row.attachments).length"
                   name="i-lucide-paperclip"
                   title="Has attachments"
                 /><time
