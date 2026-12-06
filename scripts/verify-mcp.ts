@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { authDb, digest, registerAccount, credentials, saveCredentials } from '../server/lib/accounts'
+import { authDb, digest, registerAccount } from '../server/lib/accounts'
+import { createGroupwareAccount, deleteGroupwareAccount } from '../server/lib/groupware-accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { defaultMailPreferences } from '../shared/mail'
@@ -21,13 +22,13 @@ const account = await registerAccount({
   password: '',
 })
 const clients: Client[] = []
-await saveCredentials(account.id, {
-  ...(await credentials(account.id)),
-  groupware: {
-    provider: 'nextcloud',
-    nextcloud: { url: 'https://fixture.invalid', user: 'fixture', password: 'fixture' },
-  },
-})
+const service = {
+  label: 'Fixture',
+  url: 'https://fixture.invalid',
+  user: 'fixture',
+  password: 'fixture',
+  syncMinutes: null,
+}
 async function connect(scopes: string[]) {
   const token = randomUUID()
   await authDb()
@@ -49,6 +50,9 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 }
 const readScopes = ['mail.read', 'calendar.read', 'contacts.read']
 try {
+  const nextcloud = await withAccount(account.id, () =>
+    createGroupwareAccount({ ...service, kind: 'nextcloud' }),
+  )
   const ids = await withAccount(account.id, async () => {
     const inbox = Number(
       (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
@@ -210,13 +214,9 @@ try {
     metadata.scopes_supported.includes('calendar.write') &&
       metadata.scopes_supported.includes('contacts.write'),
   )
-  await saveCredentials(account.id, {
-    ...(await credentials(account.id)),
-    groupware: {
-      provider: 'generic',
-      caldav: { url: 'https://fixture.invalid', user: 'fixture', password: 'fixture' },
-      carddav: null,
-    },
+  await withAccount(account.id, async () => {
+    await deleteGroupwareAccount(nextcloud.id)
+    await createGroupwareAccount({ ...service, kind: 'caldav' })
   })
   const generic = await connect(readScopes)
   const genericCatalog = await generic.listTools()
