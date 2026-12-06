@@ -174,8 +174,8 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
-      - name: Install OCI image tooling
-        run: sudo apt-get install -y --no-install-recommends skopeo
+      - name: Check OCI image tooling
+        run: command -v skopeo || sudo apt-get install -y --no-install-recommends skopeo
       - name: Build the native image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -271,8 +271,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Install OCI image tooling
-        run: sudo apt-get install -y --no-install-recommends skopeo
+      - name: Check OCI image tooling
+        run: command -v skopeo || sudo apt-get install -y --no-install-recommends skopeo
       - name: Push the tested images by digest and assemble the manifest
         env:
           IMAGE: ${{ steps.image.outputs.name }}
