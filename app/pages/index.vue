@@ -758,7 +758,14 @@ const folderNav = computed(() => ({
               <div v-else class="pane-empty" role="status">Loading message…</div>
             </article>
 
-            <UAlert v-else-if="readerError" color="error" :description="readerError" />
+            <div v-else-if="readerError" class="pane-empty" role="alert">
+              <UIcon mode="svg" name="i-lucide-mail-x" />
+              <h2>This message could not be opened</h2>
+              <p>{{ readerError }}</p>
+              <UButton variant="soft" color="neutral" icon="i-lucide-x" @click="closeMessage"
+                >Close message</UButton
+              >
+            </div>
             <div v-else class="pane-empty">
               <UIcon mode="svg" name="i-lucide-mail-open" />
               <h2>{{ loading ? 'Loading message…' : 'Select a message' }}</h2>

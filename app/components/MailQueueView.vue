@@ -249,7 +249,9 @@ defineExpose({ refresh })
       </article>
       <div v-else-if="!preview.error.value" class="pane-empty">
         <UIcon mode="svg" name="i-lucide-mail-open" />
-        <h2>{{ selected ? 'Loading message…' : 'Select a message' }}</h2>
+        <h2>
+          {{ selected ? 'Loading message…' : queue === 'drafts' ? 'Select a draft' : 'Select a message' }}
+        </h2>
         <p>
           {{
             queue === 'drafts'
