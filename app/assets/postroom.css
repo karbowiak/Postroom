@@ -921,13 +921,10 @@ h1 {
   border-radius: 4px;
 }
 
-.mail-tag,
-.bundle-tag {
+.mail-tag {
   --tag-fill: color-mix(in sRGB, var(--tag-fg, var(--accent)) 12%, transparent);
   --tag-ink: var(--tag-fg, var(--accent));
-}
 
-.mail-tag {
   font-size: 12px;
   color: var(--tag-ink, var(--accent));
   background: var(--tag-fill, var(--active));
@@ -936,6 +933,11 @@ h1 {
 .mail-tag .iconify {
   width: 11px;
   height: 11px;
+}
+
+/* Tag filter entries in the mail toolbar menu carry the tag's colour on their icon. */
+.tag-filter-item .iconify {
+  color: var(--tag-fg);
 }
 
 .server-keyword {

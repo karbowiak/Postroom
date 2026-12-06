@@ -19,10 +19,15 @@ import type { MailActionResult, MailMoveTarget, MailSummary } from '../../shared
 import { mailLocationChanged } from '../../shared/mail'
 import { nextMailAfterFiling } from '~/utils/mail-reader'
 import { useNative } from './useNative'
-import type { MailMessage, MailSearchResult } from '~/types/api'
+import type { GroupedMailPage, MailMessage, MailSearchResult } from '~/types/api'
+import { useInboxView } from './useInboxView'
+import { useInboxBundles, type InboxScope } from './useInboxBundles'
+import { cardPageTotals, groupedSummary, visibleCardMessages } from '~/utils/inbox-cards'
 import type { CalendarEvent } from '../../shared/calendar'
 import type { ContactCard } from '~/composables/useContactEditing'
 
+/** Cards keep the grouped page beside the visible messages that selection and the reader step through. */
+export type MailListResult = MailSearchResult & { grouped?: GroupedMailPage }
 export interface MailReaderSnapshot {
   id: number | null
   navigation: number
@@ -85,7 +90,33 @@ export async function useWorkspace() {
   const refreshTags = () => Promise.all([tagsQuery.refetch(), bundleCountsQuery.refetch()])
   const loading = ref(false)
   const loadError = ref('')
-  const result = ref<MailSearchResult | null>(null)
+  const result = ref<MailListResult | null>(null)
+  const inboxView = useInboxView()
+  /** Cursors of the card pages before the current one; the last is the current page's cursor. */
+  const cardCursors = ref<string[]>(ctx.cardCursors)
+  /** The Inbox, with or without a tag filter, shows cards when the user chose them. */
+  const cardsActive = computed(
+    () =>
+      view.value === 'mail' &&
+      !queue.value &&
+      !filesOpen.value &&
+      !collection.value &&
+      folder.value.toLowerCase() === 'inbox' &&
+      !search.value &&
+      !keywordFilter.value &&
+      mailTab.value !== 'review' &&
+      inboxView.view.value === 'cards',
+  )
+  function cardScope(): InboxScope {
+    return {
+      folder: folder.value,
+      mailAccountId: mailAccount.value,
+      unread: mailTab.value === 'unread' || undefined,
+      flagged: mailTab.value === 'starred' || undefined,
+      hasAttachments: mailTab.value === 'attachments' || undefined,
+    }
+  }
+  const inboxBundles = useInboxBundles(cardScope, (url, options) => request(url, options))
   const message = ref<MailMessage | null>(null)
   const readerSummary = ref<MailSummary | null>(null)
   const readerError = ref('')
@@ -107,16 +138,13 @@ export async function useWorkspace() {
     { label: 'Attachments', value: 'attachments' },
     { label: 'Needs review', value: 'review' },
   ]
-  const bundles = computed(() => {
-    const definitions: { id: number; name: string; color: string; bundle: boolean }[] =
-      tagData.value?.tags || []
-    return definitions
-      .filter(tag => tag.bundle)
-      .map(tag => ({
-        ...tag,
-        count: bundleCountsQuery.data.value?.counts.find(count => count.id === tag.id)?.count || 0,
-      }))
-  })
+  /** Every tag in priority order, with its count in the open mailbox, for the tag filter. */
+  const filterTags = computed(() =>
+    (tagData.value?.tags || []).map(tag => ({
+      ...tag,
+      count: bundleCountsQuery.data.value?.counts.find(count => count.id === tag.id)?.count || 0,
+    })),
+  )
   const activeTag = computed(() => tagData.value?.tags.find(tag => tag.id === tagFilter.value))
   const tagTargets = computed<number[]>(() =>
     selected.value.length ? selected.value : readerMessage.value ? [readerMessage.value.id] : [],
@@ -240,10 +268,41 @@ export async function useWorkspace() {
       tagFilter: tagFilter.value,
       keywordFilter: keywordFilter.value,
       offset: offset.value,
+      cardCursors: cardCursors.value,
     }
     watchMailbox(collection.value)
   }
-  async function fetchResults(): Promise<MailSearchResult> {
+  function cardMessages(page: GroupedMailPage) {
+    const members = (day: string, tagId: number) => inboxBundles.expansion(day, tagId)?.messages
+    return visibleCardMessages(page, members).map(row => groupedSummary(row, folder.value))
+  }
+  function cardResult(page: GroupedMailPage): MailListResult {
+    return {
+      messages: cardMessages(page),
+      total: cardPageTotals(page).total,
+      nextOffset: null,
+      mode: 'recent',
+      warnings: [],
+      coverage: { indexedMessages: 0, remoteMessages: 0, complete: true },
+      grouped: page,
+    }
+  }
+  async function fetchCards() {
+    const page = await request<GroupedMailPage>('/api/mail/grouped', {
+      query: { ...cardScope(), tagId: tagFilter.value, cursor: cardCursors.value.at(-1) },
+    })
+    return cardResult(page)
+  }
+  /** Keep the visible messages in step with the open bundles. */
+  watch(
+    () => [...inboxBundles.open.value.values()].map(entry => entry.messages),
+    () => {
+      const page = result.value?.grouped
+      if (page) result.value = cardResult(page)
+    },
+  )
+  async function fetchResults(): Promise<MailListResult> {
+    if (cardsActive.value) return await fetchCards()
     if (view.value === 'mail' && !queue.value) {
       return request('/api/mail', {
         query: {
@@ -273,7 +332,11 @@ export async function useWorkspace() {
     }
   }
   async function load(reset = false) {
-    if (reset) offset.value = 0
+    if (reset) {
+      offset.value = 0
+      cardCursors.value = []
+      inboxBundles.reset()
+    }
     const current = ++sequence
     loading.value = true
     loadError.value = ''
@@ -306,6 +369,7 @@ export async function useWorkspace() {
       mailTab.value = context.mailTab
       tagFilter.value = context.tagFilter
       keywordFilter.value = context.keywordFilter
+      cardCursors.value = context.cardCursors
       store.lastMailPath = restore.listPath
     }
     return !!restore
@@ -339,6 +403,7 @@ export async function useWorkspace() {
       keywordFilter.value = ''
       mailTab.value = 'all'
       offset.value = 0
+      cardCursors.value = []
       search.value = ''
     }
     if (current === sequence) {
@@ -361,12 +426,17 @@ export async function useWorkspace() {
       keywordFilter.value = mail.keyword || ''
       mailTab.value = mail.kind === 'review' ? 'review' : 'all'
       offset.value = 0
+      cardCursors.value = []
+      inboxBundles.reset()
       search.value = typeof route.query.q === 'string' ? route.query.q : ''
       mode.value =
         route.query.mode === 'semantic' || route.query.mode === 'hybrid' ? route.query.mode : 'keyword'
     }
     tagFilter.value = mail.tagId
-    if (changedBundle && !restored) offset.value = 0
+    if (changedBundle && !restored) {
+      offset.value = 0
+      cardCursors.value = []
+    }
     store.lastMailPath = route.fullPath
     saveContext()
     await refreshMailList(current)
@@ -515,7 +585,16 @@ export async function useWorkspace() {
       }
     }
     const rows = await fetchResults()
-    if (current === sequence) result.value = rows
+    if (current !== sequence) return
+    result.value = rows
+    const page = rows.grouped
+    if (page) {
+      const present = (day: string, tagId: number) =>
+        page.days.some(
+          entry => entry.day === day && entry.rows.some(row => row.kind === 'bundle' && row.tag.id === tagId),
+        )
+      await inboxBundles.refresh(present)
+    }
   }
   function readerContext() {
     return JSON.stringify([
@@ -528,6 +607,7 @@ export async function useWorkspace() {
       tagFilter.value,
       keywordFilter.value,
       offset.value,
+      cardCursors.value.at(-1),
     ])
   }
   function captureReader(): MailReaderSnapshot {
@@ -689,6 +769,13 @@ export async function useWorkspace() {
     else await navigateTo('/login')
   }
   function page(next: boolean) {
+    const grouped = result.value?.grouped
+    if (grouped) {
+      if (next && !grouped.nextCursor) return
+      cardCursors.value = next ? [...cardCursors.value, grouped.nextCursor!] : cardCursors.value.slice(0, -1)
+      inboxBundles.reset()
+      return void load()
+    }
     if (next && result.value?.nextOffset == null) return
     offset.value = next ? result.value!.nextOffset! : Math.max(0, offset.value - 50)
     void load()
@@ -700,6 +787,13 @@ export async function useWorkspace() {
   watch(mailTab, () => {
     if (!applying && view.value === 'mail') void load(true)
   })
+  // Switching between Cards and Classic reloads the list in the new layout.
+  watch(
+    () => inboxView.view.value,
+    () => {
+      if (!applying && view.value === 'mail' && !queue.value) void load(true)
+    },
+  )
   const live = useLiveUpdates(accountId, async topics => {
     if (
       view.value === 'mail' &&
@@ -707,10 +801,13 @@ export async function useWorkspace() {
     ) {
       await refreshAnnotations().catch(() => {})
     }
+    if (topics.has('settings')) await inboxView.refresh().catch(() => {})
   })
   const { data: initial, error: initialError } = await useAsyncData(
     `workspace:${accountId}:${route.fullPath}`,
     async () => {
+      // The list layout depends on the saved Inbox view, so read it first.
+      await inboxView.query.refresh()
       await transition(true)
       return {
         result: result.value,
@@ -765,7 +862,11 @@ export async function useWorkspace() {
     contactDetail,
     selected,
     syncPending,
-    bundles,
+    filterTags,
+    inboxView,
+    cardsActive,
+    inboxBundles,
+    cardCursors,
     tagTargets,
     suggesting,
     folders,

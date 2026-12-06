@@ -8,8 +8,10 @@ withDefaults(
     disabled?: boolean
     previousLabel?: string
     nextLabel?: string
+    /** Replaces the range, for lists that page by cursor and have no total. */
+    label?: string
   }>(),
-  { pageSize: 50, previousLabel: 'Previous page', nextLabel: 'Next page' },
+  { pageSize: 50, previousLabel: 'Previous page', nextLabel: 'Next page', label: undefined },
 )
 const emit = defineEmits<{ previous: []; next: [] }>()
 </script>
@@ -23,7 +25,8 @@ const emit = defineEmits<{ previous: []; next: [] }>()
       :disabled="!offset || disabled"
       @click="emit('previous')"
     />
-    <span class="muted"
+    <span v-if="label" class="muted">{{ label }}</span>
+    <span v-else class="muted"
       >{{ offset + 1 }}–{{ Math.min(offset + pageSize, total) }} of {{ total.toLocaleString('en-GB') }}</span
     >
     <UButton

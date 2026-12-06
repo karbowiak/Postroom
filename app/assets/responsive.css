@@ -450,29 +450,6 @@
     overflow: visible;
   }
 
-  .adaptive-shell .bundle-nav {
-    flex: 1;
-    gap: 6px;
-    min-width: 0;
-    min-height: 44px;
-    margin: 0;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-    mask-image: none;
-  }
-
-  .adaptive-shell .bundle-button {
-    flex-shrink: 0;
-    min-height: 40px;
-    padding-inline: 12px;
-    font-size: 13px;
-  }
-
-  .adaptive-shell .bundle-count {
-    display: inline;
-  }
-
   .adaptive-shell .mail-panes {
     display: block;
     padding: 0 6px 6px;

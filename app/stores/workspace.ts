@@ -13,6 +13,8 @@ export const initialMailContext = () => ({
   tagFilter: undefined as number | undefined,
   keywordFilter: '',
   offset: 0,
+  /** The card inbox pages by server cursor: the ones before the current page, and its own. */
+  cardCursors: [] as string[],
 })
 export interface MailViewSnapshot {
   path: string

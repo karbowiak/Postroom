@@ -9,6 +9,8 @@ import { useCalendarHues } from '../composables/useCalendarHues'
 import type { FolderDialogMode } from '~/components/FolderDialog.vue'
 import '~/assets/responsive.css'
 import { requestErrorMessage } from '~/utils/request-error'
+import { useInboxTriage } from '~/composables/useInboxTriage'
+import { cardPageTotals, inboxDayLabel, type InboxBundle, type InboxDay } from '~/utils/inbox-cards'
 definePageMeta({ path: '/:workspace(.*)*', key: 'workspace' })
 if (!parseWorkspacePath(useRoute().path)) throw createError({ statusCode: 404, message: 'Page not found' })
 const mailClock = useMailClock()
@@ -48,7 +50,11 @@ const {
   contactDetail,
   selected,
   syncPending,
-  bundles,
+  filterTags,
+  inboxView,
+  cardsActive,
+  inboxBundles,
+  cardCursors,
   tagTargets,
   moveTargets,
   mailAccount,
@@ -82,6 +88,36 @@ const {
   workspacePath,
 } = workspace
 const toast = useToast()
+const triage = useInboxTriage(() => Promise.all([refreshAnnotations(), refreshStatus(), refreshTags()]))
+const cardPage = computed(() => (cardsActive.value ? result.value?.grouped : undefined))
+const cardTotals = computed(() => cardPageTotals(cardPage.value))
+const inboxCursorDepth = computed(() => cardCursors.value.length)
+const accountLabels = computed(() =>
+  Object.fromEntries(mailAccounts.value.map(account => [account.id, account.label || account.email])),
+)
+/** The Mark all done scope: the day, the open account and the list filters of the card inbox. */
+function triageScope(day: string) {
+  return {
+    day,
+    mailAccountId: mailAccount.value,
+    unread: mailTab.value === 'unread' || undefined,
+    flagged: mailTab.value === 'starred' || undefined,
+    hasAttachments: mailTab.value === 'attachments' || undefined,
+    tagId: tagFilter.value,
+  }
+}
+function markDay(day: InboxDay) {
+  void triage.preview(triageScope(day.day), {
+    day: day.day,
+    dayLabel: inboxDayLabel(day.day, mailClock.value),
+  })
+}
+function archiveBundle(day: InboxDay, bundle: InboxBundle) {
+  void triage.preview(
+    { ...triageScope(day.day), tagId: undefined, bundleTagId: bundle.tag.id },
+    { day: day.day, dayLabel: inboxDayLabel(day.day, mailClock.value), bundle: bundle.tag.name },
+  )
+}
 const mailPreferencesQuery = useMailPreferences()
 const mailPreferences = mailPreferencesQuery.data
 await mailPreferencesQuery.refresh()
@@ -478,6 +514,16 @@ const folderNav = computed(() => ({
       :mail-account-id="folderDialog.mailAccountId"
       @done="folderEdited"
     />
+    <InboxTriageDialog
+      v-model:open="triage.open.value"
+      :phase="triage.phase.value"
+      :status="triage.status.value"
+      :target="triage.target.value"
+      :error="triage.error.value"
+      :account-labels="accountLabels"
+      @confirm="triage.confirm"
+      @resume="triage.resume"
+    />
     <MailInspector v-model:open="inspectorOpen" :message-id="readerMessage?.id || null" />
     <ShortcutHelp v-model:open="helpOpen" />
 
@@ -508,21 +554,21 @@ const folderNav = computed(() => ({
         @click="selected = []"
         >Clear selection</UButton
       >
-      <nav v-if="!selected.length && !filesOpen" class="bundle-nav" aria-label="Mail bundles">
-        <button
-          v-for="tag in bundles"
-          :key="tag.id"
-          :class="['bundle-button', 'bundle-tag', `tag-${tag.color}`, { active: tagFilter === tag.id }]"
-          :aria-pressed="tagFilter === tag.id"
-          @click="chooseBundle(tag.id)"
-        >
-          {{ tag.name }}<span class="bundle-count">{{ tag.count.toLocaleString('en-GB') }}</span></button
-        ><button :class="['bundle-button', { active: mailTab === 'review' }]" @click="showReview">
-          <UIcon name="i-lucide-sparkles" />Review<span class="bundle-count">{{
-            tagData?.classification.review || 0
-          }}</span>
-        </button>
-      </nav>
+      <MailListTools
+        v-if="!selected.length && !filesOpen"
+        :tags="filterTags"
+        :tag-filter="tagFilter"
+        :review-count="tagData?.classification.review || 0"
+        :review-active="mailTab === 'review'"
+        :view="
+          !queue && !collection && folder.toLowerCase() === 'inbox' && !search && mailTab !== 'review'
+            ? inboxView.view.value
+            : undefined
+        "
+        @tag="chooseBundle"
+        @review="showReview"
+        @view="inboxView.choose"
+      />
       <span class="toolbar-spacer" />
       <UButton
         class="page-compose"
@@ -613,7 +659,15 @@ const folderNav = computed(() => ({
                 />
               </div>
               <div class="pane-subline">
-                <span role="status"
+                <span v-if="cardPage" role="status"
+                  >{{
+                    loading
+                      ? 'Loading…'
+                      : `${cardTotals.total.toLocaleString('en-GB')} ${cardTotals.total === 1 ? 'message' : 'messages'} on ${cardTotals.days.toLocaleString('en-GB')} ${cardTotals.days === 1 ? 'day' : 'days'}`
+                  }}<template v-if="!loading && cardTotals.unread"
+                    >, {{ cardTotals.unread.toLocaleString('en-GB') }} unread</template
+                  ></span
+                ><span v-else role="status"
                   >{{ loading ? 'Loading…' : `${result?.total?.toLocaleString('en-GB') ?? 0} messages`
                   }}<template
                     v-if="!loading && !tagFilter && mailTab === 'all' && !search && activeMailbox?.unread"
@@ -676,7 +730,27 @@ const folderNav = computed(() => ({
             <div v-if="loading && !result" class="mail-list-loading" aria-label="Loading messages">
               <USkeleton v-for="n in 6" :key="n" class="h-16 w-full" />
             </div>
-            <UContextMenu v-else-if="result?.messages?.length" :items="mailContextItems">
+            <UContextMenu v-else-if="cardPage?.days.length" :items="mailContextItems">
+              <InboxCardList
+                :page="cardPage"
+                :expansions="inboxBundles.open.value"
+                :selected="selected"
+                :current="readerMessage?.id"
+                :reference-time="mailClock"
+                :account-labels="unifiedAccountLabels"
+                triage
+                @read="read"
+                @select="selected = $event"
+                @context="setContextMessages"
+                @swipe="(action, id) => mailAction(action, undefined, [id]).catch(() => {})"
+                @toggle="inboxBundles.toggle"
+                @more="inboxBundles.more"
+                @mark-day="markDay"
+                @archive-bundle="archiveBundle"
+                @view-tag="chooseBundle"
+              />
+            </UContextMenu>
+            <UContextMenu v-else-if="!cardPage && result?.messages?.length" :items="mailContextItems">
               <MailList
                 :rows="result.messages"
                 :selected="selected"
@@ -698,7 +772,19 @@ const folderNav = computed(() => ({
               </p>
             </div>
             <ListPager
-              v-if="result?.messages?.length && (offset || result.nextOffset !== null)"
+              v-if="cardPage && (cardPage.nextCursor || inboxCursorDepth)"
+              :offset="inboxCursorDepth"
+              :total="0"
+              :has-next="!!cardPage.nextCursor"
+              :disabled="loading"
+              :label="`Page ${(inboxCursorDepth + 1).toLocaleString('en-GB')}`"
+              previous-label="Newer messages"
+              next-label="Older messages"
+              @previous="page(false)"
+              @next="page(true)"
+            />
+            <ListPager
+              v-else-if="!cardPage && result?.messages?.length && (offset || result.nextOffset !== null)"
               :offset="offset"
               :total="result.total"
               :has-next="result.nextOffset !== null"

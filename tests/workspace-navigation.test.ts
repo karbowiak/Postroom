@@ -15,7 +15,8 @@ afterEach(() => {
   wrapper?.unmount()
   vi.unstubAllGlobals()
 })
-async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
+type CardFixture = { grouped: Record<string, unknown>[]; members?: Record<string, unknown> }
+async function create(path = '/contacts', initialMessages?: FixtureMessage[], cards?: CardFixture) {
   let workspace!: Awaited<ReturnType<typeof useWorkspace>>
   const live = { state: { socketState: 'live' }, pause: vi.fn(), resume: vi.fn() }
   const indexed = initialMessages || [{ id: 1, subject: 'Message', folder: 'INBOX', flags: [], tags: [3] }]
@@ -40,6 +41,14 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
         counts: [{ id: 3, count: query.collection === 'trash' ? 1 : query.folder === 'INBOX' ? 2 : 0 }],
       }
     }
+    if (url === '/api/settings/mail/view') {
+      return cards ? { choice: null, view: 'cards' } : { choice: null, view: 'classic' }
+    }
+    if (url === '/api/mail/grouped') {
+      const cursor = (_options?.query as { cursor?: string } | undefined)?.cursor
+      return cards?.grouped[cursor ? Number(cursor) : 0] ?? {}
+    }
+    if (url === '/api/mail/grouped/members') return cards?.members ?? {}
     if (url.startsWith('/api/mail/')) {
       return (
         indexed.find(row => row.id === Number(url.split('/').at(-1))) || {
@@ -228,7 +237,7 @@ describe('Workspace navigation and history', () => {
     await app.state.chooseBundle(3)
     await flushPromises()
     expect(app.state.collectionTitle.value).toBe('Inbox · Newsletters')
-    expect(app.state.bundles.value.find(tag => tag.id === 3)?.count).toBe(2)
+    expect(app.state.filterTags.value.find(tag => tag.id === 3)?.count).toBe(2)
     expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
       query: { folder: 'INBOX', tagId: 3 },
     })
@@ -238,7 +247,7 @@ describe('Workspace navigation and history', () => {
     expect(app.state.collection.value).toBe('trash')
     expect(app.state.collectionTitle.value).toBe('Deleted · Newsletters')
     expect(app.state.tagFilter.value).toBe(3)
-    expect(app.state.bundles.value.find(tag => tag.id === 3)?.count).toBe(1)
+    expect(app.state.filterTags.value.find(tag => tag.id === 3)?.count).toBe(1)
     expect(app.request.mock.calls.filter(call => call[0] === '/api/mail').at(-1)?.[1]).toMatchObject({
       query: { folder: undefined, collection: 'trash', tagId: 3 },
     })
@@ -685,5 +694,110 @@ describe('Reader after mail actions', () => {
     expect(app.router.currentRoute.value.path).toBe('/mail/1')
     expect(app.state.message.value?.id).toBe(1)
     expect(app.state.folder.value).toBe('Archive')
+  })
+
+  describe('card inbox', () => {
+    const card = (id: number, unread = false) => ({
+      id,
+      mailAccountId: 1,
+      date: `2026-12-06T0${id}:00:00.000Z`,
+      sender: `Sender ${id} <s${id}@example.test>`,
+      subject: `Subject ${id}`,
+      snippet: 'Preview',
+      unread,
+      starred: false,
+      hasAttachments: false,
+      tags: [],
+      tagCount: 0,
+    })
+    const bundle = {
+      kind: 'bundle',
+      tag: { id: 3, name: 'Newsletters', color: 'violet' },
+      newest: { id: 5, mailAccountId: 1, date: '2026-12-06T05:00:00.000Z', sender: 'News', subject: 'Issue' },
+      total: 2,
+      unread: 1,
+      starred: false,
+    }
+    const pages = [
+      {
+        days: [
+          {
+            day: '2026-12-06',
+            continued: false,
+            total: 3,
+            unread: 1,
+            rows: [bundle, { kind: 'message', message: card(1) }],
+          },
+        ],
+        nextCursor: '1',
+      },
+      {
+        days: [
+          {
+            day: '2026-12-06',
+            continued: true,
+            total: 3,
+            unread: 1,
+            rows: [{ kind: 'message', message: card(2) }],
+          },
+        ],
+        nextCursor: null,
+      },
+    ]
+    const members = { messages: [card(5, true), card(4)], nextCursor: null }
+
+    it('loads the grouped Inbox and lists only single rows as messages', async () => {
+      const app = await create('/mail/inbox', undefined, { grouped: pages, members })
+      expect(app.state.cardsActive.value).toBe(true)
+      expect(app.state.result.value?.grouped?.days[0]?.rows).toHaveLength(2)
+      expect(app.state.result.value?.messages.map(row => row.id)).toEqual([1])
+      expect(app.request.mock.calls.some(call => call[0] === '/api/mail')).toBe(false)
+    })
+
+    it('adds expanded members to the visible messages in display order, without marking them read', async () => {
+      const app = await create('/mail/inbox', undefined, { grouped: pages, members })
+      await app.state.inboxBundles.toggle('2026-12-06', 3)
+      await flushPromises()
+      expect(app.state.result.value?.messages.map(row => row.id)).toEqual([5, 4, 1])
+      expect(app.state.result.value?.messages[0]?.flags).toEqual([])
+      expect(app.state.result.value?.messages[1]?.flags).toEqual(['\\Seen'])
+      const expansion = app.request.mock.calls.find(call => call[0] === '/api/mail/grouped/members')
+      expect(expansion?.[1]).toMatchObject({ query: { folder: 'INBOX', day: '2026-12-06', bundleTagId: 3 } })
+      expect(app.request.mock.calls.some(call => call[0] === '/api/mail/actions')).toBe(false)
+      await app.state.inboxBundles.toggle('2026-12-06', 3)
+      await flushPromises()
+      expect(app.state.result.value?.messages.map(row => row.id)).toEqual([1])
+    })
+
+    it('pages by server cursor and returns to the newer page', async () => {
+      const app = await create('/mail/inbox', undefined, { grouped: pages, members })
+      app.state.page(true)
+      await flushPromises()
+      expect(app.state.cardCursors.value).toEqual(['1'])
+      expect(app.state.result.value?.grouped?.days[0]?.continued).toBe(true)
+      app.state.page(false)
+      await flushPromises()
+      expect(app.state.cardCursors.value).toEqual([])
+      expect(app.state.result.value?.grouped?.days[0]?.continued).toBe(false)
+    })
+
+    it('sends the list filter and tag filter with the grouped read', async () => {
+      const app = await create('/mail/bundle/3/inbox', undefined, { grouped: pages, members })
+      app.state.mailTab.value = 'unread'
+      await flushPromises()
+      expect(
+        app.request.mock.calls.filter(call => call[0] === '/api/mail/grouped').at(-1)?.[1],
+      ).toMatchObject({
+        query: { folder: 'INBOX', unread: true, tagId: 3 },
+      })
+    })
+
+    it('keeps Classic for other folders and for Needs review', async () => {
+      const app = await create('/mail/review', undefined, { grouped: pages, members })
+      expect(app.state.cardsActive.value).toBe(false)
+      await app.state.chooseFolder('Archive')
+      await flushPromises()
+      expect(app.state.cardsActive.value).toBe(false)
+    })
   })
 })
