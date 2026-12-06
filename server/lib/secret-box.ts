@@ -109,22 +109,9 @@ async function userKey(accountId: string) {
   if (cached) return cached
   const row = await registryDatabase
     .prepare('SELECT data_key FROM accounts WHERE id=?')
-    .get<{ data_key: string | null }>(accountId)
+    .get<{ data_key: string }>(accountId)
   if (!row) throw new Error('Account not found')
-  let wrapped = row.data_key
-  if (!wrapped) {
-    // Users from before per-user keys get one on first use; a concurrent first use keeps the winner.
-    await registryDatabase
-      .prepare('UPDATE accounts SET data_key=? WHERE id=? AND data_key IS NULL')
-      .run(createUserKey(accountId), accountId)
-    userKeys.delete(accountId)
-    wrapped = (
-      await registryDatabase
-        .prepare('SELECT data_key FROM accounts WHERE id=?')
-        .one<{ data_key: string }>(accountId)
-    ).data_key
-  }
-  const key = unwrapUserKey(accountId, wrapped)
+  const key = unwrapUserKey(accountId, row.data_key)
   userKeys.set(accountId, key)
   return key
 }
@@ -141,28 +128,11 @@ const secretAad = (accountId: string, binding: string) => `postroom:secret:v2:${
 export async function sealSecret(accountId: string, binding: string, value: string) {
   return seal(await userKey(accountId), secretAad(accountId, binding), Buffer.from(value, 'utf8'))
 }
-/**
- * Opens a sealed secret. Envelopes from before per-user keys (version 1) were sealed with the master
- * key and bound to the user and the kind of secret; they still open until the startup upgrade re-seals them.
- */
 export async function openSecret(accountId: string, binding: string, sealed: string) {
   const envelope = parse(sealed)
-  if (envelope.v === 2) {
-    return open(await userKey(accountId), secretAad(accountId, binding), envelope).toString('utf8')
-  }
-  if (envelope.v !== 1) throw new Error('Unsupported secret format')
-  const aad = `postroom:${binding.split(':')[0]}:v1:${accountId}`
-  for (const master of masterKeys().all) {
-    try {
-      return open(master.key, aad, envelope).toString('utf8')
-    } catch {
-      /* try the next configured master key */
-    }
-  }
-  throw new Error('This secret could not be opened with the configured master keys')
+  if (envelope.v !== 2) throw new Error('Unsupported secret format')
+  return open(await userKey(accountId), secretAad(accountId, binding), envelope).toString('utf8')
 }
-/** Whether a sealed value already uses per-user keys. */
-export const isCurrentSeal = (sealed: string) => parse(sealed).v === 2
 
 /** Re-seals user keys that a retired master key sealed. Returns how many changed. */
 export async function rewrapUserKeys() {

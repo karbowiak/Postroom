@@ -2,13 +2,13 @@ import { defineNitroPlugin, useEvent } from 'nitropack/runtime'
 import { setRequestAccountResolver } from '../lib/account-context'
 import { initializeAccounts } from '../lib/accounts'
 import { initializePostgres } from '../lib/postgres'
-import { upgradeSecrets } from '../lib/secret-upgrade'
+import { rewrapUserKeys } from '../lib/secret-box'
 import { databaseFailed, databaseIsReady } from '../lib/database-ready'
 export default defineNitroPlugin(async () => {
   try {
     await initializePostgres()
     await initializeAccounts()
-    await upgradeSecrets()
+    await rewrapUserKeys()
     databaseIsReady()
   } catch (error) {
     databaseFailed(error)
