@@ -5,9 +5,7 @@ FROM oven/bun:${BUN_VERSION} AS build
 WORKDIR /app
 ENV CI=true
 
-# The local Drawer adapter is a dependency and must be present during installation.
 COPY package.json bun.lock ./
-COPY packages ./packages
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --ignore-scripts
 
