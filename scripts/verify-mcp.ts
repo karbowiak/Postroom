@@ -140,10 +140,9 @@ await withVerificationContext(verificationBaseUrl(), async context => {
     ['contacts_delete', { id: ids.contact, etag: '"one"' }],
     ['contacts_merge', { targetId: ids.contact, sourceIds: [ids.source], planHash: merge.planHash }],
   ] as const) {
-    assert.ok(
-      (await reader.callTool({ name, arguments: args })).isError,
-      `${name} denied to read-only credential`,
-    )
+    const denied = await reader.callTool({ name, arguments: args })
+    assert.ok(denied.isError, `${name} denied to read-only credential`)
+    assert.match(String(denied._meta?.['mcp/www_authenticate']), /^Bearer error="insufficient_scope"/)
   }
   const calendarWriter = await connect([...readScopes, 'calendar.write'])
   assert.ok(

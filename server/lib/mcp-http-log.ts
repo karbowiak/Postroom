@@ -31,6 +31,7 @@ const mcpMethods = new Set([
   'resources/subscribe',
   'resources/templates/list',
   'resources/unsubscribe',
+  'server/discover',
   'tools/call',
   'tools/list',
 ])

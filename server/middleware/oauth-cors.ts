@@ -20,7 +20,7 @@ function mcpCors(event: H3Event) {
   setHeader(
     event,
     'Access-Control-Allow-Headers',
-    'Authorization, Content-Type, MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID',
+    'Authorization, Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, Last-Event-ID',
   )
   return sendNoContent(event)
 }

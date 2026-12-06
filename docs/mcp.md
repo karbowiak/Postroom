@@ -9,6 +9,7 @@ The live `tools/list` response is the authority. Each tool there has a descripti
 ### Endpoint and credentials
 
 - The endpoint is `<PUBLIC_URL>/mcp`. The transport is stateless Streamable HTTP with JSON responses.
+- Postroom negotiates MCP protocol version `2025-11-25` or an earlier supported version during `initialize`.
 - Each MCP request needs a bearer credential. Use a personal token or an OAuth access token.
 - When a request includes an `Origin` header, it must match `PUBLIC_URL`, `https://chatgpt.com` or `https://claude.ai`.
 - Postroom does not send an MCP session ID. An authenticated GET returns status 405.

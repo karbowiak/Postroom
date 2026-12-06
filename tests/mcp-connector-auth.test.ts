@@ -179,12 +179,13 @@ it.each([new URL(resourceUrl).origin, ...origins])(
     const preflight = request('/mcp/', 'OPTIONS', {
       origin,
       'access-control-request-method': 'POST',
-      'access-control-request-headers': 'authorization, content-type, mcp-protocol-version',
+      'access-control-request-headers': 'authorization, content-type, mcp-protocol-version, mcp-method',
     })
     await cors(preflight)
     expect(preflight.node.res.statusCode).toBe(204)
     expect(responseHeader(preflight, 'Access-Control-Allow-Origin')).toBe(origin)
     expect(responseHeader(preflight, 'Access-Control-Allow-Headers')).toContain('Authorization')
+    expect(responseHeader(preflight, 'Access-Control-Allow-Headers')).toContain('Mcp-Method')
   },
 )
 

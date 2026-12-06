@@ -13,7 +13,7 @@ it('logs the OAuth client and known MCP method with a safe transport failure rea
   const log = vi.spyOn(console, 'info').mockImplementation(() => undefined)
   const privateValue = 'fixture-secret'
   const url = new URL(`http://localhost/mcp?code=${privateValue}`)
-  const body = { method: 'tools/call', params: { arguments: { body: privateValue } } }
+  const body = { method: 'server/discover', params: { _meta: { privateValue } } }
   const event = requestEvent(
     new Request(url, {
       method: 'POST',
@@ -45,7 +45,7 @@ it('logs the OAuth client and known MCP method with a safe transport failure rea
     status: 400,
     durationMs: expect.any(Number),
     clientId: 'registered-client',
-    mcpMethod: 'tools/call',
+    mcpMethod: 'server/discover',
     reason: 'unsupported_protocol_version',
   })
 })
