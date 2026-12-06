@@ -729,6 +729,7 @@
 
 @media (pointer: coarse) {
   .adaptive-shell button:not([role='checkbox'], [role='switch'], .file-name, .cal-day-number),
+  .adaptive-shell a[data-slot='base'],
   .adaptive-shell .nav-link,
   .workspace-navigation-drawer button,
   .contact-editor-panel button:not([role='checkbox'], [role='switch']),
