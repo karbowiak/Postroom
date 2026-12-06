@@ -1,3 +1,4 @@
+import { createTestGroupwareAccount } from './helpers/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ICAL from 'ical.js'
 import { db, withLease } from '../server/lib/db'
@@ -47,6 +48,7 @@ async function seed(collection: number, data: string, suffix = crypto.randomUUID
     ).lastInsertRowid,
   )
 }
+const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
   await db().exec('DELETE FROM dav_collections; DELETE FROM live_events;')
   clearDavCache()
@@ -54,15 +56,20 @@ beforeEach(async () => {
   calendar = Number(
     (
       await db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work')
+        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
+        .run(davService.id, 'calendar', 'https://cloud.test/remote.php/dav/calendars/alice/work/', 'Work')
     ).lastInsertRowid,
   )
   book = Number(
     (
       await db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('contacts', 'https://cloud.test/remote.php/dav/addressbooks/users/alice/friends/', 'Friends')
+        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
+        .run(
+          davService.id,
+          'contacts',
+          'https://cloud.test/remote.php/dav/addressbooks/users/alice/friends/',
+          'Friends',
+        )
     ).lastInsertRowid,
   )
   client.createObject.mockResolvedValue(new Response(null, { status: 201, headers: { ETag: '"two"' } }))

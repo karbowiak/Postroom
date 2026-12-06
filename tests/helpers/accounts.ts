@@ -1,7 +1,8 @@
+import { createGroupwareAccount } from '../../server/lib/groupware-accounts'
 import { randomBytes } from 'node:crypto'
 import { authDb, type Account, type MailCredentials } from '../../server/lib/accounts'
 import { withAccount } from '../../server/lib/account-context'
-import { createMailAccount } from '../../server/lib/mail-accounts'
+import { createMailAccount, currentMailAccount } from '../../server/lib/mail-accounts'
 import { serverHost } from '../../server/lib/server-identity'
 import { createInvite, hashPassword, insertUser, registerUser, type Role } from '../../server/lib/users'
 
@@ -54,4 +55,22 @@ export async function createInvitedTestUser(
 ) {
   const invite = await createInvite(adminId, { role: 'user', days: 1 })
   return await registerUser({ ...input, name: input.name ?? '', invite: invite.token })
+}
+
+/** The mail service that owns folders seeded in the current user's scope. */
+export async function testMailAccountId() {
+  const account = await currentMailAccount()
+  if (!account) throw new Error('The mailbox fixture requires a mail account')
+  return account.id
+}
+
+export function createTestGroupwareAccount() {
+  return createGroupwareAccount({
+    kind: 'nextcloud',
+    label: 'Test DAV',
+    url: 'https://cloud.test',
+    user: 'fixture',
+    password: 'fixture',
+    syncMinutes: null,
+  })
 }

@@ -1,3 +1,4 @@
+import { testMailAccountId } from '../tests/helpers/accounts'
 import assert from 'node:assert/strict'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { createGroupwareAccount, deleteGroupwareAccount } from '../server/lib/groupware-accounts'
@@ -23,18 +24,22 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 }
 const readScopes = ['mail.read', 'calendar.read', 'contacts.read']
 await withVerificationContext(verificationBaseUrl(), async context => {
-  const account = await context.createAccount('mcp')
+  const account = await context.createAccount('mcp', { password: 'fixture' })
   const connect = async (scopes: string[]) => await context.connectMcp(account, scopes)
   const nextcloud = await withAccount(account.id, () =>
     createGroupwareAccount({ ...service, kind: 'nextcloud' }),
   )
   const ids = await withAccount(account.id, async () => {
     const inbox = Number(
-      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
+      (
+        await db()
+          .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+          .run(await testMailAccountId())
+      ).lastInsertRowid,
     )
     await db()
-      .prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)')
-      .run('Deleted', 'Deleted', '\\Trash')
+      .prepare('INSERT INTO mailboxes(mail_account_id,path,name,special_use) VALUES(?,?,?,?)')
+      .run(await testMailAccountId(), 'Deleted', 'Deleted', '\\Trash')
     const message = Number(
       (
         await db()
@@ -47,15 +52,15 @@ await withVerificationContext(verificationBaseUrl(), async context => {
     const calendar = Number(
       (
         await db()
-          .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-          .run('calendar', 'https://fixture.invalid/cal/', 'Fixture calendar')
+          .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
+          .run(nextcloud.id, 'calendar', 'https://fixture.invalid/cal/', 'Fixture calendar')
       ).lastInsertRowid,
     )
     const book = Number(
       (
         await db()
-          .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-          .run('contacts', 'https://fixture.invalid/book/', 'Fixture contacts')
+          .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
+          .run(nextcloud.id, 'contacts', 'https://fixture.invalid/book/', 'Fixture contacts')
       ).lastInsertRowid,
     )
     const add = async (collection: number, suffix: string, data: string) =>

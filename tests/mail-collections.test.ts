@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authDb } from '../server/lib/accounts'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import {
@@ -58,8 +58,10 @@ beforeEach(async () => {
         ['Archive', '\\Archive'],
       ] as const) {
         await db()
-          .prepare('INSERT INTO mailboxes(path,name,uid_validity,special_use) VALUES(?,?,?,?)')
-          .run(path, path, '1', role)
+          .prepare(
+            'INSERT INTO mailboxes(mail_account_id,path,name,uid_validity,special_use) VALUES(?,?,?,?,?)',
+          )
+          .run(await testMailAccountId(), path, path, '1', role)
       }
     })
   }

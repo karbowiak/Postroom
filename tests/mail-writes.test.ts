@@ -3,7 +3,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import type { ImapFlow } from 'imapflow'
 import { authDb, digest } from '../server/lib/accounts'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount, setRequestAccountResolver } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { executeMailAction, undoMailAction, mailLocation } from '../server/lib/mail-actions'
@@ -47,8 +47,17 @@ async function fixture() {
   )
   for (const name of boxes) {
     await db()
-      .prepare('INSERT INTO mailboxes(path,name,uid_validity,special_use,remote_count) VALUES(?,?,?,?,?)')
-      .run(name, name, '20', name === 'INBOX' ? null : '\\' + name, name === 'INBOX' ? 2 : 0)
+      .prepare(
+        'INSERT INTO mailboxes(mail_account_id,path,name,uid_validity,special_use,remote_count) VALUES(?,?,?,?,?,?)',
+      )
+      .run(
+        await testMailAccountId(),
+        name,
+        name,
+        '20',
+        name === 'INBOX' ? null : '\\' + name,
+        name === 'INBOX' ? 2 : 0,
+      )
   }
   const box = (
     (await db().prepare("SELECT id FROM mailboxes WHERE path='INBOX'").get()) as {

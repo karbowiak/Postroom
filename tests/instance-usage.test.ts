@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { instanceUsage } from '../server/lib/instance-usage'
@@ -12,8 +12,8 @@ describe('server-wide usage', () => {
   it('counts each user’s mail inside their own account and totals it', async () => {
     await withAccount(busy.id, async () => {
       await db()
-        .prepare('INSERT INTO mailboxes(path,name,indexed_count) VALUES(?,?,?)')
-        .run('Usage', 'Usage', 12)
+        .prepare('INSERT INTO mailboxes(mail_account_id,path,name,indexed_count) VALUES(?,?,?,?)')
+        .run(await testMailAccountId(), 'Usage', 'Usage', 12)
     })
     const usage = await instanceUsage()
     const row = (id: string) => usage.users.find(user => user.id === id)!

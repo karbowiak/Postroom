@@ -7,7 +7,7 @@ import {
   renderMail,
   setSenderAllowed,
 } from '../server/lib/mail-render/cache'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 
@@ -92,14 +92,17 @@ describe('Saved sender grants', async () => {
     host: '127.0.0.1',
     port: 1,
     user: 'render-verdict@example.test',
-    password: '',
+    password: 'fixture',
   })
   afterAll(() => withAccount(account.id, () => undefined))
   it('apply only to verified mail, while Allow once works for any message', async () => {
     await withAccount(account.id, async () => {
       const mailbox = Number(
-        (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run())
-          .lastInsertRowid,
+        (
+          await db()
+            .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+            .run(await testMailAccountId())
+        ).lastInsertRowid,
       )
       const store = async (uid: number, ...headers: string[]) => {
         const id = Number(

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { db, hash } from '../server/lib/db'
 import {
   cancelWork,
@@ -102,8 +102,11 @@ describe('Work items', () => {
   it('shows each kind in Activity, naming the message and label behind a failure', async () =>
     asUser(async () => {
       const box = Number(
-        (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','INBOX')").run())
-          .lastInsertRowid,
+        (
+          await db()
+            .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','INBOX')")
+            .run(await testMailAccountId())
+        ).lastInsertRowid,
       )
       const message = Number(
         (

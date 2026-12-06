@@ -115,7 +115,7 @@ export async function groupwareAccountSummaries() {
     .prepare(
       'SELECT connection_id AS id,kind,count(*)::int AS n FROM dav_collections GROUP BY connection_id,kind',
     )
-    .all<{ id: number | null; kind: 'calendar' | 'contacts'; n: number }>()
+    .all<{ id: number; kind: 'calendar' | 'contacts'; n: number }>()
   return (await listGroupwareAccounts()).map(account => ({
     id: account.id,
     kind: account.kind,

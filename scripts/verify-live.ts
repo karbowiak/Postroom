@@ -1,3 +1,4 @@
+import { testMailAccountId } from '../tests/helpers/accounts'
 import { authenticatedSocket } from './lib/database-runtime'
 import assert from 'node:assert/strict'
 import { authDb, digest, type Account } from '../server/lib/accounts'
@@ -6,7 +7,6 @@ import { db, hash } from '../server/lib/db'
 import { publishEvent } from '../server/lib/events'
 import { recordAnnotation, listTags } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
-import { createMailAccount } from '../server/lib/mail-accounts'
 import type { LiveMessage } from '../shared/live'
 import {
   verificationBaseUrl,
@@ -20,11 +20,15 @@ const base = verificationBaseUrl()
 const tokens = new Map<string, string>()
 const messageIds = new Map<string, number>()
 async function add(context: VerificationContext, label: string) {
-  const account = await context.createAccount(`postroom-${label}`)
+  const account = await context.createAccount(`postroom-${label}`, { password: 'fixture-mail-password' })
   tokens.set(account.id, (await context.issueSession(account, 60000)).token)
   await withAccount(account.id, async () => {
     const mailbox = Number(
-      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
+      (
+        await db()
+          .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+          .run(await testMailAccountId())
+      ).lastInsertRowid,
     )
     const message = await db()
       .prepare(
@@ -89,17 +93,6 @@ await withVerificationContext(base, async context => {
   const [aStatus, bStatus] = await Promise.all([get(alice, '/api/status'), get(bob, '/api/status')])
   assert.equal(aStatus.account.id, alice.id)
   assert.equal(bStatus.account.id, bob.id)
-  await withAccount(bob.id, async () =>
-    createMailAccount({
-      label: '',
-      email: bob.email,
-      host: '127.0.0.1',
-      port: 1,
-      security: 'tls',
-      user: bob.email,
-      password: 'fixture-mail-password',
-    }),
-  )
   const settings = await get(bob, '/api/settings/mail/accounts')
   assert.deepEqual(
     settings.accounts.map((item: { user: string }) => item.user),
@@ -115,8 +108,8 @@ await withVerificationContext(base, async context => {
       const box = Number(
         (
           await db()
-            .prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)')
-            .run(path!, path!, role!)
+            .prepare('INSERT INTO mailboxes(mail_account_id,path,name,special_use) VALUES(?,?,?,?)')
+            .run(await testMailAccountId(), path!, path!, role!)
         ).lastInsertRowid,
       )
       const mail = Number(

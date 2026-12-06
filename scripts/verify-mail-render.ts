@@ -1,3 +1,4 @@
+import { testMailAccountId } from '../tests/helpers/accounts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import type { Account } from '../server/lib/accounts'
@@ -18,11 +19,15 @@ const base = verificationBaseUrl()
 const tokens = new Map<string, string>()
 const messageIds = new Map<string, number>()
 async function add(context: VerificationContext, label: string, authentication: string[]) {
-  const account = await context.createAccount(`render-${label}`)
+  const account = await context.createAccount(`render-${label}`, { password: 'fixture' })
   tokens.set(account.id, (await context.issueSession(account, 60_000)).token)
   await withAccount(account.id, async () => {
     const mailbox = Number(
-      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
+      (
+        await db()
+          .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+          .run(await testMailAccountId())
+      ).lastInsertRowid,
     )
     const message = await db()
       .prepare(

@@ -25,7 +25,7 @@ export async function connectedAccountViews(): Promise<ConnectedAccountView[]> {
         `SELECT 'mail' AS kind,id,connected_account_id AS parent FROM mail_accounts
         UNION ALL SELECT 'groupware',id,connected_account_id FROM groupware_accounts`,
       )
-      .all<{ kind: 'mail' | 'groupware'; id: number; parent: number | null }>(),
+      .all<{ kind: 'mail' | 'groupware'; id: number; parent: number }>(),
   ])
   const parentOf = (kind: 'mail' | 'groupware', id: number) =>
     links.find(link => link.kind === kind && link.id === id)?.parent
@@ -64,20 +64,18 @@ export async function moveService(kind: 'mail' | 'groupware', serviceId: number,
   await transaction(async () => {
     const service = await db()
       .prepare(`SELECT connected_account_id AS parent FROM ${table} WHERE id=?`)
-      .get<{ parent: number | null }>(serviceId)
+      .get<{ parent: number }>(serviceId)
     if (!service) throw createError({ statusCode: 404, message: 'That service no longer exists.' })
     if (service.parent === connectedAccountId) return
     await db()
       .prepare(`UPDATE ${table} SET connected_account_id=? WHERE id=?`)
       .run(connectedAccountId, serviceId)
-    if (service.parent) {
-      await db()
-        .prepare(
-          `DELETE FROM connected_accounts c WHERE id=? AND NOT EXISTS(SELECT 1 FROM mail_accounts WHERE connected_account_id=c.id)
+    await db()
+      .prepare(
+        `DELETE FROM connected_accounts c WHERE id=? AND NOT EXISTS(SELECT 1 FROM mail_accounts WHERE connected_account_id=c.id)
           AND NOT EXISTS(SELECT 1 FROM groupware_accounts WHERE connected_account_id=c.id)`,
-        )
-        .run(service.parent)
-    }
+      )
+      .run(service.parent)
   })
   await publishEvent('settings', { section: 'accounts' })
 }

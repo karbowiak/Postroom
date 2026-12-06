@@ -1,3 +1,4 @@
+import { testMailAccountId } from '../tests/helpers/accounts'
 import assert from 'node:assert/strict'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -27,12 +28,14 @@ const subscription = {
 const errors: string[] = []
 let registrationId = ''
 await withVerificationContext(base, async verification => {
-  const account = await verification.createAccount('notifications')
+  const account = await verification.createAccount('notifications', { password: 'fixture' })
   const { token } = await verification.issueSession(account, 600_000)
   await withAccount(account.id, async () => {
     await db()
-      .prepare("INSERT INTO mailboxes(path,name,uid_validity,synced_at) VALUES('INBOX','Inbox','20',?)")
-      .run(new Date().toISOString())
+      .prepare(
+        "INSERT INTO mailboxes(mail_account_id,path,name,uid_validity,synced_at) VALUES(?,'INBOX','Inbox','20',?)",
+      )
+      .run(await testMailAccountId(), new Date().toISOString())
   })
   const browser = await chromium.launch({ executablePath, headless: true })
   verification.defer(async () => await browser.close())

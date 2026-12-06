@@ -9,7 +9,7 @@ import {
   forTaskAccounts,
   currentAccount,
 } from '../server/lib/accounts'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount, setRequestAccountResolver } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { searchMail } from '../server/lib/search'
@@ -41,7 +41,11 @@ async function add(accountId: string, subject: string) {
   return await withAccount(accountId, async () => {
     await db().exec('DELETE FROM mailboxes;DELETE FROM live_events;')
     const mailbox = Number(
-      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','INBOX')").run()).lastInsertRowid,
+      (
+        await db()
+          .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','INBOX')")
+          .run(await testMailAccountId())
+      ).lastInsertRowid,
     )
     return Number(
       (

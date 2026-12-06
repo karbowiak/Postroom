@@ -1,3 +1,4 @@
+import { testMailAccountId } from './helpers/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, hash } from '../server/lib/db'
 import {
@@ -18,7 +19,11 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 async function message() {
   const box = Number(
-    (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','INBOX')").run()).lastInsertRowid,
+    (
+      await db()
+        .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','INBOX')")
+        .run(await testMailAccountId())
+    ).lastInsertRowid,
   )
   const id = Number(
     (
@@ -130,7 +135,11 @@ describe('Ollama embeddings', () => {
   })
   it('drains the queue with several batches in flight at once', async () => {
     const box = Number(
-      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','INBOX')").run()).lastInsertRowid,
+      (
+        await db()
+          .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','INBOX')")
+          .run(await testMailAccountId())
+      ).lastInsertRowid,
     )
     for (let uid = 1; uid <= 10; uid++) {
       const text = `chunk ${uid}`

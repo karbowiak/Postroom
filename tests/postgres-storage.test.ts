@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { requestEvent } from './helpers/http'
 import { rateLimit } from '../server/lib/auth'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { postgres } from '../server/lib/postgres'
@@ -45,7 +45,9 @@ describe('PostgreSQL storage and scoped search', () => {
       })
       accounts.push(account)
       await withAccount(account.id, async () => {
-        const box = await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()
+        const box = await db()
+          .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+          .run(await testMailAccountId())
         await db()
           .prepare(
             'INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,?,now(),?,?,now())',
@@ -78,8 +80,8 @@ describe('PostgreSQL storage and scoped search', () => {
   it('round-trips NULs and existing escape characters through text and JSONB', async () => {
     const raw = 'before\0middle\uE000\uE001after'
     const box = await db()
-      .prepare('INSERT INTO mailboxes(path,name) VALUES(?,?)')
-      .run('nul-' + randomUUID(), 'NUL fixture')
+      .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?)')
+      .run(await testMailAccountId(), 'nul-' + randomUUID(), 'NUL fixture')
     const message = await db()
       .prepare(
         'INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,?,now(),?,?,now())',

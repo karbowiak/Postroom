@@ -121,8 +121,8 @@ export async function mailCredentials(): Promise<MailCredentials> {
 export async function accountForMessage(messageId: number) {
   const row = await db()
     .prepare('SELECT b.mail_account_id FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?')
-    .get<{ mail_account_id: number | null }>(messageId)
-  return row?.mail_account_id ? await getMailAccount(row.mail_account_id) : null
+    .get<{ mail_account_id: number }>(messageId)
+  return row ? await getMailAccount(row.mail_account_id) : null
 }
 /** Runs in the account that owns the message; unknown messages fall through for the caller to report. */
 export async function inMessageScope<T>(messageId: number, work: () => Promise<T>) {
@@ -141,14 +141,10 @@ export async function inMailAccountScope<T>(id: number | undefined, work: () => 
   const account = await currentMailAccount()
   return account ? await withMailAccount(account, work) : await work()
 }
-/**
- * The current account's mailboxes, so folder paths resolve within it. Mailboxes not yet attached to
- * an account (cached before mail accounts existed, until the startup move) count as its own.
- */
 export async function mailboxScope() {
   const account = await currentMailAccount()
   return {
-    sql: '(mail_account_id IS NULL OR mail_account_id IS NOT DISTINCT FROM ?)',
+    sql: 'mail_account_id = ?',
     params: [account?.id ?? null] as (number | null)[],
   }
 }

@@ -1,3 +1,5 @@
+import { createMailAccount } from '../server/lib/mail-accounts'
+import { testMailAccountId } from '../tests/helpers/accounts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { Account } from '../server/lib/accounts'
@@ -59,6 +61,15 @@ await withVerificationContext(base, async context => {
   })
   assert.equal(seeded.status, 200)
   await withAccount(alice.id, async () => {
+    await createMailAccount({
+      label: '',
+      email: alice.email,
+      host: '127.0.0.1',
+      port: 1,
+      security: 'tls',
+      user: alice.email,
+      password: 'fixture',
+    })
     for (const [path, role] of [
       ['Sent', null],
       ['Sent Items', '\\Sent'],
@@ -66,8 +77,8 @@ await withVerificationContext(base, async context => {
       const id = Number(
         (
           await db()
-            .prepare('INSERT INTO mailboxes(path,name,special_use) VALUES(?,?,?)')
-            .run(path, path, role)
+            .prepare('INSERT INTO mailboxes(mail_account_id,path,name,special_use) VALUES(?,?,?,?)')
+            .run(await testMailAccountId(), path, path, role)
         ).lastInsertRowid,
       )
       await db()

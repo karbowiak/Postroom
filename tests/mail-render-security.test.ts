@@ -15,7 +15,7 @@ import {
   senderAllowed,
   setSenderAllowed,
 } from '../server/lib/mail-render/cache'
-import { createTestAccount } from './helpers/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { getMail } from '../server/lib/search'
@@ -637,13 +637,13 @@ describe('MIME cache and per-user sender permission', async () => {
     host: '127.0.0.1',
     port: 1,
     user: 'render-alice@example.test',
-    password: '',
+    password: 'fixture',
   })
   const bob = await createTestAccount({
     host: '127.0.0.1',
     port: 1,
     user: 'render-bob@example.test',
-    password: '',
+    password: 'fixture',
   })
   afterAll(() => {
     for (const account of [alice, bob]) withAccount(account.id, () => undefined)
@@ -651,8 +651,11 @@ describe('MIME cache and per-user sender permission', async () => {
   it('caches HTML and safe CID images without replacing plain text or trusting display names', async () => {
     await withAccount(alice.id, async () => {
       const mailbox = Number(
-        (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run())
-          .lastInsertRowid,
+        (
+          await db()
+            .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+            .run(await testMailAccountId())
+        ).lastInsertRowid,
       )
       const id = Number(
         (

@@ -101,9 +101,9 @@ export async function getGroupwareAccount(id: number) {
 export async function accountForCollection(collectionId: number) {
   const row = await db()
     .prepare('SELECT connection_id FROM dav_collections WHERE id=?')
-    .get<{ connection_id: number | null }>(collectionId)
+    .get<{ connection_id: number }>(collectionId)
   // Unknown collections fall through, so the caller reports them in its own words.
-  if (!row?.connection_id) return null
+  if (!row) return null
   return await getGroupwareAccount(row.connection_id)
 }
 export async function accountForObject(objectId: number) {

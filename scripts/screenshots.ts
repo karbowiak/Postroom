@@ -50,21 +50,19 @@ const shifts = process.argv.includes('--shifts')
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
 
+const seedMailAccount = (label: string, user: string) =>
+  createMailAccount({
+    label,
+    email: user,
+    host: '127.0.0.1',
+    port: 1,
+    security: 'tls',
+    user,
+    password: 'unused',
+  })
+
 /** With --mail-accounts=2: the seeded mail becomes Personal, beside a small Work account. */
-async function seedSecondMailAccount() {
-  const account = (label: string, user: string) =>
-    createMailAccount({
-      label,
-      email: user,
-      host: '127.0.0.1',
-      port: 1,
-      security: 'tls',
-      user,
-      password: 'unused',
-    })
-  const personal = await account('Personal', 'ada@example.test')
-  await db().prepare('UPDATE mailboxes SET mail_account_id=? WHERE mail_account_id IS NULL').run(personal.id)
-  const work = await account('Work', 'ada@engine.example.test')
+async function seedSecondMailAccount(work: Awaited<ReturnType<typeof createMailAccount>>) {
   const box = async (path: string, special: string | null) =>
     Number(
       (
@@ -108,13 +106,18 @@ async function seedSecondMailAccount() {
 }
 
 async function seed() {
+  const personalMail = await seedMailAccount('Personal', 'ada@example.test')
+  const workMail =
+    flag('mail-accounts') === '2' ? await seedMailAccount('Work', 'ada@engine.example.test') : null
   const ids: Context = { mailId: 0 }
   const box = async (path: string, name: string, count = 0) =>
     Number(
       (
         await db()
-          .prepare('INSERT INTO mailboxes(path,name,remote_count,synced_at) VALUES(?,?,?,?)')
-          .run(path, name, count, ago(0))
+          .prepare(
+            'INSERT INTO mailboxes(mail_account_id,path,name,remote_count,synced_at) VALUES(?,?,?,?,?)',
+          )
+          .run(personalMail.id, path, name, count, ago(0))
       ).lastInsertRowid,
     )
   const inbox = await box('INBOX', 'Inbox', 6)
@@ -352,7 +355,7 @@ async function seed() {
   await seedAIRequests()
   await seedTags(ids.mailId)
   await seedActivity(ids.mailId)
-  if (flag('mail-accounts') === '2') await seedSecondMailAccount()
+  if (workMail) await seedSecondMailAccount(workMail)
   return ids
 }
 

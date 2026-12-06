@@ -16,7 +16,7 @@ import { syncRunHistory } from './sync-runs'
 export type { SyncRun } from './sync-runs'
 export interface MailboxStatus {
   id: number
-  mail_account_id: number | null
+  mail_account_id: number
   path: string
   name: string
   remote_count: number
