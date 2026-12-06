@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerAccount } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
-import { syncDav } from '../server/lib/dav'
+import { saveGroupwarePreferences } from '../server/lib/groupware-preferences'
+import { listDavCollections, syncDav } from '../server/lib/dav'
 import { davCreate } from '../server/lib/dav-write'
 import { removeGroupwareAccount, saveGroupwareAccount } from '../server/lib/connections'
 import {
@@ -12,7 +13,7 @@ import {
   requestGroupwareSync,
   syncDue,
 } from '../server/lib/groupware-accounts'
-import { transferDavObject } from '../server/lib/nextcloud-dav'
+import { transferDavObject } from '../server/lib/dav-transfer'
 import { status } from '../server/lib/status'
 
 const network = vi.hoisted(() => ({
@@ -117,6 +118,57 @@ describe('several groupware accounts', () => {
         ]),
       )
       expect((await getGroupwareAccount(a.id)).syncedAt).not.toBeNull()
+    }))
+
+  it('lists calendars and address books in account order with the selected defaults', async () =>
+    withAccount(owner.id, async () => {
+      const first = await add(work)
+      const second = await add(family)
+      const book = await add(people)
+      await syncDav()
+      const legacy = await db()
+        .prepare(
+          "INSERT INTO dav_collections(kind,url,name,color) VALUES('calendar','https://fixture.test/legacy/','Legacy','#123456')",
+        )
+        .run()
+      const books = await listDavCollections('contacts')
+      await saveGroupwarePreferences({
+        defaultAddressBookId: books[0]!.id,
+        defaultCalendarId: legacy.lastInsertRowid,
+        syncIntervalMinutes: 5,
+      })
+      expect(await listDavCollections('calendar')).toEqual([
+        {
+          id: expect.any(Number),
+          accountId: first.id,
+          accountLabel: 'Work',
+          name: 'Main',
+          color: null,
+          writable: true,
+          isDefault: false,
+        },
+        {
+          id: expect.any(Number),
+          accountId: second.id,
+          accountLabel: 'Family',
+          name: 'Main',
+          color: null,
+          writable: true,
+          isDefault: false,
+        },
+        {
+          id: legacy.lastInsertRowid,
+          accountId: null,
+          accountLabel: null,
+          name: 'Legacy',
+          color: '#123456',
+          writable: true,
+          isDefault: true,
+        },
+      ])
+      expect(await listDavCollections('contacts')).toEqual([
+        { id: books[0]!.id, accountId: book.id, accountLabel: 'People', name: 'Book', isDefault: true },
+      ])
     }))
 
   it('writes through the account that owns the collection', async () =>

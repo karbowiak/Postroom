@@ -1,7 +1,7 @@
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { davWriteSchema } from '../../lib/mcp-schemas'
-import { advancedDavWrite } from '../../lib/nextcloud-dav'
+import { advancedDavWrite } from '../../lib/dav-operations'
 
 const scope = 'calendar.write'
 

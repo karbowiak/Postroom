@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { calendarEvents } from './dav'
 import { davCreate, davDelete, davObject, davUpdate, type DavObjectRow } from './dav-write'
 import { creationCollectionId } from './groupware-preferences'
-import { moveDavObject } from './nextcloud-dav'
+import { moveDavObject } from './dav-transfer'
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
 export type EventFields = {
