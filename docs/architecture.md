@@ -65,13 +65,12 @@ Background work has no request. A worker sets the user with `withAccount(userId,
 Startup runs in this order:
 
 1. Apply pending database migrations.
-2. Upgrade stored secrets to the current encryption format.
-3. Move data from earlier single-account versions into accounts.
-4. Start the live WebSocket hub.
-5. Start IMAP listeners, push delivery and queue workers.
-6. Queue the work that is due.
+2. Re-encrypt user data keys that use a retired master key.
+3. Start the live WebSocket hub.
+4. Start IMAP listeners, push delivery and queue workers.
+5. Queue the work that is due.
 
-Steps 5 and 6 run only with `POSTROOM_BACKGROUND_TASKS=true`. Step 6 runs only with `SYNC_ON_START=true`.
+Steps 4 and 5 run only with `POSTROOM_BACKGROUND_TASKS=true`. Step 5 runs only with `SYNC_ON_START=true`.
 
 ### Background work
 

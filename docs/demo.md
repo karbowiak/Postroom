@@ -16,23 +16,22 @@ Do not use a database that holds real data. The disposable user is an administra
 1. In `.env` of the demo checkout, set `PUBLIC_URL=http://127.0.0.1:3010`.
 2. In the same file, set `POSTROOM_BACKGROUND_TASKS=false`.
 3. In the same file, set `SYNC_ON_START=false`.
-4. Leave `IMAP_HOST` and `NEXTCLOUD_URL` empty.
-5. Start the development server. Keep it open.
+4. Start the development server. Keep it open.
 
    ```sh
    bun run dev
    ```
 
-6. In a second terminal, capture the pages.
+5. In a second terminal, capture the pages.
 
    ```sh
    bun run screenshots ./screenshots-demo --base=http://127.0.0.1:3010 \
      --page=mail,calendar,contacts --viewport=desktop --scheme=light
    ```
 
-7. For dark mode, run the command again with `--scheme=dark`.
-8. Stop the development server.
-9. Remove the demo database.
+6. For dark mode, run the command again with `--scheme=dark`.
+7. Stop the development server.
+8. Remove the demo database.
 
 If the environment cannot run the development server, use `bun run build`, then `bun run start`. The script works with a production build too.
 

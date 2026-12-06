@@ -56,7 +56,9 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 
 ### Verification scripts
 
-These scripts test a running development server. Each one creates a disposable user with synthetic data and removes it at the end.
+The live checks create disposable password users and seed synthetic services. Each check removes its users and closes its connections after success or failure.
+
+The first-run check starts a separate server with an empty database. The mail shortcut check runs a browser fixture without a user or database.
 
 `POSTROOM_TEST_URL` selects the server. The default is `http://localhost:3010`.
 

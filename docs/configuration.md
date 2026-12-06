@@ -58,10 +58,8 @@ The build fixes the list of scheduled tasks. To remove the scheduler too, set `P
 | Variable                   | Default | Purpose                                                                    |
 | -------------------------- | ------- | -------------------------------------------------------------------------- |
 | `POSTROOM_PRIVATE_SERVERS` | Empty   | Private mail and DAV hosts that users can connect to, separated by commas. |
-| `IMAP_HOST`                | Empty   | Older setting. Postroom adds this host to the private server allowlist.    |
-| `IMAP_PORT`                | `993`   | Older setting. Used with `IMAP_HOST` on the mailbox sign-in form.          |
-| `NEXTCLOUD_URL`            | Empty   | Older setting. Postroom adds this host to the private server allowlist.    |
 
+- Before upgrading an older instance, add each private provider host to `POSTROOM_PRIVATE_SERVERS`.
 - Enter exact hostnames or IP addresses. Do not add a port or a network range.
 - A public server needs no entry.
 
@@ -130,12 +128,10 @@ With an unchanged `.env.example` and both passwords set:
 | `POSTROOM_MASTER_KEY must be 32 bytes encoded as hex`                                   | The key is not 64 hex characters.                               |
 | `Failed to connect`                                                                     | PostgreSQL is not running, or `DATABASE_URL` is wrong.          |
 
-Postroom ignores these older variables: `IMAP_USER`, `IMAP_PASSWORD`, `NEXTCLOUD_USER`, `NEXTCLOUD_PASSWORD` and `MCP_API_TOKEN`. They do not create users or accounts.
-
 ## Source
 
 - Validation and defaults: [`server/lib/config.ts`](../server/lib/config.ts)
 - Example file: [`.env.example`](../.env.example)
 - Compose services: [`docker-compose.yml`](../docker-compose.yml)
-- AI allowlists: [`server/lib/ai-provider.ts`](../server/lib/ai-provider.ts) and [`server/lib/accounts.ts`](../server/lib/accounts.ts)
+- AI allowlists: [`server/lib/ai-provider.ts`](../server/lib/ai-provider.ts) and [`server/lib/config.ts`](../server/lib/config.ts)
 - Private servers: [`server/lib/outbound-servers.ts`](../server/lib/outbound-servers.ts)
