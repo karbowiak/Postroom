@@ -70,10 +70,15 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     const status = await migratePostgres(sql)
     expect(status.pending).toEqual([])
     expect(status.applied.map(record => record.id)).toEqual(postgresMigrations.map(migration => migration.id))
-    const [tables] = await sql`
-      SELECT count(*)::integer AS count FROM pg_tables WHERE schemaname IN ('auth','app') AND NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=(quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass AND c.relispartition)
+    const required = ['auth.accounts', 'auth.sessions', 'app.mailboxes', 'app.messages', 'app.dav_objects']
+    const relations = await sql<{ name: string; primary_key: boolean }[]>`
+      SELECT n.nspname||'.'||c.relname AS name,
+        EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.oid AND k.contype='p') AS primary_key
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname||'.'||c.relname = ANY(${required}::text[]) AND c.relkind IN ('r','p')
     `
-    expect(tables.count).toBe(44)
+    expect(relations.map(row => row.name).sort()).toEqual(required.sort())
+    for (const relation of relations) expect(relation.primary_key, relation.name).toBe(true)
   })
   it('rejects modified applied migrations', async () => {
     await expect(
@@ -95,12 +100,47 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     expect((await postgresMigrationStatus(sql)).applied).toHaveLength(postgresMigrations.length)
   })
   it('enforces row security on every account-owned table', async () => {
-    const [tables] = await sql`
-      SELECT count(*)::integer AS count FROM pg_tables t JOIN pg_class c
-      ON c.oid=(quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass
-      WHERE t.schemaname='app' AND c.relrowsecurity AND c.relforcerowsecurity AND NOT c.relispartition
+    // Auth relations are managed by authentication code; queue.jobs is shared infrastructure.
+    // Every account-owned base relation in app must enforce tenant isolation itself.
+    const tables = await sql<
+      {
+        name: string
+        enabled: boolean
+        forced: boolean
+        required_owner: boolean
+        account_foreign_key: boolean
+        primary_key_owner: boolean
+        isolation_policy: boolean
+        scoped_foreign_keys: boolean
+      }[]
+    >`
+      SELECT c.relname AS name, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced,
+        a.attnotnull AS required_owner,
+        EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.oid AND k.contype='f'
+          AND k.confrelid='auth.accounts'::regclass AND k.conkey=ARRAY[a.attnum]
+          AND k.confdeltype='c') AS account_foreign_key,
+        EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.oid AND k.contype='p'
+          AND a.attnum=ANY(k.conkey)) AS primary_key_owner,
+        EXISTS(SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid AND p.polname='account_isolation'
+          AND p.polcmd='*' AND p.polpermissive AND p.polroles=ARRAY[0::oid]
+          AND pg_get_expr(p.polqual,c.oid) ~ 'account_id.*app.current_account'
+          AND p.polqual=p.polwithcheck) AS isolation_policy,
+        NOT EXISTS(SELECT 1 FROM pg_constraint k
+          JOIN pg_class target ON target.oid=k.confrelid
+          JOIN pg_namespace ns ON ns.oid=target.relnamespace
+          WHERE k.conrelid=c.oid AND k.contype='f' AND ns.nspname='app'
+            AND NOT a.attnum=ANY(k.conkey)) AS scoped_foreign_keys
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='account_id' AND NOT a.attisdropped
+      WHERE n.nspname='app' AND c.relkind IN ('r','p') AND NOT c.relispartition
+      ORDER BY c.relname
     `
-    expect(tables.count).toBe(28)
+    expect(tables.map(table => table.name)).toContain('messages')
+    for (const { name, ...invariants } of tables) {
+      for (const [invariant, value] of Object.entries(invariants)) {
+        expect(value, `${name}: ${invariant}`).toBe(true)
+      }
+    }
   })
   it('isolates simultaneous accounts even when their message IDs overlap', async () => {
     const reads = await Promise.all(
