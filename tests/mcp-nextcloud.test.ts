@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
-import {
-  advancedDavRead,
-  advancedDavWrite,
-  davCapabilities,
-  davTarget,
-  nextcloudRequest,
-  sameDavOrigin,
-  listCalendarTrash,
-  restoreCalendarTrash,
-} from '../server/lib/nextcloud-dav'
+import { listCalendarTrash, restoreCalendarTrash } from '../server/lib/nextcloud-dav'
+import { advancedDavRead, advancedDavWrite, davCapabilities } from '../server/lib/dav-operations'
+import { davTarget, davRequest, nextcloudDavUrl } from '../server/lib/dav-transport'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 const fixtures = vi.hoisted(() => ({ fetch: vi.fn(), sync: vi.fn(), account: vi.fn() }))
 vi.mock('../server/lib/outbound-servers', async original => ({
@@ -59,7 +52,7 @@ describe('Scoped Nextcloud DAV requests', () => {
       'https://cloud.test/remote.php/dav/?download=1',
       'https://cloud.test/ocs/v2.php',
     ]) {
-      expect(() => sameDavOrigin(target, 'https://cloud.test')).toThrow()
+      expect(() => nextcloudDavUrl(target, 'https://cloud.test')).toThrow()
     }
     for (const relativePath of [
       '../bob',
@@ -93,7 +86,7 @@ describe('Scoped Nextcloud DAV requests', () => {
   })
   it('blocks XML entities and non-read reports before sending them', async () => {
     await expect(
-      nextcloudRequest(
+      davRequest(
         'https://cloud.test/remote.php/dav/',
         'REPORT',
         '<!DOCTYPE x [<!ENTITY y SYSTEM "file:///etc/passwd">]>',
@@ -146,11 +139,11 @@ describe('Scoped Nextcloud DAV requests', () => {
   })
   it('normalizes precondition failure and bounds response sizes', async () => {
     fixtures.fetch.mockResolvedValueOnce(new Response('', { status: 412 }))
-    await expect(nextcloudRequest('https://cloud.test/remote.php/dav/', 'DELETE')).rejects.toMatchObject({
+    await expect(davRequest('https://cloud.test/remote.php/dav/', 'DELETE')).rejects.toMatchObject({
       statusCode: 409,
     })
     fixtures.fetch.mockResolvedValueOnce(new Response('x'.repeat(2000001)))
-    await expect(nextcloudRequest('https://cloud.test/remote.php/dav/', 'GET')).rejects.toMatchObject({
+    await expect(davRequest('https://cloud.test/remote.php/dav/', 'GET')).rejects.toMatchObject({
       statusCode: 413,
     })
   })

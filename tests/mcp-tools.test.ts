@@ -163,9 +163,9 @@ describe('MCP capability contracts', () => {
     // Replace domain entry points after the tools have built their input schemas.
     const domains = import.meta.glob<Record<string, unknown>>(
       [
-        '../server/lib/{db,accounts,dav,status,search,nextcloud-dav,groupware-config,groupware-preferences}.ts',
+        '../server/lib/{db,accounts,dav,dav-operations,dav-transfer,status,search,nextcloud-dav,groupware-config,groupware-preferences}.ts',
         '../server/lib/{mcp-calendar,mcp-contacts,mcp-dav,mcp-imap,mcp-mail}.ts',
-        '../server/lib/{contacts-write,contact-merge,mail,mail-actions,mail-collections,mail-compose,mail-keywords,mail-source,tags,outbound-servers}.ts',
+        '../server/lib/{contacts-write,contact-merge,mail,mail-actions,mail-collections,mail-compose,mail-keywords,mail-source,tags,work-retry,outbound-servers}.ts',
       ],
       { eager: true },
     )

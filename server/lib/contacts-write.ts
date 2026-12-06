@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { type ContactField, fieldSpec } from '../../shared/contact-fields'
 import { contactCard } from './dav'
 import { davCreate, davDelete, davObject, davUpdate } from './dav-write'
-import { moveDavObject } from './nextcloud-dav'
+import { moveDavObject } from './dav-transfer'
 import { creationCollectionId } from './groupware-preferences'
 import {
   decodeValue,

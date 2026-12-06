@@ -14,12 +14,9 @@ import {
 } from '../server/lib/connections'
 import { davCredentials, groupwareConnection } from '../server/lib/groupware-config'
 import { syncDav } from '../server/lib/dav'
-import {
-  advancedDavWrite,
-  davTarget,
-  listCalendarTrash,
-  restoreCalendarTrash,
-} from '../server/lib/nextcloud-dav'
+import { listCalendarTrash, restoreCalendarTrash } from '../server/lib/nextcloud-dav'
+import { advancedDavWrite } from '../server/lib/dav-operations'
+import { davTarget } from '../server/lib/dav-transport'
 import { parseMailServer } from '../server/lib/server-identity'
 import { listGroupwareAccounts } from '../server/lib/groupware-accounts'
 import { migrateLegacyGroupware } from '../server/lib/groupware-migration'

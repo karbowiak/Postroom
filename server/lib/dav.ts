@@ -1,5 +1,4 @@
 import { createDAVClient } from 'tsdav'
-import ICAL from 'ical.js'
 import { randomUUID } from 'node:crypto'
 import { db, safeError, transaction, withLease } from './db'
 import { publishEvent } from './events'
@@ -16,10 +15,10 @@ import {
   type GroupwareAccount,
 } from './groupware-accounts'
 import { providerFetch } from './outbound-servers'
-import { groupwarePreferences } from './groupware-preferences'
-import { expandCalendar } from './calendar-expansion'
-import type { CalendarEvent } from '../../shared/calendar'
+import type { DavKind } from './dav-write'
+import { groupwarePreferences, preferredCollectionId } from './groupware-preferences'
 import { parsedDavRows, type DavRow } from './dav-cache'
+export { calendarEvents } from './calendar-expansion'
 export { clearDavCache, invalidateDavObject, davParseStats } from './dav-cache'
 export async function davClient(
   kind: 'caldav' | 'carddav',
@@ -335,48 +334,31 @@ export async function listContacts(query = '', limit = 50, offset = 0) {
     malformedObjectIds: errors,
   }
 }
-export async function calendarEvents(
-  start: string,
-  end: string,
-  query = '',
-  calendarId?: number,
-  limit = 100,
-  offset = 0,
-  objectId?: number,
-) {
-  const from = new Date(start)
-  const to = new Date(end)
-  if (!Number.isFinite(+from) || !Number.isFinite(+to) || from >= to || +to - +from > 366 * 86400000) {
-    throw new Error('Provide a valid time range of at most 366 days')
-  }
-  const rows = (await db()
+
+type CollectionSummary = {
+  id: number
+  name: string
+  accountId: number | null
+  accountLabel: string | null
+  isDefault: boolean
+}
+type CalendarSummary = CollectionSummary & { color: string | null; writable: boolean }
+
+/** Account order is stable, and collections without a known owner come last. */
+export function listDavCollections(kind: 'calendar'): Promise<CalendarSummary[]>
+export function listDavCollections(kind: 'contacts'): Promise<CollectionSummary[]>
+export async function listDavCollections(kind: DavKind) {
+  const rows = await db()
     .prepare(
-      `SELECT o.id,o.etag,o.synced_at,o.collection_id,c.name AS collection FROM dav_objects o JOIN dav_collections c ON c.id=o.collection_id WHERE c.kind='calendar' ${calendarId ? 'AND c.id=?' : ''} ${objectId ? 'AND o.id=?' : ''}`,
+      `SELECT c.id,c.name,c.color,c.connection_id AS "accountId",g.label AS "accountLabel"
+     FROM dav_collections c LEFT JOIN groupware_accounts g ON g.account_id=c.account_id AND g.id=c.connection_id
+     WHERE c.kind=? ORDER BY g.created_at NULLS LAST,g.id,c.name,c.id`,
     )
-    .all(...(calendarId ? [calendarId] : []), ...(objectId ? [objectId] : []))) as DavRow[]
-  const events: CalendarEvent[] = []
-  const warnings: string[] = []
-  const parsed = parsedDavRows(
-    rows,
-    () => 'ical',
-    (_row, data) => ICAL.parse(data) as unknown[],
-  )
-  for await (const item of parsed) {
-    const { row } = item
-    try {
-      if (!item.ok) throw new Error('Invalid calendar data')
-      const result = expandCalendar(row, item.value, { from, to, query: query.toLowerCase() })
-      for (const event of result.events) events.push(event)
-      for (const warning of result.warnings) warnings.push(warning)
-    } catch {
-      warnings.push(`Could not parse calendar object ${row.id}`)
-    }
-  }
-  events.sort((a, b) => a.start.localeCompare(b.start))
-  return {
-    events: events.slice(offset, offset + limit),
-    total: events.length,
-    nextOffset: events.length > offset + limit ? offset + limit : null,
-    warnings,
-  }
+    .all<Omit<CollectionSummary, 'isDefault'> & { color: string | null }>(kind)
+  const preferred = await preferredCollectionId(kind)
+  return rows.map(({ color, ...row }) => {
+    const summary = { ...row, isDefault: row.id === preferred }
+    // Calendar sharing privileges are not cached; the server enforces them.
+    return kind === 'calendar' ? { ...summary, color, writable: true } : summary
+  })
 }

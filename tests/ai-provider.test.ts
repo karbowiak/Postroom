@@ -1,3 +1,7 @@
+import { defineEventHandler, getQuery } from 'h3'
+import * as provider from '../server/lib/ai-provider'
+import { validateInput } from '../server/utils/validation'
+import { requestEvent } from './helpers/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
 import { credentials } from '../server/lib/accounts'
@@ -366,3 +370,32 @@ describe('remote classification and embeddings', () => {
     expect(calls.filter(call => call.url.endsWith('/models'))).toHaveLength(0)
   })
 })
+
+it.each([
+  ['false', false],
+  ['true', true],
+] as const)(
+  'passes fresh=%s to both model lists when embedding discovery falls back',
+  async (fresh, expected) => {
+    vi.stubGlobal('defineEventHandler', defineEventHandler)
+    vi.stubGlobal('getQuery', getQuery)
+    vi.stubGlobal('validateInput', validateInput)
+    const chat = normalizeModel(requestyModel)
+    const embedding = normalizeModel({ id: 'text-embedding-3-small' })
+    const lists = vi
+      .spyOn(provider, 'providerModels')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([chat, embedding])
+    const { default: models } = await import('../server/api/settings/ai/models.get')
+    const event = requestEvent(
+      new Request(
+        `https://example.test/api/settings/ai/models?provider=openai&kind=embedding&fresh=${fresh}`,
+      ),
+    )
+    expect(await models(event)).toEqual({ models: [embedding], error: null })
+    expect(lists.mock.calls).toEqual([
+      [undefined, expected, 'embedding'],
+      [undefined, expected],
+    ])
+  },
+)

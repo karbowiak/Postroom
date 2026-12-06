@@ -6,7 +6,7 @@ import { status } from '../server/lib/status'
 import { ensureEmbeddingIndex } from '../server/lib/embedding-config'
 import { indexChunks, claimJobs, completeJob, failJob } from '../server/lib/queue'
 import { ftsQuery, getMail, searchMail } from '../server/lib/search'
-import { calendarEvents } from '../server/lib/dav'
+import { calendarEvents, calendarOccurrence } from '../server/lib/calendar-expansion'
 import { exchangeTokens, issueCode, resourceUrl, validateAuthorization } from '../server/lib/oauth'
 vi.mock('../server/lib/embeddings', () => ({
   embed: async () => [[1, ...Array(1023).fill(0)]],
@@ -286,5 +286,11 @@ describe('Calendar recurrence exceptions', () => {
     expect(result.events.some(e => e.summary === 'Cancelled')).toBe(false)
     const movedOnly = await calendarEvents('2026-10-08T11:30:00Z', '2026-10-08T12:30:00Z')
     expect(movedOnly.events.map(e => e.summary)).toEqual(['Moved'])
+    const moved = movedOnly.events[0]!
+    expect(await calendarOccurrence(moved.id)).toEqual(moved)
+    await expect(calendarOccurrence(`${moved.objectId}:2026-10-15T10:00:00Z`)).rejects.toMatchObject({
+      statusCode: 404,
+    })
+    await expect(calendarOccurrence(`${moved.objectId}:invalid`)).rejects.toMatchObject({ statusCode: 400 })
   })
 })

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { db, hash, transaction } from './db'
 import { databaseAccountId, inDatabaseTransaction } from './postgres'
-import { modelNameSchema, ollamaUrlSchema, rejectOllamaCloud } from './ai'
+import { modelNameSchema, ollamaUrlSchema, rejectOllamaCloud } from './ollama'
 import { readSetting, writeSetting } from './settings'
 import { publishEvent } from './events'
 export const embeddingSettingsSchema = z

@@ -1,6 +1,6 @@
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
-import { retryKeywords } from '../../lib/mail-keywords'
+import { retryKeywords } from '../../lib/work-retry'
 
 const scope = 'mail.write'
 

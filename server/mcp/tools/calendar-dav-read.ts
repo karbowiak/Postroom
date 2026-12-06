@@ -1,7 +1,7 @@
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { davReadSchema } from '../../lib/mcp-schemas'
-import { advancedDavRead } from '../../lib/nextcloud-dav'
+import { advancedDavRead } from '../../lib/dav-operations'
 
 const scope = 'calendar.read'
 

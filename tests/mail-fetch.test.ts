@@ -1,4 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineEventHandler, getRouterParam, setHeaders } from 'h3'
+import { setRequestAccountResolver } from '../server/lib/account-context'
+import { databaseAccountId } from '../server/lib/postgres'
+import { positiveIntegerParam, validateInput } from '../server/utils/validation'
+import { requestEvent, responseHeader } from './helpers/http'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, hash } from '../server/lib/db'
 import { mailSource } from '../server/lib/mail-fetch'
 import { renderMail } from '../server/lib/mail-render/cache'
@@ -63,5 +68,87 @@ describe('Shared original message retrieval', () => {
     expect(imap.fetchOne).not.toHaveBeenCalled()
     expect(imap.release).toHaveBeenCalledTimes(1)
     expect(imap.logout).toHaveBeenCalledTimes(1)
+  })
+})
+
+vi.mock('@nuxtjs/mcp-toolkit/server', () => ({ defineMcpTool: (definition: unknown) => definition }))
+const attachmentTool = import.meta.glob<{
+  default: { handler: (input: Record<string, number>) => Promise<unknown> }
+}>('../server/mcp/tools/mail-attachment-get.ts', { eager: true })[
+  '../server/mcp/tools/mail-attachment-get.ts'
+]!.default
+describe('HTTP and MCP attachment reads', () => {
+  beforeEach(() => {
+    const accountId = databaseAccountId()
+    setRequestAccountResolver(() => ({ accountId, mcpScopes: ['mail.read'] }))
+    vi.stubGlobal('defineEventHandler', defineEventHandler)
+    vi.stubGlobal('positiveIntegerParam', positiveIntegerParam)
+    vi.stubGlobal('validateInput', validateInput)
+    vi.stubGlobal('getRouterParam', getRouterParam)
+    vi.stubGlobal('setHeaders', setHeaders)
+  })
+  afterEach(() => {
+    setRequestAccountResolver(undefined)
+    vi.unstubAllGlobals()
+  })
+  function downloadEvent() {
+    const event = requestEvent(new Request(`https://example.test/api/mail/${id}/attachments/0`))
+    event.context.params = { id: String(id), index: '0' }
+    return event
+  }
+  const readChunk = () => attachmentTool.handler({ id, index: 0, offset: 1, length: 2 })
+  it.each([
+    ['stale mailbox', 409],
+    ['oversized fetched source', 413],
+    ['oversized indexed source', 413],
+    ['missing attachment', 404],
+  ] as const)('reports a %s through both adapters', async (failure, status) => {
+    if (failure === 'stale mailbox') imap.mailbox.uidValidity = 2n
+    if (failure === 'oversized fetched source') {
+      imap.fetchOne.mockResolvedValue({ source: Buffer.alloc(50 * 1024 * 1024 + 1) })
+    }
+    if (failure === 'oversized indexed source') {
+      await db()
+        .prepare('UPDATE messages SET size=? WHERE id=?')
+        .run(50 * 1024 * 1024 + 1, id)
+    }
+    const { default: download } = await import('../server/api/mail/[id]/attachments/[index].get')
+    await expect(download(downloadEvent())).rejects.toMatchObject({ statusCode: status })
+    expect(await readChunk()).toMatchObject({ isError: true, structuredContent: { status } })
+    if (failure === 'oversized indexed source') {
+      expect(network.make).not.toHaveBeenCalled()
+    } else {
+      expect(imap.release).toHaveBeenCalledTimes(2)
+      expect(imap.logout).toHaveBeenCalledTimes(2)
+    }
+  })
+  it('sends the original bytes over HTTP and a bounded base64 slice over MCP', async () => {
+    const bytes = Buffer.from([0, 0xff, 0x80, 13, 10])
+    imap.fetchOne.mockResolvedValue({
+      source: Buffer.from(
+        [
+          'Content-Type: application/octet-stream',
+          'Content-Disposition: attachment; filename="fixture.bin"',
+          'Content-Transfer-Encoding: base64',
+          '',
+          bytes.toString('base64'),
+        ].join('\r\n'),
+      ),
+    })
+    const { default: download } = await import('../server/api/mail/[id]/attachments/[index].get')
+    const event = downloadEvent()
+    expect(await download(event)).toEqual(bytes)
+    expect(responseHeader(event, 'content-type')).toBe('application/octet-stream')
+    expect(responseHeader(event, 'content-disposition')).toContain('fixture.bin')
+    expect(await readChunk()).toMatchObject({
+      structuredContent: {
+        filename: 'fixture.bin',
+        size: 5,
+        offset: 1,
+        nextOffset: 3,
+        encoding: 'base64',
+        data: bytes.subarray(1, 3).toString('base64'),
+      },
+    })
   })
 })

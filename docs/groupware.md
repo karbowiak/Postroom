@@ -121,7 +121,7 @@ These features are available through [MCP tools](mcp.md) only. The web interface
 
 - Service types and intervals: [`shared/groupware.ts`](../shared/groupware.ts)
 - Accounts and sync timing: [`server/lib/groupware-accounts.ts`](../server/lib/groupware-accounts.ts)
-- DAV requests and moves: [`server/lib/nextcloud-dav.ts`](../server/lib/nextcloud-dav.ts) and [`server/lib/dav.ts`](../server/lib/dav.ts)
+- DAV requests and moves: [`server/lib/dav-transport.ts`](../server/lib/dav-transport.ts) and [`server/lib/dav-transfer.ts`](../server/lib/dav-transfer.ts)
 - Calendar writes: [`server/lib/calendar-write.ts`](../server/lib/calendar-write.ts)
 - Repeating events: [`server/lib/calendar-expansion.ts`](../server/lib/calendar-expansion.ts)
 - Contact writes: [`server/lib/contacts-write.ts`](../server/lib/contacts-write.ts)

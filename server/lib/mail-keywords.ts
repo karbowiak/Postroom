@@ -6,7 +6,9 @@ import { recordAnnotation } from './tags'
 import { mailPreferences } from './mail-preferences'
 import { publishEvent } from './events'
 import { currentMailAccount, inMessageScope } from './mail-accounts'
-import { claimWork, enqueueWork, failWork, finishWork, retryWork } from './work-items'
+import { claimWork, enqueueWork, failWork, finishWork } from './work-items'
+import { databaseAccountId } from './postgres'
+import { accountJobKey, enqueue } from './job-queue'
 export async function ensureTagKeyword(tagId: number) {
   const tag = (await db().prepare('SELECT id,name,imap_keyword FROM mail_tags WHERE id=?').get(tagId)) as {
     id: number
@@ -21,10 +23,15 @@ export async function ensureTagKeyword(tagId: number) {
     .run(keyword, tagId)
   return keyword
 }
+export async function wakeKeywordJob() {
+  const accountId = databaseAccountId()!
+  await enqueue('mail:keywords', { accountId, singletonKey: accountJobKey('mail:keywords', accountId) })
+}
 export async function queueKeyword(identity: string, tagId: number) {
   if (!(await mailPreferences()).mirrorLabels) return
   // Always starts over: a label changed again while it was being mirrored is mirrored again.
   await enqueueWork('mirror', [mirrorItem(identity, tagId)], 'always')
+  await wakeKeywordJob()
 }
 const mirrorItem = (identity: string, tagId: number) => ({
   key: `${tagId}:${identity}`,
@@ -59,11 +66,6 @@ export async function keywordStatus() {
       error: string
     }[],
   }
-}
-export async function retryKeywords() {
-  await retryWork('mirror')
-  await publishEvent('tags', { kind: 'keyword-retry' })
-  return await keywordStatus()
 }
 export async function reconcileRemoteLabels(messageId: number, flags: string[]) {
   if (!(await mailPreferences()).mirrorLabels) return

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { objectId, etag } from '../../lib/mcp-schemas'
-import { transferDavObject } from '../../lib/nextcloud-dav'
+import { transferDavObject } from '../../lib/dav-transfer'
 
 const scope = 'calendar.write'
 
