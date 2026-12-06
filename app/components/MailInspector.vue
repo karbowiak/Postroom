@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tablistKeys } from '~/utils/tablist'
+import { useId } from 'vue'
 import { requestErrorMessage } from '~/utils/request-error'
 import type { SenderVerdict } from '~/types/api'
 type Attachment = {
@@ -22,6 +24,7 @@ type Verdict = { name: string; result: string; detail: string; tone: 'pass' | 'f
 const props = defineProps<{ messageId: number | null }>()
 const open = defineModel<boolean>('open', { default: false })
 const tab = ref<'headers' | 'html' | 'sanitizedHtml' | 'text' | 'attachments'>('headers')
+const tabId = useId()
 const data = ref<Inspection | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -121,14 +124,17 @@ function attachmentIcon(type: string) {
     >
     <template #body>
       <div class="mail-inspect-tools">
-        <div class="mail-inspect-tabs" role="tablist" aria-label="Source view">
+        <div class="mail-inspect-tabs" role="tablist" aria-label="Source view" @keydown="tablistKeys">
           <button
             v-for="item in tabs"
+            :id="`${tabId}-${item.value}`"
             :key="item.value"
             type="button"
             role="tab"
             :class="{ active: tab === item.value }"
+            :tabindex="tab === item.value ? 0 : -1"
             :aria-selected="tab === item.value"
+            :aria-controls="`${tabId}-panel`"
             @click="tab = item.value"
           >
             <UIcon :name="item.icon" />{{ item.label
@@ -150,71 +156,73 @@ function attachmentIcon(type: string) {
         >
       </div>
 
-      <div v-if="loading" class="mail-inspect-loading" role="status">
-        <USkeleton v-for="n in 6" :key="n" class="h-6 w-full" />
-      </div>
-      <UAlert v-else-if="error" color="error" :description="error" />
-
-      <template v-else-if="data && tab === 'headers'">
-        <p class="mail-inspect-reporter">
-          {{
-            data.senderVerdict.reporter
-              ? `Reported by ${data.senderVerdict.reporter}, the receiving server.`
-              : 'No trusted authentication report is available for this message.'
-          }}
-          {{
-            data.senderVerdict.verified
-              ? 'The sender is verified, so a saved sender grant loads remote content.'
-              : 'The sender is not verified, so remote content stays blocked even for a saved sender.'
-          }}
-        </p>
-        <div class="mail-inspect-verdicts" aria-label="Sender authentication">
-          <span v-for="verdict in verdicts" :key="verdict.name" :class="['mail-verdict', verdict.tone]">
-            <UIcon
-              :name="
-                verdict.tone === 'pass'
-                  ? 'i-lucide-circle-check'
-                  : verdict.tone === 'fail'
-                    ? 'i-lucide-circle-x'
-                    : 'i-lucide-circle-minus'
-              "
-            />
-            <strong>{{ verdict.name }}</strong>{{ verdict.result
-            }}<span v-if="verdict.detail" class="mail-verdict-domain">{{ verdict.detail }}</span>
-          </span>
+      <div :id="`${tabId}-panel`" role="tabpanel" :aria-labelledby="`${tabId}-${tab}`">
+        <div v-if="loading" class="mail-inspect-loading" role="status">
+          <USkeleton v-for="n in 6" :key="n" class="h-6 w-full" />
         </div>
-        <dl class="mail-header-table" tabindex="0">
-          <template v-for="(header, index) in headers" :key="index">
-            <dt>{{ header.name }}</dt>
-            <dd>{{ header.value }}</dd>
-          </template>
-        </dl>
-      </template>
+        <UAlert v-else-if="error" color="error" :description="error" />
 
-      <template v-else-if="data && tab === 'attachments'">
-        <ul v-if="data.attachments.length" class="mail-inspect-attachments">
-          <li v-for="(attachment, index) in data.attachments" :key="index">
-            <span class="mail-inspect-file-icon"
-              ><UIcon :name="attachmentIcon(attachment.contentType)"
-            /></span>
-            <span class="mail-inspect-file">
-              <strong>{{ attachment.filename }}</strong>
-              <span>
-                {{ attachment.contentType }} · {{ size(attachment.size) }}
-                <template v-if="attachment.disposition"> · {{ attachment.disposition }}</template>
-                <template v-if="attachment.cid"> · cid:{{ attachment.cid }}</template>
-              </span>
+        <template v-else-if="data && tab === 'headers'">
+          <p class="mail-inspect-reporter">
+            {{
+              data.senderVerdict.reporter
+                ? `Reported by ${data.senderVerdict.reporter}, the receiving server.`
+                : 'No trusted authentication report is available for this message.'
+            }}
+            {{
+              data.senderVerdict.verified
+                ? 'The sender is verified, so a saved sender grant loads remote content.'
+                : 'The sender is not verified, so remote content stays blocked even for a saved sender.'
+            }}
+          </p>
+          <div class="mail-inspect-verdicts" aria-label="Sender authentication">
+            <span v-for="verdict in verdicts" :key="verdict.name" :class="['mail-verdict', verdict.tone]">
+              <UIcon
+                :name="
+                  verdict.tone === 'pass'
+                    ? 'i-lucide-circle-check'
+                    : verdict.tone === 'fail'
+                      ? 'i-lucide-circle-x'
+                      : 'i-lucide-circle-minus'
+                "
+              />
+              <strong>{{ verdict.name }}</strong>{{ verdict.result
+              }}<span v-if="verdict.detail" class="mail-verdict-domain">{{ verdict.detail }}</span>
             </span>
-          </li>
-        </ul>
-        <p v-else class="mail-inspect-empty">This message has no MIME attachments.</p>
-      </template>
+          </div>
+          <dl class="mail-header-table" tabindex="0">
+            <template v-for="(header, index) in headers" :key="index">
+              <dt>{{ header.name }}</dt>
+              <dd>{{ header.value }}</dd>
+            </template>
+          </dl>
+        </template>
 
-      <p v-else-if="data && tab === 'sanitizedHtml' && data.sanitizedFallback" class="mail-inspect-empty">
-        {{ data.sanitizedFallback }}
-      </p>
-      <pre v-else-if="data && source" class="mail-source-code" tabindex="0">{{ source }}</pre>
-      <p v-else-if="data" class="mail-inspect-empty">Nothing in this part of the message.</p>
+        <template v-else-if="data && tab === 'attachments'">
+          <ul v-if="data.attachments.length" class="mail-inspect-attachments">
+            <li v-for="(attachment, index) in data.attachments" :key="index">
+              <span class="mail-inspect-file-icon"
+                ><UIcon :name="attachmentIcon(attachment.contentType)"
+              /></span>
+              <span class="mail-inspect-file">
+                <strong>{{ attachment.filename }}</strong>
+                <span>
+                  {{ attachment.contentType }} · {{ size(attachment.size) }}
+                  <template v-if="attachment.disposition"> · {{ attachment.disposition }}</template>
+                  <template v-if="attachment.cid"> · cid:{{ attachment.cid }}</template>
+                </span>
+              </span>
+            </li>
+          </ul>
+          <p v-else class="mail-inspect-empty">This message has no MIME attachments.</p>
+        </template>
+
+        <p v-else-if="data && tab === 'sanitizedHtml' && data.sanitizedFallback" class="mail-inspect-empty">
+          {{ data.sanitizedFallback }}
+        </p>
+        <pre v-else-if="data && source" class="mail-source-code" tabindex="0">{{ source }}</pre>
+        <p v-else-if="data" class="mail-inspect-empty">Nothing in this part of the message.</p>
+      </div>
     </template>
   </PostroomModal>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { tablistKeys } from '~/utils/tablist'
 import PersonAvatar from './PersonAvatar.vue'
-import { ref, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef, computed } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef, computed, useId } from 'vue'
 import type { SearchTarget } from '~/types/search'
 import { calendarHue, eventMoment, shortDay, todayKey } from '~/utils/calendar'
 import { mailListDate, mailSender } from '~/utils/mail-presentation'
@@ -40,6 +41,7 @@ const emit = defineEmits<{ navigate: [target: SearchTarget]; help: [] }>()
 const open = ref(false)
 const query = ref('')
 const scope = ref<'all' | Kind>('all')
+const scopeId = useId()
 // Hybrid combines exact words with meaning, so it is the most forgiving default.
 const mode = ref<Mode>('hybrid')
 /** One mail account's id, or 0 for all of them. */
@@ -453,14 +455,17 @@ function highlight(text: string) {
       </form>
 
       <div class="spotlight-filters">
-        <div class="spotlight-scopes" role="tablist" aria-label="Search category">
+        <div class="spotlight-scopes" role="tablist" aria-label="Search category" @keydown="tablistKeys">
           <button
             v-for="item in scopes"
+            :id="`${scopeId}-${item.value}`"
             :key="item.value"
             type="button"
             role="tab"
             :class="{ active: scope === item.value }"
+            :tabindex="scope === item.value ? 0 : -1"
             :aria-selected="scope === item.value"
+            :aria-controls="`${scopeId}-panel`"
             @click="scope = item.value"
           >
             <UIcon :name="item.icon" />{{ item.label }}
@@ -497,149 +502,149 @@ function highlight(text: string) {
       </div>
 
       <div
-        id="archive-search-results"
+        :id="`${scopeId}-panel`"
+        role="tabpanel"
+        :aria-labelledby="`${scopeId}-${scope}`"
         class="spotlight-results"
-        role="listbox"
-        aria-label="Search results"
-        :aria-busy="pending"
       >
-        <div v-if="!query.trim()" class="spotlight-start">
-          <section aria-labelledby="spotlight-actions">
-            <h3 id="spotlight-actions" class="spotlight-heading">Quick actions</h3>
-            <div class="spotlight-actions">
-              <button
-                v-for="(item, index) in quickActions"
-                :id="`quick-action-${index}`"
-                :key="item.to"
-                type="button"
-                :class="{ active: index === tile }"
-                @pointermove="tile = index"
-                @click="visit(item.to)"
-              >
-                <UIcon :name="item.icon" />
-                <span>{{ item.label }}</span>
-              </button>
-            </div>
-          </section>
-          <div class="spotlight-columns">
-            <section aria-labelledby="spotlight-recent">
-              <h3 id="spotlight-recent" class="spotlight-heading">
-                Recent searches
+        <div id="archive-search-results" role="listbox" aria-label="Search results" :aria-busy="pending">
+          <div v-if="!query.trim()" class="spotlight-start">
+            <section aria-labelledby="spotlight-actions">
+              <h3 id="spotlight-actions" class="spotlight-heading">Quick actions</h3>
+              <div class="spotlight-actions">
                 <button
-                  v-if="recent.length"
+                  v-for="(item, index) in quickActions"
+                  :id="`quick-action-${index}`"
+                  :key="item.to"
                   type="button"
-                  class="spotlight-group-action"
-                  @click="forgetRecent"
+                  :class="{ active: index === tile }"
+                  @pointermove="tile = index"
+                  @click="visit(item.to)"
                 >
-                  Clear
+                  <UIcon :name="item.icon" />
+                  <span>{{ item.label }}</span>
                 </button>
-              </h3>
-              <button
-                v-for="item in recent"
-                :key="item"
-                type="button"
-                class="spotlight-recent"
-                @click="query = item"
-              >
-                <UIcon name="i-lucide-history" /><span class="spotlight-recent-text">{{ item }}</span>
-              </button>
-              <p v-if="!recent.length" class="spotlight-quiet">Searches you open appear here.</p>
+              </div>
             </section>
-            <section aria-labelledby="spotlight-upcoming">
-              <h3 id="spotlight-upcoming" class="spotlight-heading">Coming up</h3>
+            <div class="spotlight-columns">
+              <section aria-labelledby="spotlight-recent">
+                <h3 id="spotlight-recent" class="spotlight-heading">
+                  Recent searches
+                  <button
+                    v-if="recent.length"
+                    type="button"
+                    class="spotlight-group-action"
+                    @click="forgetRecent"
+                  >
+                    Clear
+                  </button>
+                </h3>
+                <button
+                  v-for="item in recent"
+                  :key="item"
+                  type="button"
+                  class="spotlight-recent"
+                  @click="query = item"
+                >
+                  <UIcon name="i-lucide-history" /><span class="spotlight-recent-text">{{ item }}</span>
+                </button>
+                <p v-if="!recent.length" class="spotlight-quiet">Searches you open appear here.</p>
+              </section>
+              <section aria-labelledby="spotlight-upcoming">
+                <h3 id="spotlight-upcoming" class="spotlight-heading">Coming up</h3>
+                <button
+                  v-for="item in upcoming"
+                  :key="item.key"
+                  type="button"
+                  class="spotlight-upcoming"
+                  @click="go(item.target)"
+                >
+                  <span class="spotlight-date" :style="{ '--cal-h': item.hueValue ?? calendarHue(item.hue) }">
+                    <strong>{{ item.day![0] }}</strong><small>{{ item.day![1] }}</small>
+                  </span>
+                  <span class="spotlight-recent-text">{{ item.title }}</span>
+                  <small>{{ item.detail }}</small>
+                </button>
+                <p v-if="!upcoming.length" class="spotlight-quiet">Nothing in the next two weeks.</p>
+              </section>
+            </div>
+          </div>
+
+          <div v-else-if="pending && !matches.length" class="spotlight-loading">
+            <USkeleton v-for="n in 4" :key="n" class="h-11 w-full" />
+            <span class="sr-only" role="status">Searching your archive</span>
+          </div>
+
+          <template v-else-if="matches.length">
+            <template v-for="(match, index) in matches" :key="match.key">
+              <p v-if="isFirstOfGroup(index)" class="spotlight-group">
+                <UIcon :name="groups[match.kind].icon" />{{ groups[match.kind].label }}
+                <span class="spotlight-count">{{ totals[match.kind]?.toLocaleString('en-GB') }}</span>
+                <button type="button" class="spotlight-group-action" @click="allResults(match.kind)">
+                  View all <UIcon name="i-lucide-arrow-right" />
+                </button>
+              </p>
               <button
-                v-for="item in upcoming"
-                :key="item.key"
+                :id="`archive-result-${index}`"
                 type="button"
-                class="spotlight-upcoming"
-                @click="go(item.target)"
+                :class="['spotlight-result', { active: index === active }]"
+                role="option"
+                :aria-selected="index === active"
+                @pointermove="active = index"
+                @click="choose(index)"
               >
-                <span class="spotlight-date" :style="{ '--cal-h': item.hueValue ?? calendarHue(item.hue) }">
-                  <strong>{{ item.day![0] }}</strong><small>{{ item.day![1] }}</small>
+                <span
+                  v-if="match.day"
+                  class="spotlight-date"
+                  :style="{ '--cal-h': match.hueValue ?? calendarHue(match.hue) }"
+                >
+                  <strong>{{ match.day[0] }}</strong><small>{{ match.day[1] }}</small>
                 </span>
-                <span class="spotlight-recent-text">{{ item.title }}</span>
-                <small>{{ item.detail }}</small>
+                <PersonAvatar
+                  v-else
+                  class="spotlight-avatar"
+                  :name="match.kind === 'mail' ? match.detail : match.title"
+                  :hue-key="match.hue"
+                />
+                <span class="spotlight-result-copy">
+                  <strong
+                    ><template v-for="(part, partIndex) in highlight(match.title)" :key="partIndex"
+                      ><mark v-if="part.hit">{{ part.text }}</mark
+                      ><template v-else>{{ part.text }}</template></template
+                    ></strong
+                  >
+                  <span
+                    ><template v-for="(part, partIndex) in highlight(match.detail)" :key="partIndex"
+                      ><mark v-if="part.hit">{{ part.text }}</mark
+                      ><template v-else>{{ part.text }}</template></template
+                    ></span
+                  >
+                </span>
+                <small class="spotlight-meta">{{ match.meta }}</small>
+                <UKbd v-if="index === active" class="spotlight-enter">↵</UKbd>
               </button>
-              <p v-if="!upcoming.length" class="spotlight-quiet">Nothing in the next two weeks.</p>
-            </section>
+            </template>
+          </template>
+
+          <div v-else-if="error" class="spotlight-empty" role="alert">
+            <UIcon name="i-lucide-circle-alert" />
+            <p>{{ error }}</p>
+            <UButton variant="soft" @click="run">Try again</UButton>
+          </div>
+
+          <div v-else class="spotlight-empty">
+            <UIcon name="i-lucide-search-x" />
+            <p>No matches for “{{ query.trim() }}”</p>
+            <span v-if="searchesMail && mode === 'keyword'">
+              Keyword search needs the exact words.
+              <button type="button" class="spotlight-inline-action" @click="mode = 'semantic'">
+                Search by meaning instead
+              </button>
+            </span>
+            <span v-else>Try fewer words or another category.</span>
           </div>
         </div>
-
-        <div v-else-if="pending && !matches.length" class="spotlight-loading">
-          <USkeleton v-for="n in 4" :key="n" class="h-11 w-full" />
-          <span class="sr-only" role="status">Searching your archive</span>
-        </div>
-
-        <template v-else-if="matches.length">
-          <template v-for="(match, index) in matches" :key="match.key">
-            <p v-if="isFirstOfGroup(index)" class="spotlight-group">
-              <UIcon :name="groups[match.kind].icon" />{{ groups[match.kind].label }}
-              <span class="spotlight-count">{{ totals[match.kind]?.toLocaleString('en-GB') }}</span>
-              <button type="button" class="spotlight-group-action" @click="allResults(match.kind)">
-                View all <UIcon name="i-lucide-arrow-right" />
-              </button>
-            </p>
-            <button
-              :id="`archive-result-${index}`"
-              type="button"
-              :class="['spotlight-result', { active: index === active }]"
-              role="option"
-              :aria-selected="index === active"
-              @pointermove="active = index"
-              @click="choose(index)"
-            >
-              <span
-                v-if="match.day"
-                class="spotlight-date"
-                :style="{ '--cal-h': match.hueValue ?? calendarHue(match.hue) }"
-              >
-                <strong>{{ match.day[0] }}</strong><small>{{ match.day[1] }}</small>
-              </span>
-              <PersonAvatar
-                v-else
-                class="spotlight-avatar"
-                :name="match.kind === 'mail' ? match.detail : match.title"
-                :hue-key="match.hue"
-              />
-              <span class="spotlight-result-copy">
-                <strong
-                  ><template v-for="(part, partIndex) in highlight(match.title)" :key="partIndex"
-                    ><mark v-if="part.hit">{{ part.text }}</mark
-                    ><template v-else>{{ part.text }}</template></template
-                  ></strong
-                >
-                <span
-                  ><template v-for="(part, partIndex) in highlight(match.detail)" :key="partIndex"
-                    ><mark v-if="part.hit">{{ part.text }}</mark
-                    ><template v-else>{{ part.text }}</template></template
-                  ></span
-                >
-              </span>
-              <small class="spotlight-meta">{{ match.meta }}</small>
-              <UKbd v-if="index === active" class="spotlight-enter">↵</UKbd>
-            </button>
-          </template>
-        </template>
-
-        <div v-else-if="error" class="spotlight-empty" role="alert">
-          <UIcon name="i-lucide-circle-alert" />
-          <p>{{ error }}</p>
-          <UButton variant="soft" @click="run">Try again</UButton>
-        </div>
-
-        <div v-else class="spotlight-empty">
-          <UIcon name="i-lucide-search-x" />
-          <p>No matches for “{{ query.trim() }}”</p>
-          <span v-if="searchesMail && mode === 'keyword'">
-            Keyword search needs the exact words.
-            <button type="button" class="spotlight-inline-action" @click="mode = 'semantic'">
-              Search by meaning instead
-            </button>
-          </span>
-          <span v-else>Try fewer words or another category.</span>
-        </div>
       </div>
-
       <div v-if="warnings.length" class="spotlight-warnings" role="status">
         <p v-for="warning in warnings" :key="warning">
           <UIcon name="i-lucide-triangle-alert" />{{ warning }}

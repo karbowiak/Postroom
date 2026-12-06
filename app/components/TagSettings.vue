@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useTagsQuery } from '~/composables/useAccountQuery'
+import { RadioGroupItem } from 'reka-ui'
+import ChoiceGroup from './ChoiceGroup.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import { requestErrorMessage as message } from '~/utils/request-error'
 import { useSettingsAction } from '~/composables/useSettingsAction'
@@ -110,20 +112,18 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
         ><UInput v-model="draft.name" maxlength="40" required class="w-full"
       /></UFormField>
       <UFormField label="Colour">
-        <div class="tag-swatches" role="radiogroup" aria-label="Tag colour">
-          <button
+        <ChoiceGroup v-model="draft.color" class="tag-swatches" label="Tag colour">
+          <RadioGroupItem
             v-for="color in tagColors"
             :key="color"
             type="button"
-            role="radio"
-            :aria-checked="draft.color === color"
             :aria-label="label(color)"
             :title="label(color)"
             :class="['tag-swatch', `tag-${color}`, { active: draft.color === color }]"
-            @click="draft.color = color"
+            :value="color"
           />
           <span :class="['mail-tag', `tag-${draft.color}`]">{{ draft.name || 'Preview' }}</span>
-        </div>
+        </ChoiceGroup>
       </UFormField>
       <UFormField label="When to use this tag"
         ><UTextarea
