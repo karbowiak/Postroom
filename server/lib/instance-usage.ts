@@ -1,3 +1,4 @@
+import { mailAccountCount } from './mail-accounts'
 import { withAccount } from './account-context'
 import { authDb } from './accounts'
 import { accountStorage } from './account-storage'
@@ -22,11 +23,10 @@ export async function instanceUsage(): Promise<InstanceUsage> {
         const counts = await db()
           .prepare(
             `SELECT coalesce((SELECT sum(indexed_count) FROM mailboxes),0)::bigint AS messages,
-            (SELECT count(*) FROM mail_accounts)::int AS "mailAccounts",
             (SELECT count(*) FROM groupware_accounts)::int AS "groupwareAccounts",
             (SELECT count(*) FROM dav_objects)::int AS items`,
           )
-          .one<{ messages: number; mailAccounts: number; groupwareAccounts: number; items: number }>()
+          .one<{ messages: number; groupwareAccounts: number; items: number }>()
         return {
           id: user.id,
           email: user.email,
@@ -34,6 +34,7 @@ export async function instanceUsage(): Promise<InstanceUsage> {
           role: user.role,
           disabled: !!user.disabled_at,
           ...counts,
+          mailAccounts: await mailAccountCount(),
           storage: (await accountStorage()).database,
         }
       }),

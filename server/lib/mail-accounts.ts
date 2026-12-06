@@ -82,6 +82,12 @@ async function decode(row: Row): Promise<MailAccount> {
 }
 const columns = 'id,label,email,host,port,security,username,secret,smtp,folders,position,created_at'
 
+export async function mailAccountCount() {
+  const { count } = await db()
+    .prepare('SELECT count(*)::int AS count FROM mail_accounts')
+    .one<{ count: number }>()
+  return count
+}
 export async function listMailAccounts() {
   const rows = await db().prepare(`SELECT ${columns} FROM mail_accounts ORDER BY position,id`).all<Row>()
   return await Promise.all(rows.map(decode))

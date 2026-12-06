@@ -1,3 +1,4 @@
+import { mailAccountCount } from './mail-accounts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { z } from 'zod'
@@ -280,7 +281,7 @@ export async function expireChallenges() {
 export async function accountProfile(accountId: string) {
   const row = await authDb()
     .prepare(
-      `SELECT id,email,name,role,created_at,password_changed_at,totp_enabled_at,server_key<>'' AS mail_connected,
+      `SELECT id,email,name,role,created_at,password_changed_at,totp_enabled_at,
       (SELECT count(*)::int FROM recovery_codes r WHERE r.account_id=a.id AND r.used_at IS NULL) AS recovery_left
     FROM accounts a WHERE id=?`,
     )
@@ -292,7 +293,6 @@ export async function accountProfile(accountId: string) {
       created_at: number
       password_changed_at: number | null
       totp_enabled_at: number | null
-      mail_connected: boolean
       recovery_left: number
     }>(accountId)
   const passkeys = await authDb()
@@ -314,7 +314,7 @@ export async function accountProfile(accountId: string) {
     role: row.role,
     createdAt: row.created_at,
     passwordChangedAt: row.password_changed_at,
-    mailConnected: !!row.mail_connected,
+    mailConnected: (await withAccount(accountId, mailAccountCount)) > 0,
     totp: {
       enabled: !!row.totp_enabled_at,
       enabledAt: row.totp_enabled_at,
@@ -462,10 +462,10 @@ export async function isAdmin(accountId: string) {
     .get(accountId))
 }
 export async function listUsers() {
-  return await authDb()
+  const users = await authDb()
     .prepare(
       `SELECT a.id,a.email,a.name,a.role,a.created_at,a.disabled_at,
-      a.totp_enabled_at IS NOT NULL AS has_totp,a.server_key<>'' AS mail_connected,
+      a.totp_enabled_at IS NOT NULL AS has_totp,
       (SELECT count(*)::int FROM passkeys p WHERE p.account_id=a.id) AS passkey_count,
       (SELECT count(*)::int FROM sessions s WHERE s.account_id=a.id AND s.expires_at>?) AS session_count
     FROM accounts a ORDER BY a.created_at`,
@@ -478,10 +478,14 @@ export async function listUsers() {
       created_at: number
       disabled_at: number | null
       has_totp: boolean
-      mail_connected: boolean
       passkey_count: number
       session_count: number
     }>(now())
+  const result = []
+  for (const user of users) {
+    result.push({ ...user, mail_connected: (await withAccount(user.id, mailAccountCount)) > 0 })
+  }
+  return result
 }
 /** Role and access changes. The last active admin can neither be demoted nor disabled. */
 export async function updateUser(actorId: string, id: string, change: { role?: Role; disabled?: boolean }) {

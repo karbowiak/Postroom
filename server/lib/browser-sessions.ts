@@ -1,3 +1,5 @@
+import { withAccount } from './account-context'
+import { mailAccountCount } from './mail-accounts'
 import { randomBytes } from 'node:crypto'
 import { createError, deleteCookie, getCookie, getHeader, setCookie, type H3Event } from 'h3'
 import { authDb, browserSessionToken, digest, type Account } from './accounts'
@@ -16,7 +18,6 @@ type SessionRow = {
   remembered: number
   name: string
   role: 'admin' | 'user'
-  mail_connected: boolean
   last_seen_at: number | null
 }
 // The stable database identity never leaves the server. Cookies are separately
@@ -44,7 +45,7 @@ export async function sessionById(hash: string) {
     .prepare(
       `SELECT s.token_hash AS session_hash,s.account_id,a.email,s.expires_at,
         COALESCE(b.remembered,0) AS remembered,a.name,a.role,
-        a.server_key<>'' AS mail_connected,s.last_seen_at
+        s.last_seen_at
        FROM sessions s JOIN accounts a ON a.id=s.account_id AND a.disabled_at IS NULL
        LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
        WHERE s.token_hash=? AND s.expires_at>?`,
@@ -85,7 +86,7 @@ export async function session(event: H3Event) {
     email: row.email,
     name: row.name,
     role: row.role,
-    mailConnected: !!row.mail_connected,
+    mailConnected: (await withAccount(row.account_id, mailAccountCount)) > 0,
     expires_at: row.expires_at,
     remembered: !!row.remembered,
   }
