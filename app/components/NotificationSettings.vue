@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const { data: session } = useNuxtData<any>('auth-session')
+import type { AuthSession } from '~/types/api'
+const { data: session } = useNuxtData<AuthSession>('auth-session')
 const { state, initialize, enable, disable, save, test } = useNotifications(
   session.value?.user?.accountId || '',
 )

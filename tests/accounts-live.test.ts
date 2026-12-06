@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { H3Event } from 'h3'
+import { requestEvent } from './helpers/http'
 import {
   authDb,
   registerAccount,
@@ -154,7 +154,7 @@ describe('Account isolation', () => {
         'INSERT INTO api_tokens(token_hash,account_id,created_at) VALUES(?,?,?) ON CONFLICT(token_hash) DO UPDATE SET account_id=excluded.account_id,created_at=excluded.created_at',
       )
       .run(digest('bob-personal-token'), bob.id, Date.now())
-    const event = new H3Event(
+    const event = requestEvent(
       new Request('http://localhost:3010/mcp', { headers: { Authorization: 'Bearer bob-personal-token' } }),
     )
     expect(await bearerIdentity(event)).toBe(true)
@@ -197,13 +197,13 @@ describe('Authenticated live updates', () => {
     expect((await socketIdentity(request('alice-session'))).status).toBe(401)
   })
   it('broadcasts only events from the socket account and closes a revoked session', async () => {
-    const sent: any[] = []
-    const closed: any[] = []
+    const sent: unknown[] = []
+    const closed: (number | undefined)[] = []
     const peer = {
       id: 'isolation-peer',
       request: request('alice-session'),
       context: {},
-      send: (message: any) => {
+      send: (message: unknown) => {
         sent.push(message)
       },
       close: (code?: number) => {

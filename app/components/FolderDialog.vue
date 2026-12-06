@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 import type { FolderSource } from '~/utils/folders'
 
 /** Create a folder (optionally inside `folder`), rename `folder`, or delete it with its subfolders. */
@@ -94,8 +95,7 @@ async function submit() {
     open.value = false
     emit('done', props.mode === 'delete' ? null : target.value)
   } catch (e) {
-    error.value =
-      (e as { data?: { message?: string } }).data?.message || 'The mail server refused this change.'
+    error.value = requestErrorMessage(e, 'The mail server refused this change.')
   } finally {
     busy.value = false
   }

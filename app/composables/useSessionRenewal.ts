@@ -1,3 +1,4 @@
+import { requestErrorStatus } from '~/utils/request-error'
 // Renewal uses the HttpOnly cookie; no credentials or tokens enter client state.
 export function useSessionRenewal(accountId: string) {
   let nextCheck = 0
@@ -17,7 +18,7 @@ export function useSessionRenewal(accountId: string) {
       return true
     } catch (error: unknown) {
       if (current !== generation) return false
-      const status = (error as { statusCode?: number }).statusCode
+      const status = requestErrorStatus(error)
       if (status === 401) {
         const next = location.pathname + location.search + location.hash
         window.location.assign(`/login?next=${encodeURIComponent(next)}`)

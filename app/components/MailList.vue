@@ -2,10 +2,12 @@
 import { ref, nextTick } from 'vue'
 import { startMailDrag } from '~/utils/mail-drag'
 import { mailQueueState } from '../../shared/mail-queue'
+import type { MailQueueItem } from '../../shared/mail-queue'
+import type { MailSummary } from '../../shared/mail'
 import { mailSender, mailPreview, mailListDate, mailHeaderDate } from '~/utils/mail-presentation'
 const props = withDefaults(
   defineProps<{
-    rows: any[]
+    rows: (MailSummary | MailQueueItem)[]
     selected: (number | string)[]
     current?: number | string
     referenceTime: number
@@ -143,7 +145,7 @@ async function navigate(event: KeyboardEvent, index: number) {
           ><strong :title="mailSender(row.sender).name">{{ mailSender(row.sender).name }}</strong
           ><span class="message-list-meta">
             <span
-              v-if="row.state && !['draft', 'server'].includes(row.state)"
+              v-if="'state' in row && !['draft', 'server'].includes(row.state)"
               :class="[
                 'mail-tag',
                 row.state === 'uncertain'
@@ -204,7 +206,9 @@ async function navigate(event: KeyboardEvent, index: number) {
         >
         <span class="message-list-subject">{{ row.subject || '(No subject)' }}</span>
         <span class="message-list-preview"
-          ><span v-if="accountLabels?.[row.mailAccountId]" class="preview-account"
+          ><span
+            v-if="row.mailAccountId != null && accountLabels?.[row.mailAccountId]"
+            class="preview-account"
             >{{ accountLabels[row.mailAccountId] }} · </span
           ><span
             v-if="row.serverKeywords.length"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { mailShortcutKey, type MailShortcutKey } from '../../shared/mail-shortcuts'
+import { requestErrorMessage } from '~/utils/request-error'
 const props = defineProps<{ messageId: number; text: string }>()
 const emit = defineEmits<{ shortcut: [key: MailShortcutKey]; ready: [id: number] }>()
 type RenderResult = {
@@ -51,13 +52,14 @@ async function load(external: 'default' | 'once' = 'default') {
       retry: 0,
     })
     if (!stopped && current === generation) rendered.value = result
-  } catch (e: any) {
-    if (!stopped && current === generation && e.name !== 'AbortError') {
-      error.value =
-        e.data?.message ||
-        (rendered.value?.document
+  } catch (e) {
+    if (!stopped && current === generation && !controller.signal.aborted) {
+      error.value = requestErrorMessage(
+        e,
+        rendered.value?.document
           ? 'Could not update the email content. Try again.'
-          : 'HTML could not be loaded. You can read the text version below.')
+          : 'HTML could not be loaded. You can read the text version below.',
+      )
     }
   } finally {
     if (!stopped && current === generation) {
@@ -88,8 +90,8 @@ async function senderPolicy(allow: boolean) {
     if (stopped) return
     if (rendered.value) rendered.value = { ...rendered.value, ...result }
     if (!allow || !rendered.value?.externalAllowed) await load()
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not save the sender preference.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not save the sender preference.')
   } finally {
     busy.value = false
   }

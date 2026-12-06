@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 const route = useRoute()
 const { data, error } = await useFetch('/api/oauth/consent', { query: route.query })
 const pending = ref(false)
@@ -21,8 +22,8 @@ async function approve() {
       body: { ...route.query, grantedScopes: grantedScopes.value },
     })
     window.location.assign(response.redirect)
-  } catch (e: any) {
-    failure.value = e.data?.message || 'Could not authorize this client. Try again.'
+  } catch (e) {
+    failure.value = requestErrorMessage(e, 'Could not authorize this client. Try again.')
   } finally {
     pending.value = false
   }

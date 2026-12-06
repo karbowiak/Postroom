@@ -47,7 +47,7 @@ describe('Standard mailbox navigation', () => {
     vi.stubGlobal('computed', computed)
     vi.stubGlobal('watch', watch)
     const groups = (archive: string) => [
-      { role: 'archive', label: 'Archive', path: archive, paths: [archive], count: 1, unread: 0 },
+      { role: 'archive' as const, label: 'Archive', path: archive, paths: [archive], count: 1, unread: 0 },
     ]
     const wrapper = mount(MailSidebar, {
       props: {

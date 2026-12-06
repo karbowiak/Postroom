@@ -2,6 +2,33 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { aiSettings, classifyMail } from '../server/lib/ai'
 import { listTags } from '../server/lib/tags'
 import { initializeScriptDatabase } from './lib/database-runtime'
+import type { OllamaModels } from '../shared/ollama'
+type BenchmarkResult = {
+  id: string
+  expected: string[]
+  exact: boolean
+  ms: number
+  error?: string
+  language?: string
+  predicted?: string[]
+  scores?: Awaited<ReturnType<typeof classifyMail>>['tags']
+}
+type BenchmarkSummary = {
+  model: string
+  examples: number
+  exact: number
+  errors: number
+  precision: number
+  recall: number
+  f1: number
+  warmupMs: number
+  medianMs?: number
+  p95Ms?: number
+  residentBytes?: number
+  gpuBytes?: number
+  context?: number
+  results: BenchmarkResult[]
+}
 
 await initializeScriptDatabase()
 
@@ -158,7 +185,9 @@ const models = process.argv.slice(2).length
 const tags = await listTags()
 const names = new Map(tags.map(tag => [tag.id, tag.name]))
 const reportPath = '.data/benchmarks/classification.json'
-const summaries: any[] = existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, 'utf8')).models : []
+const summaries: BenchmarkSummary[] = existsSync(reportPath)
+  ? JSON.parse(readFileSync(reportPath, 'utf8')).models
+  : []
 mkdirSync('.data/benchmarks', { recursive: true, mode: 0o700 })
 for (const model of models) {
   const settings = { ...(await aiSettings()), enabled: true, engine: 'decision' as const, model }
@@ -171,7 +200,7 @@ for (const model of models) {
     continue
   }
   const warmupMs = Math.round(performance.now() - warmStart)
-  const results: any[] = []
+  const results: BenchmarkResult[] = []
   let tp = 0
   let fp = 0
   let fn = 0
@@ -208,8 +237,8 @@ for (const model of models) {
     .filter(row => !row.error)
     .map(row => row.ms)
     .sort((a, b) => a - b)
-  const ps = (await fetch(settings.baseUrl + '/api/ps').then(r => r.json())) as any
-  const placement = ps.models?.find((row: any) => row.name === model)
+  const ps = (await fetch(settings.baseUrl + '/api/ps').then(r => r.json())) as OllamaModels
+  const placement = ps.models?.find(row => row.name === model)
   const summary = {
     model,
     examples: examples.length,

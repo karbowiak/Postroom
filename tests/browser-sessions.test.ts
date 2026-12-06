@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { H3Event } from 'h3'
+import type { H3Event } from 'h3'
+import { requestEvent, responseHeader } from './helpers/http'
 import { authDb, digest, registerAccount } from '../server/lib/accounts'
 import {
   createSession,
@@ -25,14 +26,14 @@ const other = await registerAccount({
 })
 const now = Date.UTC(2026, 9, 31, 10)
 function event(token?: string) {
-  return new H3Event(
+  return requestEvent(
     new Request('http://localhost:3010/api/auth/renew', {
       headers: { Origin: 'http://localhost:3010', ...(token ? { Cookie: `imapmcp_session=${token}` } : {}) },
     }),
   )
 }
 function cookie(request: H3Event) {
-  const header = request.res.headers.get('set-cookie') || ''
+  const header = responseHeader(request, 'set-cookie')
   return { header, token: header.match(/imapmcp_session=([^;]+)/)?.[1] || '' }
 }
 async function login(remember = false) {
@@ -142,7 +143,9 @@ describe('Browser session lifetime and rotation', () => {
     const closed: number[] = []
     const peer = {
       id: 'rotating-session',
-      request: new Request('http://localhost:3010/live', { headers: event(token).req.headers }),
+      request: new Request('http://localhost:3010/live', {
+        headers: { Cookie: `imapmcp_session=${token}`, Origin: 'http://localhost:3010' },
+      }),
       context: {},
       send: (value: unknown) => {
         sent.push(value)

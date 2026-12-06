@@ -9,6 +9,7 @@ import { recordAnnotation, listTags } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { LiveMessage } from '../shared/live'
 
 await initializeScriptDatabase()
 
@@ -65,7 +66,7 @@ async function get(account: Account, path: string) {
   return response.json()
 }
 async function connect(account: Account) {
-  const messages: any[] = []
+  const messages: LiveMessage[] = []
   const socket = authenticatedSocket(base.replace('http:', 'ws:') + '/live', {
     headers: { ...headers(account), Origin: base },
   })
@@ -208,7 +209,9 @@ try {
         arguments: { id: messageIds.get(account.id) },
       })
       assert.ok(!result.isError)
-      assert.equal((result.structuredContent as any).subject, `${own} private fixture`)
+      const content = result.structuredContent
+      assert.ok(content && typeof content === 'object' && 'subject' in content)
+      assert.equal(content.subject, `${own} private fixture`)
     } finally {
       await client.close()
     }

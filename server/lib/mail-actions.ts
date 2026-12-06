@@ -11,6 +11,7 @@ import { accountForMessage, inMailAccountScope, mailboxScope } from './mail-acco
 import { folderLeaseName } from './mail-leases'
 import { transferMessage, undoTransfer, UncertainTransfer } from './mail-transfer'
 import type { MailActionChange, MailActionResult } from '../../shared/mail'
+import { sameMailFlags } from '../../shared/mail'
 export const mailActionSchema = z
   .object({
     action: z.enum(['read', 'unread', 'flag', 'unflag', 'archive', 'trash', 'junk', 'not-junk', 'move']),
@@ -63,7 +64,16 @@ export function verifyMailbox(client: ImapFlow, expected: CachedMailLocation) {
     })
   }
 }
-function decodeAction(row: any): MailActionResult {
+type MailActionRow = {
+  id: string
+  state: string
+  payload: string
+  changes: string
+  failures: string
+  error: string | null
+  undone_by: string | null
+}
+function decodeAction(row: MailActionRow): MailActionResult {
   return {
     id: row.id,
     state: row.state,
@@ -74,7 +84,7 @@ function decodeAction(row: any): MailActionResult {
   }
 }
 export async function getMailAction(id: string) {
-  const row = await db().prepare('SELECT * FROM mail_actions WHERE id=?').get(id)
+  const row = await db().prepare('SELECT * FROM mail_actions WHERE id=?').get<MailActionRow>(id)
   if (!row) throw createError({ statusCode: 404, message: 'Action not found.' })
   return decodeAction(row)
 }
@@ -91,6 +101,28 @@ function assertSamePayload(stored: string, requested: string) {
   if (!isDeepStrictEqual(JSON.parse(stored), JSON.parse(requested))) {
     throw createError({ statusCode: 409, message: 'This request ID belongs to a different action.' })
   }
+}
+/** Validate the whole selection and resolve its owners in one query, including unified mailboxes. */
+async function messageGroups(ids: number[]) {
+  const rows = await db()
+    .prepare(
+      `SELECT m.id,b.mail_account_id FROM messages m
+      JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
+      WHERE m.id IN (${ids.map(() => '?').join(',')})`,
+    )
+    .all<{ id: number; mail_account_id: number | null }>(...ids)
+  if (rows.length !== ids.length) {
+    throw createError({ statusCode: 404, message: 'Message no longer exists; refresh the list.' })
+  }
+  const owners = new Map(rows.map(row => [row.id, row.mail_account_id]))
+  const groups = new Map<number | null, number[]>()
+  // Keep the caller's order; it determines the sequence of changes and undo results.
+  for (const id of ids) {
+    const owner = owners.get(id)!
+    if (!groups.has(owner)) groups.set(owner, [])
+    groups.get(owner)!.push(id)
+  }
+  return groups
 }
 /** Where an action sends mail in the current account: a chosen folder, or its Archive, Trash or Junk. */
 async function actionTarget(input: MailActionInput) {
@@ -129,21 +161,16 @@ export async function executeMailAction(
   const input = mailActionSchema.parse(raw)
   const ids = [...new Set(input.messageIds)]
   const payload = JSON.stringify({ ...input, messageIds: ids })
-  const prior = (await db()
+  const prior = await db()
     .prepare('SELECT * FROM mail_actions WHERE request_key=?')
-    .get(input.requestId)) as any
+    .get<MailActionRow>(input.requestId)
   if (prior) {
     assertSamePayload(prior.payload, payload)
     return decodeAction(prior)
   }
-  for (const id of ids) await mailLocation(id)
   // Messages can come from several mail accounts (a unified inbox); each group uses its own account's
   // connection and its own Archive, Trash and Junk.
-  const groups = new Map<number | null, number[]>()
-  for (const messageId of ids) {
-    const owner = (await accountForMessage(messageId))?.id ?? null
-    groups.set(owner, [...(groups.get(owner) || []), messageId])
-  }
+  const groups = await messageGroups(ids)
   // A move into another account's folder copies those messages across instead (see mail-transfer).
   const transfers = crossAccount(input, groups)
   const transferTarget = transfers.length
@@ -352,7 +379,9 @@ async function undoTransferred(
   requestKey: string,
   makeClient: () => ImapFlow | Promise<ImapFlow>,
 ): Promise<MailActionResult> {
-  const prior = await db().prepare('SELECT * FROM mail_actions WHERE request_key=?').get(requestKey)
+  const prior = await db()
+    .prepare('SELECT * FROM mail_actions WHERE request_key=?')
+    .get<MailActionRow>(requestKey)
   if (prior) return decodeAction(prior)
   const id = randomUUID()
   const payload = {
@@ -391,7 +420,7 @@ async function stillWhereLeft(change: MailActionChange) {
   const current = await mailLocation(change.id)
   return (
     current.path === change.after.folder &&
-    JSON.stringify(JSON.parse(current.flags).sort()) === JSON.stringify([...change.after.flags].sort()) &&
+    sameMailFlags(JSON.parse(current.flags), change.after.flags) &&
     (!change.after.mailAccountId || (await accountForMessage(change.id))?.id === change.after.mailAccountId)
   )
 }
@@ -425,7 +454,7 @@ export async function undoMailAction(
     }
     if (
       change.before.folder === change.after.folder &&
-      JSON.stringify(change.before.flags) === JSON.stringify(change.after.flags)
+      sameMailFlags(change.before.flags, change.after.flags)
     ) {
       continue
     }

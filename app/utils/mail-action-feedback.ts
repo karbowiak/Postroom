@@ -1,10 +1,8 @@
 import type { MailActionChange, MailActionKind, MailActionResult } from '../../shared/mail'
+import { sameMailFlags, mailLocationChanged } from '../../shared/mail'
 
 export function mailActionChanged(change: MailActionChange) {
-  return (
-    change.before.folder !== change.after.folder ||
-    JSON.stringify([...change.before.flags].sort()) !== JSON.stringify([...change.after.flags].sort())
-  )
+  return mailLocationChanged(change) || !sameMailFlags(change.before.flags, change.after.flags)
 }
 
 function folderName(path: string) {

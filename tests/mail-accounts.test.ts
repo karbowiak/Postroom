@@ -52,7 +52,7 @@ const messages: Record<number, number> = {}
 
 beforeAll(async () =>
   asUser(async () => {
-    ;[work] = await listMailAccounts()
+    work = (await listMailAccounts())[0]!
     home = await createMailAccount({
       label: 'Home',
       email: 'me@home.test',
@@ -169,9 +169,33 @@ describe('several mail accounts', () => {
       expect(eligible.params).not.toContain(saved)
     }))
 
+  it('uses each mail account’s delimiter when excluding Junk descendants from classification', async () =>
+    asUser(async () => {
+      const roots: number[] = []
+      const children: number[] = []
+      for (const [account, delimiter] of [
+        [work, '/'],
+        [home, '.'],
+      ] as const) {
+        await withMailAccount(account, async () => {
+          for (const path of ['Junk', `Junk${delimiter}Quarantine`]) {
+            const row = await db()
+              .prepare(
+                'INSERT INTO mailboxes(mail_account_id,path,name,delimiter,special_use) VALUES(?,?,?,?,?) RETURNING id',
+              )
+              .one<{ id: number }>(account.id, path, path, delimiter, path === 'Junk' ? '\\Junk' : null)
+            ;(path === 'Junk' ? roots : children).push(row.id)
+          }
+        })
+      }
+      const eligible = await classificationEligibility()
+      expect(eligible.params).toEqual(expect.arrayContaining([...roots, ...children]))
+    }))
+
   it('renames an account without re-checking its login, and never shows a password', async () =>
     asUser(async () => {
       const renamed = await editMailAccount(home.id, {
+        provider: 'imap',
         label: 'Family',
         email: 'me@home.test',
         server: 'imap.home.test',
@@ -186,6 +210,7 @@ describe('several mail accounts', () => {
       expect(JSON.stringify(await mailAccountSummaries())).not.toContain('second-password')
       // The outgoing server belongs to the account, with its own login when it needs one.
       const edited = await editMailAccount(home.id, {
+        provider: 'imap',
         label: 'Family',
         email: 'me@home.test',
         server: 'imap.home.test',
@@ -285,7 +310,7 @@ describe('several mail accounts', () => {
       expect(await mailLocation(message)).toMatchObject({ path: 'INBOX', uid: 90 })
 
       const undone = await undoMailAction(result.id, crypto.randomUUID(), makeClient)
-      expect(undone.results.map(item => item.state)).toEqual(['done'])
+      expect('results' in undone && undone.results.map(item => item.state)).toEqual(['done'])
       expect(servers.get(work.user)!.moved.at(-1)).toEqual([61, start.path])
       expect(servers.get('me@home.test')!.deleted).toEqual([90])
       expect((await accountForMessage(message))?.id).toBe(work.id)

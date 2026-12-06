@@ -35,6 +35,8 @@ const message = {
   subject: 'Newsletter',
   date: '2026-10-30T12:00:00Z',
   folder: 'INBOX',
+  tags: [],
+  serverKeywords: [],
 }
 const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32)) => ({
   document: `<html><body>${allowed ? 'approved' : 'blocked'}</body></html>`,
@@ -45,7 +47,7 @@ const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32))
   externalAllowed: allowed,
   alwaysAllowed: always,
 })
-let wrapper: VueWrapper<any> | undefined
+let wrapper: VueWrapper | undefined
 function reader() {
   const Host = defineComponent({
     setup() {
@@ -91,7 +93,7 @@ describe('HTML mail consent and browser isolation', () => {
     )
     expect(document.querySelector('.safe-mail-view .mail-privacy-notice')).toBeNull()
     const frame = wrapper!.get('iframe')
-    expect(frame.attributes('sandbox').split(' ')).toEqual([
+    expect(frame.attributes('sandbox')?.split(' ')).toEqual([
       'allow-scripts',
       'allow-popups',
       'allow-popups-to-escape-sandbox',

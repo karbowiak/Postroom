@@ -1,6 +1,6 @@
 import { recoverMovedMail } from './mail-recovery'
 import { ImapFlow } from 'imapflow'
-import { simpleParser } from 'mailparser'
+import { simpleParser, type AddressObject } from 'mailparser'
 import { randomUUID } from 'node:crypto'
 import { publishEvent } from './events'
 import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './mail-arrivals'
@@ -63,7 +63,7 @@ export async function verifyMailLogin(
     await client.logout().catch(() => client.close())
   }
 }
-function addresses(value: any): string {
+function addresses(value: AddressObject | AddressObject[] | undefined): string {
   if (!value) return ''
   return (Array.isArray(value) ? value : [value]).map(item => item.text || '').join(', ')
 }

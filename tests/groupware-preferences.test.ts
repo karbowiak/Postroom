@@ -136,8 +136,8 @@ describe('Groupware defaults', () => {
     await withAccount(alice.id, async () => {
       await saveGroupwarePreferences(defaults())
       const event = { summary: 'Planning', allDay: true, start: '2026-11-01', end: '2026-11-02' }
-      expect((await createEvent(event)).calendarId).toBe(work)
-      expect((await createEvent({ ...event, calendarId: personal })).calendarId).toBe(personal)
+      expect((await createEvent(event))?.calendarId).toBe(work)
+      expect((await createEvent({ ...event, calendarId: personal }))?.calendarId).toBe(personal)
       expect((await createMcpEvent(event)).collectionId).toBe(work)
       expect(
         (await createContact({ displayName: 'Fixture Person', fields: [], photo: null })).addressBookId,

@@ -8,6 +8,7 @@ import {
   enqueueWork,
   failWork,
   finishWork,
+  holdWork,
   retryWork,
   workCounts,
   workDue,
@@ -24,6 +25,32 @@ const asUser = <T>(work: () => Promise<T>) => withAccount(user.id, work)
 beforeEach(() => asUser(async () => void (await db().exec('DELETE FROM work_items; DELETE FROM mailboxes;'))))
 
 describe('Work items', () => {
+  it('applies each kind’s retry and lease policy in a mixed batch, without touching a newer lease', async () =>
+    asUser(async () => {
+      await enqueueWork('embed', [{ key: 'embedding' }])
+      await enqueueWork('classify', [{ key: 'classification' }])
+      await db().prepare('UPDATE work_items SET attempts=2').run()
+      const [embedding] = await claimWork('embed', 1)
+      const [classification] = await claimWork('classify', 1)
+      const items = [embedding!, classification!]
+      const before = Date.now()
+      await holdWork(items)
+      const leases = await db()
+        .prepare('SELECT kind,lease_until FROM work_items ORDER BY kind')
+        .all<{ kind: string; lease_until: number }>()
+      expect(leases[0]!.lease_until).toBeGreaterThanOrEqual(before + 120_000)
+      expect(leases[0]!.lease_until).toBeLessThanOrEqual(Date.now() + 120_000)
+      expect(leases[1]!.lease_until).toBeGreaterThanOrEqual(before + 300_000)
+      await failWork(items, 'Provider unavailable')
+      expect(await workCounts('embed')).toMatchObject({ retry: 1, failed: 0 })
+      expect(await workCounts('classify')).toMatchObject({ retry: 0, failed: 1 })
+
+      await enqueueWork('embed', [{ key: 'embedding' }], 'always')
+      const [replacement] = await claimWork('embed', 1)
+      await failWork([embedding!], 'Stale failure', true)
+      await holdWork([embedding!])
+      expect(await finishWork([replacement!])).toEqual([replacement!.id])
+    }))
   it('queues each item once, and starts it over only when asked', async () =>
     asUser(async () => {
       expect(await enqueueWork('mirror', [{ key: '1:a', ref: 1, subject: 'a' }])).toBe(1)

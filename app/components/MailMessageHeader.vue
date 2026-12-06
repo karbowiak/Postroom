@@ -2,12 +2,17 @@
 import { computed, ref, watch } from 'vue'
 import { mailSender, mailHeaderDate } from '~/utils/mail-presentation'
 import { personHue, personInitials } from '~/utils/people'
-const props = defineProps<{ message: any }>()
+import type { MailSummary } from '../../shared/mail'
+const props = defineProps<{
+  message: Pick<
+    MailSummary,
+    'sender' | 'subject' | 'recipients' | 'date' | 'folder' | 'tags' | 'serverKeywords'
+  > & { id: number | string }
+}>()
 const emit = defineEmits<{ review: [id: number, action: 'accept' | 'reject' | 'remove'] }>()
 const expanded = ref(false)
 const sender = computed(() => mailSender(props.message.sender))
-type MessageTag = { id: number; name: string; color: string; state: string; score: number; reason: string }
-const tags = computed<MessageTag[]>(() => props.message.tags || [])
+const tags = computed(() => props.message.tags || [])
 const acceptedTags = computed(() => tags.value.filter(tag => tag.state === 'accepted'))
 const suggestedTags = computed(() => tags.value.filter(tag => tag.state === 'suggested'))
 watch(
@@ -25,10 +30,11 @@ watch(
       }}</span>
       <div class="reader-message-info">
         <div class="reader-sender-line">
-          <strong :title="sender.email">{{ sender.name }}</strong
-          ><span v-if="sender.email && sender.email !== sender.name" class="reader-sender-email">{{
-            sender.email
-          }}</span>
+          <strong :title="sender.email">{{ sender.name }}</strong><span
+            v-if="sender.email && sender.email !== sender.name"
+            class="reader-sender-email"
+            >{{ sender.email }}</span
+          >
         </div>
         <h1>{{ message.subject || '(No subject)' }}</h1>
         <button
@@ -66,9 +72,9 @@ watch(
               v-for="tag in suggestedTags"
               :key="tag.id"
               :class="['mail-tag', 'reader-tag', 'reader-suggestion', `tag-${tag.color}`]"
-              :title="`Suggested · model score ${Math.round(tag.score * 100)}%${tag.reason ? `\n${tag.reason}` : ''}`"
+              :title="`Suggested · model score ${Math.round((tag.score ?? 0) * 100)}%${tag.reason ? `\n${tag.reason}` : ''}`"
               ><UIcon name="i-lucide-sparkles" class="reader-suggestion-icon" /><span>{{ tag.name }}</span
-              ><span class="reader-suggestion-score">{{ Math.round(tag.score * 100) }}%</span
+              ><span class="reader-suggestion-score">{{ Math.round((tag.score ?? 0) * 100) }}%</span
               ><button
                 type="button"
                 class="reader-tag-remove"

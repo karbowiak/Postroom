@@ -1,0 +1,5 @@
+import type { session } from '../../server/lib/browser-sessions'
+/** Infer wire contracts from their producers; these imports are erased from the browser bundle. */
+export type AuthSession = { user: Awaited<ReturnType<typeof session>> }
+export type { MailMessage, MailSearchResult } from '../../server/lib/search'
+export type MailDraft = Awaited<ReturnType<typeof import('../../server/lib/mail-compose').getDraft>>

@@ -84,11 +84,11 @@ describe('Ollama embeddings', () => {
     expect(await backfillEmbeddingBatch()).toMatchObject({ queued: 0, done: true })
   })
   it('sends retrieval instructions, requests exact dimensions, rejects truncation and normalizes vectors', async () => {
-    const calls: any[] = []
+    const calls: { url: string; body: { input: string[]; truncate: boolean; dimensions: number } }[] = []
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, options: any) => {
-        calls.push({ url, body: JSON.parse(options.body) })
+      vi.fn(async (url: string, options: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(options.body)) })
         return new Response(
           JSON.stringify(
             url.endsWith('/api/show')
@@ -101,9 +101,9 @@ describe('Ollama embeddings', () => {
     const [vector] = await embed(['where is my receipt'], 'query')
     expect(vector![0]).toBeCloseTo(0.6)
     expect(vector![1]).toBeCloseTo(0.8)
-    expect(calls[1].body.input[0]).toBe((await embeddingSettings()).queryPrefix + 'where is my receipt')
-    expect(calls[1].body.truncate).toBe(false)
-    expect(calls[1].body.dimensions).toBe(32)
+    expect(calls[1]!.body.input[0]).toBe((await embeddingSettings()).queryPrefix + 'where is my receipt')
+    expect(calls[1]!.body.truncate).toBe(false)
+    expect(calls[1]!.body.dimensions).toBe(32)
   })
   it('rejects zero vectors, wrong dimensions and nonlocal models before index writes', async () => {
     for (const vector of [Array(32).fill(0), [1, 2]]) {

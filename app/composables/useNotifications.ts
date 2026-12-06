@@ -1,4 +1,5 @@
 import { notificationSubscriptionId, configureNotificationWorker } from '~/utils/notifications'
+import { requestErrorMessage } from '~/utils/request-error'
 
 type NotificationDevice = {
   ready: boolean
@@ -65,8 +66,8 @@ export function useNotifications(accountId: string) {
         await configureNotificationWorker(registration, { accountId, preview: result.preview })
       }
       Object.assign(state.value, result, { id: result.enabled ? id : null, error: result.error || '' })
-    } catch (error: any) {
-      state.value.error = error.data?.message || error.message || 'Notification settings could not be loaded.'
+    } catch (error) {
+      state.value.error = requestErrorMessage(error, 'Notification settings could not be loaded.', true)
     } finally {
       state.value.ready = true
       state.value.initializing = false
@@ -126,9 +127,8 @@ export function useNotifications(accountId: string) {
       })
       await configureNotificationWorker(registration, { accountId, preview: state.value.preview })
       Object.assign(state.value, saved, { error: '', notice: 'Notifications enabled for this browser.' })
-    } catch (error: any) {
-      state.value.error =
-        error.data?.message || error.message || 'Notifications could not be enabled. Try again.'
+    } catch (error) {
+      state.value.error = requestErrorMessage(error, 'Notifications could not be enabled. Try again.', true)
     } finally {
       state.value.busy = false
     }
@@ -149,8 +149,8 @@ export function useNotifications(accountId: string) {
       })
       await configureNotificationWorker(registration, { accountId, preview })
       Object.assign(state.value, saved, { error: '', notice: 'Notification preferences saved.' })
-    } catch (error: any) {
-      state.value.error = error.data?.message || error.message || 'Preferences could not be saved. Try again.'
+    } catch (error) {
+      state.value.error = requestErrorMessage(error, 'Preferences could not be saved. Try again.', true)
     } finally {
       state.value.busy = false
     }
@@ -174,9 +174,12 @@ export function useNotifications(accountId: string) {
         id: null,
         notice: 'Notifications disabled for this browser.',
       })
-    } catch (error: any) {
-      state.value.error =
-        error.data?.message || error.message || 'Could not finish disabling notifications. Try again.'
+    } catch (error) {
+      state.value.error = requestErrorMessage(
+        error,
+        'Could not finish disabling notifications. Try again.',
+        true,
+      )
     } finally {
       state.value.busy = false
     }
@@ -190,8 +193,8 @@ export function useNotifications(accountId: string) {
       await $fetch('/api/settings/notifications/test', { method: 'POST', body: { id: state.value.id } })
       state.value.notice =
         'Test sent to this browser. Check your notification centre; Focus mode may silence it.'
-    } catch (error: any) {
-      state.value.error = error.data?.message || 'The test could not be sent. Try again.'
+    } catch (error) {
+      state.value.error = requestErrorMessage(error, 'The test could not be sent. Try again.')
     } finally {
       state.value.busy = false
     }

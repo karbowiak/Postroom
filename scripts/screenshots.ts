@@ -864,9 +864,10 @@ const shots: Shot[] = [
   },
   {
     page: 'compose',
-    run: async (page, ctx) => {
-      await open(page, `/mail/${ctx.mailId}`)
-      await page.getByRole('button', { name: 'Reply', exact: true }).first().click()
+    run: async page => {
+      // A fresh draft is entirely local; replying would try to fetch MIME from the fake IMAP host.
+      await open(page, '/mail/inbox')
+      await page.getByRole('button', { name: 'Compose message', exact: true }).first().click()
       await page.waitForTimeout(2000)
     },
   },

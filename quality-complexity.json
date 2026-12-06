@@ -1,15 +1,11 @@
 {
-  "app/components/ArchiveSearch.vue": {
-    "peak": 21,
-    "total": 21
-  },
   "server/lib/mail-actions.ts": {
-    "peak": 39,
-    "total": 100
+    "peak": 34,
+    "total": 63
   },
   "server/lib/search.ts": {
     "peak": 35,
-    "total": 57
+    "total": 35
   },
   "server/lib/mail-render/contrast.ts": {
     "peak": 34,

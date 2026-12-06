@@ -1,3 +1,4 @@
+import type { TagColor } from './tag-library'
 export type MailPreferences = {
   markReadDelay: number | null
   mirrorLabels: boolean
@@ -21,6 +22,39 @@ export type MailMoveTarget = { label: string; mailAccountId?: number; folders: s
 type MailPlace = { folder: string; flags: string[]; mailAccountId?: number }
 /** A server message, pinned down so it can be found again for Undo. */
 export type MailCopy = { mailAccountId: number; folder: string; uid: number; uidValidity: string }
+export type MailAnnotation = {
+  source: 'manual' | 'ai'
+  state: 'accepted' | 'suggested' | 'rejected'
+  model: string | null
+  score: number | null
+  reason: string | null
+}
+export type MailTag = MailAnnotation & {
+  id: number
+  name: string
+  color: TagColor
+  bundle: boolean
+  updated_at: number
+}
+export type MailAttachment = { filename: string; contentType: string; size: number }
+/** Metadata shared by search, mailbox lists and the message reader. */
+export type MailSummary = {
+  id: number
+  subject: string
+  sender: string
+  recipients: string
+  date: string
+  snippet: string
+  folder: string
+  mailAccountId: number | null
+  flags: string[]
+  attachments: (MailAttachment & { index: number })[]
+  serverKeywords: string[]
+  tags: MailTag[]
+  rank?: number
+  distance?: number
+  score?: number
+}
 export type MailActionChange = {
   id: number
   before: MailPlace
@@ -31,6 +65,15 @@ export type MailActionChange = {
    */
   transfer?: { original: MailCopy; copy: MailCopy }
 }
+export function sameMailFlags(left: readonly string[], right: readonly string[]) {
+  return JSON.stringify([...left].sort()) === JSON.stringify([...right].sort())
+}
+/** Folder paths are local to a mail account: INBOX → INBOX can still be a move. */
+export function mailLocationChanged(change: Pick<MailActionChange, 'before' | 'after'>) {
+  return (
+    change.before.folder !== change.after.folder || change.before.mailAccountId !== change.after.mailAccountId
+  )
+}
 export type MailActionResult = {
   id: string
   state: string
@@ -38,4 +81,10 @@ export type MailActionResult = {
   failures: { id: number; error: string }[]
   error: string | null
   undoneBy: string | null
+}
+export type MailUndoResult = MailActionResult | { results: MailActionResult[] }
+/** A replay may return one recorded undo, while a bulk undo returns one result per message. */
+export function mailUndoFailed(outcome: MailUndoResult) {
+  const results = 'results' in outcome ? outcome.results : [outcome]
+  return results.some(result => result.state !== 'done')
 }

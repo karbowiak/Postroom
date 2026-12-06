@@ -5,6 +5,7 @@ import { defineComponent, h } from 'vue'
 import MailList from '../app/components/MailList.vue'
 import MailMessageHeader from '../app/components/MailMessageHeader.vue'
 import MailMessageBody from '../app/components/MailMessageBody.vue'
+import type { MailSummary, MailTag } from '../shared/mail'
 
 const Checkbox = defineComponent({
   props: ['modelValue'],
@@ -24,11 +25,14 @@ const Checkbox = defineComponent({
   },
 })
 const stubs = { UCheckbox: Checkbox, UIcon: true }
-let wrapper: VueWrapper<any>
+let wrapper: VueWrapper
 afterEach(() => wrapper?.unmount())
-const rows = [
+const rows: MailSummary[] = [
   {
     id: 1,
+    recipients: '',
+    folder: 'INBOX',
+    mailAccountId: null,
     sender: '"Alex" <alex@example.test>',
     subject: 'Your receipt',
     snippet: 'Order &amp; delivery',
@@ -40,6 +44,9 @@ const rows = [
   },
   {
     id: 2,
+    recipients: '',
+    folder: 'INBOX',
+    mailAccountId: null,
     sender: 'Taylor',
     subject: 'Project update',
     snippet: '<img src=x onerror=alert(1)>',
@@ -129,13 +136,35 @@ describe('Three-pane mail interaction', () => {
   })
   it('expands real message metadata and resets it when opening another message', async () => {
     const message = {
-      ...rows[0],
+      ...rows[0]!,
       recipients: 'Michael <michael@example.test>',
       folder: 'Archive/2025',
       tags: [
-        { id: 7, name: 'Newsletters', state: 'accepted', color: 'violet' },
-        { id: 9, name: 'Finance', state: 'suggested', color: 'amber', score: 0.86, reason: 'A receipt.' },
-      ],
+        {
+          id: 7,
+          name: 'Newsletters',
+          state: 'accepted',
+          color: 'violet',
+          source: 'manual',
+          model: null,
+          score: null,
+          reason: null,
+          bundle: true,
+          updated_at: 0,
+        },
+        {
+          id: 9,
+          name: 'Finance',
+          state: 'suggested',
+          color: 'amber',
+          score: 0.86,
+          reason: 'A receipt.',
+          source: 'ai',
+          model: 'fixture',
+          bundle: true,
+          updated_at: 0,
+        },
+      ] satisfies MailTag[],
     }
     wrapper = mount(MailMessageHeader, { props: { message }, global: { stubs } })
     expect(wrapper.get('h1').text()).toBe('Your receipt')

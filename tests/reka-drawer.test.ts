@@ -4,7 +4,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { DrawerRoot, DrawerContent, DrawerTitle, DrawerTrigger, DrawerClose } from '../packages/reka-drawer'
 
-let wrapper: VueWrapper<any> | undefined
+let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   document.body.innerHTML = ''
@@ -46,7 +46,7 @@ describe('Maintained Reka Drawer integration', () => {
     await flushPromises()
     const dialog = view.get('[role=dialog]')
     expect(dialog.attributes('data-swipe-direction')).toBe('down')
-    expect(document.getElementById(dialog.attributes('aria-labelledby'))?.textContent).toBe(
+    expect(document.getElementById(dialog.attributes('aria-labelledby')!)?.textContent).toBe(
       'Account settings',
     )
     await dialog.get('button').trigger('click')

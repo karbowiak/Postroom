@@ -4,7 +4,7 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { useAutoRead } from '../app/composables/useAutoRead'
 
-let wrapper: VueWrapper<any> | undefined
+let wrapper: VueWrapper | undefined
 beforeEach(() => {
   vi.useFakeTimers()
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
@@ -16,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 function reader() {
-  const message = ref<any>({ id: 1, flags: [] })
+  const message = ref<{ id: number; flags: string[] } | null>({ id: 1, flags: [] })
   const ready = ref<number | null>(null)
   const delay = ref<number | null>(3)
   const enabled = ref(true)

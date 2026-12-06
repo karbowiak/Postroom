@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { nextTick } from 'vue'
+import type { MailDraft } from '~/types/api'
+import { requestErrorMessage } from '~/utils/request-error'
 type SendingAccount = { id: number; label: string; email: string }
 const props = defineProps<{
   draftId: string | null
@@ -13,7 +15,9 @@ const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 const form = reactive({ to: '', cc: '', bcc: '', subject: '', text: '', attachmentIds: [] as string[] })
 const files = ref<{ id: string; filename: string; size: number }[]>([])
-const row = ref<any>(null)
+// A new composer opens immediately, before the server has allocated the rest of the draft.
+type ComposerDraft = Partial<MailDraft> & Pick<MailDraft, 'state' | 'references'>
+const row = ref<ComposerDraft | null>(null)
 const loading = ref(false)
 const saving = ref(false)
 const sending = ref(false)
@@ -59,11 +63,10 @@ async function chooseFrom(mailAccountId: number) {
       },
     )
     revision = result.revision
-    row.value = { ...row.value, revision, mailAccountId: result.mailAccountId }
+    if (row.value) row.value = { ...row.value, revision, mailAccountId: result.mailAccountId }
     emit('changed')
   } catch (e) {
-    error.value =
-      (e as { data?: { message?: string } }).data?.message || 'Could not change the sending account.'
+    error.value = requestErrorMessage(e, 'Could not change the sending account.')
   } finally {
     switchingFrom.value = false
   }
@@ -129,7 +132,7 @@ watch(
     error.value = ''
     clearTimeout(timer)
     try {
-      const result = await $fetch<any>(`/api/mail/drafts/${props.draftId}`)
+      const result = await $fetch(`/api/mail/drafts/${props.draftId}`)
       if (current !== generation) return
       applying = true
       row.value = result
@@ -151,8 +154,8 @@ watch(
       saved.value = true
       applying = false
       focusComposer()
-    } catch (e: any) {
-      if (current === generation) error.value = e.data?.message || 'Could not open the draft.'
+    } catch (e) {
+      if (current === generation) error.value = requestErrorMessage(e, 'Could not open the draft.')
     } finally {
       if (current === generation) loading.value = false
     }
@@ -176,15 +179,15 @@ async function save() {
     try {
       while (confirmed < version) {
         const writing = version
-        const result = await $fetch<any>(`/api/mail/drafts/${id}`, { method: 'PUT', body: payload() })
+        const result = await $fetch(`/api/mail/drafts/${id}`, { method: 'PUT', body: payload() })
         revision = result.revision
         confirmed = writing
-        row.value = { ...row.value, revision, error: result.error }
+        if (row.value) row.value = { ...row.value, revision, error: result.error }
       }
       saved.value = true
       emit('changed')
-    } catch (e: any) {
-      error.value = e.data?.message || 'Draft could not be saved. Your edits are still here.'
+    } catch (e) {
+      error.value = requestErrorMessage(e, 'Draft could not be saved. Your edits are still here.')
       throw e
     } finally {
       saving.value = false
@@ -207,7 +210,7 @@ async function send() {
   error.value = ''
   try {
     await save()
-    const result = await $fetch<any>(`/api/mail/drafts/${activeId.value}/send`, {
+    const result = await $fetch(`/api/mail/drafts/${activeId.value}/send`, {
       method: 'POST',
       body: { revision },
     })
@@ -226,25 +229,25 @@ async function send() {
               await $fetch(`/api/mail/drafts/${result.id}/cancel`, { method: 'POST' })
               emit('changed')
               toast.add({ title: 'Send cancelled. Your draft is saved.' })
-            } catch (e: any) {
-              toast.add({ title: e.data?.message || 'Submission has already started.', color: 'error' })
+            } catch (e) {
+              toast.add({ title: requestErrorMessage(e, 'Submission has already started.'), color: 'error' })
             }
           },
         },
       ],
     })
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not queue this message.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not queue this message.')
   } finally {
     sending.value = false
   }
 }
 async function cancel() {
   try {
-    row.value = await $fetch<any>(`/api/mail/drafts/${activeId.value}/cancel`, { method: 'POST' })
+    row.value = await $fetch(`/api/mail/drafts/${activeId.value}/cancel`, { method: 'POST' })
     emit('changed')
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not cancel this send.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not cancel this send.')
   }
 }
 async function discard() {
@@ -254,8 +257,8 @@ async function discard() {
     await $fetch(`/api/mail/drafts/${activeId.value}`, { method: 'DELETE' })
     open.value = false
     emit('changed')
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not discard this draft.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not discard this draft.')
   } finally {
     discarding.value = false
   }
@@ -275,7 +278,7 @@ async function attach(event: Event) {
       for (let i = 0; i < bytes.length; i += 8192) {
         binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
       }
-      const result = await $fetch<any>(`/api/mail/drafts/${activeId.value}/attachments`, {
+      const result = await $fetch(`/api/mail/drafts/${activeId.value}/attachments`, {
         method: 'POST',
         body: {
           filename: file.name,
@@ -287,8 +290,8 @@ async function attach(event: Event) {
       form.attachmentIds.push(result.id)
       await save()
     }
-  } catch (e: any) {
-    error.value = e.data?.message || e.message || 'Could not attach this file.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not attach this file.', true)
   } finally {
     uploading.value = false
   }
@@ -315,7 +318,7 @@ async function ensureCreated() {
   creating.value = true
   creationPromise = (async () => {
     try {
-      const result = await $fetch<any>('/api/mail/drafts', {
+      const result = await $fetch('/api/mail/drafts', {
         method: 'POST',
         body: {
           mode: createMode,
@@ -381,9 +384,11 @@ async function create(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new', m
   open.value = true
   try {
     await ensureCreated()
-  } catch (e: any) {
-    error.value =
-      e.data?.message || 'Could not create a draft. Your text is still here; closing or sending will retry.'
+  } catch (e) {
+    error.value = requestErrorMessage(
+      e,
+      'Could not create a draft. Your text is still here; closing or sending will retry.',
+    )
     throw e
   }
 }

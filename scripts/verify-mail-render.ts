@@ -68,11 +68,12 @@ async function request(
     },
   )
 }
-async function ok(account: Account, path: string, method = 'POST', body: unknown = {}) {
+type RenderResponse = { document: string; externalAllowed: boolean; alwaysAllowed: boolean }
+async function ok<T = RenderResponse>(account: Account, path: string, method = 'POST', body: unknown = {}) {
   const response = await request(account, path, method, body)
   assert.equal(response.status, 200, path)
   assert.equal(response.headers.get('cache-control'), 'no-store')
-  return response.json() as Promise<any>
+  return response.json() as Promise<T>
 }
 function assertBridge(html: string) {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
@@ -141,10 +142,14 @@ try {
   assert.equal((await ok(alice, route)).externalAllowed, true)
   assert.equal((await ok(bob, route)).externalAllowed, false)
   assert.equal(
-    (await ok(alice, '/api/settings/mail-rendering', 'GET')).senders[0].address,
+    (await ok<{ senders: { address: string }[] }>(alice, '/api/settings/mail-rendering', 'GET')).senders[0]!
+      .address,
     'news@example.test',
   )
-  assert.deepEqual((await ok(bob, '/api/settings/mail-rendering', 'GET')).senders, [])
+  assert.deepEqual(
+    (await ok<{ senders: { address: string }[] }>(bob, '/api/settings/mail-rendering', 'GET')).senders,
+    [],
+  )
   await ok(alice, policy, 'PUT', { allow: false })
   assert.equal((await ok(alice, route)).externalAllowed, false)
   assert.equal((await request(undefined, route)).status, 401)

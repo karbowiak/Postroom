@@ -1,15 +1,10 @@
 import { mcpScopeDenied } from '../../lib/mcp-scopes'
+import { toolHints } from '../../lib/mcp-tools'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { getMail } from '../../lib/search'
-const hints = {
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['mail.read'] }] },
-}
-const result = (data: any) => ({
-  content: [{ type: 'text' as const, text: JSON.stringify(data) }],
-  structuredContent: data,
-})
+import { toolResult as result } from '../../lib/mcp-results'
+const hints = toolHints('mail.read')
 export default defineMcpTool({
   name: 'mail_get',
   title: 'Read mail',

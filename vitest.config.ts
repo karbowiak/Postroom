@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config'
 import { globSync, readFileSync } from 'node:fs'
 import vue from '@vitejs/plugin-vue'
+import { createRequire } from 'node:module'
+// Match Nitro's H3 runtime and Nuxt's generated types, rather than a transitive H3 major at the root.
+const nitroRequire = createRequire(createRequire(import.meta.url).resolve('@nuxt/nitro-server/package.json'))
 const allTests = globSync('tests/**/*.test.ts')
 const uiTests = allTests.filter(path => readFileSync(path, 'utf8').includes('@vitest-environment happy-dom'))
 const serverTests = allTests.filter(path => !uiTests.includes(path))
@@ -8,7 +11,7 @@ process.env.PUBLIC_URL = 'http://localhost:3010'
 process.env.SYNC_ON_START = 'false'
 export default defineConfig({
   plugins: [vue()],
-  resolve: { alias: { '~': new URL('./app', import.meta.url).pathname } },
+  resolve: { alias: { '~': new URL('./app', import.meta.url).pathname, h3: nitroRequire.resolve('h3') } },
   test: {
     // Vitest 5's disk cache hands Buffers to Vite's source-map reader during global setup.
     // In-memory transforms preserve stack traces and work with Bun's PostgreSQL bootstrap.

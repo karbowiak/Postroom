@@ -2,18 +2,10 @@
 import { formatDateTime } from '~/utils/dates'
 import { ACTIVITY_PREVIEW, collapse, money, shortTime } from '~/utils/activity'
 import { useAccountQuery } from '../composables/useAccountQuery'
-import type { AIUsage } from '../../shared/live'
+import type { AIUsage, WorkspaceStatus } from '../../shared/live'
 
 type QueueCounts = Partial<Record<'queued' | 'running' | 'retry' | 'failed' | 'done' | 'cancelled', number>>
-type SyncRun = {
-  id: number
-  source: string
-  status: string
-  processed: number
-  detail?: string | null
-  error?: string | null
-  started_at: string
-}
+type SyncRun = WorkspaceStatus['runs'][number]
 type ActivityStatus = {
   mail?: { messages: number; remoteMessages: number }
   groupware?: { configured: boolean; objects: number; label: string }

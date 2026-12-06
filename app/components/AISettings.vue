@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 import { type ProviderModel, readableCharacters } from '../../shared/ai-providers'
 import { useAccountQuery } from '../composables/useAccountQuery'
 const toast = useToast()
@@ -101,9 +102,8 @@ async function save() {
     testResult.value = ''
     toast.add({ title: 'AI settings saved' })
     await refresh()
-  } catch (e: any) {
-    error.value =
-      e.data?.data?.issues?.[0]?.message || e.data?.message || 'Could not save AI settings. Try again.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not save AI settings. Try again.')
   } finally {
     busy.value = false
   }
@@ -121,8 +121,8 @@ async function test() {
       testResult.value = `Connected. A synthetic order confirmation returned ${result.result!.tags.length} tag suggestion${result.result!.tags.length === 1 ? '' : 's'}.`
       runtime.value = result.runtime
     }
-  } catch (e: any) {
-    error.value = e.data?.message || 'The test failed. Check the provider and selected model.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'The test failed. Check the provider and selected model.')
   } finally {
     testing.value = false
   }
@@ -134,8 +134,8 @@ async function queue() {
     const result = await $fetch('/api/ai/queue', { method: 'POST', body: { recent: batch.value } })
     toast.add({ title: `${result.queued} messages queued for classification` })
     await refresh()
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not queue messages. Try again.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not queue messages. Try again.')
   } finally {
     queuing.value = false
   }
@@ -147,8 +147,8 @@ async function retryFailed() {
     const result = await $fetch('/api/ai/retry', { method: 'POST' })
     toast.add({ title: `${result.retried} classification jobs queued again` })
     await refresh()
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not retry classification.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not retry classification.')
   } finally {
     queuing.value = false
   }
@@ -378,11 +378,7 @@ async function retryFailed() {
         @click="retryFailed"
         >Retry failed jobs</UButton
       >
-      <p
-        v-for="job in data?.recent.filter((job: any) => job.error).slice(0, 3)"
-        :key="job.id"
-        class="error-text"
-      >
+      <p v-for="job in data?.recent.filter(job => job.error).slice(0, 3)" :key="job.id" class="error-text">
         {{ job.state }}: {{ job.error }}
       </p>
     </div>

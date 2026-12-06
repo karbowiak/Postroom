@@ -1,15 +1,10 @@
 import { mcpScopeDenied } from '../../lib/mcp-scopes'
+import { toolHints } from '../../lib/mcp-tools'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { db } from '../../lib/db'
 import { preferredCollectionId } from '../../lib/groupware-preferences'
-const hints = {
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['calendar.read'] }] },
-}
-const result = (data: any) => ({
-  content: [{ type: 'text' as const, text: JSON.stringify(data) }],
-  structuredContent: data,
-})
+import { toolResult as result } from '../../lib/mcp-results'
+const hints = toolHints('calendar.read')
 export default defineMcpTool({
   name: 'calendar_list',
   title: 'List calendars',

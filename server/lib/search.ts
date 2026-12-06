@@ -5,6 +5,21 @@ import { embeddingIndex } from './embedding-config'
 import { identitySQL } from './mail-identity'
 import { annotationHistory } from './tags'
 import { classificationEligibility } from './mail-classification-scope'
+import type { MailSummary, MailTag } from '../../shared/mail'
+type MailRow = Omit<MailSummary, 'flags' | 'attachments' | 'tags' | 'serverKeywords'> & {
+  identity: string
+  flags: string
+  attachments: string
+}
+type MessageRow = MailRow & {
+  uid: number
+  mailbox_id: number
+  message_id: string | null
+  text: string
+  size: number
+  indexed_at: string
+  content_hash: string
+}
 export interface MailQuery {
   query?: string
   mode?: 'keyword' | 'semantic' | 'hybrid'
@@ -36,7 +51,7 @@ const columns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m
 const pageColumns = `m.id,m.account_id,m.mailbox_id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity`
 const pageResultColumns =
   'p.id,p.subject,p.sender,p.recipients,p.date,p.snippet,p.flags,p.attachments,p.identity,b.path AS folder,b.mail_account_id AS "mailAccountId"'
-async function decodeRows(rows: any[]) {
+async function decodeRows<T extends MailRow>(rows: T[]) {
   if (!rows.length) return []
   const identities = [...new Set(rows.map(row => row.identity))]
   const [tagRows, keywords] = await Promise.all([
@@ -46,26 +61,26 @@ async function decodeRows(rows: any[]) {
    FROM mail_annotations a JOIN mail_tags t ON t.account_id=a.account_id AND t.id=a.tag_id
    WHERE a.identity IN (${identities.map(() => '?').join(',')}) AND a.state!='rejected' ORDER BY t.name`,
       )
-      .all(...identities),
+      .all<MailTag & { identity: string }>(...identities),
     db()
       .prepare('SELECT imap_keyword FROM mail_tags WHERE imap_keyword IS NOT NULL')
       .all<{ imap_keyword: string }>(),
   ])
   const known = new Set(keywords.map(row => row.imap_keyword.toLowerCase()))
-  const tags = new Map<string, any[]>()
+  const tags = new Map<string, MailTag[]>()
   for (const { identity: rawIdentity, ...tag } of tagRows) {
     const identity = String(rawIdentity)
     if (!tags.has(identity)) tags.set(identity, [])
     tags.get(identity)!.push({ ...tag, bundle: !!tag.bundle })
   }
-  return rows.map(({ identity, ...row }) => {
-    const flags = JSON.parse(row.flags) as string[]
+  return rows.map(({ identity, flags: encodedFlags, attachments: encodedAttachments, ...row }) => {
+    const flags = JSON.parse(encodedFlags) as string[]
     return {
       ...row,
       flags,
       serverKeywords: flags.filter(flag => !flag.startsWith('\\') && !known.has(flag.toLowerCase())),
       tags: tags.get(identity) || [],
-      attachments: JSON.parse(row.attachments),
+      attachments: JSON.parse(encodedAttachments) as MailSummary['attachments'],
     }
   })
 }
@@ -95,7 +110,7 @@ function mailboxWhere(input: Pick<MailQuery, 'folder' | 'folders' | 'mailAccount
 }
 async function filters(input: MailQuery) {
   const clauses: string[] = []
-  const params: any[] = []
+  const params: (string | number)[] = []
   const where = mailboxWhere(input)
   if (where.conditions.length) {
     clauses.push(`m.mailbox_id IN (SELECT id FROM mailboxes WHERE ${where.conditions.join(' AND ')})`)
@@ -192,7 +207,7 @@ async function semanticMatches(
   JOIN embeddings v ON v.account_id=c.account_id AND v.chunk_id=c.id AND v.index_key=?
   WHERE true${filter.sql} GROUP BY m.account_id,m.id,b.path,b.mail_account_id ORDER BY distance,m.id LIMIT 200`,
       )
-      .all(encoded, index.key, ...filter.params)
+      .all<MailRow>(encoded, index.key, ...filter.params)
   if (eligible < 5000) return exact()
   const { currentAccount } = await import('./accounts')
   const { transaction } = await import('./db')
@@ -219,7 +234,7 @@ async function semanticMatches(
    JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
    GROUP BY m.account_id,m.id,b.path,b.mail_account_id ORDER BY distance,m.id LIMIT 200`,
       )
-      .all(account.id, index.key, ...filter.params, encoded, encoded)
+      .all<MailRow>(account.id, index.key, ...filter.params, encoded, encoded)
   })
   // Sparse filters and highly repetitive documents can underfill an ANN candidate pool.
   // Use exact filtered ranking in that case, preserving complete small result sets.
@@ -247,8 +262,8 @@ export async function searchMail(input: MailQuery) {
     complete: boxes.count > 0 && !boxes.unfinished && boxes.indexed >= boxes.remote,
   }
   const from = 'FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id'
-  let lexical: any[] = []
-  let semantic: any[] = []
+  let lexical: MailRow[] = []
+  let semantic: MailRow[] = []
   if (!term) {
     const total = await eligibleMailCount(input, filter, Number(boxes.indexed))
     const rows = await db()
@@ -257,7 +272,7 @@ export async function searchMail(input: MailQuery) {
    ORDER BY m.date DESC,m.id DESC LIMIT ? OFFSET ?)
    SELECT ${pageResultColumns} FROM page p JOIN mailboxes b ON b.account_id=p.account_id AND b.id=p.mailbox_id ORDER BY p.date DESC,p.id DESC`,
       )
-      .all(...filter.params, limit, offset)
+      .all<MailRow>(...filter.params, limit, offset)
     return {
       messages: await decodeRows(rows),
       total,
@@ -284,7 +299,13 @@ export async function searchMail(input: MailQuery) {
    FROM messages m WHERE ${condition}${filter.sql} ORDER BY rank DESC,m.id LIMIT ? OFFSET ?)
    SELECT ${pageResultColumns},p.rank FROM page p JOIN mailboxes b ON b.account_id=p.account_id AND b.id=p.mailbox_id ORDER BY p.rank DESC,p.id`,
       )
-      .all(term, term, ...filter.params, mode === 'keyword' ? limit : 200, mode === 'keyword' ? offset : 0)
+      .all<MailRow>(
+        term,
+        term,
+        ...filter.params,
+        mode === 'keyword' ? limit : 200,
+        mode === 'keyword' ? offset : 0,
+      )
     if (mode === 'keyword') {
       return {
         messages: await decodeRows(lexical),
@@ -339,7 +360,7 @@ export async function searchMail(input: MailQuery) {
   const scores = new Map<
     number,
     {
-      row: any
+      row: MailRow
       score: number
     }
   >()
@@ -368,9 +389,9 @@ export async function getMail(id: number, offset = 0, length = 20000) {
       `SELECT ${columns},m.uid,m.mailbox_id,m.message_id,m.text,m.size,m.indexed_at,m.content_hash
   FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id WHERE m.id=?`,
     )
-    .get<{ text: string }>(id)
+    .get<MessageRow>(id)
   if (!row) throw new Error('Message not found')
-  const [decoded] = await decodeRows([row])
+  const decoded = (await decodeRows([row]))[0]!
   return {
     ...decoded,
     history: await annotationHistory(id),
@@ -379,3 +400,5 @@ export async function getMail(id: number, offset = 0, length = 20000) {
     nextOffset: row.text.length > offset + length ? offset + length : null,
   }
 }
+export type MailSearchResult = Awaited<ReturnType<typeof searchMail>>
+export type MailMessage = Awaited<ReturnType<typeof getMail>>

@@ -5,6 +5,11 @@ import { calendarHue, eventMoment, shortDay, todayKey } from '~/utils/calendar'
 import { mailListDate, mailSender } from '~/utils/mail-presentation'
 import { personHue, personInitials } from '~/utils/people'
 import { useModifierKey } from '~/composables/useModifierKey'
+import type { MailSummary } from '../../shared/mail'
+import type { MailSearchResult } from '~/types/api'
+import type { calendarEvents, listContacts } from '../../server/lib/dav'
+type SearchPage =
+  MailSearchResult | Awaited<ReturnType<typeof calendarEvents>> | Awaited<ReturnType<typeof listContacts>>
 
 type Kind = 'mail' | 'contacts' | 'calendar'
 type Mode = 'keyword' | 'semantic' | 'hybrid'
@@ -39,7 +44,7 @@ const scope = ref<'all' | Kind>('all')
 const mode = ref<Mode>('hybrid')
 /** One mail account's id, or 0 for all of them. */
 const mailAccount = ref(0)
-const accountName = (id?: number) => {
+const accountName = (id?: number | null) => {
   const account = props.mailAccounts?.find(item => item.id === id)
   return account ? account.label || account.email : ''
 }
@@ -152,15 +157,7 @@ watch([query, scope, mode, mailAccount], () => {
   timer = setTimeout(() => void run(), mode.value === 'keyword' ? 220 : 450)
 })
 
-type MailRow = {
-  id: number
-  subject: string
-  sender: string
-  date?: string
-  folder: string
-  mailAccountId?: number
-}
-function mailMatch(row: MailRow, now: number): Match {
+function mailMatch(row: MailSummary, now: number): Match {
   const sender = mailSender(row.sender)
   // Across several accounts, each result names the one it is in.
   const account = accountItems.value.length > 2 && !mailAccount.value ? accountName(row.mailAccountId) : ''
@@ -171,7 +168,7 @@ function mailMatch(row: MailRow, now: number): Match {
     detail: account ? `${sender.name} · ${account}` : sender.name,
     meta: row.date ? mailListDate(row.date, now) : row.folder,
     hue: sender.email || sender.name,
-    target: { view: 'mail', id: row.id, folder: row.folder, mailAccountId: row.mailAccountId },
+    target: { view: 'mail', id: row.id, folder: row.folder, mailAccountId: row.mailAccountId ?? undefined },
   }
 }
 async function run() {
@@ -184,11 +181,11 @@ async function run() {
   const text = query.value.trim()
   pending.value = true
   error.value = ''
-  const tasks: { kind: Kind; request: Promise<any> }[] = []
+  const tasks: { kind: Kind; request: Promise<SearchPage> }[] = []
   if (searchesMail.value) {
     tasks.push({
       kind: 'mail',
-      request: $fetch<any>('/api/mail', {
+      request: $fetch('/api/mail', {
         query: { query: text, mode: mode.value, mailAccountId: mailAccount.value || undefined, limit: 6 },
         signal,
       }),
@@ -197,13 +194,13 @@ async function run() {
   if (scope.value === 'all' || scope.value === 'contacts') {
     tasks.push({
       kind: 'contacts',
-      request: $fetch<any>('/api/contacts', { query: { query: text, limit: 5 }, signal }),
+      request: $fetch('/api/contacts', { query: { query: text, limit: 5 }, signal }),
     })
   }
   if (scope.value === 'all' || scope.value === 'calendar') {
     tasks.push({
       kind: 'calendar',
-      request: $fetch<any>('/api/calendar', {
+      request: $fetch('/api/calendar', {
         query: {
           query: text,
           start: new Date(Date.now() - 182 * 86400_000).toISOString(),
@@ -228,9 +225,9 @@ async function run() {
     }
     const data = response.value
     counts[kind] = data.total
-    for (const warning of data.warnings || []) notes.push(warning)
-    if (kind === 'mail') rows.push(...data.messages.map((row: MailRow) => mailMatch(row, now)))
-    if (kind === 'contacts') {
+    if ('warnings' in data) notes.push(...data.warnings)
+    if ('messages' in data) rows.push(...data.messages.map(row => mailMatch(row, now)))
+    if ('contacts' in data) {
       for (const row of data.contacts) {
         const name = row.name || row.organization || row.emails[0] || 'Unnamed contact'
         rows.push({
@@ -246,7 +243,7 @@ async function run() {
         })
       }
     }
-    if (kind === 'calendar') {
+    if ('events' in data) {
       for (const row of data.events) {
         const start = eventMoment(row.start)
         rows.push({
@@ -295,14 +292,14 @@ function forgetRecent() {
 }
 async function loadUpcoming() {
   try {
-    const data = await $fetch<any>('/api/calendar', {
+    const data = await $fetch('/api/calendar', {
       query: {
         start: new Date().toISOString(),
         end: new Date(Date.now() + 14 * 86400_000).toISOString(),
         limit: 4,
       },
     })
-    upcoming.value = (data?.events || []).map((row: any) => {
+    upcoming.value = data.events.map(row => {
       const start = eventMoment(row.start)
       return {
         kind: 'calendar',
@@ -558,8 +555,7 @@ function highlight(text: string) {
                 @click="go(item.target)"
               >
                 <span class="spotlight-date" :style="{ '--cal-h': item.hueValue ?? calendarHue(item.hue) }">
-                  <strong>{{ item.day![0] }}</strong
-                  ><small>{{ item.day![1] }}</small>
+                  <strong>{{ item.day![0] }}</strong><small>{{ item.day![1] }}</small>
                 </span>
                 <span class="spotlight-recent-text">{{ item.title }}</span>
                 <small>{{ item.detail }}</small>
@@ -597,8 +593,7 @@ function highlight(text: string) {
                 class="spotlight-date"
                 :style="{ '--cal-h': match.hueValue ?? calendarHue(match.hue) }"
               >
-                <strong>{{ match.day[0] }}</strong
-                ><small>{{ match.day[1] }}</small>
+                <strong>{{ match.day[0] }}</strong><small>{{ match.day[1] }}</small>
               </span>
               <span v-else class="avatar spotlight-avatar" :style="personHue(match.hue)">{{
                 personInitials(match.kind === 'mail' ? match.detail : match.title)

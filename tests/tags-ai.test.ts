@@ -258,7 +258,7 @@ describe('Classification queue and human decisions', () => {
       { tags: [one, two].map(tag => ({ tagId: tag.id, score: 0.99, reason: 'model tries again' })) },
       settings,
     )
-    expect((await getMail(id)).tags.map((tag: any) => [tag.id, tag.source, tag.state])).toEqual([
+    expect((await getMail(id)).tags.map(tag => [tag.id, tag.source, tag.state])).toEqual([
       [two.id, 'manual', 'accepted'],
     ])
   })
@@ -297,11 +297,11 @@ describe('Local Ollama adapters', () => {
   })
   it('uses System One Boolean scores for multilabel decisions and rejects malformed scores', async () => {
     const tags = await listTags()
-    const calls: any[] = []
+    const calls: { url: string; body: { questions: Record<string, unknown>; state: { body: string } } }[] = []
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, options: any) => {
-        calls.push({ url, body: JSON.parse(options.body) })
+      vi.fn(async (url: string, options: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(options.body)) })
         return new Response(
           JSON.stringify(
             url.endsWith('/api/show')
@@ -322,9 +322,9 @@ describe('Local Ollama adapters', () => {
       { sender: 'Store', subject: 'Order', text: 'x'.repeat(5000) },
       { ...(await aiSettings()), engine: 'decision' },
     )
-    expect(calls[1].url).toContain('/v1/systemone')
-    expect(Object.keys(calls[1].body.questions)).toHaveLength(tags.length)
-    expect(calls[1].body.state.body).toHaveLength(3000)
+    expect(calls[1]!.url).toContain('/v1/systemone')
+    expect(Object.keys(calls[1]!.body.questions)).toHaveLength(tags.length)
+    expect(calls[1]!.body.state.body).toHaveLength(3000)
     expect(result.tags).toEqual([
       {
         tagId: tags[0]!.id,
@@ -378,9 +378,9 @@ describe('Local Ollama adapters', () => {
     const lengths: number[] = []
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, options: any) => {
+      vi.fn(async (url: string, options: RequestInit) => {
         if (url.endsWith('/api/show')) return new Response(JSON.stringify({ capabilities: ['decision'] }))
-        const body = JSON.parse(options.body)
+        const body = JSON.parse(String(options.body)) as { state: { body: string } }
         lengths.push(body.state.body.length)
         if (lengths.length === 1) {
           return new Response(

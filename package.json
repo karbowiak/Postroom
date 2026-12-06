@@ -19,7 +19,7 @@
     "start": "bun --env-file=.env .output/server/index.mjs",
     "prepare": "bun --bun nuxt prepare && bun scripts/install-hooks.ts",
     "hooks:install": "bun scripts/install-hooks.ts",
-    "typecheck": "bun --bun nuxt typecheck && tsc --project tsconfig.scripts.json",
+    "typecheck": "bun --bun nuxt typecheck && tsc --project tsconfig.scripts.json && vue-tsc --project tsconfig.tests.json --noEmit",
     "test": "bun --bun vitest run",
     "lint": "eslint . --max-warnings=0 && bun run check:smells && stylelint \"**/*.{css,vue}\" --max-warnings=0",
     "lint:fix": "eslint . --fix --prune-suppressions --max-warnings=0 && bun scripts/check-smells.ts --prune && stylelint \"**/*.{css,vue}\" --fix --max-warnings=0",

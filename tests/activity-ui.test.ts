@@ -8,11 +8,14 @@ vi.mock('../app/composables/useAccountQuery', () => ({ useAccountQuery: () => ({
 
 afterEach(() => vi.unstubAllGlobals())
 const run = (id: number) => ({
-  id,
+  id: String(id),
   source: id % 2 ? 'mail' : 'groupware',
   status: 'success',
   processed: 4,
   started_at: '2026-10-31T12:00:00Z',
+  finished_at: '2026-10-31T12:01:00Z',
+  detail: null,
+  error: null,
 })
 function activity(runs = [run(1)]) {
   vi.stubGlobal('computed', computed)

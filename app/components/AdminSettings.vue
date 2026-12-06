@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAccountQuery } from '../composables/useAccountQuery'
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
 import { relativeTime } from '~/utils/background-jobs'
 
@@ -76,20 +76,7 @@ const auditLabels: Record<string, string> = {
 const showAllAudit = ref(false)
 
 const toast = useToast()
-const busy = ref('')
-const error = ref('')
-async function act(name: string, work: () => Promise<unknown>, fallback: string) {
-  busy.value = name
-  error.value = ''
-  try {
-    await work()
-    await refresh()
-  } catch (e) {
-    error.value = requestErrorMessage(e, fallback)
-  } finally {
-    busy.value = ''
-  }
-}
+const { busy, error, act } = useSettingsAction(refresh)
 const now = ref(Date.now())
 const date = (value: number) => formatDateTime(new Date(value).toISOString())
 
@@ -473,8 +460,7 @@ const tiles = computed(() => {
             {{ auditLabels[entry.action] || entry.action }}
             <strong v-if="entry.target_email && !entry.action.startsWith('account.')">{{
               entry.target_email
-            }}</strong
-            ><span v-if="entry.detail" class="muted"> · {{ entry.detail }}</span></span
+            }}</strong><span v-if="entry.detail" class="muted"> · {{ entry.detail }}</span></span
           >
           <time :datetime="new Date(entry.created_at).toISOString()" :title="date(entry.created_at)">{{
             relativeTime(entry.created_at, now)

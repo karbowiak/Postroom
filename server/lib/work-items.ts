@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { db, transaction } from './db'
 import type { WorkKind } from '../../shared/work-items'
+import type { SqlParameter } from './postgres'
 
 /**
  * Work items: the small units background jobs drain in batches (see migration 0012). One table and
@@ -141,24 +142,27 @@ export async function finishWork(items: WorkItem[], state: 'done' | 'cancelled' 
 
 /** Fails held items: they retry after a back-off, or fail for good when out of attempts or `final`. */
 export async function failWork(items: WorkItem[], error: string, final = false) {
-  const policy = policies[items[0]?.kind ?? 'embed']
-  for (const item of items) {
+  if (!items.length) return
+  const now = Date.now()
+  const failures = items.map(item => {
+    const policy = policies[item.kind]
     const out = final || item.attempts >= policy.attempts
-    await db()
-      .prepare(
-        `UPDATE work_items SET state=?,error=?,available_at=?,lease_token=NULL,lease_until=NULL,updated_at=?,
-        completed_at=? WHERE id=? AND lease_token=? AND state='running'`,
-      )
-      .run(
-        out ? 'failed' : 'retry',
-        error,
-        Date.now() + policy.backoff(item.attempts),
-        Date.now(),
-        out ? Date.now() : null,
-        item.id,
-        item.lease_token,
-      )
-  }
+    return {
+      id: item.id,
+      token: item.lease_token,
+      state: out ? 'failed' : 'retry',
+      available_at: now + policy.backoff(item.attempts),
+      completed_at: out ? now : null,
+    }
+  })
+  await db()
+    .prepare(
+      `UPDATE work_items w SET state=h.state,error=?,available_at=h.available_at,
+      lease_token=NULL,lease_until=NULL,updated_at=?,completed_at=h.completed_at
+    FROM jsonb_to_recordset(?::text::jsonb) AS h(id bigint,token text,state text,available_at bigint,completed_at bigint)
+    WHERE w.id=h.id AND w.lease_token=h.token AND w.state='running'`,
+    )
+    .run(error, now, JSON.stringify(failures))
 }
 
 /** Keeps leases alive while long work (a model request) is still going. */
@@ -166,17 +170,26 @@ export async function holdWork(items: WorkItem[]) {
   if (!items.length) return
   await db()
     .prepare(
-      `UPDATE work_items w SET lease_until=? FROM jsonb_to_recordset(?::text::jsonb) AS h(id bigint,token text)
+      `UPDATE work_items w SET lease_until=h.lease_until
+      FROM jsonb_to_recordset(?::text::jsonb) AS h(id bigint,token text,lease_until bigint)
       WHERE w.id=h.id AND w.lease_token=h.token AND w.state='running'`,
     )
-    .run(Date.now() + policies[items[0]!.kind].leaseMs, held(items))
+    .run(
+      JSON.stringify(
+        items.map(item => ({
+          id: item.id,
+          token: item.lease_token,
+          lease_until: Date.now() + policies[item.kind].leaseMs,
+        })),
+      ),
+    )
 }
 
 /** Cancels unfinished items matching a condition on `work_items`, e.g. work that no longer applies. */
 export async function cancelWork(
   kind: WorkKind,
   condition: string,
-  params: unknown[],
+  params: SqlParameter[],
   reason: string | null,
 ) {
   const now = Date.now()
@@ -186,7 +199,7 @@ export async function cancelWork(
         `UPDATE work_items SET state='cancelled',error=?,lease_token=NULL,lease_until=NULL,completed_at=?,updated_at=?
         WHERE kind=? AND state IN ('queued','retry','failed','running') AND (${condition})`,
       )
-      .run(reason, now, now, kind, ...(params as (string | number | null)[]))
+      .run(reason, now, now, kind, ...params)
   ).changes
 }
 

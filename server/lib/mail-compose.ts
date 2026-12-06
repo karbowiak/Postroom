@@ -97,7 +97,7 @@ export async function getDraft(id: string) {
       .prepare(
         'SELECT id,filename,content_type AS "contentType",size FROM mail_draft_attachments WHERE draft_id=?',
       )
-      .all(id),
+      .all<{ id: string; filename: string; contentType: string; size: number }>(id),
   }
 }
 export async function listDrafts() {

@@ -7,6 +7,19 @@ function change(id: number, folder: string): MailActionChange {
 }
 
 describe('Mail action feedback', () => {
+  it('counts a move between accounts even when both folders are called INBOX', () => {
+    const feedback = mailActionFeedback('move', {
+      changes: [
+        {
+          id: 1,
+          before: { folder: 'INBOX', flags: [], mailAccountId: 1 },
+          after: { folder: 'INBOX', flags: [], mailAccountId: 2 },
+        },
+      ],
+    })
+    expect(feedback.canUndo).toBe(true)
+    expect(feedback.title).toBe('Moved to Inbox')
+  })
   it('identifies a trashed message and its actual destination, with a reversed Undo description', () => {
     const feedback = mailActionFeedback(
       'trash',

@@ -107,9 +107,13 @@ export async function exchangeTokens(body: Record<string, unknown>) {
       ) {
         throw createError({ statusCode: 400, message: 'invalid_grant' })
       }
-      const row = (await db()
-        .prepare('SELECT * FROM oauth_codes WHERE code_hash=? AND expires_at>?')
-        .get(hash(body.code), Date.now())) as any
+      const row = await db().prepare('SELECT * FROM oauth_codes WHERE code_hash=? AND expires_at>?').get<{
+        client_id: string
+        redirect_uri: string
+        challenge: string
+        account_id: string
+        scopes: string
+      }>(hash(body.code), Date.now())
       const challenge = createHash('sha256').update(body.code_verifier).digest('base64url')
       if (
         !row ||
@@ -123,9 +127,12 @@ export async function exchangeTokens(body: Record<string, unknown>) {
       return await issueTokens(body.client_id, randomUUID(), row.account_id, row.scopes)
     }
     if (body.grant_type === 'refresh_token' && typeof body.refresh_token === 'string') {
-      const row = (await db()
+      const row = await db()
         .prepare(`SELECT * FROM oauth_tokens WHERE token_hash=? AND kind='refresh' AND expires_at>?`)
-        .get(hash(body.refresh_token), Date.now())) as any
+        .get<{ client_id: string; grant_id: string; account_id: string; scopes: string }>(
+          hash(body.refresh_token),
+          Date.now(),
+        )
       if (!row || row.client_id !== body.client_id) {
         throw createError({ statusCode: 400, message: 'invalid_grant' })
       }

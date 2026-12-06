@@ -1,23 +1,18 @@
 import { aiSettingsSchema, ollamaModels, classifyMail, ollama } from '../../../lib/ai'
 import { providerModels } from '../../../lib/ai-provider'
 import { safeError } from '../../../lib/db'
+import type { OllamaModels } from '../../../../shared/ollama'
 const sample = {
   sender: 'Shop <orders@example.test>',
   subject: 'Your order is confirmed',
   text: 'Your order #123 has been paid. Receipt: 250 DKK. Delivery on Monday. This is a synthetic connection test.',
 }
-type Running = {
-  models?: {
-    name: string
-    context_length?: number
-    size?: number
-    size_vram?: number
-  }[]
-}
 async function ollamaRuntime(settings: { baseUrl: string; model: string }) {
-  const running = await ollama('/api/ps', settings, undefined, 5000)
-  const version = await ollama('/api/version', settings, undefined, 5000)
-  const live = (running as Running).models?.find(model => model.name === settings.model)
+  const [running, version] = await Promise.all([
+    ollama<OllamaModels>('/api/ps', settings, undefined, 5000),
+    ollama<{ version: string }>('/api/version', settings, undefined, 5000),
+  ])
+  const live = running.models?.find(model => model.name === settings.model)
   return {
     version: String(version.version),
     context: Number(live?.context_length) || 0,

@@ -15,7 +15,10 @@ export function toolHints(scope: McpScope, destructive = false, idempotent = tru
     _meta: { securitySchemes: [{ type: 'oauth2', scopes: [scope] }] },
   }
 }
-export async function scopedResult<T>(scope: McpScope, work: () => T | Promise<T>) {
+export async function scopedResult<T extends Record<string, unknown>>(
+  scope: McpScope,
+  work: () => T | Promise<T>,
+) {
   const denied = mcpScopeDenied(scope)
   if (denied) return denied
   try {

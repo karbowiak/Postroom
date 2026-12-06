@@ -12,6 +12,21 @@ import { schemeFamilies, schemeFor, schemes, type Scheme, type SchemeMode } from
 
 const { appearance, update, state } = useAppearance()
 const colorMode = useColorMode()
+// The system preference is only known in the browser. Hydrate the server's preview first, then
+// update it through Vue so production also replaces the initial inline colours.
+const previewMode = useState('appearance:preview-mode', () => ({
+  value: colorMode.value,
+  preference: colorMode.preference,
+}))
+onMounted(() => {
+  watch(
+    () => ({ value: colorMode.value, preference: colorMode.preference }),
+    value => {
+      previewMode.value = value
+    },
+    { immediate: true },
+  )
+})
 
 const modes = [
   { value: 'system', label: 'System', icon: 'i-lucide-monitor' },
@@ -48,7 +63,7 @@ const depths = [
 const presets = Object.keys(accentColors) as AccentPreset[]
 
 /** The mode currently on screen; previews and "active" follow it. */
-const viewMode = computed<SchemeMode>(() => (colorMode.value === 'light' ? 'light' : 'dark'))
+const viewMode = computed<SchemeMode>(() => (previewMode.value.value === 'light' ? 'light' : 'dark'))
 const activeScheme = computed(() =>
   schemeFor(
     viewMode.value === 'dark' ? appearance.value.schemeDark : appearance.value.schemeLight,
@@ -111,8 +126,8 @@ function reset() {
           <button
             v-for="mode in modes"
             :key="mode.value"
-            :class="{ active: colorMode.preference === mode.value }"
-            :aria-pressed="colorMode.preference === mode.value"
+            :class="{ active: previewMode.preference === mode.value }"
+            :aria-pressed="previewMode.preference === mode.value"
             @click="colorMode.preference = mode.value"
           >
             <UIcon :name="mode.icon" />{{ mode.label }}

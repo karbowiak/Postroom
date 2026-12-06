@@ -74,26 +74,29 @@ try {
     { name: 'imapmcp_session', value: token, url: base, httpOnly: true, sameSite: 'Lax' },
   ])
   await context.addInitScript(value => {
-    const make = () => ({
+    const make = (): PushSubscription => ({
       ...value,
+      expirationTime: null,
       options: {
+        userVisibleOnly: true,
         applicationServerKey: Uint8Array.from(atob(sessionStorage.getItem('fixture-vapid') || ''), c =>
           c.charCodeAt(0),
         ).buffer,
       },
       toJSON: () => value,
+      getKey: name => Uint8Array.from(atob(value.keys[name]), c => c.charCodeAt(0)).buffer,
       unsubscribe: async () => {
         sessionStorage.removeItem('fixture-subscribed')
         return true
       },
     })
     PushManager.prototype.getSubscription = async () =>
-      sessionStorage.getItem('fixture-subscribed') ? (make() as unknown as PushSubscription) : null
+      sessionStorage.getItem('fixture-subscribed') ? make() : null
     PushManager.prototype.subscribe = async options => {
       const key = options?.applicationServerKey as Uint8Array
       sessionStorage.setItem('fixture-vapid', btoa(String.fromCharCode(...key)))
       sessionStorage.setItem('fixture-subscribed', 'true')
-      return make() as unknown as PushSubscription
+      return make()
     }
   }, subscription)
   const page = await context.newPage()
@@ -116,7 +119,10 @@ try {
   assert.ok(worker, 'Notification service worker registered')
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration('/'))?.active)
   await worker.evaluate(() => {
-    const scope = self as any
+    const scope = self as typeof self & {
+      registration: { showNotification: (title: string, options: NotificationOptions) => Promise<void> }
+      fixtureNotifications: { title: string; body?: string; tag?: string }[]
+    }
     const show = scope.registration.showNotification.bind(scope.registration)
     scope.fixtureNotifications = []
     scope.registration.showNotification = async (title: string, options: NotificationOptions) => {
@@ -139,11 +145,18 @@ try {
     data: JSON.stringify(payload),
   })
   await page.waitForTimeout(500)
-  const displayed = (await worker.evaluate(() => (self as any).fixtureNotifications)) as {
-    title: string
-    body: string
-    tag: string
-  }[]
+  const displayed = await worker.evaluate(
+    () =>
+      (
+        self as typeof self & {
+          fixtureNotifications: {
+            title: string
+            body: string
+            tag: string
+          }[]
+        }
+      ).fixtureNotifications,
+  )
   assert.ok(displayed.length, 'Push handler completed showNotification')
   assert.equal(displayed[0]!.title, 'Postroom')
   assert.equal(displayed[0]!.body, 'New mail in your Inbox.')
@@ -211,7 +224,7 @@ try {
         document.dispatchEvent(new Event('visibilitychange'))
       },
     })
-    ;(window as any).fixtureVisibility(false)
+    ;(window as Window & { fixtureVisibility?: (visible: boolean) => void }).fixtureVisibility!(false)
   })
   let backgroundRequests = 0
   const count = (request: { url(): string }) => {
@@ -234,7 +247,9 @@ try {
       .run(mailbox, new Date().toISOString(), hash('resume-fixture'), new Date().toISOString())
     await publishEvent('mail', { kind: 'indexed', ids: [1] })
   })
-  await page.evaluate(() => (window as any).fixtureVisibility(true))
+  await page.evaluate(() =>
+    (window as Window & { fixtureVisibility?: (visible: boolean) => void }).fixtureVisibility!(true),
+  )
   await page.getByText('Resumed fixture message', { exact: true }).waitFor()
   assert.ok(backgroundRequests > 0, 'Returning refreshes current Inbox')
   page.off('request', count)

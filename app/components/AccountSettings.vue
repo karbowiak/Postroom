@@ -5,7 +5,7 @@ import {
   type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser'
 import { useAccountQuery } from '../composables/useAccountQuery'
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
 import { describeUserAgent } from '~/utils/user-agent'
 import { relativeTime } from '~/utils/background-jobs'
@@ -31,20 +31,7 @@ const { data: profile, refetch } = profileQuery
 // Loaded before rendering, so the server sends the form already filled in.
 await profileQuery.refresh()
 const toast = useToast()
-const busy = ref('')
-const error = ref('')
-async function act(name: string, work: () => Promise<unknown>, fallback: string) {
-  busy.value = name
-  error.value = ''
-  try {
-    await work()
-    await refetch()
-  } catch (e) {
-    error.value = requestErrorMessage(e, fallback)
-  } finally {
-    busy.value = ''
-  }
-}
+const { busy, error, act } = useSettingsAction(refetch)
 
 // Profile
 const name = ref('')

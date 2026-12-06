@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { H3Event } from 'h3'
+import { requestEvent } from './helpers/http'
 import { rateLimit } from '../server/lib/auth'
 import { registerAccount } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
@@ -29,7 +29,7 @@ describe('PostgreSQL storage and scoped search', () => {
     expect([...missing]).toEqual([])
   })
   it('increments the shared request limiter and enforces its threshold', async () => {
-    const event = new H3Event(new Request('http://localhost:3010/'))
+    const event = requestEvent(new Request('http://localhost:3010/'))
     const namespace = 'storage-fixture-' + randomUUID()
     await rateLimit(event, namespace, 1)
     await expect(rateLimit(event, namespace, 1)).rejects.toMatchObject({ statusCode: 429 })

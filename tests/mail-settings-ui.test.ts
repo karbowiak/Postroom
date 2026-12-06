@@ -320,7 +320,7 @@ describe('Mail settings', () => {
       .find(button => button.text() === 'Edit')!
       .trigger('click')
     const archive = card.get('[data-field="Archive"]').getComponent(SelectRoot)
-    expect(archive.props('modelValue')).toBe('Archive')
+    expect(archive.props()).toHaveProperty('modelValue', 'Archive')
     archive.vm.$emit('update:modelValue', 0)
     await flushPromises()
     await card.get('form.service-form').trigger('submit')

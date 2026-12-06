@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 import { aiPresets } from '../../shared/ai-providers'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
@@ -58,8 +59,7 @@ async function save() {
     toast.add({ title: `Connected to ${result.host} · ${result.models.toLocaleString('en-GB')} models` })
     await refreshConnection()
   } catch (e: unknown) {
-    const data = (e as { data?: { message?: string; data?: { issues?: { message: string }[] } } }).data
-    error.value = data?.data?.issues?.[0]?.message || data?.message || 'Could not connect. Check the key.'
+    error.value = requestErrorMessage(e, 'Could not connect. Check the key.')
   } finally {
     busy.value = false
   }
@@ -192,8 +192,9 @@ const purposes: Record<string, string> = {
             <tbody>
               <tr v-for="row in usage.models" :key="row.provider + row.model + row.purpose">
                 <td>
-                  <span class="ai-model">{{ row.model }}</span
-                  ><span class="muted"> · {{ row.provider }}</span>
+                  <span class="ai-model">{{ row.model }}</span><span class="muted">
+                    · {{ row.provider }}</span
+                  >
                 </td>
                 <td>{{ purposes[row.purpose] || row.purpose }}</td>
                 <td class="num">{{ number(row.requests) }}</td>
@@ -227,8 +228,7 @@ const purposes: Record<string, string> = {
                 }}<template v-if="row.items > 1"> · {{ row.items }}</template>
               </td>
               <td>
-                <span class="ai-model">{{ row.model }}</span
-                ><span class="muted"> · {{ row.provider }}</span>
+                <span class="ai-model">{{ row.model }}</span><span class="muted"> · {{ row.provider }}</span>
                 <span v-if="row.error" class="error-text ai-error">{{ row.error }}</span>
               </td>
               <td class="num">

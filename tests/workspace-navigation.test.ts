@@ -9,7 +9,7 @@ import { useWorkspace } from '../app/composables/useWorkspace'
 import { useWorkspaceStore } from '../app/stores/workspace'
 import type { MailActionChange } from '../shared/mail'
 
-let wrapper: VueWrapper<any>
+let wrapper: VueWrapper
 type FixtureMessage = { id: number; subject: string; folder: string; flags: string[]; tags?: number[] }
 afterEach(() => {
   wrapper?.unmount()
@@ -79,7 +79,7 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
     useRequestFetch: () => request,
     useNuxtData: () => ({ data: ref({ user: { accountId: 'test-user' } }) }),
     useLiveUpdates: () => live,
-    useAsyncData: async (_key: string, fn: () => Promise<any>) => ({
+    useAsyncData: async <T>(_key: string, fn: () => Promise<T>) => ({
       data: ref(await fn()),
       error: ref(null),
     }),
@@ -121,6 +121,31 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[]) {
   }
 }
 describe('Workspace navigation and history', () => {
+  it('advances after a move to another account even when the destination has the same folder name', async () => {
+    const app = await create('/mail/inbox', [
+      { id: 1, subject: 'Moving', folder: 'INBOX', flags: [] },
+      { id: 2, subject: 'Following', folder: 'INBOX', flags: [] },
+    ])
+    await app.state.read(1)
+    await flushPromises()
+    const reader = app.state.captureReader()
+    // The unified Inbox can still contain the moved copy; it must not remain the active reader.
+    await app.state.reconcileMailAction(
+      {
+        changes: [
+          {
+            id: 1,
+            before: { folder: 'INBOX', flags: [], mailAccountId: 1 },
+            after: { folder: 'INBOX', flags: [], mailAccountId: 2 },
+          },
+        ],
+      },
+      reader,
+    )
+    await flushPromises()
+    expect(app.state.message.value?.id).toBe(2)
+    expect(app.router.currentRoute.value.path).toBe('/mail/2')
+  })
   it('pauses recovery before signing out and resumes if the request fails', async () => {
     const app = await create('/mail/inbox')
     app.request.mockImplementationOnce(async () => {
@@ -296,7 +321,7 @@ describe('Workspace navigation and history', () => {
     await flushPromises()
     expect(app.router.currentRoute.value.path).toBe('/mail/1')
     expect(app.state.message.value?.id).toBe(1)
-    expect(app.state.result.value.messages).toHaveLength(1)
+    expect(app.state.result.value?.messages).toHaveLength(1)
     app.router.back()
     await flushPromises()
     await nextTick()
@@ -359,7 +384,7 @@ describe('Reader after mail actions', () => {
     await flushPromises()
     expect(app.state.message.value).toBeNull()
     expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
-    expect(app.state.result.value.messages).toEqual([])
+    expect(app.state.result.value?.messages).toEqual([])
     app.router.back()
     await flushPromises()
     expect(app.router.currentRoute.value.path).not.toBe('/mail/1')
@@ -378,7 +403,7 @@ describe('Reader after mail actions', () => {
       expect(app.state.message.value?.subject).toBe('Wolt')
       expect(app.router.currentRoute.value.path).toBe('/mail/2')
       expect(app.state.folder.value).toBe('INBOX')
-      expect(app.state.result.value.messages.map((row: { id: number }) => row.id)).toEqual([2, 3])
+      expect(app.state.result.value?.messages.map(row => row.id)).toEqual([2, 3])
       app.router.back()
       await flushPromises()
       expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
@@ -437,7 +462,7 @@ describe('Reader after mail actions', () => {
     expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/2')
     expect(app.state.tagFilter.value).toBe(3)
     expect(app.state.folder.value).toBe('INBOX')
-    expect(app.state.result.value.messages.map((row: { id: number }) => row.id)).toEqual([2])
+    expect(app.state.result.value?.messages.map(row => row.id)).toEqual([2])
     await app.state.closeMessage()
     await flushPromises()
     expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/inbox')

@@ -31,7 +31,7 @@ export default defineEventHandler(async event => {
     )
     return { ...output, senderAddress: mail.senderAddress, alwaysAllowed, externalAllowed: allowed }
   } catch (error) {
-    if ((error as any)?.statusCode) throw error
+    if (isError(error)) throw error
     throw createError({ statusCode: 400, message: safeError(error) })
   }
 })

@@ -4,7 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { bindShortcuts, shortcuts, useHotkeys, type Hotkey } from '../app/composables/useHotkeys'
 
-let wrapper: VueWrapper<any>
+let wrapper: VueWrapper
 function setup(hotkeys: Hotkey[]) {
   let binding!: ReturnType<typeof useHotkeys>
   wrapper = mount(

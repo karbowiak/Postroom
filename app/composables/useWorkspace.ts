@@ -14,8 +14,12 @@ import {
 import { mailRoleLabels, type MailCollection } from '../../shared/mail-folders'
 import { folderTree } from '~/utils/folders'
 import type { MailActionResult, MailMoveTarget } from '../../shared/mail'
+import { mailLocationChanged } from '../../shared/mail'
 import { clearNotificationDevice } from '~/utils/notifications'
 import { nextMailAfterFiling } from '~/utils/mail-reader'
+import type { AuthSession, MailMessage, MailSearchResult } from '~/types/api'
+import type { CalendarEvent } from '../../shared/calendar'
+import type { ContactCard } from '~/composables/useContactEditing'
 
 export interface MailReaderSnapshot {
   id: number | null
@@ -32,7 +36,7 @@ export async function useWorkspace() {
   const store = useWorkspaceStore()
   const cache = useQueryCache()
   const request = useRequestFetch()
-  const { data: session } = useNuxtData<any>('auth-session')
+  const { data: session } = useNuxtData<AuthSession>('auth-session')
   const accountId = session.value?.user?.accountId || ''
   const parsed = computed(() => parseWorkspacePath(route.path))
   const view = computed(() => parsed.value?.view || 'mail')
@@ -48,12 +52,12 @@ export async function useWorkspace() {
   ]
   const statusQuery = useQuery({
     key: [accountId, 'status'],
-    query: () => request<any>('/api/status'),
+    query: () => request('/api/status'),
     staleTime: 1000,
   })
   const tagsQuery = useQuery({
     key: [accountId, 'tags'],
-    query: () => request<any>('/api/tags'),
+    query: () => request('/api/tags'),
     staleTime: 1000,
   })
   const status = statusQuery.data
@@ -92,9 +96,10 @@ export async function useWorkspace() {
   const refreshTags = () => Promise.all([tagsQuery.refetch(), bundleCountsQuery.refetch()])
   const loading = ref(false)
   const loadError = ref('')
-  const result = ref<any>(null)
-  const message = ref<any>(null)
-  const detail = ref<any>(null)
+  const result = ref<MailSearchResult | null>(null)
+  const message = ref<MailMessage | null>(null)
+  const calendarDetail = ref<CalendarEvent | null>(null)
+  const contactDetail = ref<ContactCard | null>(null)
   const selected = ref<number[]>([])
   const syncPending = ref(false)
   const suggesting = ref(false)
@@ -115,22 +120,20 @@ export async function useWorkspace() {
         count: bundleCountsQuery.data.value?.counts.find(count => count.id === tag.id)?.count || 0,
       }))
   })
-  const activeTag = computed(() => tagData.value?.tags.find((tag: any) => tag.id === tagFilter.value))
+  const activeTag = computed(() => tagData.value?.tags.find(tag => tag.id === tagFilter.value))
   const tagTargets = computed<number[]>(() =>
     selected.value.length ? selected.value : message.value ? [message.value.id] : [],
   )
   /** Several mail accounts: the sidebar shows unified mailboxes and a section per account. */
-  const mailAccounts = computed<{ id: number; label: string; email: string; collections: any[] }[]>(
-    () => status.value?.mail.accounts || [],
-  )
+  const mailAccounts = computed(() => status.value?.mail.accounts || [])
   // Folder choices: the open account's folders (or the open message's), else every distinct path.
   const folders = computed(() => {
     const scope =
       mailAccounts.value.length > 1 ? mailAccount.value || message.value?.mailAccountId : undefined
     const paths = new Set<string>(
       (status.value?.mail.mailboxes || [])
-        .filter((box: any) => box.selectable && (!scope || box.mail_account_id === scope))
-        .map((box: any) => box.path),
+        .filter(box => box.selectable && (!scope || box.mail_account_id === scope))
+        .map(box => box.path),
     )
     return [
       { label: 'All folders', value: '__all__' },
@@ -139,9 +142,7 @@ export async function useWorkspace() {
   })
   /** Every folder mail can move to; with several accounts, grouped by account (moves cross accounts). */
   const moveTargets = computed<MailMoveTarget[]>(() => {
-    const boxes: { path: string; selectable: boolean; mail_account_id: number | null }[] = (
-      status.value?.mail.mailboxes || []
-    ).filter((box: { selectable: boolean }) => box.selectable)
+    const boxes = (status.value?.mail.mailboxes || []).filter(box => box.selectable)
     if (mailAccounts.value.length < 2) return [{ label: '', folders: boxes.map(box => box.path) }]
     return mailAccounts.value.map(account => ({
       label: account.label,
@@ -182,8 +183,7 @@ export async function useWorkspace() {
     const groups = mailAccount.value
       ? mailAccounts.value.find(item => item.id === mailAccount.value)?.collections
       : status.value?.mail.collections
-    store.watchedFolder =
-      (role ? groups?.find((group: any) => group.role === role)?.path : folder.value) || 'INBOX'
+    store.watchedFolder = (role ? groups?.find(group => group.role === role)?.path : folder.value) || 'INBOX'
     store.watchedMailAccount = role || folder.value ? mailAccount.value : undefined
   }
   watch(
@@ -193,14 +193,13 @@ export async function useWorkspace() {
     },
     { immediate: true },
   )
-  const activeRun = computed(() => status.value?.runs.find((run: any) => run.status === 'running'))
+  const activeRun = computed(() => status.value?.runs.find(run => run.status === 'running'))
   const latestDav = computed(() =>
-    status.value?.runs.find((run: any) => ['groupware', 'nextcloud'].includes(run.source)),
+    status.value?.runs.find(run => ['groupware', 'nextcloud'].includes(run.source)),
   )
   const allSelected = computed(
     () =>
-      !!result.value?.messages?.length &&
-      result.value.messages.every((row: any) => selected.value.includes(row.id)),
+      !!result.value?.messages?.length && result.value.messages.every(row => selected.value.includes(row.id)),
   )
   const title = computed(() => [...primaryNav, ...secondaryNav].find(item => item.id === view.value)?.label)
   const mailboxTitle = computed(
@@ -225,7 +224,7 @@ export async function useWorkspace() {
     () =>
       !!status.value &&
       (status.value.mail.messages < status.value.mail.remoteMessages ||
-        status.value.mail.mailboxes.some((box: any) => box.selectable && (!box.synced_at || box.error))),
+        status.value.mail.mailboxes.some(box => box.selectable && (!box.synced_at || box.error))),
   )
   let sequence = 0
   let navigation = 0
@@ -246,10 +245,9 @@ export async function useWorkspace() {
     }
     watchMailbox(collection.value)
   }
-  async function fetchResults(): Promise<any> {
-    if (queue.value) return { messages: [], total: 0, nextOffset: null }
-    if (view.value === 'mail') {
-      return request<any>('/api/mail', {
+  async function fetchResults(): Promise<MailSearchResult> {
+    if (view.value === 'mail' && !queue.value) {
+      return request('/api/mail', {
         query: {
           query: search.value,
           folder: folder.value || undefined,
@@ -267,7 +265,14 @@ export async function useWorkspace() {
         },
       })
     }
-    return { total: 0 }
+    return {
+      messages: [],
+      total: 0,
+      nextOffset: null,
+      mode: 'recent',
+      warnings: [],
+      coverage: { indexedMessages: 0, remoteMessages: 0, complete: false },
+    }
   }
   async function load(reset = false) {
     if (reset) offset.value = 0
@@ -312,7 +317,7 @@ export async function useWorkspace() {
     if (current === sequence) result.value = response
   }
   async function openMessageRoute(mail: MailRoute, current: number, initial: boolean, restored: boolean) {
-    const entry = await request<any>(`/api/mail/${mail.id}`)
+    const entry = await request(`/api/mail/${mail.id}`)
     if (current !== sequence) return
     message.value = entry
     tagFilter.value = mail.tagId
@@ -376,7 +381,8 @@ export async function useWorkspace() {
     applying = true
     selected.value = []
     loadError.value = ''
-    detail.value = null
+    calendarDetail.value = null
+    contactDetail.value = null
     loading.value = true
     try {
       if (target.view === 'mail') {
@@ -385,9 +391,12 @@ export async function useWorkspace() {
         message.value = null
         search.value = typeof route.query.q === 'string' ? route.query.q : ''
         offset.value = 0
-        if (target.entityId && (target.view === 'calendar' || target.view === 'contacts')) {
-          const entry = await request<any>(`/api/${target.view}/${encodeURIComponent(target.entityId)}`)
-          if (current === sequence) detail.value = entry
+        if (target.entityId && target.view === 'calendar') {
+          const entry = await request<CalendarEvent>(`/api/calendar/${encodeURIComponent(target.entityId)}`)
+          if (current === sequence) calendarDetail.value = entry
+        } else if (target.entityId && target.view === 'contacts') {
+          const entry = await request<ContactCard>(`/api/contacts/${encodeURIComponent(target.entityId)}`)
+          if (current === sequence) contactDetail.value = entry
         }
       }
     } catch (e) {
@@ -456,7 +465,7 @@ export async function useWorkspace() {
       : [...selected.value, id]
   }
   function toggleAll() {
-    selected.value = allSelected.value ? [] : result.value?.messages?.map((row: any) => row.id) || []
+    selected.value = allSelected.value ? [] : result.value?.messages.map(row => row.id) || []
   }
   function clearSearch() {
     search.value = ''
@@ -472,7 +481,7 @@ export async function useWorkspace() {
     const current = sequence
     const entry = message.value
     if (entry) {
-      const fresh = await request<any>(`/api/mail/${entry.id}`)
+      const fresh = await request(`/api/mail/${entry.id}`)
       if (message.value?.id === entry.id) {
         message.value = {
           ...message.value,
@@ -511,9 +520,7 @@ export async function useWorkspace() {
   async function reconcileMailAction(outcome: Pick<MailActionResult, 'changes'>, reader: MailReaderSnapshot) {
     const completed = new Set(outcome.changes.map(change => change.id))
     selected.value = selected.value.filter(id => !completed.has(id))
-    const moved = new Set(
-      outcome.changes.filter(change => change.before.folder !== change.after.folder).map(change => change.id),
-    )
+    const moved = new Set(outcome.changes.filter(mailLocationChanged).map(change => change.id))
     let context = reader.context
     const currentReader = () =>
       reader.id !== null &&
@@ -553,6 +560,7 @@ export async function useWorkspace() {
     await Promise.all([refreshStatus(), refreshTags()])
   }
   async function reviewTag(tagId: number, action: 'accept' | 'reject' | 'remove') {
+    if (!message.value) return
     try {
       await $fetch('/api/mail/tags', {
         method: 'POST',
@@ -615,7 +623,7 @@ export async function useWorkspace() {
   async function readMore() {
     if (!message.value?.nextOffset) return
     const entry = message.value
-    const next: any = await request(`/api/mail/${entry.id}`, { query: { offset: entry.nextOffset } })
+    const next = await request(`/api/mail/${entry.id}`, { query: { offset: entry.nextOffset } })
     if (message.value?.id === entry.id) message.value = { ...next, text: entry.text + next.text }
   }
   async function sync() {
@@ -650,7 +658,8 @@ export async function useWorkspace() {
     else await navigateTo('/login')
   }
   function page(next: boolean) {
-    offset.value = next ? result.value.nextOffset : Math.max(0, offset.value - 50)
+    if (next && result.value?.nextOffset == null) return
+    offset.value = next ? result.value!.nextOffset! : Math.max(0, offset.value - 50)
     void load()
   }
   watch(
@@ -692,13 +701,19 @@ export async function useWorkspace() {
     `workspace:${accountId}:${route.fullPath}`,
     async () => {
       await transition(true)
-      return { result: result.value, message: message.value, detail: detail.value }
+      return {
+        result: result.value,
+        message: message.value,
+        calendarDetail: calendarDetail.value,
+        contactDetail: contactDetail.value,
+      }
     },
   )
   if (initial.value) {
     result.value = initial.value.result
     message.value = initial.value.message
-    detail.value = initial.value.detail
+    calendarDetail.value = initial.value.calendarDetail
+    contactDetail.value = initial.value.contactDetail
   }
   if (initialError.value) loadError.value = 'Could not load this page. Refresh to retry.'
   return {
@@ -729,7 +744,8 @@ export async function useWorkspace() {
     loadError,
     result,
     message,
-    detail,
+    calendarDetail,
+    contactDetail,
     selected,
     syncPending,
     bundles,

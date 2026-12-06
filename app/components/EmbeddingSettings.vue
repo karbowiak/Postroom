@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ProviderModel } from '../../shared/ai-providers'
+import { requestErrorMessage } from '~/utils/request-error'
 const toast = useToast()
 const { data, error: loadError } = await useFetch('/api/settings/embeddings')
 const { data: connection } = await useFetch<{ configured: boolean; host: string }>(
@@ -23,9 +24,9 @@ const busy = ref(false)
 const error = ref('')
 const changed = computed(() => JSON.stringify(draft.value) !== original.value)
 const needsRebuild = computed(() => {
-  const prior = JSON.parse(original.value)
-  return ['provider', 'model', 'dimensions', 'queryPrefix', 'passagePrefix'].some(
-    key => (draft.value as any)[key] !== prior[key],
+  const prior = JSON.parse(original.value) as typeof draft.value
+  return (['provider', 'model', 'dimensions', 'queryPrefix', 'passagePrefix'] as const).some(
+    key => draft.value[key] !== prior[key],
   )
 })
 const remote = computed(() => draft.value.provider === 'openai')
@@ -67,8 +68,11 @@ async function save() {
         : 'Embedding settings saved',
     })
     await refreshNuxtData()
-  } catch (e: any) {
-    error.value = e.data?.message || 'Could not verify the embedding model. Check the provider and try again.'
+  } catch (e) {
+    error.value = requestErrorMessage(
+      e,
+      'Could not verify the embedding model. Check the provider and try again.',
+    )
   } finally {
     busy.value = false
   }
@@ -178,8 +182,8 @@ async function save() {
           Vectors from different models (or dimensions, or prefixes) cannot be compared, so the whole vector
           index is wiped. All {{ corpus.chunks.toLocaleString('en-GB') }} mail chunks, about
           {{ corpus.tokens.toLocaleString('en-GB') }} tokens, are queued again<template v-if="remote">
-            and sent to <strong>{{ connection?.host || 'your AI provider' }}</strong
-            >, which bills for them<template v-if="rebuildCost !== null">
+            and sent to <strong>{{ connection?.host || 'your AI provider' }}</strong>, which bills for
+            them<template v-if="rebuildCost !== null">
               (roughly ${{ rebuildCost.toFixed(rebuildCost < 1 ? 3 : 2) }} at this model's price)</template
             ></template
           >.
@@ -197,8 +201,10 @@ async function save() {
           :color="needsRebuild ? 'error' : 'primary'"
           :loading="busy"
           :disabled="!changed || (needsRebuild && !confirmed)"
-          >{{ needsRebuild ? 'Delete embeddings & rebuild' : 'Save embedding settings' }}</UButton
-        ><span class="settings-note muted">The model and dimensions are tested before saving.</span>
+          >{{ needsRebuild ? 'Delete embeddings & rebuild' : 'Save embedding settings' }}</UButton><span
+          class="settings-note muted"
+          >The model and dimensions are tested before saving.</span
+        >
       </div>
     </form>
   </section>

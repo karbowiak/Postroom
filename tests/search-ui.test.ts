@@ -40,7 +40,7 @@ const Tabs = defineComponent({
       h(
         'div',
         { role: 'tablist' },
-        p.items.map((item: any) =>
+        p.items.map((item: { value: string; label: string }) =>
           h(
             'button',
             {
@@ -65,7 +65,9 @@ const Select = defineComponent({
           value: p.modelValue,
           onChange: (e: Event) => emit('update:modelValue', (e.target as HTMLSelectElement).value),
         },
-        p.items.map((item: any) => h('option', { value: item.value }, item.label)),
+        p.items.map((item: { value: string | number; label: string }) =>
+          h('option', { value: item.value }, item.label),
+        ),
       )
   },
 })
@@ -74,7 +76,7 @@ const Slot = defineComponent({
     return () => h('span', slots.default?.())
   },
 })
-let wrapper: VueWrapper<any>
+let wrapper: VueWrapper
 const fetchMock = vi.fn()
 /** Search requests carry a query; opening the spotlight also loads upcoming events. */
 const searchCalls = () => fetchMock.mock.calls.filter(call => call[1]?.query?.query !== undefined)
@@ -204,8 +206,8 @@ describe('Spotlight search behavior', () => {
     expect(searchCalls().at(-3)![1].query.mailAccountId).toBe('2')
   })
   it('discards late responses after the query changes', async () => {
-    let resolveOld!: (value: any) => void
-    fetchMock.mockImplementation((_url: string, options: any) =>
+    let resolveOld!: (value: unknown) => void
+    fetchMock.mockImplementation((_url: string, options: { query: { query?: string } }) =>
       options.query.query === 'old'
         ? new Promise(resolve => {
             resolveOld = resolve

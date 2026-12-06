@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 import { useQuery, useQueryCache } from '@pinia/colada'
 import {
   defaultGroupwarePreferences,
@@ -50,8 +51,7 @@ async function save() {
     )
     notice.value = 'Defaults and synchronization schedule saved.'
   } catch (caught: unknown) {
-    error.value =
-      (caught as { data?: { message?: string } }).data?.message || 'Could not save groupware preferences.'
+    error.value = requestErrorMessage(caught, 'Could not save groupware preferences.')
   } finally {
     busy.value = false
   }

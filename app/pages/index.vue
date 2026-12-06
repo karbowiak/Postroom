@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
+import { mailUndoFailed } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
 import { mailActionFeedback } from '~/utils/mail-action-feedback'
 import { useCalendarHues } from '../composables/useCalendarHues'
 import type { FolderSource } from '~/utils/folders'
 import type { FolderDialogMode } from '~/components/FolderDialog.vue'
 import '~/assets/responsive.css'
+import { requestErrorMessage } from '~/utils/request-error'
 definePageMeta({ path: '/:workspace(.*)*', key: 'workspace' })
 if (!parseWorkspacePath(useRoute().path)) throw createError({ statusCode: 404, message: 'Page not found' })
 const mailClock = useMailClock()
@@ -36,7 +38,8 @@ const {
   loadError,
   result,
   message,
-  detail,
+  calendarDetail,
+  contactDetail,
   selected,
   syncPending,
   bundles,
@@ -127,7 +130,7 @@ async function mailAction(
   const subject =
     ids.length === 1
       ? message.value?.id === ids[0]
-        ? message.value.subject
+        ? message.value?.subject
         : result.value?.messages?.find((row: { id: number; subject: string }) => row.id === ids[0])?.subject
       : undefined
   if (action === 'unread' && message.value && ids.includes(message.value.id)) {
@@ -179,12 +182,12 @@ async function mailAction(
                 label: 'Undo',
                 onClick: async () => {
                   try {
-                    const undone = await $fetch<any>(`/api/mail/actions/${result.id}/undo`, {
+                    const undone = await $fetch(`/api/mail/actions/${result.id}/undo`, {
                       method: 'POST',
                       body: { requestId: crypto.randomUUID() },
                     })
                     await Promise.all([refreshAnnotations(), refreshStatus(), refreshTags()])
-                    if (undone.results?.some((r: any) => r.state !== 'done')) {
+                    if (mailUndoFailed(undone)) {
                       throw new Error('Some changes could not be undone. See Activity.')
                     }
                     toast.remove(notification.id)
@@ -194,9 +197,9 @@ async function mailAction(
                       icon: 'i-lucide-undo-2',
                       progress: false,
                     })
-                  } catch (e: any) {
+                  } catch (e) {
                     toast.add({
-                      title: e.data?.message || e.message || 'Could not undo this action.',
+                      title: requestErrorMessage(e, 'Could not undo this action.', true),
                       color: 'error',
                     })
                   }
@@ -206,8 +209,8 @@ async function mailAction(
           : [],
       })
     }
-  } catch (e: any) {
-    toast.add({ title: e.data?.message || 'Mail action failed. Try again.', color: 'error' })
+  } catch (e) {
+    toast.add({ title: requestErrorMessage(e, 'Mail action failed. Try again.'), color: 'error' })
     throw e
   } finally {
     actionBusy.value = false
@@ -496,8 +499,8 @@ async function compose(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new') 
     draftId.value = null
     await composerComponent.value?.create(mode, mode === 'new' ? undefined : message.value?.id)
     draftRefresh.value++
-  } catch (e: any) {
-    toast.add({ title: e.data?.message || 'Could not create a draft.', color: 'error' })
+  } catch (e) {
+    toast.add({ title: requestErrorMessage(e, 'Could not create a draft.'), color: 'error' })
   } finally {
     composeBusy.value = false
   }
@@ -507,10 +510,12 @@ function openDraft(id: string) {
   composerOpen.value = true
 }
 const activeMailbox = computed(() =>
-  status.value?.mail.mailboxes.find((box: any) => box.path === folder.value),
+  status.value?.mail.mailboxes.find(
+    box => box.path === folder.value && (!mailAccount.value || box.mail_account_id === mailAccount.value),
+  ),
 )
 const messageIndex = computed(
-  () => result.value?.messages?.findIndex((row: any) => row.id === message.value?.id) ?? -1,
+  () => result.value?.messages.findIndex(row => row.id === message.value?.id) ?? -1,
 )
 // Long plain-text bodies arrive in chunks; fetch the rest automatically, within a sensible bound.
 const chunkLimit = 8
@@ -1003,12 +1008,14 @@ function onMailShortcut(key: MailShortcutKey) {
                 :flags="message.flags"
                 :folder="message.folder"
                 :targets="moveTargets"
-                :mail-account-id="message.mailAccountId"
+                :mail-account-id="message.mailAccountId ?? undefined"
                 :tags="tagData?.tags || []"
                 :busy="actionBusy || composeBusy"
                 @action="
                   (action, destination, account) =>
-                    mailAction(action, destination, [message.id], true, account).catch(() => {})
+                    mailAction(action, destination, message ? [message.id] : [], true, account).catch(
+                      () => {},
+                    )
                 "
                 @compose="compose"
                 @inspect="inspectorOpen = true"
@@ -1072,8 +1079,8 @@ function onMailShortcut(key: MailShortcutKey) {
             </div>
           </section>
         </div>
-        <CalendarView v-else-if="view === 'calendar'" :detail="detail" :search="search" />
-        <ContactsView v-else-if="view === 'contacts'" :detail="detail" :search="search" />
+        <CalendarView v-else-if="view === 'calendar'" :detail="calendarDetail" :search="search" />
+        <ContactsView v-else-if="view === 'contacts'" :detail="contactDetail" :search="search" />
 
         <ConnectView v-else-if="view === 'mcp'" :url="status?.mcp.url" :ready="!statusError" />
         <ActivityView

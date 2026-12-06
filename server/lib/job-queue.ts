@@ -63,9 +63,12 @@ export function accountJobKey(name: string, accountId: string, detail?: string) 
   return detail ? `${name}:${accountId}:${detail}` : `${name}:${accountId}`
 }
 
-export function defineJob<P = Record<string, unknown>>(name: string, definition: JobDefinition<P>) {
+export function defineJob<P extends Record<string, unknown> = Record<string, unknown>>(
+  name: string,
+  definition: JobDefinition<P>,
+) {
   // Payloads round-trip through JSON; the producer and the definition agree on their shape.
-  definitions.set(name, definition as unknown as JobDefinition)
+  definitions.set(name, { ...definition, run: payload => definition.run(payload as P) })
 }
 export function jobDefinition(name: string) {
   return definitions.get(name)

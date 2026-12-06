@@ -38,8 +38,13 @@ const requestyModel = {
   privacy_comments: 'N/A',
   description: 'Fast and cheap.',
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- request bodies are inspected loosely
-type Body = any
+type Body = {
+  model?: string
+  questions?: Record<string, { type: string }>
+  state?: { body: string }
+  response_format?: { type: string; json_schema: { schema: { $schema?: string } } }
+  messages?: { content: string }[]
+}
 type Call = {
   url: string
   headers: Record<string, string>
@@ -248,8 +253,8 @@ describe('remote classification and embeddings', () => {
     expect(result.tags[0]).toMatchObject({ tagId: tag.id, score: 0.91 })
     const decision = calls.find(call => call.url.endsWith('/systemone'))!
     expect(decision.url).toBe('https://router.requesty.ai/v1/systemone')
-    expect(decision.body.questions[`tag_${tag.id}`].type).toBe('noul')
-    expect(decision.body.state.body).toBe('Paid')
+    expect(decision.body.questions![`tag_${tag.id}`]!.type).toBe('noul')
+    expect(decision.body.state!.body).toBe('Paid')
     expect((await aiUsageSummary()).recent[0]).toMatchObject({ inputTokens: 1000, cost: 0.00009 })
     expect((await providerModels(undefined, false, 'decision'))[0]).toMatchObject({
       kind: 'decision',
@@ -280,9 +285,9 @@ describe('remote classification and embeddings', () => {
     const chat = calls.find(call => call.url.endsWith('/chat/completions'))!
     expect(chat.url).toBe('https://router.requesty.ai/v1/chat/completions')
     expect(chat.body.model).toBe(requestyModel.id)
-    expect(chat.body.response_format.type).toBe('json_schema')
-    expect(chat.body.response_format.json_schema.schema.$schema).toBeUndefined()
-    expect(chat.body.messages[1].content).toContain('Paid 250 DKK')
+    expect(chat.body.response_format!.type).toBe('json_schema')
+    expect(chat.body.response_format!.json_schema.schema.$schema).toBeUndefined()
+    expect(chat.body.messages![1]!.content).toContain('Paid 250 DKK')
     // No Ollama call is made for a remote model.
     expect(calls.some(call => call.url.includes('/api/'))).toBe(false)
     const usage = await aiUsageSummary()

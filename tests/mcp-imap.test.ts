@@ -22,7 +22,7 @@ const client = {
     permanentFlags: new Set(['\\Seen', '\\Answered', '\\Flagged', '\\Draft', '\\*']),
   },
 }
-const makeClient = () => client as unknown as ImapFlow
+const makeClient = async () => client as unknown as ImapFlow
 let id: number
 beforeEach(async () => {
   for (const [name, value] of Object.entries(client)) {

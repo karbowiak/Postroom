@@ -8,7 +8,8 @@ import { createRouter, createMemoryHistory, useRoute } from 'vue-router'
 import { useSeoMeta } from '@unhead/vue'
 import { createHead as createClientHead, renderDOMHead } from '@unhead/vue/client'
 import { createHead as createServerHead } from '@unhead/vue/server'
-import { H3Event, createError } from 'h3'
+import { createError } from 'h3'
+import { requestEvent, responseHeader } from './helpers/http'
 import App from '../app/app.vue'
 import { usePageMetadata } from '../app/composables/usePageMetadata'
 import { pageMetadata } from '../app/utils/page-metadata'
@@ -180,12 +181,12 @@ describe('Private page metadata', () => {
   })
 
   it('keeps no-index headers on public and rejected private responses, with a deny-all robots file', async () => {
-    const login = new H3Event(new Request('http://localhost:3010/login'))
+    const login = requestEvent(new Request('http://localhost:3010/login'))
     await security(login)
-    expect(login.res.headers.get('X-Robots-Tag')).toBe(privateRobots)
-    const privatePage = new H3Event(new Request('http://localhost:3010/api/mail'))
+    expect(responseHeader(login, 'X-Robots-Tag')).toBe(privateRobots)
+    const privatePage = requestEvent(new Request('http://localhost:3010/api/mail'))
     await expect(security(privatePage)).rejects.toThrow('Sign in required')
-    expect(privatePage.res.headers.get('X-Robots-Tag')).toBe(privateRobots)
+    expect(responseHeader(privatePage, 'X-Robots-Tag')).toBe(privateRobots)
     expect(readFileSync('public/robots.txt', 'utf8')).toBe('User-agent: *\nDisallow: /\n')
   })
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 import { useQuery, useQueryCache } from '@pinia/colada'
 import {
   type AIProvider,
@@ -66,7 +67,7 @@ const models = computed(() => modelsQuery.data.value?.models || [])
 const loading = computed(() => refreshing.value || modelsQuery.asyncStatus.value === 'loading')
 const error = computed(() =>
   modelsQuery.error.value
-    ? (modelsQuery.error.value as { data?: { message?: string } }).data?.message || 'Could not list models.'
+    ? requestErrorMessage(modelsQuery.error.value, 'Could not list models.')
     : modelsQuery.data.value?.error || '',
 )
 /** The refresh button skips the server's model cache. */
@@ -80,7 +81,7 @@ async function refreshModels() {
   } catch (e: unknown) {
     queryCache.setQueryData(key(), {
       models: models.value,
-      error: (e as { data?: { message?: string } }).data?.message || 'Could not list models.',
+      error: requestErrorMessage(e, 'Could not list models.'),
     })
   } finally {
     refreshing.value = false

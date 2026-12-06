@@ -4,13 +4,12 @@ export default defineEventHandler(async event => {
   await rateLimit(event, 'oauth-token', 100, 60000)
   try {
     return await exchangeTokens(await readBody(event))
-  } catch (error: any) {
+  } catch (error) {
     setResponseStatus(event, 400)
+    const message = error instanceof Error ? error.message : ''
     return {
-      error: ['invalid_client', 'invalid_grant', 'invalid_target', 'unsupported_grant_type'].includes(
-        error.message,
-      )
-        ? error.message
+      error: ['invalid_client', 'invalid_grant', 'invalid_target', 'unsupported_grant_type'].includes(message)
+        ? message
         : 'invalid_request',
     }
   }

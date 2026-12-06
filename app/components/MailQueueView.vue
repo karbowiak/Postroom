@@ -47,8 +47,8 @@ const preview = useQuery({
   query: async () => {
     const [kind, id] = selected.value.split(':')
     if (!id) return null
-    if (kind === 'draft') return request<any>(`/api/mail/drafts/${id}`)
-    return request<any>(`/api/mail/${Number(id)}`)
+    if (kind === 'draft') return request(`/api/mail/drafts/${id}`)
+    return request(`/api/mail/${Number(id)}`)
   },
   staleTime: 1000,
 })
@@ -56,10 +56,12 @@ const local = computed(() => selected.value.startsWith('draft:'))
 const entry = computed(() =>
   String(preview.data.value?.id) === selected.value.split(':')[1] ? preview.data.value : null,
 )
+const draft = computed(() => (entry.value && 'state' in entry.value ? entry.value : null))
+const remote = computed(() => (entry.value && 'uid' in entry.value ? entry.value : null))
 const message = computed(() =>
   !entry.value
     ? null
-    : local.value
+    : 'to' in entry.value
       ? {
           id: entry.value.id,
           sender: session.value?.user?.email || 'Your account',
@@ -67,6 +69,9 @@ const message = computed(() =>
           recipients: [...entry.value.to, ...entry.value.cc].join(', '),
           date: new Date(entry.value.updatedAt).toISOString(),
           folder: props.queue === 'drafts' ? 'Drafts' : 'Outbox',
+          flags: [],
+          snippet: '',
+          mailAccountId: entry.value.mailAccountId,
           tags: [],
           serverKeywords: [],
           text: entry.value.text,
@@ -94,10 +99,11 @@ watch(
   () => void refresh(),
 )
 async function cancel() {
+  if (!draft.value) return
   busy.value = true
   error.value = ''
   try {
-    await $fetch(`/api/mail/drafts/${entry.value.id}/cancel`, { method: 'POST' })
+    await $fetch(`/api/mail/drafts/${draft.value.id}/cancel`, { method: 'POST' })
     await router.push(mailQueuePath('drafts', selected.value))
     await refresh()
   } catch (e) {
@@ -192,19 +198,19 @@ defineExpose({ refresh })
     <section class="pane mail-reader-pane" aria-label="Message preview">
       <div v-if="selected" class="pane-toolbar mail-reader-toolbar">
         <UButton
-          v-if="local && entry?.state === 'draft'"
+          v-if="draft?.state === 'draft'"
           icon="i-lucide-square-pen"
           variant="soft"
-          @click="emit('edit', entry.id)"
+          @click="emit('edit', draft.id)"
           >Edit draft</UButton
         ><UButton
-          v-if="local && entry?.state === 'queued'"
+          v-if="draft?.state === 'queued'"
           icon="i-lucide-undo-2"
           variant="soft"
           :loading="busy"
           @click="cancel"
           >Undo send</UButton
-        ><span v-if="entry?.state" class="muted">{{ mailQueueState(entry.state) }}</span>
+        ><span v-if="draft?.state" class="muted">{{ mailQueueState(draft.state) }}</span>
         <nav class="mail-reader-navigation" aria-label="Draft navigation">
           <UButton
             icon="i-lucide-chevron-up"
@@ -232,14 +238,14 @@ defineExpose({ refresh })
         <MailMessageHeader :message="message" />
         <div class="reader-body-content">
           <UAlert
-            v-if="entry?.state === 'uncertain'"
+            v-if="draft?.state === 'uncertain'"
             color="warning"
             title="Check delivery before sending again"
             description="Submission was interrupted. Check Sent or confirm with the recipient. This message will not be resent automatically."
-          /><UAlert v-if="entry?.error" color="warning" :description="entry.error" /><UAlert
-            v-if="entry?.warning"
+          /><UAlert v-if="draft?.error" color="warning" :description="draft.error" /><UAlert
+            v-if="draft?.warning"
             color="warning"
-            :description="entry.warning"
+            :description="draft.warning"
           />
           <div v-if="message.attachments?.length" class="attachments">
             <span v-for="(file, i) in message.attachments" :key="i" class="composer-file"
@@ -248,9 +254,9 @@ defineExpose({ refresh })
             >
           </div>
           <MailMessageBody v-if="local" :text="message.text" /><MailHtmlView
-            v-else
+            v-else-if="remote"
             :key="message.id"
-            :message-id="message.id"
+            :message-id="remote.id"
             :text="message.text"
           />
         </div>

@@ -5,7 +5,7 @@ import { onMounted, onBeforeUnmount, watch, type Ref } from 'vue'
 export function useViewportSegments(root: Readonly<Ref<HTMLElement | null>>) {
   let dispose = () => {}
   onMounted(() => {
-    const viewport = (window as unknown as { viewport?: { segments?: readonly ViewportSegment[] } }).viewport
+    const viewport = (window as Window & { viewport?: { segments?: readonly ViewportSegment[] } }).viewport
     const posture = (navigator as Navigator & { devicePosture?: EventTarget }).devicePosture
     function update() {
       const element = root.value

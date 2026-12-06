@@ -2,6 +2,7 @@
 import { ACTIVITY_PREVIEW, actionLabel, collapse, shortTime } from '~/utils/activity'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { requestErrorMessage } from '../utils/request-error'
+import { mailUndoFailed } from '../../shared/mail'
 const emit = defineEmits<{ openDraft: [id: string] }>()
 const actionsQuery = useAccountQuery('mail-actions', request =>
   request<{ actions: Action[] }>('/api/mail/actions'),
@@ -35,16 +36,16 @@ async function undo(id: string) {
   busy.value = true
   error.value = ''
   try {
-    const result = await $fetch<any>(`/api/mail/actions/${id}/undo`, {
+    const result = await $fetch(`/api/mail/actions/${id}/undo`, {
       method: 'POST',
       body: { requestId: crypto.randomUUID() },
     })
-    if (result.results?.some((row: any) => row.state !== 'done')) {
+    if (mailUndoFailed(result)) {
       throw new Error('Some messages could not be restored. Refresh the mail list.')
     }
     await load()
-  } catch (e: any) {
-    error.value = e.data?.message || e.message || 'Could not undo this action.'
+  } catch (e) {
+    error.value = requestErrorMessage(e, 'Could not undo this action.', true)
   } finally {
     busy.value = false
   }

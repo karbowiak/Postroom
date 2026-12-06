@@ -90,12 +90,12 @@ function fakeClient(
   flags.get('INBOX')!.set(2, new Set())
   const client = {
     capabilities: new Set([...(options.move === false ? [] : ['MOVE']), 'UIDPLUS']),
-    mailbox: null as any,
+    mailbox: null as { uidValidity: bigint; permanentFlags: Set<string> } | null,
     connect: vi.fn(async () => {}),
     logout: vi.fn(async () => {}),
     close: vi.fn(),
     status: vi.fn(async () => ({ uidValidity: BigInt(options.targetValidity || '20') })),
-    getMailboxLock: vi.fn(async (name: string, selection: any) => {
+    getMailboxLock: vi.fn(async (name: string, selection: { readOnly: boolean }) => {
       expect(selection.readOnly).toBe(false)
       path = name
       client.mailbox = {
@@ -104,23 +104,23 @@ function fakeClient(
       }
       return { release: vi.fn() }
     }),
-    fetchOne: vi.fn(async (uid: number, _query: any, settings: any) => {
+    fetchOne: vi.fn(async (uid: number, _query: unknown, settings: { uid: boolean }) => {
       expect(settings.uid).toBe(true)
       if (options.failUid === uid) return false
       const set = flags.get(path)?.get(uid)
       return set ? { uid, flags: new Set(set) } : false
     }),
-    messageFlagsAdd: vi.fn(async (uid: number, add: string[], settings: any) => {
+    messageFlagsAdd: vi.fn(async (uid: number, add: string[], settings: { uid: boolean }) => {
       expect(settings.uid).toBe(true)
       add.forEach(flag => flags.get(path)!.get(uid)!.add(flag))
       return true
     }),
-    messageFlagsRemove: vi.fn(async (uid: number, remove: string[], settings: any) => {
+    messageFlagsRemove: vi.fn(async (uid: number, remove: string[], settings: { uid: boolean }) => {
       expect(settings.uid).toBe(true)
       remove.forEach(flag => flags.get(path)!.get(uid)!.delete(flag))
       return true
     }),
-    messageMove: vi.fn(async (uid: number, target: string, settings: any) => {
+    messageMove: vi.fn(async (uid: number, target: string, settings: { uid: boolean }) => {
       expect(settings.uid).toBe(true)
       const set = flags.get(path)!.get(uid)!
       flags.get(path)!.delete(uid)
@@ -285,7 +285,9 @@ describe('IMAP label reconciliation', () => {
       expect((await selectionTags(ids)).tags.find(row => row.id === tag.id)?.selected).toBe(1)
       expect(
         await withAccount(bob.id, async () => {
-          const ownIds = (await db().prepare('SELECT id FROM messages ORDER BY id').all()).map(row => row.id)
+          const ownIds = (
+            await db().prepare('SELECT id FROM messages ORDER BY id').all<{ id: number }>()
+          ).map(row => row.id)
           return (await selectionTags(ownIds)).tags.find(row => row.name === tag.name)?.selected
         }),
       ).toBe(0)
@@ -320,14 +322,16 @@ describe('Drafts and an at-most-once Outbox', () => {
         references: [],
       })
       expect(updated.revision).toBe(draft.revision + 1)
-      await expect(
-        async () => await saveDraft({ ...updated, revision: draft.revision } as any),
-      ).rejects.toThrow()
+      await expect(async () => await saveDraft({ ...updated, revision: draft.revision })).rejects.toThrow()
       const outbound = await simpleParser(await buildDraftMail(draft.id))
       expect(outbound.bcc).toBeUndefined()
       expect(outbound.attachments[0]!.filename).toBe('receipt.txt')
       const privateCopy = await simpleParser(await buildDraftMail(draft.id, true))
-      expect(privateCopy.bcc?.text).toContain('hidden@example.test')
+      expect(
+        Array.isArray(privateCopy.bcc)
+          ? privateCopy.bcc.map(value => value.text).join(', ')
+          : privateCopy.bcc?.text,
+      ).toContain('hidden@example.test')
       await expect(
         async () => await withAccount(bob.id, async () => await getDraft(draft.id)),
       ).rejects.toThrow('not found')

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestErrorMessage } from '~/utils/request-error'
 type Attachment = {
   filename: string
   contentType: string
@@ -41,8 +42,7 @@ watch(
       const response = await $fetch<Inspection>(`/api/mail/${props.messageId}/inspect`)
       if (current === generation) data.value = response
     } catch (e: unknown) {
-      const message = (e as { data?: { message?: string } }).data?.message
-      if (current === generation) error.value = message || 'Could not load message source.'
+      if (current === generation) error.value = requestErrorMessage(e, 'Could not load message source.')
     } finally {
       if (current === generation) loading.value = false
     }
@@ -159,8 +159,7 @@ function attachmentIcon(type: string) {
                     : 'i-lucide-circle-minus'
               "
             />
-            <strong>{{ verdict.name }}</strong
-            >{{ verdict.result }}
+            <strong>{{ verdict.name }}</strong>{{ verdict.result }}
           </span>
         </div>
         <dl class="mail-header-table" tabindex="0">

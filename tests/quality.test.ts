@@ -14,7 +14,7 @@ import {
   pushCommits,
   stagedSnapshot,
 } from '../scripts/lib/quality'
-import type { ESLint } from 'eslint'
+import type { ESLint, Linter } from 'eslint'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
 let directory = ''
@@ -160,7 +160,7 @@ describe('Quality debt budgets', () => {
     expect(() => assertComplexity(previous, { 'file.ts': { peak: 31, total: 52 } })).not.toThrow()
   })
   it('counts both new and already suppressed complexity findings', () => {
-    const message = (score: number): ESLint.SuppressedLintMessage => ({
+    const message = (score: number): Linter.SuppressedLintMessage => ({
       ruleId: 'sonarjs/cognitive-complexity',
       severity: 2,
       line: 1,

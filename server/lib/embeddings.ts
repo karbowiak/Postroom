@@ -15,6 +15,7 @@ import { type Job, claimJobs, completeJobs, failJob } from './queue'
 import { publishEvent } from './events'
 import { holdWork } from './work-items'
 import { startPolling } from './polling'
+import type { OllamaModelInfo, OllamaEmbedding } from '../../shared/ollama'
 const states = new Map<
   string,
   {
@@ -35,12 +36,12 @@ async function ollamaVectors(
   vectors: unknown
   usage: AIUsage
 }> {
-  const info = await ollama('/api/show', settings, { model: settings.model }, 5000)
+  const info = await ollama<OllamaModelInfo>('/api/show', settings, { model: settings.model }, 5000)
   if (info.remote_host || info.remote_model) throw new Error('Select a locally installed embedding model.')
   if (!info.capabilities?.includes('embedding')) {
     throw new Error('The selected model does not support embeddings.')
   }
-  const response = await ollama(
+  const response = await ollama<OllamaEmbedding>(
     '/api/embed',
     settings,
     {
@@ -53,7 +54,7 @@ async function ollamaVectors(
     120000,
   )
   return {
-    vectors: response.embeddings as unknown,
+    vectors: response.embeddings,
     usage: { inputTokens: response.prompt_eval_count, cost: 0 },
   }
 }

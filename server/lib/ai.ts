@@ -16,6 +16,8 @@ import { tagDefinitions, recordAnnotation } from './tags'
 import { publishEvent } from './events'
 import { instanceConnections } from './accounts'
 import { classificationEligibility } from './mail-classification-scope'
+import type { MailAnnotation } from '../../shared/mail'
+import type { OllamaModelInfo, OllamaModels } from '../../shared/ollama'
 import { senderMemory } from './sender-memory'
 import { readSetting, writeSetting } from './settings'
 import { startPolling } from './polling'
@@ -125,14 +127,14 @@ export function stopAIWorkers() {
   controllers.clear()
   stopRemoteAI()
 }
-export async function ollama(
+export async function ollama<T = unknown>(
   path: string,
   settings: {
     baseUrl: string
   },
   body?: unknown,
   timeout = 90000,
-): Promise<any> {
+): Promise<T> {
   if (!(await instanceConnections()).ollamaOrigins.includes(new URL(settings.baseUrl).origin)) {
     throw new Error('This Ollama address is not approved for this Postroom instance.')
   }
@@ -159,7 +161,7 @@ export async function ollama(
         `Ollama returned HTTP ${response.status}: ${typeof detail.error === 'string' ? detail.error.slice(0, 300) : 'Check the selected model and Ollama logs.'}`,
       )
     }
-    return await response.json()
+    return (await response.json()) as T
   } catch (error) {
     if (controller.signal.aborted) {
       throw new Error(
@@ -188,20 +190,20 @@ export async function ollamaModels(
   kind: ProviderModel['kind'] | 'any' = 'any',
 ): Promise<ProviderModel[]> {
   settings ??= await aiSettings()
-  const data = await ollama('/api/tags', settings, undefined, 5000)
+  const data = await ollama<OllamaModels>('/api/tags', settings, undefined, 5000)
   const capability = kind === 'chat' ? 'completion' : kind
   return (data.models || [])
     .filter(
-      (model: any) =>
+      model =>
         !model.remote_host &&
         !model.remote_model &&
         !/(?:cloud)/i.test(model.name) &&
         (!model.capabilities ||
           (kind === 'any'
-            ? ['completion', 'decision'].some(name => model.capabilities.includes(name))
+            ? ['completion', 'decision'].some(name => model.capabilities?.includes(name))
             : model.capabilities.includes(capability))),
     )
-    .map((model: any) => ({
+    .map(model => ({
       id: String(model.name),
       kind: model.capabilities?.includes('decision')
         ? 'decision'
@@ -223,7 +225,7 @@ export async function ollamaModels(
     }))
 }
 async function assertLocalModel(settings: AISettings) {
-  const info = await ollama('/api/show', settings, { model: settings.model }, 5000)
+  const info = await ollama<OllamaModelInfo>('/api/show', settings, { model: settings.model }, 5000)
   if (info.remote_host || info.remote_model) {
     throw new Error('This model runs remotely. Select a locally installed model.')
   }
@@ -300,7 +302,7 @@ async function classifyWithDecision(mail: Mail, tags: Tag[], settings: AISetting
       },
     ]),
   )
-  let response: any
+  let response: SystemOneResponse | undefined
   let inputShortened = false
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -315,7 +317,7 @@ async function classifyWithDecision(mail: Mail, tags: Tag[], settings: AISetting
         async () =>
           settings.provider === 'openai'
             ? await remote<SystemOneResponse>('/systemone', body)
-            : await ollama('/v1/systemone', settings, body),
+            : await ollama<SystemOneResponse>('/v1/systemone', settings, body),
         async (value: SystemOneResponse) =>
           settings.provider === 'openai'
             ? await priceUsage(
@@ -339,11 +341,13 @@ async function classifyWithDecision(mail: Mail, tags: Tag[], settings: AISetting
       inputShortened = true
     }
   }
+  if (!response) throw new Error('The decision model did not return a response.')
+  const answers = response.answers
   const result = tags
     .map(tag => {
       const answer = z
         .object({ type: z.literal('noul'), noul: z.number().min(0).max(1) })
-        .parse(response.answers?.[`tag_${tag.id}`])
+        .parse(answers?.[`tag_${tag.id}`])
       return {
         tagId: tag.id,
         score: answer.noul,
@@ -357,9 +361,14 @@ async function classifyWithDecision(mail: Mail, tags: Tag[], settings: AISetting
 }
 /** The chat prompt is the same for Ollama and remote models; only the transport differs. */
 async function chatPrompt(mail: Mail, tags: Tag[], settings: AISettings) {
-  const format = (await z.toJSONSchema(classificationSchema)) as Record<string, any>
+  const format = z.toJSONSchema(classificationSchema, {
+    override: context => {
+      if (context.zodSchema === classificationSchema.shape.tags.element.shape.tagId) {
+        context.jsonSchema.enum = tags.map(tag => tag.id)
+      }
+    },
+  })
   delete format.$schema
-  format.properties.tags.items.properties.tagId = { type: 'integer', enum: tags.map(tag => tag.id) }
   const messages = [
     {
       role: 'system',
@@ -393,7 +402,7 @@ async function chatOllama(
   const response = await tracked(
     meta(settings, purpose),
     async () =>
-      await ollama('/api/chat', settings, {
+      await ollama<OllamaChat>('/api/chat', settings, {
         model: settings.model,
         stream: false,
         think: false,
@@ -611,9 +620,9 @@ export async function finishClassification(
     for (const suggestion of output.tags) {
       const tag = tags.find(tag => tag.id === suggestion.tagId)
       if (!tag) throw new Error('Classification contains an unknown tag')
-      const current = (await db()
+      const current = await db()
         .prepare('SELECT source,state FROM mail_annotations WHERE identity=? AND tag_id=?')
-        .get(job.identity, tag.id)) as any
+        .get<Pick<MailAnnotation, 'source' | 'state'>>(job.identity, tag.id)
       if (current?.source === 'manual' || current?.state === 'rejected') continue
       // Sender memory repeats your own consistent choice, so it applies the tag rather than suggesting it.
       const accepted = via === 'memory' || (settings.autoApply && suggestion.score >= settings.threshold)

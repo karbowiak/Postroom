@@ -57,7 +57,7 @@ const Field = vue.defineComponent({
     return () => vue.h('label', [props.label, slots.default?.()])
   },
 })
-let wrapper: VueWrapper<any> | undefined
+let wrapper: VueWrapper<InstanceType<typeof MailComposer>> | undefined
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
@@ -143,21 +143,23 @@ describe('Composer editing', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
   it('serializes edits made during a save and sends only after the newest revision is saved', async () => {
-    let release: ((value: any) => void) | undefined
-    const bodies: any[] = []
-    const fetcher = vi.fn(async (_url: string, options?: any) => {
-      if (options?.method === 'PUT') {
-        bodies.push({ ...options.body })
-        if (bodies.length === 1) {
-          return new Promise(resolve => {
-            release = resolve
-          })
+    let release: ((value: unknown) => void) | undefined
+    const bodies: { subject?: string; revision?: number }[] = []
+    const fetcher = vi.fn(
+      async (_url: string, options?: { method?: string; body?: { subject?: string; revision?: number } }) => {
+        if (options?.method === 'PUT') {
+          bodies.push({ ...options.body })
+          if (bodies.length === 1) {
+            return new Promise(resolve => {
+              release = resolve
+            })
+          }
+          return { ...draft, ...options.body, revision: 3 }
         }
-        return { ...draft, ...options.body, revision: 3 }
-      }
-      if (options?.method === 'POST') return { ...draft, state: 'queued' }
-      return { ...draft }
-    })
+        if (options?.method === 'POST') return { ...draft, state: 'queued' }
+        return { ...draft }
+      },
+    )
     composer(fetcher)
     await flushPromises()
     await field('Subject').setValue('First edit')
@@ -173,11 +175,11 @@ describe('Composer editing', () => {
       ['Newer edit', 2],
     ])
     const send = fetcher.mock.calls.find(([_url, options]) => options?.method === 'POST')
-    expect(send?.[1].body).toEqual({ revision: 3 })
+    expect(send?.[1]?.body).toEqual({ revision: 3 })
     expect(wrapper!.emitted('update:open')).toEqual([[false]])
   })
   it('keeps failed or conflicting edits open and never sends them', async () => {
-    const fetcher = vi.fn(async (_url: string, options?: any) => {
+    const fetcher = vi.fn(async (_url: string, options?: { method?: string; body?: unknown }) => {
       if (options?.method === 'PUT') throw { data: { message: 'Draft changed in another tab.' } }
       return { ...draft }
     })
@@ -234,16 +236,18 @@ describe('Composer editing', () => {
     expect(wrapper!.emitted('update:open')).toEqual([[false]])
   })
   it('opens before creation returns and preserves text typed while waiting', async () => {
-    let release!: (value: any) => void
-    const fetcher = vi.fn(async (_url: string, options?: any) => {
-      if (options?.method === 'POST') {
-        return new Promise(resolve => {
-          release = resolve
-        })
-      }
-      if (options?.method === 'PUT') return { ...draft, ...options.body, revision: 2 }
-      return { ...draft }
-    })
+    let release!: (value: unknown) => void
+    const fetcher = vi.fn(
+      async (_url: string, options?: { method?: string; body?: { subject?: string } }) => {
+        if (options?.method === 'POST') {
+          return new Promise(resolve => {
+            release = resolve
+          })
+        }
+        if (options?.method === 'PUT') return { ...draft, ...options.body, revision: 2 }
+        return { ...draft }
+      },
+    )
     composer(fetcher, { open: false, draftId: null })
     const creating = wrapper!.vm.create('new')
     await wrapper!.setProps({ open: true })
@@ -255,9 +259,9 @@ describe('Composer editing', () => {
     expect((field('Subject').element as HTMLInputElement).value).toBe('Typed before the server replied')
     await button('Close composer').trigger('click')
     await flushPromises()
-    expect(
-      fetcher.mock.calls.filter(([_url, options]) => options?.method === 'PUT')[0]?.[1].body.subject,
-    ).toBe('Typed before the server replied')
+    expect(fetcher.mock.calls.find(([_url, options]) => options?.method === 'PUT')?.[1]?.body?.subject).toBe(
+      'Typed before the server replied',
+    )
     expect(fetcher.mock.calls.filter(([_url, options]) => !options)).toHaveLength(0)
   })
 })

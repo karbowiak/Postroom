@@ -245,7 +245,7 @@ describe('MIME cache and per-user sender permission', async () => {
       expect(cached.inlineImages.logo).toMatch(/^data:image\/png/)
       expect(cached.html).toContain('<b>HTML</b>')
       expect((await getMail(id)).text).toBe('Original text')
-      expect(((await getMail(id)) as any).html).toBeUndefined()
+      expect(await getMail(id)).not.toHaveProperty('html')
       const rendered = await renderDocument(cached, false)
       expect(rendered.document).toContain(cached.inlineImages.logo)
     })
@@ -266,8 +266,15 @@ describe('MIME cache and per-user sender permission', async () => {
     })
     expect(
       senderAddress({
-        from: { value: [{ address: 'a@example.test' }, { address: 'b@example.test' }] },
-      } as any),
+        from: {
+          text: 'Multiple senders',
+          html: '',
+          value: [
+            { address: 'a@example.test', name: '' },
+            { address: 'b@example.test', name: '' },
+          ],
+        },
+      }),
     ).toBeNull()
   })
   it('colours the canvas from known scheme ids only, without changing the CSP', async () => {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { isoCBOR } from '@simplewebauthn/server/helpers'
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server'
 import { authDb, listAccounts } from '../server/lib/accounts'
+import { registrationResponseSchema, authenticationResponseSchema } from '../server/lib/passkey-schemas'
 import { createInvite, registerUser, updateUser } from '../server/lib/users'
 import {
   deletePasskey,
@@ -11,6 +12,7 @@ import {
   registerPasskey,
   verifyPasskeyLogin,
 } from '../server/lib/passkeys'
+type CBORValue = Parameters<typeof isoCBOR.encode>[0]
 
 /**
  * A software authenticator: a P-256 key pair answering WebAuthn ceremonies for http://localhost:3010,
@@ -51,7 +53,7 @@ class SoftAuthenticator {
     const attested = Buffer.concat([Buffer.alloc(16), length, this.id, Buffer.from(this.coseKey())])
     // User present, user verified, attested credential data included.
     const attestation = isoCBOR.encode(
-      new Map<string, unknown>([
+      new Map<string, CBORValue>([
         ['fmt', 'none'],
         ['attStmt', new Map()],
         ['authData', this.authData(0x45, attested)],
@@ -112,6 +114,24 @@ async function enrolled() {
 }
 
 describe('passkeys', () => {
+  it('validates credential envelopes before verification and preserves browser extensions', () => {
+    const device = new SoftAuthenticator('fixture')
+    const registration = device.register('challenge')
+    expect(registrationResponseSchema.parse(registration)).toEqual(registration)
+    const authentication = device.assert('challenge')
+    expect(authenticationResponseSchema.parse(authentication)).toEqual(authentication)
+    expect(registrationResponseSchema.safeParse({ id: registration.id }).success).toBe(false)
+    expect(
+      authenticationResponseSchema.safeParse({ ...authentication, response: { signature: 42 } }).success,
+    ).toBe(false)
+    const extended = {
+      ...registration,
+      clientExtensionResults: { credProps: { rk: true }, futureExtension: { enabled: true } },
+    }
+    expect(registrationResponseSchema.parse(extended).clientExtensionResults).toEqual(
+      extended.clientExtensionResults,
+    )
+  })
   it('register, then sign in without an email and advance the counter', async () => {
     const { account, device } = await enrolled()
     const { challengeId, options } = await passkeyLoginOptions()

@@ -29,7 +29,7 @@ for (const model of selected) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
-    const result = (await response.json()) as any
+    const result = (await response.json()) as { error?: string }
     if (!response.ok || result.error) throw new Error(`${model.source}: ${result.error || response.status}`)
   }
   console.log(JSON.stringify({ model: model.alias, status: 'ready', context: 4096 }))

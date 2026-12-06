@@ -1,7 +1,7 @@
 import { watch, onMounted, onBeforeUnmount, ref, type Ref } from 'vue'
 /** Only a rendered message in the active tab accrues read time. */
 export function useAutoRead(
-  message: Ref<any>,
+  message: Ref<{ id: number; flags: string[] } | null>,
   ready: Ref<number | null>,
   delay: Ref<number | null>,
   enabled: Ref<boolean>,

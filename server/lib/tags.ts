@@ -6,6 +6,7 @@ import { identitySQL, mailIdentity, mailIdentities } from './mail-identity'
 import { publishEvent } from './events'
 import { ensureTagKeyword, queueKeyword } from './mail-keywords'
 import { tagColors } from '../../shared/tag-library'
+import type { MailAnnotation } from '../../shared/mail'
 export const tagSchema = z.object({
   name: z.string().trim().min(1).max(40),
   color: z.enum(tagColors),
@@ -164,9 +165,9 @@ export async function changeTags(input: z.infer<typeof tagActionSchema>) {
     if (!tag) throw createError({ statusCode: 404, message: 'Tag not found.' })
     const identities = [...new Set(await mailIdentities(input.messageIds))]
     for (const identity of identities) {
-      const current = (await db()
+      const current = await db()
         .prepare('SELECT * FROM mail_annotations WHERE identity=? AND tag_id=?')
-        .get(identity, tag.id)) as any
+        .get<MailAnnotation>(identity, tag.id)
       if (input.action === 'accept' && current?.state !== 'suggested') continue
       await recordAnnotation(
         identity,
@@ -186,7 +187,7 @@ export async function annotationHistory(id: number) {
     .prepare(
       'SELECT tag_name,source,state,model,score,reason,created_at FROM annotation_events WHERE identity=? ORDER BY id DESC LIMIT 50',
     )
-    .all(await mailIdentity(id))
+    .all<MailAnnotation & { tag_name: string; created_at: number }>(await mailIdentity(id))
 }
 export async function selectionTags(ids: number[]) {
   const identities = [...new Set(await mailIdentities(ids))]

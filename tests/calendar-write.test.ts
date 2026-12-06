@@ -201,7 +201,8 @@ describe('create and delete', () => {
       'If-None-Match': '*',
       'Content-Type': expect.stringContaining('text/calendar'),
     })
-    expect(await row(event.objectId)).toMatchObject({ etag: '"n1"' })
+    expect(event).toBeDefined()
+    expect(await row(event!.objectId)).toMatchObject({ etag: '"n1"' })
     expect(event).toMatchObject({ calendarId, recurring: false, summary: 'Lunch' })
   })
   it('rejects an unknown calendar and uses vCard content type for contacts', async () => {

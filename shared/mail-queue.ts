@@ -1,9 +1,11 @@
+import type { MailAttachment } from './mail'
 export type MailQueue = 'drafts' | 'outbox'
 export interface MailQueueItem {
   id: string
   kind: 'draft' | 'message'
   draftId: string | null
   mailId: number | null
+  mailAccountId?: number | null
   state: string
   subject: string
   sender: string
@@ -15,7 +17,7 @@ export interface MailQueueItem {
   flags: string[]
   tags: never[]
   serverKeywords: string[]
-  attachments: { filename: string; size: number; contentType: string }[]
+  attachments: MailAttachment[]
 }
 export interface MailQueuePage {
   messages: MailQueueItem[]

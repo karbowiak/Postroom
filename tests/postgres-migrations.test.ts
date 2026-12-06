@@ -105,11 +105,16 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
   it('isolates simultaneous accounts even when their message IDs overlap', async () => {
     const reads = await Promise.all(
       [alice, bob].map(
-        async id => await asAccount(id, transaction => transaction`SELECT account_id,id FROM app.messages`),
+        async id =>
+          await asAccount(
+            id,
+            transaction =>
+              transaction<{ account_id: string; id: bigint }[]>`SELECT account_id,id FROM app.messages`,
+          ),
       ),
     )
-    expect(reads[0].map(row => row.account_id)).toEqual([alice])
-    expect(reads[1].map(row => row.account_id)).toEqual([bob])
+    expect(reads[0]!.map(row => row.account_id)).toEqual([alice])
+    expect(reads[1]!.map(row => row.account_id)).toEqual([bob])
   })
   it('denies cross-account writes and returns no rows without account context', async () => {
     await expect(
@@ -143,7 +148,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
   it('builds searchable documents when mail is inserted', async () => {
     const rows = await asAccount(
       alice,
-      transaction => transaction`
+      transaction => transaction<{ id: bigint }[]>`
       SELECT id FROM app.messages
       WHERE search_document @@ to_tsquery('simple','newsletter:*')
     `,

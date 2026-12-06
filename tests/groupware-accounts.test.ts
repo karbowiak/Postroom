@@ -220,7 +220,7 @@ describe('several groupware accounts', () => {
       await requestGroupwareSync(a.id)
       network.create.mockClear()
       const result = await syncDav({ scheduled: true })
-      expect(result.accounts.map(item => item.accountId)).toEqual([a.id])
+      expect(result.accounts?.map(item => item.accountId)).toEqual([a.id])
       expect(network.create).toHaveBeenCalledTimes(1)
     }))
 })
