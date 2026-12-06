@@ -1,6 +1,6 @@
 import { createError } from 'h3'
 import { accountContext } from './account-context'
-import { publicUrl } from './config'
+import { mcpResourceMetadataUrl } from './mcp-http'
 export const readScopes = ['mail.read', 'calendar.read', 'contacts.read'] as const
 export const supportedScopes = [
   ...readScopes,
@@ -44,7 +44,7 @@ export function mcpScopeDenied(scope: McpScope) {
     ],
     _meta: {
       'mcp/www_authenticate': [
-        `Bearer error="insufficient_scope", error_description="Additional permission is required", resource_metadata="${publicUrl}/.well-known/oauth-protected-resource", scope="${requested}"`,
+        `Bearer error="insufficient_scope", error_description="Additional permission is required", resource_metadata="${mcpResourceMetadataUrl}", scope="${requested}"`,
       ],
     },
   }

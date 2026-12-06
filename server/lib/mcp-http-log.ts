@@ -1,5 +1,6 @@
 import { STATUS_CODES } from 'node:http'
 import { getHeader, readBody, type H3Event } from 'h3'
+import { supportedScopes } from './mcp-scopes'
 
 const requestPaths = new Set([
   '/mcp',
@@ -48,7 +49,19 @@ const oauthErrors = new Set([
   'unsupported_grant_type',
 ])
 
-type RequestDetails = { clientId?: string; mcpMethod?: string; reason?: string }
+type OAuthDiscoveryOrigin = 'allowed' | 'absent' | 'other'
+type OAuthScopeLogField = 'oauthRequestedScopes' | 'oauthGrantedScopes'
+const oauthScopes = new Set<string>(supportedScopes)
+type RequestDetails = {
+  clientId?: string
+  mcpMethod?: string
+  oauthDiscoveryOrigin?: OAuthDiscoveryOrigin
+  oauthGrantType?: 'authorization_code' | 'refresh_token'
+  oauthRequestedScopes?: string[]
+  oauthGrantedScopes?: string[]
+  oauthRevokedTokenKind?: 'access' | 'refresh'
+  reason?: string
+}
 const details = new WeakMap<H3Event, RequestDetails>()
 
 function logPath(url: string) {
@@ -75,8 +88,7 @@ export function startMcpHttpLog(event: H3Event) {
         path,
         status,
         durationMs: Math.round(performance.now() - start),
-        clientId: request.clientId,
-        mcpMethod: request.mcpMethod,
+        ...request,
         reason,
       }),
     )
@@ -87,6 +99,28 @@ export function startMcpHttpLog(event: H3Event) {
 export function noteMcpOAuthClient(event: H3Event, clientId: string | null) {
   const request = details.get(event)
   if (request && clientId) request.clientId = clientId
+}
+
+export function noteOAuthGrantType(event: H3Event, grantType: unknown) {
+  const request = details.get(event)
+  if (request && (grantType === 'authorization_code' || grantType === 'refresh_token')) {
+    request.oauthGrantType = grantType
+  }
+}
+
+export function noteOAuthScopes(event: H3Event, field: OAuthScopeLogField, scope: string) {
+  const request = details.get(event)
+  if (request) request[field] = scope.split(' ').filter(value => oauthScopes.has(value))
+}
+
+export function noteOAuthDiscoveryOrigin(event: H3Event, origin: OAuthDiscoveryOrigin) {
+  const request = details.get(event)
+  if (request) request.oauthDiscoveryOrigin = origin
+}
+
+export function noteOAuthRevokedTokenKind(event: H3Event, kind: string) {
+  const request = details.get(event)
+  if (request && (kind === 'access' || kind === 'refresh')) request.oauthRevokedTokenKind = kind
 }
 
 export function noteMcpHttpError(event: H3Event, reason: string) {

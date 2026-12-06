@@ -1,10 +1,10 @@
 import { defineMcpHandler } from '@nuxtjs/mcp-toolkit/server'
 import { getHeader, isError, setHeader, type H3Event } from 'h3'
 import { bearerIdentity } from '../lib/auth'
-import { publicUrl } from '../lib/config'
 import { mcpAccessOff } from '../lib/mcp-access'
-import { mcpHttpError } from '../lib/mcp-http'
+import { mcpHttpError, mcpResourceMetadataUrl } from '../lib/mcp-http'
 import { noteMcpHttpError, noteMcpMethod } from '../lib/mcp-http-log'
+import { readScopes } from '../lib/mcp-scopes'
 import { mcpViewResources } from '../lib/mcp-view-resources'
 
 async function authenticate(event: H3Event) {
@@ -20,7 +20,7 @@ async function authenticate(event: H3Event) {
   setHeader(
     event,
     'WWW-Authenticate',
-    `Bearer ${error}resource_metadata="${publicUrl}/.well-known/oauth-protected-resource", scope="mail.read calendar.read contacts.read"`,
+    `Bearer ${error}resource_metadata="${mcpResourceMetadataUrl}", scope="${readScopes.join(' ')}"`,
   )
   noteMcpHttpError(event, invalid ? 'invalid_token' : 'authentication_required')
   return mcpHttpError(401, 'MCP authentication required')

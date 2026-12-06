@@ -2,7 +2,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { defineEventHandler, getQuery, readBody, setResponseStatus } from 'h3'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { authDb, defaultAccount, digest } from '../server/lib/accounts'
-import { exchangeTokens, issueCode, resourceUrl, validateAuthorization } from '../server/lib/oauth'
+import {
+  exchangeTokens,
+  issueCode,
+  resourceUrl,
+  supportedScopes,
+  validateAuthorization,
+} from '../server/lib/oauth'
 import { mcpAccessOff } from '../server/lib/mcp-access'
 import cors from '../server/middleware/oauth-cors'
 import mcp from '../server/mcp'
@@ -80,6 +86,15 @@ function grant(clientId: string, callback: URL) {
   }
 }
 
+function tokenRequest(data: Record<string, string>) {
+  return request(
+    '/oauth/token',
+    'POST',
+    { 'content-type': 'application/x-www-form-urlencoded' },
+    new URLSearchParams(data).toString(),
+  )
+}
+
 it.each(callbacks)('registers %s and binds the PKCE grant to the resource and issuer', async redirect => {
   const registered = await register(redirect)
   expect(registered).toMatchObject({
@@ -115,6 +130,8 @@ it.each([
 
 it('advertises authorization and protected resource discovery with scoped CORS', async () => {
   const { default: metadata } = await import('../server/routes/.well-known/oauth-authorization-server.get')
+  const { default: compatibilityMetadata } =
+    await import('../server/routes/.well-known/openid-configuration.get')
   const { default: protectedResource } =
     await import('../server/routes/.well-known/oauth-protected-resource/mcp.get')
   const { default: root } = await import('../server/routes/.well-known/oauth-protected-resource.get')
@@ -125,22 +142,42 @@ it('advertises authorization and protected resource discovery with scoped CORS',
   const challenge = await mcp.middleware!(unauthenticated, vi.fn())
   expect(challenge?.status).toBe(401)
   expect(challenge?.headers.get('content-type')).toContain('application/json')
+  expect(await challenge?.json()).toEqual({
+    jsonrpc: '2.0',
+    id: null,
+    error: { code: -32000, message: 'MCP authentication required' },
+  })
   expect(responseHeader(unauthenticated, 'Access-Control-Expose-Headers')).toContain('WWW-Authenticate')
-  expect(responseHeader(unauthenticated, 'WWW-Authenticate')).toMatch(/^Bearer resource_metadata=/)
+  expect(responseHeader(unauthenticated, 'WWW-Authenticate')).toBe(
+    `Bearer resource_metadata="${issuer}${discovery}", scope="mail.read calendar.read contacts.read"`,
+  )
   const badToken = request('/mcp', 'GET', { authorization: 'Bearer invalid' })
   expect((await mcp.middleware!(badToken, vi.fn()))?.status).toBe(401)
   expect(responseHeader(badToken, 'WWW-Authenticate')).toContain(
-    `error="invalid_token", resource_metadata="${issuer}/.well-known/oauth-protected-resource"`,
+    `error="invalid_token", resource_metadata="${issuer}${discovery}"`,
   )
-  expect(await metadata(request('/.well-known/oauth-authorization-server'))).toMatchObject({
+  const issuerMetadata = await metadata(request('/.well-known/oauth-authorization-server'))
+  expect(issuerMetadata).toMatchObject({
     issuer,
     registration_endpoint: `${issuer}/oauth/register`,
     authorization_response_iss_parameter_supported: true,
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
+    response_modes_supported: ['query'],
   })
+  expect(await compatibilityMetadata(request('/.well-known/openid-configuration'))).toEqual(issuerMetadata)
+  expect(issuerMetadata.scopes_supported).not.toContain('openid')
+  for (const field of [
+    'subject_types_supported',
+    'id_token_signing_alg_values_supported',
+    'userinfo_endpoint',
+    'jwks_uri',
+  ]) {
+    expect(issuerMetadata).not.toHaveProperty(field)
+  }
   expect(await protectedResource(request(discovery))).toMatchObject({
     resource: resourceUrl,
+    resource_name: 'Postroom',
     authorization_servers: [issuer],
   })
   expect(await root(request('/.well-known/oauth-protected-resource'))).toEqual(
@@ -162,6 +199,58 @@ it('advertises authorization and protected resource discovery with scoped CORS',
   const untrusted = request('/oauth/token', 'OPTIONS', { origin: 'https://claude.ai.example.test' })
   await cors(untrusted)
   expect(responseHeader(untrusted, 'Access-Control-Allow-Origin')).toBe('')
+})
+
+it.each(['/.well-known/openid-configuration', '/.well-known/oauth-authorization-server/mcp'])(
+  'lets allowed browsers read the result of %s discovery',
+  async path => {
+    const origin = origins[0]!
+    const preflight = request(path, 'OPTIONS', { origin })
+    await cors(preflight)
+    expect(preflight.node.res.statusCode).toBe(204)
+    expect(responseHeader(preflight, 'Access-Control-Allow-Headers')).toContain('MCP-Protocol-Version')
+    const event = request(path, 'GET', { origin })
+    expect(await cors(event)).toBeUndefined()
+    expect(responseHeader(event, 'Access-Control-Allow-Origin')).toBe(origin)
+    expect(responseHeader(event, 'Vary')).toBe('Origin')
+    const thirdParty = request(path, 'GET', { origin: 'https://chatgpt.com.example.test' })
+    await cors(thirdParty)
+    expect(responseHeader(thirdParty, 'Access-Control-Allow-Origin')).toBe('')
+  },
+)
+
+it('returns a non-cacheable rotated token pair for the same resource and scopes', async () => {
+  const { default: tokenHandler } = await import('../server/routes/oauth/token.post')
+  const redirect = callbacks[0]!
+  const clientId = (await register(redirect)).body.client_id!
+  const scope = [...supportedScopes].sort().join(' ')
+  const authorized = await validateAuthorization({ ...authorization(clientId, redirect), scope })
+  const callback = new URL(await issueCode(authorized))
+  const issued = await exchangeTokens(grant(clientId, callback))
+  const refresh = { client_id: clientId, grant_type: 'refresh_token', refresh_token: issued.refresh_token }
+
+  const wrongAudience = tokenRequest({ ...refresh, resource: resourceUrl + '/' })
+  expect(await tokenHandler(wrongAudience)).toEqual({ error: 'invalid_target' })
+  expect(wrongAudience.node.res.statusCode).toBe(400)
+
+  const event = tokenRequest({ ...refresh, resource: resourceUrl })
+  const body = await tokenHandler(event)
+  expect(event.node.res.statusCode).toBe(200)
+  expect(responseHeader(event, 'Cache-Control')).toBe('no-store')
+  expect(responseHeader(event, 'Pragma')).toBe('no-cache')
+  expect(body).toEqual({
+    access_token: expect.any(String),
+    refresh_token: expect.any(String),
+    token_type: 'Bearer',
+    expires_in: 3600,
+    scope,
+  })
+  if (!('access_token' in body)) throw new Error('Expected OAuth tokens')
+  expect(body.access_token).not.toBe(issued.access_token)
+  expect(body.refresh_token).not.toBe(issued.refresh_token)
+  expect(await tokenHandler(tokenRequest(refresh))).toEqual({ error: 'invalid_grant' })
+  const mcpRequest = request('/mcp', 'GET', { authorization: `Bearer ${body.access_token}` })
+  expect(await mcp.middleware!(mcpRequest, vi.fn())).toBeUndefined()
 })
 
 it.each([new URL(resourceUrl).origin, ...origins])(
@@ -232,12 +321,7 @@ it('pauses both token types and OAuth consent until the account turns MCP access
   const change = (enabled: boolean) =>
     updateAccess(request('/api/settings/mcp-access', 'PATCH', { cookie }, { enabled }))
   const exchangeAtEndpoint = async (data: Record<string, string>) => {
-    const event = request(
-      '/oauth/token',
-      'POST',
-      { 'content-type': 'application/x-www-form-urlencoded' },
-      new URLSearchParams(data).toString(),
-    )
+    const event = tokenRequest(data)
     return { body: await tokenHandler(event), status: event.node.res.statusCode }
   }
 

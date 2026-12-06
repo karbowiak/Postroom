@@ -3,6 +3,9 @@ import {
   noteMcpMethod,
   noteMcpOAuthClient,
   noteMcpResponseError,
+  noteOAuthGrantType,
+  noteOAuthRevokedTokenKind,
+  noteOAuthScopes,
   startMcpHttpLog,
 } from '../server/lib/mcp-http-log'
 import { requestEvent } from './helpers/http'
@@ -54,6 +57,9 @@ it('omits unrecognized path segments and response text from OAuth error logs', a
   const log = vi.spyOn(console, 'info').mockImplementation(() => undefined)
   const event = requestEvent(new Request('http://localhost/oauth/fixture-secret'))
   startMcpHttpLog(event)
+  noteOAuthGrantType(event, 'fixture-secret')
+  noteOAuthRevokedTokenKind(event, 'fixture-secret')
+  noteOAuthScopes(event, 'oauthRequestedScopes', 'mail.read fixture-secret')
   await noteMcpResponseError(event, { error: 'invalid_grant', error_description: 'fixture-secret' })
   event.node.res.statusCode = 400
   event.node.res.emit('finish')
@@ -61,5 +67,10 @@ it('omits unrecognized path segments and response text from OAuth error logs', a
   expect(log).toHaveBeenCalledOnce()
   const [, line] = log.mock.calls[0]!
   expect(line).not.toContain('fixture-secret')
-  expect(JSON.parse(line)).toMatchObject({ method: 'GET', path: '/oauth/*', reason: 'invalid_grant' })
+  expect(JSON.parse(line)).toMatchObject({
+    method: 'GET',
+    path: '/oauth/*',
+    oauthRequestedScopes: ['mail.read'],
+    reason: 'invalid_grant',
+  })
 })

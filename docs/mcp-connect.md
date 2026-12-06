@@ -92,7 +92,7 @@ Postroom registers public OAuth clients and requires S256 PKCE. It accepts the d
 
 | Log entry                                                         | Action                                                                                             |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `POST /oauth/token` returns 200, with no later `POST /mcp`        | Check the proxy access log for the MCP POST. Check the URL saved in ChatGPT.                       |
+| `POST /oauth/token` returns 200, with no later `POST /mcp`        | Check for `/oauth/revoke` and compare the time with the proxy access log.                          |
 | `POST /mcp` returns 401                                           | Reconnect with OAuth. Check that the proxy forwards the `Authorization` header.                    |
 | `POST /mcp` returns 403 with `origin_not_allowed`                 | Check the origin sent to Postroom. Preserve the client origin when the proxy forwards it.          |
 | `server/discover` returns 400 with `unsupported_protocol_version` | Check whether the client follows with `initialize` and uses the negotiated version.                |
@@ -101,6 +101,8 @@ Postroom registers public OAuth clients and requires S256 PKCE. It accepts the d
 | `initialize` and `tools/list` both return 200                     | Refresh the tool list in ChatGPT. Check any later `resources/list` or `resources/read` failures.   |
 
 Postroom uses stateless Streamable HTTP. Successful MCP POST requests return JSON or an empty response for a notification.
+
+The protected resource document lists the exact MCP URL. Both `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` publish the same OAuth metadata. Postroom supports OAuth with PKCE. For workspaces that require verified provider email through OpenID Connect, see [OpenAI's OAuth requirements](https://developers.openai.com/plugins/build/auth).
 
 ## Token lifetimes
 
