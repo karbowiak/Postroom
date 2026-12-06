@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { queueSend } from '../../../../lib/mail-compose'
+import { queueSend } from '../../../../lib/mail-outbox'
 import { rateLimit } from '../../../../lib/auth'
 export default defineEventHandler(async event => {
   await rateLimit(event, 'mail-send', 30, 60000)

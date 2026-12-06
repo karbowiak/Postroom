@@ -24,15 +24,37 @@ const draft = reactive({
   user: props.account?.user || '',
   password: '',
 })
+const newLogin = computed(() => {
+  const account = props.account
+  if (!account || draft.user.trim() !== account.user) return true
+  try {
+    const server = new URL(draft.server.includes('://') ? draft.server : `imaps://${draft.server}`)
+    const port = Number(server.port) || (server.protocol === 'imap:' ? 143 : 993)
+    return (
+      server.hostname
+        .toLowerCase()
+        .replace(/\.$/, '')
+        .replace(/^\[|\]$/g, '') !== account.host || port !== account.port
+    )
+  } catch {
+    return true
+  }
+})
 /** Sending goes through the mailbox's own login unless it needs a separate one. */
-const outgoing = reactive({
+const originalOutgoing = {
   host: smtp?.host || '',
   port: smtp?.port || 465,
   security: (smtp?.security || 'tls') as ConnectionSecurity,
   separateLogin: smtp ? !smtp.useMailCredentials : false,
   user: smtp && !smtp.useMailCredentials ? smtp.user : '',
   password: '',
-})
+}
+const outgoing = reactive({ ...originalOutgoing })
+const outgoingChanged = computed(() =>
+  (Object.keys(originalOutgoing) as (keyof typeof originalOutgoing)[]).some(
+    key => outgoing[key] !== originalOutgoing[key],
+  ),
+)
 const keepsSmtpPassword = computed(() => !!smtp?.hasPassword && !smtp.useMailCredentials)
 
 const roles = ['archive', 'trash', 'junk', 'sent', 'drafts'] as const
@@ -53,16 +75,17 @@ const folderItems = computed(() => [
 
 function save() {
   // A new mailbox without an outgoing server sends through its IMAP host.
-  const smtpBody = outgoing.host
-    ? {
-        host: outgoing.host,
-        port: outgoing.port,
-        security: outgoing.security,
-        useMailCredentials: !outgoing.separateLogin,
-        user: outgoing.separateLogin ? outgoing.user : '',
-        password: outgoing.separateLogin ? outgoing.password || undefined : undefined,
-      }
-    : undefined
+  const smtpBody =
+    outgoing.host && (!editing.value || outgoingChanged.value)
+      ? {
+          host: outgoing.host,
+          port: outgoing.port,
+          security: outgoing.security,
+          useMailCredentials: !outgoing.separateLogin,
+          user: outgoing.separateLogin ? outgoing.user : '',
+          password: outgoing.separateLogin ? outgoing.password || undefined : undefined,
+        }
+      : undefined
   const body = {
     ...draft,
     password: draft.password || undefined,
@@ -118,12 +141,18 @@ const testSending = () =>
       /></UFormField>
       <UFormField
         label="Password or app password"
-        :help="editing ? 'Leave blank to keep the saved password.' : undefined"
+        :help="
+          editing
+            ? newLogin
+              ? 'Enter the password for the new mailbox login.'
+              : 'Leave blank to keep the saved password.'
+            : undefined
+        "
         ><UInput
           v-model="draft.password"
           type="password"
           autocomplete="new-password"
-          :required="!editing"
+          :required="newLogin"
           class="w-full"
       /></UFormField>
     </div>

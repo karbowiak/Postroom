@@ -1,3 +1,4 @@
+import { publishEvent } from './events'
 import { db } from './db'
 
 export interface SyncRun {
@@ -9,6 +10,28 @@ export interface SyncRun {
   processed: number
   detail: string | null
   error: string | null
+}
+
+type Source = 'mail' | 'groupware'
+export async function startSyncRun(id: string, source: Source, detail: string | null = null) {
+  await db()
+    .prepare("INSERT INTO sync_runs(id,source,status,started_at,detail) VALUES(?,?,'running',?,?)")
+    .run(id, source, new Date().toISOString(), detail)
+  await publishEvent('sync', { source, state: 'running' })
+}
+export async function finishSyncRun(
+  id: string,
+  source: Source,
+  state: 'partial' | 'success' | 'error',
+  processed: number,
+  error: string | null,
+) {
+  await db()
+    .prepare(
+      "UPDATE sync_runs SET status=?,finished_at=?,processed=?,detail=CASE WHEN source='groupware' THEN detail ELSE NULL END,error=? WHERE id=?",
+    )
+    .run(state, new Date().toISOString(), processed, error, id)
+  await publishEvent('sync', { source, state, processed })
 }
 
 /** A history row alone is not evidence that its worker is still running. */

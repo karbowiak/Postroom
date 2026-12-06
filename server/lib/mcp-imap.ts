@@ -196,6 +196,7 @@ async function manageFolder(
           if (!folder) throw createError({ statusCode: 404, message: 'Folder not found on the server.' })
           const prefix = path + folder.delimiter
           const protectedPaths = [
+            trash,
             ...Object.values((await mailPreferences()).folders),
             ...remote.filter(item => !!item.specialUse).map(item => item.path),
           ]

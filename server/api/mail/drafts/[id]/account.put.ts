@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { moveDraftToAccount } from '../../../../lib/mail-compose'
+import { moveDraftToAccount } from '../../../../lib/mail-draft-sync'
 /** Sends the draft from another mail account (the composer's From). */
 export default defineEventHandler(async event => {
   const id = validateInput(z.string().uuid(), getRouterParam(event, 'id'))

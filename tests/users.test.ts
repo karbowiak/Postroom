@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import * as audit from '../server/lib/audit'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { authDb, getAccount, listAccounts } from '../server/lib/accounts'
 import { sealSecret } from '../server/lib/secret-box'
 import { base32Encode, totpCode, totpStep, verifyTotp } from '../server/lib/totp'
@@ -133,6 +134,34 @@ describe('signing in', () => {
 })
 
 describe('second factor', () => {
+  it('requires a stored password for setup and activation', async () => {
+    const user = await registerUser({
+      email: 'passwordless@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    const { secret } = await beginTotp(user.id, user.email)
+    await authDb().prepare('UPDATE accounts SET password_hash=NULL WHERE id=?').run(user.id)
+    await expect(enableTotp(user.id, totpCode(secret, totpStep()))).rejects.toMatchObject({ statusCode: 409 })
+    await expect(beginTotp(user.id, user.email)).rejects.toMatchObject({ statusCode: 409 })
+  })
+  it('activates a pending enrollment only once and refuses setup after activation', async () => {
+    const user = await registerUser({
+      email: 'once@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    const first = await beginTotp(user.id, user.email)
+    const second = await beginTotp(user.id, user.email)
+    await expect(enableTotp(user.id, totpCode(first.secret, totpStep()))).rejects.toThrow()
+    const result = await Promise.allSettled(
+      [1, 2].map(() => enableTotp(user.id, totpCode(second.secret, totpStep()))),
+    )
+    expect(result.filter(item => item.status === 'fulfilled')).toHaveLength(1)
+    await expect(beginTotp(user.id, user.email)).rejects.toMatchObject({ statusCode: 409 })
+  })
   it('enables TOTP, then accepts each code once and each recovery code once', async () => {
     const user = await registerUser({ email: 'mfa@example.test', password, name: '', invite: await invite() })
     const { secret } = await beginTotp(user.id, user.email)
@@ -162,6 +191,45 @@ describe('second factor', () => {
 })
 
 describe('administration', () => {
+  it('rolls back a role change when its audit insert fails', async () => {
+    const member = await registerUser({
+      email: 'audit@example.test',
+      password,
+      name: '',
+      invite: await invite(),
+    })
+    const log = vi.spyOn(audit, 'recordAudit').mockRejectedValueOnce(new Error('audit unavailable'))
+    try {
+      await expect(updateUser(fixture, member.id, { role: 'admin' })).rejects.toThrow('audit unavailable')
+      expect(await authDb().prepare('SELECT role FROM accounts WHERE id=?').get(member.id)).toEqual({
+        role: 'user',
+      })
+    } finally {
+      log.mockRestore()
+    }
+  })
+  it('serializes competing deletions and retains only the successful audit snapshot', async () => {
+    const admins = await Promise.all(
+      ['a', 'b'].map(
+        async name =>
+          await registerUser({
+            email: `${name}@admin.test`,
+            password,
+            name,
+            invite: await invite('admin'),
+          }),
+      ),
+    )
+    const results = await Promise.allSettled(admins.map(admin => deleteUser(fixture, admin.id)))
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    const entries = (await audit.listAudit()).filter(
+      entry => entry.action === 'user.delete' && entry.target_email.endsWith('@admin.test'),
+    )
+    expect(entries).toHaveLength(1)
+    expect(
+      await authDb().prepare('SELECT 1 FROM accounts WHERE email=?').get(entries[0]!.target_email),
+    ).toBeNull()
+  })
   it('summarizes the instance and deletes other users with their data', async () => {
     const admin = await registerUser({
       email: 'admin@example.test',

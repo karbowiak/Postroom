@@ -1,7 +1,8 @@
 import { createError } from 'h3'
-import { db, withLease } from './db'
+import { db } from './db'
 import { fetchAttachment } from './mail-fetch'
-import { addDraftAttachment, getDraft, draftRow, discardDraft } from './mail-compose'
+import { addDraftAttachment, getDraft } from './mail-compose'
+import { discardDraft } from './mail-draft-sync'
 import { listTags, selectionTags, tagSchema, saveTag } from './tags'
 import { keywordStatus } from './mail-keywords'
 import { collectionBundleCounts } from './mail-collections'
@@ -52,23 +53,8 @@ export async function attachBase64(draftId: string, filename: string, contentTyp
   }
 }
 export async function discardVersionedDraft(id: string, revision: number) {
-  const result = await withLease(`mail:draft:${id}`, async () => {
-    if ((await draftRow(id)).revision !== revision) {
-      throw createError({
-        statusCode: 409,
-        message: 'This draft changed. Read it again before approving deletion.',
-      })
-    }
-    await discardDraft(id)
-    return { discarded: true, id }
-  })
-  if ('skipped' in result) {
-    throw createError({
-      statusCode: 409,
-      message: 'This draft is synchronizing. Read it again after synchronization before deleting.',
-    })
-  }
-  return result
+  await discardDraft(id, revision)
+  return { discarded: true, id }
 }
 export async function deleteUnusedLabel(id: number) {
   const count = (

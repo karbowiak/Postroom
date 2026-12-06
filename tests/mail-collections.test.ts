@@ -3,13 +3,9 @@ import { authDb } from '../server/lib/accounts'
 import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
-import {
-  createDraft,
-  saveDraft,
-  addDraftAttachment,
-  queueSend,
-  stopMailWorkers,
-} from '../server/lib/mail-compose'
+import { createDraft } from '../server/lib/mail-draft-create'
+import { saveDraft, addDraftAttachment } from '../server/lib/mail-compose'
+import { queueSend, stopMailWorkers } from '../server/lib/mail-outbox'
 import { mailIdentities } from '../server/lib/mail-identity'
 import { mailQueue, queueCount } from '../server/lib/mail-queue'
 import { roleMailboxIds, mailRoleGroups } from '../server/lib/mail-collections'

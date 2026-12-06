@@ -214,8 +214,7 @@ export async function updateEvent(objectId: number, patch: EventPatch & { calend
   const { calendarId, ...changes } = patch
   let row = await davObject(objectId, 'calendar')
   if (Object.keys(changes).length) {
-    await davUpdate('calendar', row, patchEventIcs(row.data, changes))
-    row = await davObject(objectId, 'calendar')
+    row = await davUpdate('calendar', row, patchEventIcs(row.data, changes))
   }
   // The whole event (every occurrence) moves, possibly into another account.
   const id =
@@ -224,8 +223,8 @@ export async function updateEvent(objectId: number, patch: EventPatch & { calend
       : objectId
   return await eventForObject(id)
 }
-export async function deleteEvent(objectId: number, occurrence?: string) {
-  const row: DavObjectRow = await davObject(objectId, 'calendar')
+export async function deleteEvent(object: number | DavObjectRow, occurrence?: string) {
+  const row = typeof object === 'number' ? await davObject(object, 'calendar') : object
   const series = occurrence ? excludeOccurrenceIcs(row.data, occurrence) : null
   if (series) await davUpdate('calendar', row, series)
   else await davDelete('calendar', row)

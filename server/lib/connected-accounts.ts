@@ -1,8 +1,16 @@
 import { createError } from 'h3'
 import { db, transaction } from './db'
 import { z } from 'zod'
-import { groupwareAccountSummaries, removeGroupwareAccount, saveGroupwareAccount } from './connections'
-import { addMailAccount, mailAccountSummaries, removeMailAccount } from './mail-account-settings'
+import { groupwareAccountSummaries, removeGroupwareAccount, testGroupwareAccount } from './connections'
+import {
+  prepareMailAccount,
+  startSavedMailAccount,
+  mailAccountSummaries,
+  removeMailAccount,
+} from './mail-account-settings'
+import { createMailAccount } from './mail-accounts'
+import { createGroupwareAccount } from './groupware-accounts'
+import { clearDavCache } from './dav'
 import { publishEvent } from './events'
 import { createConnectedAccount, getConnectedAccount, type ConnectedRow } from './connected-account-store'
 import { connectedProviders, type ConnectedAccountView } from '../../shared/connected-accounts'
@@ -110,44 +118,48 @@ export const presetAccountSchema = z.object({
  */
 export async function addPresetAccount(input: z.infer<typeof presetAccountSchema>) {
   const preset = connectedProviders[input.provider]
-  const parent = await createConnectedAccount(input.provider, input.label || preset.label)
-  try {
-    if (input.services.includes('mail') && preset.imap) {
-      await addMailAccount({
-        provider: input.provider,
-        connectedAccountId: parent,
-        label: input.label || preset.label,
-        email: input.email,
-        server: preset.imap.host,
-        port: preset.imap.port,
-        security: preset.imap.security,
-        user: input.email,
-        password: input.password,
-        smtp: preset.smtp && { ...preset.smtp, useMailCredentials: true, user: '' },
-      })
-    }
-    for (const [service, kind, url] of [
-      ['calendars', 'caldav', preset.caldav],
-      ['contacts', 'carddav', preset.carddav],
-    ] as const) {
-      if (!input.services.includes(service) || !url) continue
-      await saveGroupwareAccount(
-        {
-          provider: input.provider === 'icloud' || input.provider === 'fastmail' ? input.provider : undefined,
-          connectedAccountId: parent,
-          kind,
-          label: `${input.label || preset.label} ${service}`,
-          url,
+  const mail =
+    input.services.includes('mail') && preset.imap
+      ? await prepareMailAccount({
+          provider: input.provider,
+          label: input.label || preset.label,
+          email: input.email,
+          server: preset.imap.host,
+          port: preset.imap.port,
+          security: preset.imap.security,
           user: input.email,
           password: input.password,
-          syncMinutes: null,
-        },
-        'create',
-      )
-    }
-  } catch (error) {
-    await removeConnectedAccount(parent)
-    throw error
+          smtp: preset.smtp && { ...preset.smtp, useMailCredentials: true, user: '' },
+        })
+      : undefined
+  const groupware: Parameters<typeof createGroupwareAccount>[0][] = []
+  for (const [service, kind, url] of [
+    ['calendars', 'caldav', preset.caldav],
+    ['contacts', 'carddav', preset.carddav],
+  ] as const) {
+    if (!input.services.includes(service) || !url) continue
+    const fields = {
+      provider: input.provider === 'icloud' || input.provider === 'fastmail' ? input.provider : undefined,
+      kind,
+      label: `${input.label || preset.label} ${service}`,
+      url,
+      user: input.email,
+      password: input.password,
+      syncMinutes: null,
+    } as const
+    const { dav } = await testGroupwareAccount(fields)
+    groupware.push({ ...fields, ...dav })
+  }
+  const parent = await transaction(async () => {
+    const id = await createConnectedAccount(input.provider, input.label || preset.label)
+    if (mail) await createMailAccount({ ...mail, connectedAccountId: id })
+    for (const service of groupware) await createGroupwareAccount({ ...service, connectedAccountId: id })
+    return id
+  })
+  if (mail) await startSavedMailAccount()
+  if (groupware.length) {
+    clearDavCache()
+    await publishEvent('settings', { section: 'groupware' })
   }
   await publishEvent('settings', { section: 'accounts' })
   return { id: parent }

@@ -1,7 +1,8 @@
 import { createError } from 'h3'
 import { scopedResult, toolHints } from '../../lib/mcp-tools'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
-import { draftSchema, getDraft, queueSend } from '../../lib/mail-compose'
+import { draftSchema, getDraft } from '../../lib/mail-compose'
+import { queueSend } from '../../lib/mail-outbox'
 
 const scope = 'mail.send'
 

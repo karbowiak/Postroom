@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { ZodRawShape } from 'zod'
 import { setRequestAccountResolver } from '../server/lib/account-context'
 import { defaultAccount } from '../server/lib/accounts'
-import * as compose from '../server/lib/mail-compose'
+import { createDraft } from '../server/lib/mail-draft-create'
+import * as outbox from '../server/lib/mail-outbox'
 import { scopedResult } from '../server/lib/mcp-tools'
 import { normalizeScopes, readScopes, supportedScopes } from '../server/lib/mcp-scopes'
 vi.mock('@nuxtjs/mcp-toolkit/server', () => ({ defineMcpTool: (definition: unknown) => definition }))
@@ -165,7 +166,7 @@ describe('MCP capability contracts', () => {
       [
         '../server/lib/{db,accounts,dav,dav-operations,dav-transfer,status,search,nextcloud-dav,groupware-config,groupware-preferences}.ts',
         '../server/lib/{mcp-calendar,mcp-contacts,mcp-dav,mcp-imap,mcp-mail}.ts',
-        '../server/lib/{contacts-write,contact-merge,mail,mail-actions,mail-collections,mail-compose,mail-keywords,mail-source,tags,work-retry,outbound-servers}.ts',
+        '../server/lib/{contacts-write,contact-merge,mail,mail-actions,mail-collections,mail-compose,mail-draft-create,mail-draft-sync,mail-outbox,mail-keywords,mail-source,tags,work-retry,outbound-servers}.ts',
       ],
       { eager: true },
     )
@@ -233,9 +234,9 @@ describe('MCP capability contracts', () => {
   it('rejects a send when any reviewed field differs from the saved draft', async () => {
     const user = (await defaultAccount())!
     setRequestAccountResolver(() => ({ accountId: user.id, mcpScopes: ['mail.send'] }))
-    const draft = await compose.createDraft()
+    const draft = await createDraft()
     const send = tools.find(tool => tool.name === 'mail_send')!
-    const queue = vi.spyOn(compose, 'queueSend').mockRejectedValue(new Error('Unexpected queued send'))
+    const queue = vi.spyOn(outbox, 'queueSend').mockRejectedValue(new Error('Unexpected queued send'))
     try {
       for (const [field, changed] of Object.entries({
         to: ['to@example.test'],

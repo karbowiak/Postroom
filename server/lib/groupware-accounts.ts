@@ -230,27 +230,41 @@ export async function updateGroupwareAccount(
   account: GroupwareAccount,
   change: { label: string; url: string; user: string; password: string; syncMinutes: number | null },
 ) {
-  const moved = change.url !== account.url || change.user !== account.user
-  await db()
-    .prepare(
-      `UPDATE groupware_accounts SET label=?,url=?,username=?,secret=?,sync_minutes=?,updated_at=?,
+  return await transaction(async () => {
+    await db().prepare('SELECT id FROM groupware_accounts WHERE id=? FOR UPDATE').get(account.id)
+    const current = await getGroupwareAccount(account.id)
+    if (
+      current.url !== account.url ||
+      current.user !== account.user ||
+      current.password !== account.password
+    ) {
+      throw createError({
+        statusCode: 409,
+        message: 'The service login changed during verification. Reopen its settings.',
+      })
+    }
+    const moved = change.url !== account.url || change.user !== account.user
+    await db()
+      .prepare(
+        `UPDATE groupware_accounts SET label=?,url=?,username=?,secret=?,sync_minutes=?,updated_at=?,
       sync_requested_at=CASE WHEN ? THEN ? ELSE sync_requested_at END,error=CASE WHEN ? THEN NULL ELSE error END
     WHERE id=?`,
-    )
-    .run(
-      change.label,
-      change.url,
-      change.user,
-      await sealSecret(accountId(), `groupware:${account.id}`, change.password),
-      change.syncMinutes,
-      Date.now(),
-      moved || change.password !== account.password,
-      Date.now(),
-      moved,
-      account.id,
-    )
-  if (moved) await db().prepare('DELETE FROM dav_collections WHERE connection_id=?').run(account.id)
-  return await getGroupwareAccount(account.id)
+      )
+      .run(
+        change.label,
+        change.url,
+        change.user,
+        await sealSecret(accountId(), `groupware:${account.id}`, change.password),
+        change.syncMinutes,
+        Date.now(),
+        moved || change.password !== account.password,
+        Date.now(),
+        moved,
+        account.id,
+      )
+    if (moved) await db().prepare('DELETE FROM dav_collections WHERE connection_id=?').run(account.id)
+    return await getGroupwareAccount(account.id)
+  })
 }
 export async function deleteGroupwareAccount(id: number) {
   return (await db().prepare('DELETE FROM groupware_accounts WHERE id=?').run(id)).changes
@@ -270,6 +284,8 @@ export function syncDue(account: GroupwareAccount, defaultMinutes: number, now =
 }
 export async function markGroupwareSynced(id: number, error: string | null) {
   await db()
-    .prepare('UPDATE groupware_accounts SET synced_at=?,error=? WHERE id=?')
-    .run(Date.now(), error, id)
+    .prepare(
+      'UPDATE groupware_accounts SET synced_at=CASE WHEN ? THEN synced_at ELSE ? END,error=? WHERE id=?',
+    )
+    .run(!!error, Date.now(), error, id)
 }

@@ -2,10 +2,11 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ImapFlow } from 'imapflow'
 import { createTestAccount } from './helpers/accounts'
 import { setRequestAccountResolver } from '../server/lib/account-context'
-import { db, hash } from '../server/lib/db'
+import { db, hash, withLease } from '../server/lib/db'
 import {
   createMailAccount,
   deleteMailAccount,
+  updateMailAccount,
   accountForMessage,
   getMailAccount,
   listMailAccounts,
@@ -15,10 +16,15 @@ import {
 } from '../server/lib/mail-accounts'
 import {
   editMailAccount,
+  addMailAccount,
   mailAccountSummaries,
   makeDefaultMailAccount,
 } from '../server/lib/mail-account-settings'
-import { createDraft, moveDraftToAccount } from '../server/lib/mail-compose'
+import * as mail from '../server/lib/mail'
+import { createDraft } from '../server/lib/mail-draft-create'
+import { moveDraftToAccount, discardDraft, syncDraft } from '../server/lib/mail-draft-sync'
+import { processOutbox, queueSend } from '../server/lib/mail-outbox'
+import { saveDraft } from '../server/lib/mail-compose'
 import { smtpCredentials } from '../server/lib/connections'
 import { mailFolder } from '../server/lib/mail-preferences'
 import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'
@@ -103,6 +109,66 @@ describe('several mail accounts', () => {
       expect(unified.paths.sort()).toEqual(['Archive', 'Saved'])
     }))
 
+  it('chooses a root alias for writes in each service and rejects a missing override', async () =>
+    asUser(async () => {
+      for (const account of [work, home]) {
+        for (const path of ['Projects/Sent Items', 'Sent Mail', 'Sent Items']) {
+          await db()
+            .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?)')
+            .run(account.id, path, path)
+        }
+        expect(await withMailAccount(account, () => mailFolder('sent'))).toBe('Sent Items')
+        const group = (await mailRoleGroups(undefined, account.id)).find(group => group.role === 'sent')
+        expect(group).toMatchObject({ path: 'Sent Items', paths: ['Sent Items', 'Sent Mail'] })
+      }
+      await expect(
+        withMailAccount({ ...home, folders: { sent: 'Missing' } }, () => mailFolder('sent')),
+      ).rejects.toMatchObject({ statusCode: 409 })
+    }))
+
+  it('reads and marks the original on its own connection when filing an alternate-sender reply', async () =>
+    asUser(async () => {
+      const answered: number[] = []
+      const fetched: number[] = []
+      const append = vi.fn(async () => true)
+      const open = vi.spyOn(mail, 'imapClient').mockImplementation(async () => {
+        const account = (await mailCredentials()).user === home.user ? home : work
+        return {
+          connect: async () => {},
+          logout: async () => {},
+          mailbox: { uidValidity: 7n },
+          getMailboxLock: async () => ({ release() {} }),
+          search: async () => [],
+          append,
+          fetchOne: async (_uid: number, query: { source?: boolean }) => {
+            if (query.source) fetched.push(account.id)
+            return {
+              flags: new Set<string>(),
+              source: Buffer.from(
+                'From: original@example.test\r\nMessage-ID: <original@example.test>\r\nSubject: Original\r\n\r\nText',
+              ),
+            }
+          },
+          messageFlagsAdd: async () => {
+            answered.push(account.id)
+            return true
+          },
+        } as unknown as ImapFlow
+      })
+      const sync = vi.spyOn(mail, 'syncMailbox').mockResolvedValue({ skipped: true })
+      try {
+        const draft = await createDraft('reply', messages[work.id], undefined, home.id)
+        await db().prepare("UPDATE mail_drafts SET state='sent-unfiled' WHERE id=?").run(draft.id)
+        await processOutbox()
+        expect(fetched).toEqual([work.id])
+        expect(append).toHaveBeenCalled()
+        expect(answered).toEqual([work.id])
+      } finally {
+        open.mockRestore()
+        sync.mockRestore()
+      }
+    }))
+
   it('archives a mixed selection through each account, into each account’s own archive', async () =>
     asUser(async () => {
       const connections: string[] = []
@@ -178,6 +244,44 @@ describe('several mail accounts', () => {
       }
       const eligible = await classificationEligibility()
       expect(eligible.params).toEqual(expect.arrayContaining([...roots, ...children]))
+    }))
+
+  it('keeps independent service edits made from the same snapshot', async () =>
+    asUser(async () => {
+      await Promise.all([
+        updateMailAccount(home, { label: 'Parallel' }),
+        updateMailAccount(home, { password: 'rotated' }),
+      ])
+      expect(await getMailAccount(home.id)).toMatchObject({ label: 'Parallel', password: 'rotated' })
+      await updateMailAccount(home, { password: home.password, label: home.label })
+    }))
+  it('leaves neither a partial edit nor a new service when SMTP validation fails', async () =>
+    asUser(async () => {
+      const input = {
+        provider: 'imap' as const,
+        label: 'Unsaved',
+        email: home.email,
+        server: home.host,
+        user: home.user,
+        smtp: {
+          host: 'smtp.example.test',
+          port: 465,
+          security: 'tls' as const,
+          user: '',
+          useMailCredentials: false,
+        },
+      }
+      await expect(editMailAccount(home.id, input)).rejects.toThrow(/SMTP username/)
+      expect((await getMailAccount(home.id)).label).toBe(home.label)
+      const verify = vi.spyOn(mail, 'verifyMailLogin').mockResolvedValue(true)
+      try {
+        await expect(
+          addMailAccount({ ...input, user: 'partial@example.test', password: 'fixture' }),
+        ).rejects.toThrow(/SMTP username/)
+        expect((await listMailAccounts()).map(account => account.id)).toEqual([work.id, home.id])
+      } finally {
+        verify.mockRestore()
+      }
     }))
 
   it('renames an account without re-checking its login, and never shows a password', async () =>
@@ -303,6 +407,44 @@ describe('several mail accounts', () => {
       expect(servers.get('me@home.test')!.deleted).toEqual([90])
       expect((await accountForMessage(message))?.id).toBe(work.id)
       expect((await mailLocation(message)).path).toBe(start.path)
+    }))
+
+  it('rejects stale and busy draft mutations before opening the remote copy', async () =>
+    asUser(async () => {
+      const draft = await createDraft()
+      const { id, revision } = draft
+      await db()
+        .prepare("UPDATE mail_drafts SET remote_uid=1,remote_folder='Drafts',remote_validity='7' WHERE id=?")
+        .run(id)
+      const open = vi.spyOn(mail, 'imapClient').mockRejectedValue(new Error('Unexpected IMAP connection'))
+      try {
+        await expect(moveDraftToAccount(id, home.id, revision - 1)).rejects.toMatchObject({ statusCode: 409 })
+        await withLease(`mail:draft:${id}`, async () => {
+          for (const work of [
+            () => moveDraftToAccount(id, home.id, revision),
+            () => discardDraft(id),
+            () => syncDraft(id),
+            () => queueSend(id, revision),
+            () =>
+              saveDraft({
+                id,
+                revision,
+                to: [],
+                cc: [],
+                bcc: [],
+                subject: '',
+                text: '',
+                attachmentIds: [],
+                references: [],
+              }),
+          ]) {
+            await expect(work()).rejects.toMatchObject({ statusCode: 409 })
+          }
+        })
+        expect(open).not.toHaveBeenCalled()
+      } finally {
+        open.mockRestore()
+      }
     }))
 
   it('sends a draft from the chosen account, and new mail from the default', async () =>

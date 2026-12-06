@@ -312,6 +312,24 @@ describe('Mail settings', () => {
     expect(app.errors).toEqual([])
   })
 
+  it('requires a password for a replacement login and leaves untouched SMTP settings implicit', async () => {
+    const app = await settings()
+    await app.section('Accounts')
+    const card = wrapper!.get('.account-card')
+    await card
+      .findAll('button')
+      .find(button => button.text() === 'Edit')!
+      .trigger('click')
+    const field = (label: string) => card.get(`[data-field="${label}"]`).getComponent({ name: 'UInput' })
+    field('IMAP server').vm.$emit('update:modelValue', 'changed.example.test')
+    await flushPromises()
+    expect(field('Password or app password').attributes('required')).toBeDefined()
+    field('Password or app password').vm.$emit('update:modelValue', 'new-password')
+    await card.get('form.service-form').trigger('submit')
+    await flushPromises()
+    expect(app.request.mock.lastCall?.[1].body).toMatchObject({ password: 'new-password', smtp: undefined })
+  })
+
   it('chooses special folders per mailbox, and keeps them out of the shared mail settings', async () => {
     const app = await settings({ archive: 'Archive' })
     await app.section('Accounts')

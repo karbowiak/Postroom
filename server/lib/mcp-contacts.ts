@@ -72,9 +72,9 @@ export async function updateVersionedContact(
   etag: string,
   patch: z.infer<typeof contactPatchSchema>,
 ) {
-  await requireDavVersion('contacts', id, etag)
-  await updateContact(id, contactPatchSchema.parse(patch))
-  return await readDavObject('contacts', id)
+  const row = await requireDavVersion('contacts', id, etag)
+  const saved = await updateContact(row, contactPatchSchema.parse(patch))
+  return await readDavObject('contacts', saved.id)
 }
 export async function contactGroups(addressBookId?: number) {
   const groups = new Map<string, Set<number>>()

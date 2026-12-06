@@ -14,6 +14,7 @@ import {
   syncDue,
 } from '../server/lib/groupware-accounts'
 import { transferDavObject } from '../server/lib/dav-transfer'
+import { accountJobs } from '../server/lib/background-jobs'
 import { status } from '../server/lib/status'
 
 const network = vi.hoisted(() => ({
@@ -260,6 +261,21 @@ describe('several groupware accounts', () => {
       await expect(
         saveGroupwareAccount({ ...people, password: 'x', syncMinutes: null }, b.id),
       ).rejects.toThrow(/cannot change/)
+    }))
+
+  it('fails the job and keeps the failed manual service due for retry', async () =>
+    owner.run(async () => {
+      const a = await add(work)
+      await add(people)
+      await db().prepare('UPDATE groupware_accounts SET sync_minutes=0').run()
+      network.calendars.mockClear()
+      network.books.mockClear()
+      network.calendars.mockRejectedValueOnce(new Error('Unavailable'))
+      await expect(accountJobs['dav:sync'].run({})).rejects.toThrow(`DAV service ${a.id}`)
+      expect(syncDue(await getGroupwareAccount(a.id), 0)).toBe(true)
+      await accountJobs['dav:sync'].run({})
+      expect(network.books).toHaveBeenCalledTimes(1)
+      expect(network.calendars).toHaveBeenCalledTimes(2)
     }))
 
   it('schedules each account on its own interval and syncs requested ones', async () =>

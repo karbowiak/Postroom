@@ -1,3 +1,4 @@
+import { recordAudit } from './audit'
 import { mailAccountCount } from './mail-accounts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
@@ -392,18 +393,24 @@ export async function changeEmail(accountId: string, password: string, email: st
 /** Starts authenticator setup: a fresh secret, stored sealed but not yet enabled. */
 export async function beginTotp(accountId: string, email: string) {
   const secret = newTotpSecret()
-  await authDb()
+  const updated = await authDb()
     .prepare(
-      'UPDATE accounts SET totp_secret=?,totp_enabled_at=NULL,totp_last_step=NULL WHERE id=? AND totp_enabled_at IS NULL',
+      'UPDATE accounts SET totp_secret=?,totp_enabled_at=NULL,totp_last_step=NULL WHERE id=? AND password_hash IS NOT NULL AND totp_enabled_at IS NULL',
     )
     .run(await sealSecret(accountId, 'totp', secret), accountId)
+  if (!updated.changes) {
+    throw createError({
+      statusCode: 409,
+      message: 'Authenticator setup requires a password and an account without an active authenticator.',
+    })
+  }
   return { secret, uri: totpUri(secret, email) }
 }
 /** Enables the pending secret once the app proves it has it; returns fresh recovery codes, shown once. */
 export async function enableTotp(accountId: string, code: string) {
   const row = await authDb()
     .prepare(
-      'SELECT totp_secret FROM accounts WHERE id=? AND totp_enabled_at IS NULL AND totp_secret IS NOT NULL',
+      'SELECT totp_secret FROM accounts WHERE id=? AND password_hash IS NOT NULL AND totp_enabled_at IS NULL AND totp_secret IS NOT NULL',
     )
     .get<{ totp_secret: string }>(accountId)
   if (!row) throw createError({ statusCode: 409, message: 'Start authenticator setup again.' })
@@ -411,10 +418,19 @@ export async function enableTotp(accountId: string, code: string) {
   if (step === null) {
     throw createError({ statusCode: 400, message: 'That code did not match. Check the time on your phone.' })
   }
-  await authDb()
-    .prepare('UPDATE accounts SET totp_enabled_at=?,totp_last_step=? WHERE id=?')
-    .run(now(), step, accountId)
-  return await regenerateRecoveryCodes(accountId)
+  return await authDb()
+    .transaction(async () => {
+      const activated = await authDb()
+        .prepare(
+          'UPDATE accounts SET totp_enabled_at=?,totp_last_step=? WHERE id=? AND password_hash IS NOT NULL AND totp_enabled_at IS NULL AND totp_secret=?',
+        )
+        .run(now(), step, accountId, row.totp_secret)
+      if (!activated.changes) {
+        throw createError({ statusCode: 409, message: 'Authenticator setup changed. Start setup again.' })
+      }
+      return await regenerateRecoveryCodes(accountId)
+    })
+    .immediate()
 }
 export async function disableTotp(accountId: string) {
   await authDb()
@@ -487,28 +503,33 @@ export async function listUsers() {
   }
   return result
 }
+async function lockedAdminTarget(id: string) {
+  await authDb().prepare("SELECT pg_advisory_xact_lock(hashtextextended('postroom:admins',0))").get()
+  const target = await authDb()
+    .prepare('SELECT role,disabled_at FROM accounts WHERE id=?')
+    .get<{ role: Role; disabled_at: number | null }>(id)
+  if (!target) throw createError({ statusCode: 404, message: 'User not found.' })
+  return target
+}
+async function requireAnotherAdmin() {
+  const { count } = await authDb()
+    .prepare("SELECT count(*)::int AS count FROM accounts WHERE role='admin' AND disabled_at IS NULL")
+    .one<{ count: number }>()
+  if (count <= 1) {
+    throw createError({ statusCode: 409, message: 'Keep at least one active administrator.' })
+  }
+}
 /** Role and access changes. The last active admin can neither be demoted nor disabled. */
 export async function updateUser(actorId: string, id: string, change: { role?: Role; disabled?: boolean }) {
   await authDb()
     .transaction(async () => {
-      await authDb().prepare("SELECT pg_advisory_xact_lock(hashtextextended('postroom:admins',0))").get()
-      const target = await authDb()
-        .prepare('SELECT role,disabled_at FROM accounts WHERE id=?')
-        .get<{ role: Role; disabled_at: number | null }>(id)
-      if (!target) throw createError({ statusCode: 404, message: 'User not found.' })
+      const target = await lockedAdminTarget(id)
       if (change.disabled && id === actorId) {
         throw createError({ statusCode: 409, message: 'You cannot disable your own account.' })
       }
       const losesAdmin =
         target.role === 'admin' && !target.disabled_at && (change.role === 'user' || change.disabled)
-      if (losesAdmin) {
-        const { count } = await authDb()
-          .prepare("SELECT count(*)::int AS count FROM accounts WHERE role='admin' AND disabled_at IS NULL")
-          .one<{ count: number }>()
-        if (count <= 1) {
-          throw createError({ statusCode: 409, message: 'Keep at least one active administrator.' })
-        }
-      }
+      if (losesAdmin) await requireAnotherAdmin()
       if (change.role) await authDb().prepare('UPDATE accounts SET role=? WHERE id=?').run(change.role, id)
       if (change.disabled !== undefined) {
         await authDb()
@@ -521,25 +542,29 @@ export async function updateUser(actorId: string, id: string, change: { role?: R
           await authDb().prepare(`DELETE FROM ${table} WHERE account_id=?`).run(id)
         }
       }
+      if (change.role) {
+        await recordAudit(actorId, 'user.role', id, change.role === 'admin' ? 'Administrator' : 'Member')
+      }
+      if (change.disabled !== undefined) {
+        await recordAudit(actorId, change.disabled ? 'user.disable' : 'user.enable', id)
+      }
     })
     .immediate()
 }
 /** Removes a user and, through cascades, all of their data. */
 export async function deleteUser(actorId: string, id: string) {
-  if (id === actorId) {
-    throw createError({ statusCode: 409, message: 'You cannot delete your own account here.' })
-  }
-  const target = await authDb()
-    .prepare('SELECT role,disabled_at FROM accounts WHERE id=?')
-    .get<{ role: Role; disabled_at: number | null }>(id)
-  if (!target) throw createError({ statusCode: 404, message: 'User not found.' })
-  if (target.role === 'admin' && !target.disabled_at) {
-    const { count } = await authDb()
-      .prepare("SELECT count(*)::int AS count FROM accounts WHERE role='admin' AND disabled_at IS NULL")
-      .one<{ count: number }>()
-    if (count <= 1) throw createError({ statusCode: 409, message: 'Keep at least one active administrator.' })
-  }
-  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(id)
+  await authDb()
+    .transaction(async () => {
+      const target = await lockedAdminTarget(id)
+      if (id === actorId) {
+        throw createError({ statusCode: 409, message: 'You cannot delete your own account here.' })
+      }
+      if (target.role === 'admin' && !target.disabled_at) await requireAnotherAdmin()
+      await recordAudit(actorId, 'user.delete', id)
+      await authDb().prepare('DELETE FROM accounts WHERE id=?').run(id)
+    })
+    .immediate()
+  await (await import('./live-mail')).stopAccountLive(id)
   forgetUserKey(id)
   setDefaultAccount((await firstActiveAccount())?.id)
 }

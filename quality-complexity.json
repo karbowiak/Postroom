@@ -14,9 +14,5 @@
   "server/lib/mail-recovery.ts": {
     "peak": 21,
     "total": 21
-  },
-  "server/lib/mail.ts": {
-    "peak": 24,
-    "total": 24
   }
 }

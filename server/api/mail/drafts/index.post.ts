@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { createDraft } from '../../../lib/mail-compose'
+import { createDraft } from '../../../lib/mail-draft-create'
 import { rateLimit } from '../../../lib/auth'
 export default defineEventHandler(async event => {
   await rateLimit(event, 'mail-drafts', 60, 60000)

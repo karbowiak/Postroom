@@ -21,6 +21,14 @@ This reference describes how Postroom synchronizes, shows, changes and sends mai
 - A reply or a forward uses the mail account that holds the original message.
 - Tags, bundles, sender rules and mail preferences are shared across all mail accounts of one user.
 
+Changing the IMAP host, port or username requires a newly entered password. Postroom keeps the account card and starts a fresh index for that mail service.
+It clears the old folder choices and checks the new server for live updates.
+
+- Wait for active sends and pending Sent filing to finish before changing the login.
+- Queued messages return to Drafts. Review and send them again when ready.
+- Draft content and attachments stay local until you edit the draft again.
+- Messages with uncertain delivery stay in the Outbox. Postroom does not send them again.
+
 If a mail account has no SMTP settings, Postroom sends through the IMAP host with the IMAP login, on port 465 with TLS.
 
 ### Sidebar and addresses
@@ -52,14 +60,16 @@ Postroom finds the Drafts, Sent, Junk, Trash and Archive folders of each mail ac
 
 1. The folder that you select in **Special folders**, in the **Edit** form of the mail service.
 2. The folder that the server marks with a special-use flag.
-3. For the sidebar only: a root folder with a common name, such as `Spam` or `Sent Items`.
+3. A root folder with a common name, such as `Spam` or `Sent Items`.
 
-Actions use rules 1 and 2 only. If the server sets no flags, select the folders in **Special folders**.
+The sidebar includes all matching folders. An action uses one destination in the order above.
+If a selected folder no longer exists, choose another in **Special folders**.
 
 ### Synchronization
 
 - A listener uses IMAP IDLE on the Inbox of each mail account. It also follows up to three folders that you have open.
 - A change on the server queues a sync of that folder.
+- A server without IDLE uses scheduled reconciliation. Changing its connection settings checks for IDLE again.
 - A full reconciliation of all folders runs each five minutes. It also runs at sign-in and when you select **Sync now**.
 - Synchronization opens folders read-only and does not mark messages as read.
 - New messages load newest first, with the Inbox before other folders.
@@ -184,7 +194,8 @@ Postroom can send a browser notification for new mail. Turn it on for each brows
 - Synchronization: [`server/lib/mail.ts`](../server/lib/mail.ts) and [`server/lib/live-mail.ts`](../server/lib/live-mail.ts)
 - Actions and undo: [`server/lib/mail-actions.ts`](../server/lib/mail-actions.ts)
 - Moves between accounts: [`server/lib/mail-transfer.ts`](../server/lib/mail-transfer.ts)
-- Composer, Outbox and SMTP: [`server/lib/mail-compose.ts`](../server/lib/mail-compose.ts)
+- Drafts: [`server/lib/mail-compose.ts`](../server/lib/mail-compose.ts)
+- Outbox and SMTP: [`server/lib/mail-outbox.ts`](../server/lib/mail-outbox.ts) and [`server/lib/mail-smtp.ts`](../server/lib/mail-smtp.ts)
 - Special folders: [`shared/mail-folders.ts`](../shared/mail-folders.ts) and [`server/lib/mail-preferences.ts`](../server/lib/mail-preferences.ts)
 - Tags and keyword mirroring: [`server/lib/tags.ts`](../server/lib/tags.ts) and [`server/lib/mail-keywords.ts`](../server/lib/mail-keywords.ts)
 - Notifications: [`server/lib/mail-arrivals.ts`](../server/lib/mail-arrivals.ts) and [`server/lib/notifications.ts`](../server/lib/notifications.ts)
