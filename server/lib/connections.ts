@@ -177,7 +177,7 @@ export async function groupwareAccountSummaries() {
 }
 /** Checks an account form without saving; a blank password reuses the saved one for the same login. */
 export async function testGroupwareAccount(input: AccountInput, existingId?: number) {
-  const prior = existingId ? await getGroupwareAccount(existingId) : null
+  const prior = existingId === undefined ? null : await getGroupwareAccount(existingId)
   if (prior && prior.kind !== input.kind) {
     throw createError({ statusCode: 400, message: 'The account type cannot change.' })
   }
@@ -185,19 +185,20 @@ export async function testGroupwareAccount(input: AccountInput, existingId?: num
   const account = { ...(prior || { id: 0, syncMinutes: null }), kind: input.kind, ...dav } as GroupwareAccount
   return { dav, result: await testGroupware(asConnection(account)) }
 }
-export async function saveGroupwareAccount(input: AccountInput, existingId?: number) {
-  const { dav } = await testGroupwareAccount(input, existingId)
+export async function saveGroupwareAccount(input: AccountInput, target: 'create' | number) {
+  const { dav } = await testGroupwareAccount(input, target === 'create' ? undefined : target)
   const label = input.label || kindLabels[input.kind]
-  const account = existingId
-    ? await updateGroupwareAccount(await getGroupwareAccount(existingId), {
-        label,
-        url: dav.url,
-        user: dav.user,
-        password: dav.password,
-        syncMinutes: input.syncMinutes,
-      })
-    : await createGroupwareAccount({ kind: input.kind, label, ...dav, syncMinutes: input.syncMinutes })
-  if (!existingId) {
+  const account =
+    target !== 'create'
+      ? await updateGroupwareAccount(await getGroupwareAccount(target), {
+          label,
+          url: dav.url,
+          user: dav.user,
+          password: dav.password,
+          syncMinutes: input.syncMinutes,
+        })
+      : await createGroupwareAccount({ kind: input.kind, label, ...dav, syncMinutes: input.syncMinutes })
+  if (target === 'create') {
     const parent = await connectedAccountFor(
       input.connectedAccountId,
       input.provider || input.kind,

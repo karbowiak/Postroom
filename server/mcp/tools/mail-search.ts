@@ -1,17 +1,18 @@
-import { mcpScopeDenied } from '../../lib/mcp-scopes'
-import { toolHints } from '../../lib/mcp-tools'
+import { createError } from 'h3'
+import { scopedResult, toolHints } from '../../lib/mcp-tools'
 import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { searchMail } from '../../lib/search'
 import { roleMailboxIds } from '../../lib/mail-collections'
-import { mailCollectionNames } from '../../lib/mcp-mail'
+import { mailCollectionNames } from '../../../shared/mail-folders'
 import { mailAccountId } from '../../lib/mcp-schemas'
-import { toolResult as result } from '../../lib/mcp-results'
-const hints = toolHints('mail.read')
+
+const scope = 'mail.read'
+
 export default defineMcpTool({
   name: 'mail_search',
   title: 'Search mail',
-  ...hints,
+  ...toolHints(scope),
   description:
     'Search locally indexed mail with exact word prefixes, semantic similarity, or hybrid ranking. Returns snippets and stable message IDs. Index coverage and semantic fallback are disclosed. For an email address use sender. Empty query lists recent mail.',
   inputSchema: {
@@ -37,17 +38,16 @@ export default defineMcpTool({
     limit: z.number().int().min(1).max(100).default(30),
     offset: z.number().int().min(0).default(0),
   },
-  handler: async input => {
-    const denied = mcpScopeDenied('mail.read')
-    if (denied) return denied
-    const { collection, accountId, ...query } = input
-    if (collection && input.folder) throw new Error('Choose folder or collection, not both.')
-    return result(
-      await searchMail({
+  handler: input =>
+    scopedResult(scope, async () => {
+      const { collection, accountId, ...query } = input
+      if (collection && input.folder) {
+        throw createError({ statusCode: 400, message: 'Choose folder or collection, not both.' })
+      }
+      return await searchMail({
         ...query,
         mailAccountId: accountId,
         ...(collection ? { mailboxIds: await roleMailboxIds(collection, accountId) } : {}),
-      }),
-    )
-  },
+      })
+    }),
 })

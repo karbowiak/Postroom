@@ -176,16 +176,19 @@ export async function addPresetAccount(input: z.infer<typeof presetAccountSchema
       ['contacts', 'carddav', preset.carddav],
     ] as const) {
       if (!input.services.includes(service) || !url) continue
-      await saveGroupwareAccount({
-        provider: input.provider === 'icloud' || input.provider === 'fastmail' ? input.provider : undefined,
-        connectedAccountId: parent,
-        kind,
-        label: `${input.label || preset.label} ${service}`,
-        url,
-        user: input.email,
-        password: input.password,
-        syncMinutes: null,
-      })
+      await saveGroupwareAccount(
+        {
+          provider: input.provider === 'icloud' || input.provider === 'fastmail' ? input.provider : undefined,
+          connectedAccountId: parent,
+          kind,
+          label: `${input.label || preset.label} ${service}`,
+          url,
+          user: input.email,
+          password: input.password,
+          syncMinutes: null,
+        },
+        'create',
+      )
     }
   } catch (error) {
     await removeConnectedAccount(parent)

@@ -1,5 +1,5 @@
-import type { z } from 'zod'
-import { createError } from 'h3'
+import { z } from 'zod'
+import { createError, getRouterParam, type H3Event } from 'h3'
 export function validateInput<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value)
   if (!result.success) {
@@ -10,4 +10,9 @@ export function validateInput<T>(schema: z.ZodType<T>, value: unknown): T {
     })
   }
   return result.data
+}
+
+const positiveInteger = z.coerce.number().int().positive()
+export function positiveIntegerParam(event: H3Event, name = 'id') {
+  return validateInput(positiveInteger, getRouterParam(event, name))
 }

@@ -38,7 +38,7 @@ export async function scopedResult<T extends Record<string, unknown>>(
         retry:
           status === 409
             ? 'Read the item again and obtain fresh approval before retrying.'
-            : 'Do not blindly retry writes; inspect current state first.',
+            : 'Inspect the error and current state before retrying.',
       }),
     }
   }
