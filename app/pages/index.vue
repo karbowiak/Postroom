@@ -389,7 +389,7 @@ const folderContextItems = computed(() => {
     ?.querySelector<HTMLButtonElement>('.folder-disclosure')
   const canReceive = !!target.path || ['junk', 'trash', 'archive'].includes(target.role || '')
   const box = accountBoxes(target.mailAccountId).find(item => item.path === target.path)
-  // Inbox and special-use folders are managed by the server and Settings → Mail, not here.
+  // The server and each mail service's folder roles in Settings → Accounts manage the inbox and special-use folders.
   const ordinary = !!box && !box.special_use && box.path.toLowerCase() !== 'inbox'
   return [
     [

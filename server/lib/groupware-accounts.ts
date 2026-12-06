@@ -137,8 +137,8 @@ export async function inAccountScope<T>(
       statusCode: 409,
       message:
         need === 'nextcloud'
-          ? 'This feature requires a Nextcloud account in Settings → Groupware.'
-          : `Add a ${need === 'calendar' ? 'calendar' : 'contacts'} account in Settings → Groupware first.`,
+          ? 'This feature requires a Nextcloud account in Settings → Accounts.'
+          : `Add a ${need === 'calendar' ? 'calendar' : 'contacts'} account in Settings → Accounts first.`,
     })
   }
   if (fits.length > 1) {

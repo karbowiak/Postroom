@@ -27,7 +27,7 @@ export async function davClient(
 ) {
   if (cloud === undefined) cloud = await davCredentials(kind)
   if (!cloud) {
-    throw new Error(`Connect ${kind === 'caldav' ? 'CalDAV' : 'CardDAV'} in Settings → Groupware first.`)
+    throw new Error(`Connect ${kind === 'caldav' ? 'CalDAV' : 'CardDAV'} in Settings → Accounts first.`)
   }
   return await createDAVClient({
     serverUrl: cloud.url,

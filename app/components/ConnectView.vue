@@ -106,7 +106,7 @@ const toolGroups = [
 const steps = [
   'In ChatGPT, open Settings → Connectors and add a custom MCP server.',
   'Paste the endpoint above and choose OAuth as the authentication method.',
-  'Sign in with your mail account when Postroom asks.',
+  'Sign in to Postroom when it asks.',
   'Choose read access, mail changes/sending, calendar writes and contact writes separately. Configure your client to ask before writes.',
 ]
 const isLocal = computed(() => props.url?.startsWith('http:'))

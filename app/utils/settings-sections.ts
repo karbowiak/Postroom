@@ -109,7 +109,7 @@ export const settingsSections = [
     label: 'Audit log',
     icon: 'i-lucide-scroll-text',
     tone: 'neutral',
-    description: 'Sign-ins, account changes and administrative actions.',
+    description: 'Account changes and administrative actions.',
   },
   {
     value: 'about',

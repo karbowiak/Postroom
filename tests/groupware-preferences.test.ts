@@ -127,7 +127,9 @@ describe('Groupware defaults', () => {
     }))
   it('requires a destination when no default is configured and lets explicit choices override defaults', async () =>
     await withAccount(alice.id, async () => {
-      await expect(async () => await creationCollectionId('calendar')).rejects.toThrow(/set a default/)
+      await expect(async () => await creationCollectionId('calendar')).rejects.toThrow(
+        /set a default in Settings → Accounts → Defaults & synchronization/,
+      )
       await saveGroupwarePreferences(defaults())
       expect(await creationCollectionId('calendar')).toBe(work)
       expect(await creationCollectionId('calendar', personal)).toBe(personal)

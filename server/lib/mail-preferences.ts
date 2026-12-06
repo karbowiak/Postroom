@@ -87,6 +87,11 @@ export async function mailFolder(role: keyof MailPreferences['folders']) {
   ) as {
     path: string
   } | null
-  if (!row) throw createError({ statusCode: 409, message: `Choose your ${role} folder in Settings → Mail.` })
+  if (!row) {
+    throw createError({
+      statusCode: 409,
+      message: `Choose the ${role} folder of this mail service in Settings → Accounts.`,
+    })
+  }
   return row.path
 }

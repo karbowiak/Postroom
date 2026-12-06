@@ -43,7 +43,7 @@ function mailMetadata(mail: WorkspaceRoute['mail']): PageMetadata {
 /** Only allowlisted interface copy: never interpolate account data or arbitrary route/query text. */
 export function pageMetadata(path: string, query: Record<string, unknown> = {}): PageMetadata {
   if (path === '/login') {
-    return { title: 'Sign in', description: 'Sign in with your mail-server account to open your workspace.' }
+    return { title: 'Sign in', description: 'Sign in to open your workspace.' }
   }
   if (path === '/oauth/consent') {
     return {

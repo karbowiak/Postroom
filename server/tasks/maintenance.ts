@@ -8,7 +8,10 @@ import { pruneJobs, recoverExpiredJobs } from '../lib/job-queue'
 import { expireChallenges } from '../lib/users'
 import { pruneWork } from '../lib/work-items'
 export default defineTask({
-  meta: { name: 'maintenance', description: 'Expire auth records and remove orphaned vectors' },
+  meta: {
+    name: 'maintenance',
+    description: 'Expire auth records, recover stalled work and prune old queue, AI and live data',
+  },
   async run() {
     await databaseReady
     const now = Date.now()
