@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
+import { deleteUser } from '../server/lib/users'
 import { authDb } from '../server/lib/accounts'
 import { createDraft } from '../server/lib/mail-draft-create'
 import { addDraftAttachment, getDraft } from '../server/lib/mail-compose'
@@ -48,32 +49,41 @@ afterEach(async () => {
 })
 
 describe('IMAP listener lifecycle', () => {
-  it.each(['user', 'service'])('stops a removed %s watcher without further status writes', async kind => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const account = await createTestAccount({
-      host: 'mail.example.test',
-      port: 993,
-      user: `removed-${kind}@example.test`,
-      password: 'fixture',
-    })
-    network.accounts = [account]
-    const client = new LiveClient()
-    network.make.mockReset().mockResolvedValue(client)
-    await startLiveMail()
-    await vi.waitFor(() => expect(client.mailboxOpen).toHaveBeenCalled())
-    const log = vi.spyOn(console, 'error')
-    if (kind === 'user') {
-      await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-      network.accounts = []
-      await vi.advanceTimersByTimeAsync(30000)
-    } else {
-      await account.run(async () => await removeMailAccount(await testMailAccountId()))
-    }
-    await vi.waitFor(() => expect(client.usable).toBe(false))
-    client.emit('exists')
-    await stopLiveMail()
-    expect(log).not.toHaveBeenCalled()
-  })
+  it.each(['user', 'service', 'admin-deleted user'])(
+    'stops a removed %s watcher without further status writes',
+    async kind => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      const account = await createTestAccount({
+        host: 'mail.example.test',
+        port: 993,
+        user: `removed-${kind}@example.test`,
+        password: 'fixture',
+      })
+      network.accounts = [account]
+      const client = new LiveClient()
+      network.make.mockReset().mockResolvedValue(client)
+      await startLiveMail()
+      await vi.waitFor(() => expect(client.mailboxOpen).toHaveBeenCalled())
+      const log = vi.spyOn(console, 'error')
+      if (kind === 'user') {
+        await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
+        network.accounts = []
+        await vi.advanceTimersByTimeAsync(30000)
+      } else if (kind === 'admin-deleted user') {
+        const actor = await createTestAccount(
+          { host: 'mail.example.test', port: 993, user: 'admin-remove@example.test', password: '' },
+          { role: 'admin' },
+        )
+        await deleteUser(actor.id, account.id)
+      } else {
+        await account.run(async () => await removeMailAccount(await testMailAccountId()))
+      }
+      await vi.waitFor(() => expect(client.usable).toBe(false))
+      client.emit('exists')
+      await stopLiveMail()
+      expect(log).not.toHaveBeenCalled()
+    },
+  )
 
   it('keeps a non-IDLE service polling across scans without reconnecting', async () => {
     const account = await createTestAccount({
