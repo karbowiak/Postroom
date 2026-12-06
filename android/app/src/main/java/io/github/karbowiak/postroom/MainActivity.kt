@@ -10,7 +10,6 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -35,7 +34,16 @@ class MainActivity : BridgeActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val web = bridge?.webView
-                if (web != null && web.canGoBack()) web.goBack() else finish()
+                when {
+                    web != null && web.canGoBack() -> web.goBack()
+                    origin == null -> finish()
+                    else -> AlertDialog.Builder(this@MainActivity)
+                        .setItems(arrayOf(getString(R.string.server_settings), getString(R.string.close_postroom))) { _, choice ->
+                            if (choice == 0) showServerSettings() else finish()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
             }
         })
     }
@@ -56,13 +64,6 @@ class MainActivity : BridgeActivity() {
             return
         }
 
-        val change = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            setText(R.string.server_settings)
-            setOnClickListener {
-                ServerAddress(this@MainActivity).showDialog(server, ::connect)
-            }
-        }
-        screen.addView(change, LinearLayout.LayoutParams(-1, dp(48)))
         if (!secureWebView()) {
             web.destroy()
             screen.addView(TextView(this).apply {
@@ -116,6 +117,10 @@ class MainActivity : BridgeActivity() {
         if (origin != server) PushState.clear(this)
         PushState.preferences(this).edit().putString("server", server).apply()
         recreate()
+    }
+
+    fun showServerSettings() {
+        origin?.let { ServerAddress(this).showDialog(it, ::connect) }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -10,7 +10,17 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ back: []; signOut: [] }>()
 const open = ref(false)
+const native = useNative()
+const toast = useToast()
 const route = useRoute()
+async function changeServer() {
+  try {
+    await native.changeServer()
+    open.value = false
+  } catch {
+    toast.add({ title: 'Could not open server settings', color: 'error' })
+  }
+}
 watch(
   () => route.fullPath,
   () => {
@@ -94,6 +104,14 @@ defineExpose({
               @click="open = false"
               ><UIcon :name="item.icon" /><span>{{ item.label }}</span></NuxtLink
             >
+            <button
+              v-if="native.canChangeServerFromWorkspace"
+              type="button"
+              class="side-nav-item"
+              @click="changeServer"
+            >
+              <UIcon name="i-lucide-server" /><span>Change server</span>
+            </button>
           </nav>
         </template>
         <template #footer

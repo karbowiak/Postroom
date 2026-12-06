@@ -2,24 +2,35 @@
 import { globSync, readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { impact, getState, configurePush, clearPush, unifiedPush, fcm, invoke, fetch, registerPlugin } =
-  vi.hoisted(() => ({
-    impact: vi.fn().mockResolvedValue(undefined),
-    getState: vi.fn(),
-    configurePush: vi.fn().mockResolvedValue(undefined),
-    clearPush: vi.fn().mockResolvedValue(undefined),
-    unifiedPush: vi.fn(),
-    fcm: vi.fn(),
-    invoke: vi.fn(),
-    fetch: vi.fn(),
-    registerPlugin: vi.fn(),
-  }))
+const {
+  impact,
+  getState,
+  configurePush,
+  clearPush,
+  unifiedPush,
+  fcm,
+  invoke,
+  fetch,
+  registerPlugin,
+  changeServer,
+} = vi.hoisted(() => ({
+  impact: vi.fn().mockResolvedValue(undefined),
+  getState: vi.fn(),
+  configurePush: vi.fn().mockResolvedValue(undefined),
+  clearPush: vi.fn().mockResolvedValue(undefined),
+  changeServer: vi.fn().mockResolvedValue(undefined),
+  unifiedPush: vi.fn(),
+  fcm: vi.fn(),
+  invoke: vi.fn(),
+  fetch: vi.fn(),
+  registerPlugin: vi.fn(),
+}))
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isPluginAvailable: () => true },
   registerPlugin: () => {
     registerPlugin()
-    return { getState, configurePush, clearPush, registerUnifiedPush: unifiedPush }
+    return { getState, configurePush, clearPush, registerUnifiedPush: unifiedPush, changeServer }
   },
 }))
 vi.mock('@capacitor/haptics', () => ({ ImpactStyle: { Light: 'LIGHT' }, Haptics: { impact } }))
@@ -147,6 +158,22 @@ describe('Native platform', () => {
       transport: 'fcm',
       preview: false,
     })
+  })
+
+  it('only offers the phone menu action when the Android shell advertises it', async () => {
+    android()
+    const { useNative } = await import('../app/composables/useNative')
+    expect(useNative().canChangeServerFromWorkspace).toBe(false)
+    await useNative().changeServer()
+    expect(changeServer).not.toHaveBeenCalled()
+    vi.stubGlobal('Capacitor', {
+      getPlatform: () => 'android',
+      isPluginAvailable: () => true,
+      PluginHeaders: [{ name: 'PostroomNative', methods: [{ name: 'changeServer' }] }],
+    })
+    expect(useNative().canChangeServerFromWorkspace).toBe(true)
+    await useNative().changeServer()
+    expect(changeServer).toHaveBeenCalledTimes(1)
   })
 
   it('registers the installation with Postroom and creates a desktop notification through the shell', async () => {

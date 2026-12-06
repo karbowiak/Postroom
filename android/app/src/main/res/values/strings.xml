@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Postroom</string>
     <string name="server_settings">Change server</string>
+    <string name="close_postroom">Close Postroom</string>
     <string name="server_address">Server address</string>
     <string name="server_hint">https://mail.example.com</string>
     <string name="server_intro">Enter the HTTPS address of your Postroom server.</string>

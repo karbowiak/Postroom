@@ -148,6 +148,19 @@ class PostroomNativePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun changeServer(call: PluginCall) {
+        val mainActivity = activity as? MainActivity
+        if (mainActivity == null) {
+            call.reject("Could not open server settings.")
+            return
+        }
+        bridge.executeOnMainThread {
+            mainActivity.showServerSettings()
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
     fun showLocal(call: PluginCall) {
         val path = call.getString("url") ?: "/mail/inbox"
         val id = call.getString("id") ?: UUID.randomUUID().toString()

@@ -21,7 +21,7 @@ Use the Android app to sign in to a self-hosted Postroom server and receive Inbo
 6. Tap **Connect**.
 7. Sign in with your Postroom account.
 
-The app checks the Postroom web manifest before saving the address. On Android 17, grant local network access if your HTTPS server is reachable only over your local network. Use **Change server** above the workspace to select another server. Enable notifications again after you change servers. The Android Back action goes through the workspace history.
+The app checks the Postroom web manifest before saving the address. On Android 17, grant local network access if your HTTPS server is reachable only over your local network. Open the navigation menu and select **Change server** to select another instance. Enable notifications again after you change servers. Android Back goes through the workspace history. When no page remains, the Android menu offers **Change server** and **Close Postroom**.
 
 ### Turn on UnifiedPush
 

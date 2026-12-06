@@ -1,4 +1,4 @@
-import { nativePlatform } from '../utils/native/platform'
+import { hasAndroidServerSettings, nativePlatform } from '../utils/native/platform'
 import type { DeliverySettings, LocalNotification, Preferences, PushRoute } from '../utils/native/device'
 import { webNotifications } from '../utils/native/web'
 
@@ -35,6 +35,12 @@ export function useNative() {
     refreshPermissionOnFocus: platform !== 'web',
     refreshSessionInBackground: platform === 'desktop',
     serverAddress: platform === 'web' ? null : window.location.origin,
+    canChangeServerFromWorkspace: hasAndroidServerSettings(),
+    async changeServer() {
+      if (hasAndroidServerSettings()) {
+        return (await import('../utils/native/android')).androidShell.changeServer()
+      }
+    },
     lightImpact() {
       if (platform === 'android') {
         return import('../utils/native/android')

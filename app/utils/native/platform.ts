@@ -2,7 +2,11 @@ export type NativePlatform = 'web' | 'android' | 'desktop'
 
 type ShellMarkers = {
   postroomDesktop?: boolean
-  Capacitor?: { getPlatform?: () => string; isPluginAvailable?: (name: string) => boolean }
+  Capacitor?: {
+    getPlatform?: () => string
+    isPluginAvailable?: (name: string) => boolean
+    PluginHeaders?: { name: string; methods: { name: string }[] }[]
+  }
 }
 
 export function detectNativePlatform(shell?: ShellMarkers): NativePlatform {
@@ -20,6 +24,13 @@ let platform: NativePlatform | undefined
 export function nativePlatform() {
   if (typeof window === 'undefined') return 'web'
   return (platform ??= detectNativePlatform(window as Window & ShellMarkers))
+}
+
+export function hasAndroidServerSettings() {
+  if (nativePlatform() !== 'android') return false
+  const shell = window as Window & ShellMarkers
+  const bridge = shell.Capacitor?.PluginHeaders?.find(plugin => plugin.name === 'PostroomNative')
+  return bridge?.methods.some(method => method.name === 'changeServer') === true
 }
 
 export function notificationTarget(path?: string) {
