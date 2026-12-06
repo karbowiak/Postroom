@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { chromiumExecutable } from './lib/chromium'
 import { authDb, registerAccount, digest } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
@@ -15,29 +16,8 @@ await initializeScriptDatabase()
 // Disposable tenant and synthetic browser push only. No real IMAP/DAV writes,
 // notification permission changes in the user's browser, or external push sends.
 const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
-function chromiumExecutable() {
-  if (process.env.PLAYWRIGHT_CHROMIUM) return process.env.PLAYWRIGHT_CHROMIUM
-  const cache =
-    process.env.PLAYWRIGHT_BROWSERS_PATH ||
-    join(homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright')
-  const versions = existsSync(cache)
-    ? readdirSync(cache)
-        .filter(name => /^chromium-\d+$/.test(name))
-        .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
-    : []
-  for (const version of versions) {
-    for (const binary of [
-      'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-      'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-      'chrome-linux64/chrome',
-      'chrome-linux/chrome',
-    ]) {
-      const path = join(cache, version, binary)
-      if (existsSync(path)) return path
-    }
-  }
-  throw new Error('Install Chromium with bunx playwright-core install chromium, or set PLAYWRIGHT_CHROMIUM.')
-}
+const outDir = process.argv[2] || mkdtempSync(join(tmpdir(), 'postroom-notifications-'))
+mkdirSync(outDir, { recursive: true })
 const executablePath = chromiumExecutable()
 const account = await registerAccount({
   host: '127.0.0.1',
@@ -199,10 +179,9 @@ try {
   )
   await page.getByRole('button', { name: 'Send test notification', exact: true }).click()
   await page.getByText('Synthetic push service outage. Try again.', { exact: true }).waitFor()
-  mkdirSync('.impeccable/review', { recursive: true })
-  await page.screenshot({ path: '.impeccable/review/notifications-desktop.png' })
+  await page.screenshot({ path: join(outDir, 'notifications-desktop.png') })
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.screenshot({ path: '.impeccable/review/notifications-mobile.png' })
+  await page.screenshot({ path: join(outDir, 'notifications-mobile.png') })
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
     false,
@@ -292,6 +271,7 @@ try {
         background: '20 events caused zero hidden UI fetches; Inbox refreshed on return',
         lifecycle: 'freeze/resume reconnected',
         responsive: 'desktop and mobile captured',
+        screenshots: outDir,
         externalPush: 'not exercised; requires real browser opt-in',
       },
       null,

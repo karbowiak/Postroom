@@ -60,6 +60,8 @@ These scripts test a running development server. Each one creates a disposable u
 
 `POSTROOM_TEST_URL` selects the server. The default is `http://localhost:3010`.
 
+`verify-notifications.ts` saves screenshots in a new temporary directory and prints its path. Pass an output directory as its first argument to keep captures in a chosen location. It uses the shared Chromium locator: set `PLAYWRIGHT_CHROMIUM`, or install Chromium with `bunx playwright-core install chromium`.
+
 | Script                                 | Checks                                                              |
 | -------------------------------------- | ------------------------------------------------------------------- |
 | `bun scripts/verify-live.ts`           | HTTP, server rendering, MCP and WebSocket                           |
