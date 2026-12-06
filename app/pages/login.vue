@@ -157,7 +157,8 @@ const submit = () =>
 <template>
   <main class="login-page">
     <div class="login-theme"><UColorModeButton /></div>
-    <form class="login-form" @submit.prevent="submit">
+    <!-- Native submission must stay on this page even before Vue attaches the submit handler. -->
+    <form method="dialog" class="login-form" @submit.prevent="submit">
       <div class="brand">Postroom</div>
       <h1>{{ heading }}</h1>
       <p class="muted">{{ subtitle }}</p>
