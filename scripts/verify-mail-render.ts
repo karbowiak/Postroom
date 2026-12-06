@@ -6,6 +6,8 @@ import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { simpleParser } from 'mailparser'
 import { cacheParsedMail } from '../server/lib/mail-render/cache'
+import { chromium, webkit } from 'playwright-core'
+import { privateRobots } from '../shared/page-metadata'
 import { Window } from 'happy-dom'
 import {
   verificationBaseUrl,
@@ -98,6 +100,146 @@ function assertBridge(html: string) {
   assert.ok(source.includes('--postroom-canvas'))
   return source
 }
+async function assertHeaderMatrix(account: Account) {
+  const cases = [
+    ['/mail/inbox', 'private, no-store', null],
+    ['/api/auth/session', 'no-store', 'same-origin'],
+    ['/.well-known/oauth-authorization-server', 'no-store', null],
+    ['/icons/postroom.svg', null, null],
+    ['/notifications-sw.js', 'no-cache', null],
+  ] as const
+  let previousNonce: string | undefined
+  for (const [path, cache, corp] of cases) {
+    const response = await request(account, path, 'GET')
+    assert.equal(response.status, 200, path)
+    assert.equal(response.headers.get('x-frame-options'), 'DENY', path)
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff', path)
+    assert.equal(response.headers.get('x-robots-tag'), privateRobots, path)
+    assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin', path)
+    assert.equal(response.headers.get('cross-origin-resource-policy'), corp, path)
+    assert.equal(
+      response.headers.get('strict-transport-security'),
+      base.startsWith('https:') ? 'max-age=31536000' : null,
+      path,
+    )
+    assert.match(response.headers.get('permissions-policy')!, /publickey-credentials-get=\(self\)/)
+    assert.match(response.headers.get('permissions-policy')!, /clipboard-write=\(self\)/)
+    if (cache) assert.equal(response.headers.get('cache-control'), cache, path)
+    else assert.doesNotMatch(response.headers.get('cache-control') || '', /private|no-store/)
+    if (path === '/notifications-sw.js') assert.equal(response.headers.get('service-worker-allowed'), '/')
+    if (path !== '/mail/inbox') {
+      assert.equal(response.headers.get('content-security-policy-report-only'), null, path)
+      continue
+    }
+    const csp = response.headers.get('content-security-policy-report-only')!
+    previousNonce = /script-src 'nonce-([^']+)' 'strict-dynamic'/.exec(csp)?.[1]
+    assert.ok(previousNonce)
+    const html = await response.text()
+    for (const [tag] of html.matchAll(/<script(?=[\s>])[^>]*>/gi)) {
+      if (!tag.includes('application/json')) assert.ok(tag.includes(`nonce="${previousNonce}"`), tag)
+    }
+  }
+  const repeat = await request(account, '/mail/inbox', 'GET')
+  const repeatPolicy = repeat.headers.get('content-security-policy-report-only')!
+  const nextNonce = /script-src 'nonce-([^']+)' 'strict-dynamic'/.exec(repeatPolicy)?.[1]
+  assert.ok(nextNonce && nextNonce !== previousNonce)
+  for (const directive of [
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "frame-src 'self'",
+    "font-src 'self'",
+    `connect-src 'self' ${base.replace(/^http/, 'ws')}`,
+  ]) {
+    assert.ok(repeatPolicy.split('; ').includes(directive), directive)
+  }
+  const login = await request(undefined, '/login', 'GET')
+  const loginPolicy = login.headers.get('content-security-policy-report-only')
+  assert.ok(loginPolicy && !loginPolicy.includes(previousNonce!))
+  const redirect = await fetch(base + '/mail/inbox', { redirect: 'manual' })
+  assert.equal(redirect.status, 302)
+  assert.ok(redirect.headers.get('content-security-policy-report-only'))
+  const rejected = await request(undefined, '/api/mail', 'GET')
+  assert.equal(rejected.status, 401)
+  assert.equal(rejected.headers.get('x-robots-tag'), privateRobots)
+}
+
+async function assertBrowserDelivery(account: Account) {
+  for (const [name, engine] of Object.entries({ chromium, webkit })) {
+    const browser = await engine.launch()
+    try {
+      const page = await browser.newPage()
+      const violations: string[] = []
+      const remote = 'https://assets.example.test/image.png'
+      let remoteRequests = 0
+      await page.route(remote, route => {
+        remoteRequests++
+        return route.abort()
+      })
+      // Playwright fulfills the test document in memory. Chromium otherwise treats its loopback
+      // WebSockets as public-to-local network requests, unlike a real response from this server.
+      if (name === 'chromium') {
+        await page.context().grantPermissions(['local-network-access'], { origin: base })
+      }
+      page.on('console', message => {
+        if (message.text().startsWith('CSP verification ')) violations.push(message.text())
+      })
+      await page.addInitScript(() =>
+        document.addEventListener('securitypolicyviolation', event => {
+          console.info(
+            'CSP verification',
+            event.disposition,
+            event.effectiveDirective,
+            event.blockedURI.split('?')[0],
+          )
+        }),
+      )
+      await page
+        .context()
+        .addCookies([{ name: 'imapmcp_session', value: tokens.get(account.id)!, url: base }])
+      const result = await ok(account, '/api/mail/1/render')
+      await page.goto(base + result.frameUrl)
+      assert.equal(await page.evaluate(() => self.origin), 'null', name)
+      assert.equal(await page.locator('td').first().textContent(), 'alice private content')
+      // Exercise hydration and frame navigation with the proposed parent policy enforced in the browser.
+      await page.route(base + '/mail/**', async route => {
+        if (!route.request().isNavigationRequest()) return route.continue()
+        const res = await route.fetch()
+        const policy = res.headers()['content-security-policy-report-only']
+        assert.ok(policy)
+        await route.fulfill({
+          response: res,
+          headers: { ...res.headers(), 'content-security-policy': policy },
+        })
+      })
+      await page.goto(base + '/mail/' + messageIds.get(account.id))
+      const cell = page.frameLocator('iframe[title="Formatted email"]').locator('td')
+      await cell.waitFor()
+      assert.equal(await cell.first().textContent(), 'alice private content')
+      await page.getByRole('button', { name: 'Show text version' }).click()
+      await page.getByRole('button', { name: 'Show formatted email' }).click()
+      await cell.waitFor()
+      assert.equal(await cell.first().textContent(), 'alice private content')
+      assert.equal(remoteRequests, 0)
+      await Promise.all([
+        page.waitForRequest(remote),
+        page.getByRole('button', { name: 'Allow once', exact: true }).click(),
+      ])
+      await cell.click()
+      await page.keyboard.press('Escape')
+      await page.locator('iframe[title="Formatted email"]').waitFor({ state: 'detached' })
+      assert.deepEqual(violations, [], name)
+      console.log(
+        name,
+        browser.version(),
+        'opaque origin, enforced parent policy, text toggle, remote consent and Escape passed',
+      )
+    } finally {
+      await browser.close()
+    }
+  }
+}
 async function assertReadability(source: string) {
   // Exercise the exact Nitro-emitted script, whose compiler may format the
   // serialized function differently from the CLI. No email resources are loaded.
@@ -139,6 +281,8 @@ await withVerificationContext(base, async context => {
   const route = '/api/mail/1/render'
   const policy = '/api/mail/1/sender-policy'
   const start = performance.now()
+  await assertHeaderMatrix(alice)
+  await assertBrowserDelivery(alice)
   const [a, b] = await Promise.all([ok(alice, route), ok(bob, route)])
   assert.ok(!('document' in a))
   assert.equal(
@@ -147,6 +291,7 @@ await withVerificationContext(base, async context => {
   )
   const frame = await context.request(a.frameUrl)
   assert.equal(frame.status, 200)
+  assert.equal(frame.headers.get('content-security-policy-report-only'), null)
   assert.equal(frame.headers.get('x-frame-options'), 'SAMEORIGIN')
   assert.equal(frame.headers.get('referrer-policy'), 'no-referrer')
   assert.equal(frame.headers.get('x-content-type-options'), 'nosniff')
