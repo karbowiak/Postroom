@@ -302,9 +302,25 @@ try {
       const loaded: string[] = remote.slice()
       assert.ok(loaded.some(url => url.includes('/tracking.png')))
       assert.ok(!loaded.some(url => url.includes('escaped')), loaded.join(', '))
+      // A fresh reader: the bridge has removed its attributes, and a self-navigation replaces the frame.
+      await page.goto(base)
+      await text().waitFor()
+      const fresh = page.frames().find(frame => frame.parentFrame() === page.mainFrame())!
+      await fresh.waitForLoadState('load')
+      assert.deepEqual(await fresh.evaluate(() => document.querySelector('script')!.getAttributeNames()), [])
+      await fresh.evaluate(() => {
+        location.href = 'about:blank'
+      })
+      await page.waitForFunction(
+        () =>
+          !document.querySelector('iframe') &&
+          [...document.querySelectorAll('.mail-render-note')].some(note =>
+            note.textContent?.includes('tried to open'),
+          ),
+      )
       const backstop = await frameBackstop(browser, base)
       console.log(
-        `${name} ${browser.version()}: Esc/J/K, copy, selection, stale messages, dialog guards and isolation passed; escaped url( loads without the frame policy (${backstop.unprotected} requests) and is blocked with it`,
+        `${name} ${browser.version()}: Esc/J/K, copy, selection, stale messages, dialog guards, isolation, bridge attribute removal and the navigation guard passed; escaped url( loads without the frame policy (${backstop.unprotected} requests) and is blocked with it`,
       )
     } finally {
       await browser.close()
