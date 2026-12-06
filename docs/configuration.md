@@ -14,6 +14,7 @@ Postroom reads `.env` from the working directory and validates the values at sta
 | `HOST`                              | Set in `.env.example`   | Listen address of a production build. The container image uses `0.0.0.0`.                      |
 | `PORT`                              | `3010`                  | Listen port of a production build.                                                             |
 | `TRUST_PROXY`                       | `false`                 | `true` makes rate limits use the `X-Forwarded-For` header.                                     |
+| `POSTROOM_MCP_REQUEST_LOGS`         | `true`                  | Set to `false` to turn off MCP and OAuth request logs.                                         |
 | `DATA_DIR`                          | `.data`                 | Directory for the encryption key file.                                                         |
 | `WEB_PUSH_SUBJECT`                  | Empty                   | Contact for push services: a `mailto:` address or an HTTPS URL.                                |
 | `POSTROOM_FCM_SERVICE_ACCOUNT_FILE` | Empty                   | Path to a Firebase service account JSON key. An empty value disables Firebase Cloud Messaging. |
@@ -25,6 +26,8 @@ Postroom derives the allowed live WebSocket origin from `PUBLIC_URL`. An HTTPS o
 The Firebase service account must belong to the APK’s Firebase project. Mount the key file read-only for a container and set the variable to its path inside the container. See [Configure Firebase for your own APK](android.md#configure-firebase-for-your-own-apk).
 
 Exclude query strings from reverse proxy access logs. Mail frame URLs contain short-lived, single-use tickets.
+
+The `[mcp-http]` lines cover `/mcp`, `/oauth/*` and `/.well-known/*`. Each line includes the method, path, status and duration. The log includes the verified OAuth client ID and recognized MCP method when available. Error responses include a reason. Request and response contents stay out of these logs.
 
 `bun run dev` always listens on `127.0.0.1:3010`.
 

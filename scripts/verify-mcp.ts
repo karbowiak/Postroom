@@ -108,7 +108,8 @@ await withVerificationContext(verificationBaseUrl(), async context => {
     })
     return { message, event, contact, source, calendar, book }
   })
-  const reader = await connect(readScopes)
+  // Exercise the configured toolkit route with ChatGPT's web origin.
+  const reader = await context.connectMcp(account, readScopes, 'https://chatgpt.com')
   const catalog = await reader.listTools()
   assert.ok(
     catalog.tools.length >= 63,

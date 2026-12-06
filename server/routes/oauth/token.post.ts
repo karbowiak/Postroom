@@ -1,6 +1,7 @@
 import { exchangeTokens } from '../../lib/oauth'
 import { rateLimit } from '../../lib/auth'
 import { mcpAccessOff } from '../../lib/mcp-access'
+import { noteMcpOAuthClient } from '../../lib/mcp-http-log'
 
 const grantErrors = [
   'invalid_client',
@@ -14,7 +15,10 @@ const grantErrors = [
 export default defineEventHandler(async event => {
   await rateLimit(event, 'oauth-token', 100, 60000)
   try {
-    return await exchangeTokens(await readBody(event))
+    const body = await readBody<{ client_id?: string }>(event)
+    const tokens = await exchangeTokens(body)
+    if (body.client_id) noteMcpOAuthClient(event, body.client_id)
+    return tokens
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     if (message === mcpAccessOff) {

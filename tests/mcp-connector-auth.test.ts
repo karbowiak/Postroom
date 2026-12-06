@@ -120,9 +120,15 @@ it('advertises authorization and protected resource discovery with scoped CORS',
   const { default: root } = await import('../server/routes/.well-known/oauth-protected-resource.get')
   const discovery = '/.well-known/oauth-protected-resource/mcp'
   const issuer = new URL(resourceUrl).origin
-  await expect(mcp.middleware!(request('/mcp'), vi.fn())).rejects.toMatchObject({ statusCode: 401 })
+  const unauthenticated = request('/mcp', 'GET', { accept: 'text/event-stream', origin: origins[0]! })
+  await cors(unauthenticated)
+  const challenge = await mcp.middleware!(unauthenticated, vi.fn())
+  expect(challenge?.status).toBe(401)
+  expect(challenge?.headers.get('content-type')).toContain('application/json')
+  expect(responseHeader(unauthenticated, 'Access-Control-Expose-Headers')).toContain('WWW-Authenticate')
+  expect(responseHeader(unauthenticated, 'WWW-Authenticate')).toMatch(/^Bearer resource_metadata=/)
   const badToken = request('/mcp', 'GET', { authorization: 'Bearer invalid' })
-  await expect(mcp.middleware!(badToken, vi.fn())).rejects.toMatchObject({ statusCode: 401 })
+  expect((await mcp.middleware!(badToken, vi.fn()))?.status).toBe(401)
   expect(responseHeader(badToken, 'WWW-Authenticate')).toContain(
     `error="invalid_token", resource_metadata="${issuer}/.well-known/oauth-protected-resource"`,
   )
@@ -157,6 +163,53 @@ it('advertises authorization and protected resource discovery with scoped CORS',
   await cors(untrusted)
   expect(responseHeader(untrusted, 'Access-Control-Allow-Origin')).toBe('')
 })
+
+it.each([new URL(resourceUrl).origin, ...origins])(
+  'serves MCP requests and preflights from %s',
+  async origin => {
+    const init = request('/mcp', 'POST', {
+      origin,
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'mcp-protocol-version': '2025-11-25',
+    })
+    expect(await cors(init)).toBeUndefined()
+    expect(responseHeader(init, 'Access-Control-Allow-Origin')).toBe(origin)
+    expect(responseHeader(init, 'Vary')).toContain('Origin')
+    const preflight = request('/mcp/', 'OPTIONS', {
+      origin,
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'authorization, content-type, mcp-protocol-version',
+    })
+    await cors(preflight)
+    expect(preflight.node.res.statusCode).toBe(204)
+    expect(responseHeader(preflight, 'Access-Control-Allow-Origin')).toBe(origin)
+    expect(responseHeader(preflight, 'Access-Control-Allow-Headers')).toContain('Authorization')
+  },
+)
+
+it('allows MCP requests without an Origin header', async () => {
+  const event = request('/mcp', 'POST')
+  expect(await cors(event)).toBeUndefined()
+  expect(responseHeader(event, 'Access-Control-Allow-Origin')).toBe('')
+})
+
+it.each(['https://chatgpt.com.example.test', 'https://chat.openai.com', 'https://chatgpt.com/', 'null', ''])(
+  'rejects the untrusted MCP origin %j',
+  async origin => {
+    for (const method of ['POST', 'OPTIONS']) {
+      const event = request('/mcp', method, { origin })
+      const response = await cors(event)
+      if (!response) throw new Error('Expected the origin to be rejected')
+      expect(response.status).toBe(403)
+      expect(responseHeader(event, 'Access-Control-Allow-Origin')).toBe('')
+      expect(await response.json()).toMatchObject({
+        jsonrpc: '2.0',
+        error: { message: 'MCP request origin is not allowed' },
+      })
+    }
+  },
+)
 
 it('pauses both token types and OAuth consent until the account turns MCP access back on', async () => {
   const { default: tokenHandler } = await import('../server/routes/oauth/token.post')
@@ -215,8 +268,11 @@ it('pauses both token types and OAuth consent until the account turns MCP access
   await expect(authenticate(access)).resolves.toBeUndefined()
   expect(await change(false)).toEqual({ enabled: false })
   expect(await consent()).toMatchObject({ mcpEnabled: false })
-  await expect(authenticate(token)).rejects.toMatchObject({ statusCode: 403, message: mcpAccessOff })
-  await expect(authenticate(access)).rejects.toMatchObject({ statusCode: 403, message: mcpAccessOff })
+  for (const value of [token, access]) {
+    const response = await authenticate(value)
+    expect(response?.status).toBe(403)
+    expect(await response?.json()).toMatchObject({ error: { message: mcpAccessOff } })
+  }
   await expect(issueCode(authorized, account.id)).rejects.toThrow(mcpAccessOff)
   for (const pending of [unusedGrant, refresh]) {
     expect(await exchangeAtEndpoint(pending)).toEqual({

@@ -3,6 +3,7 @@ import { createError, getHeader, getRequestIP, type H3Event } from 'h3'
 import { config, publicUrl } from './config'
 import { authDb, digest } from './accounts'
 import { mcpAccessOff } from './mcp-access'
+import { noteMcpOAuthClient } from './mcp-http-log'
 export { createSession, requireSession, session, sessionByToken } from './browser-sessions'
 export const randomToken = () => randomBytes(32).toString('base64url')
 export function allowedOrigin(origin: string | null | undefined) {
@@ -44,19 +45,22 @@ export async function bearerIdentity(event: H3Event) {
   if (!token) return false
   const tokenHash = digest(token)
   // Disabled accounts lose API and OAuth access along with their sessions.
-  type Identity = { account_id: string; scopes: string; mcp_enabled: boolean }
+  type Identity = { account_id: string; scopes: string; mcp_enabled: boolean; client_id: string | null }
   const account = 'JOIN accounts a ON a.id=t.account_id AND a.disabled_at IS NULL'
   const row =
     (await authDb()
-      .prepare(`SELECT account_id,scopes,mcp_enabled FROM api_tokens t ${account} WHERE token_hash=?`)
+      .prepare(
+        `SELECT account_id,scopes,mcp_enabled,NULL AS client_id FROM api_tokens t ${account} WHERE token_hash=?`,
+      )
       .get<Identity>(tokenHash)) ??
     (await authDb()
       .prepare(
-        `SELECT account_id,scopes,mcp_enabled FROM oauth_tokens t ${account}
+        `SELECT account_id,scopes,mcp_enabled,client_id FROM oauth_tokens t ${account}
          WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>?`,
       )
       .get<Identity>(tokenHash, `${publicUrl}/mcp`, Date.now()))
   if (!row) return false
+  noteMcpOAuthClient(event, row.client_id)
   if (!row.mcp_enabled) throw createError({ statusCode: 403, message: mcpAccessOff })
   event.context.accountId = row.account_id
   event.context.mcpScopes = row.scopes.split(/\s+/)

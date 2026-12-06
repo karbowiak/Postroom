@@ -77,13 +77,29 @@ Postroom registers public OAuth clients and requires S256 PKCE. It accepts the d
 
 ## Recovery
 
-- **The client reports status 401.** The token is wrong or replaced. Create a new token.
+- **The client reports status 401.** Reconnect an OAuth client or replace an invalid personal token.
 - **Postroom says MCP access is off.** Turn it on at the top of the **MCP** page. Your existing tokens can resume within their original lifetimes.
 - **A tool reports a missing permission.** Create a token with that permission, or connect with OAuth again.
 - **The token is exposed.** Select **Replace token** immediately. The old token stops when the new one exists.
-- **ChatGPT cannot connect.** ChatGPT needs an HTTPS address. Set `PUBLIC_URL`, then restart Postroom.
 - **Registration reports `invalid_redirect_uri`.** Check that the client uses a supported callback. For a local client with a different callback, use a personal token.
 - **You must remove an OAuth grant.** Revoke it in the client. An administrator can also disable the user, which revokes all credentials.
+
+### ChatGPT cannot connect after consent
+
+1. Check that the server URL ends in `/mcp` and uses HTTPS.
+2. Check that the URL's origin matches `PUBLIC_URL`.
+3. Refresh the connection in ChatGPT and check the Postroom server log for `[mcp-http]`.
+
+| Log entry                                                  | Action                                                                                             |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `POST /oauth/token` returns 200, with no later `POST /mcp` | Check the proxy access log for the MCP POST. Check the URL saved in ChatGPT.                       |
+| `POST /mcp` returns 401                                    | Reconnect with OAuth. Check that the proxy forwards the `Authorization` header.                    |
+| `POST /mcp` returns 403 with `origin_not_allowed`          | Check the origin sent to Postroom. Preserve the client origin when the proxy forwards it.          |
+| `POST /mcp` returns 406                                    | Check that the request's `Accept` header includes both `application/json` and `text/event-stream`. |
+| Authenticated `GET /mcp` returns 405                       | This is expected. Check the status of the MCP POST requests.                                       |
+| `initialize` and `tools/list` both return 200              | Refresh the tool list in ChatGPT. Check any later `resources/list` or `resources/read` failures.   |
+
+Postroom uses stateless Streamable HTTP. Successful MCP POST requests return JSON or an empty response for a notification.
 
 ## Token lifetimes
 

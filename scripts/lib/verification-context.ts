@@ -22,7 +22,7 @@ export type VerificationContext = {
   issueSession(account: Account, ttlMs: number): Promise<{ token: string; cookie: string }>
   request(path: string, options?: RequestOptions): Promise<Response>
   /** An MCP client with a new token; without scopes the token has the legacy default scopes. */
-  connectMcp(account: Account, scopes?: string[]): Promise<Client>
+  connectMcp(account: Account, scopes?: string[], origin?: string): Promise<Client>
   /** Runs cleanup when the run ends, after the cleanups registered later. */
   defer(cleanup: () => unknown): void
 }
@@ -95,7 +95,7 @@ export async function withVerificationContext<T>(
       return { token, cookie: `imapmcp_session=${token}` }
     },
     request: async (path, options) => await verificationRequest(base, path, options),
-    async connectMcp(account, scopes) {
+    async connectMcp(account, scopes, origin) {
       const token = randomUUID()
       const hash = digest(token)
       await (scopes
@@ -109,7 +109,7 @@ export async function withVerificationContext<T>(
       defer(async () => await client.close())
       await client.connect(
         new StreamableHTTPClientTransport(new URL(base + '/mcp'), {
-          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+          requestInit: { headers: { Authorization: `Bearer ${token}`, ...(origin && { Origin: origin }) } },
         }),
       )
       return client
