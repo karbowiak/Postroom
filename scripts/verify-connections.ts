@@ -28,19 +28,34 @@ async function request(path: string, method = 'GET', body?: unknown, origin = ba
     redirect: 'manual',
   })
 }
+/** The groupware services under every connected account, as Settings → Accounts lists them. */
+async function groupwareAccounts() {
+  const { accounts } = await request('/api/settings/accounts').then(response => response.json())
+  return accounts.flatMap((account: { groupware: { kind: string }[] }) => account.groupware)
+}
 try {
   const login = await fetch(base + '/login').then(response => response.text())
   assert.ok(login.includes('name="password"'), 'Login renders the sign-in form')
-  const mail = await request('/api/settings/connections').then(response => response.json())
-  assert.equal(mail.mail.host, 'mail.example.test')
+  const mail = await request('/api/settings/mail/accounts').then(response => response.json())
+  const [mailbox] = mail.accounts
+  assert.equal(mailbox.host, 'mail.example.test')
   assert.ok(!JSON.stringify(mail).includes('fixture-mail-password'))
-  const smtp = await request('/api/settings/connections', 'PUT', {
-    host: 'smtp.example.test',
-    port: 1587,
-    security: 'starttls',
-    useMailCredentials: false,
-    user: 'fixture-smtp',
-    password: 'fixture-smtp-password',
+  // The same server and login with no password keeps the saved one, so the mail server is not contacted.
+  const smtp = await request(`/api/settings/mail/accounts/${mailbox.id}`, 'PUT', {
+    label: mailbox.label,
+    email: mailbox.email,
+    server: mailbox.host,
+    port: mailbox.port,
+    security: mailbox.security,
+    user: mailbox.user,
+    smtp: {
+      host: 'smtp.example.test',
+      port: 1587,
+      security: 'starttls',
+      useMailCredentials: false,
+      user: 'fixture-smtp',
+      password: 'fixture-smtp-password',
+    },
   })
   assert.equal(smtp.status, 200)
   const outgoing = await smtp.json()
@@ -58,10 +73,9 @@ try {
       syncMinutes: null,
     }),
   )
-  const groupware = await request('/api/settings/groupware').then(response => response.json())
-  assert.equal(groupware.accounts.length, 1)
-  assert.equal(groupware.accounts[0].kind, 'caldav')
-  assert.equal(groupware.features.sharing, false)
+  const groupware = await groupwareAccounts()
+  assert.equal(groupware.length, 1)
+  assert.equal(groupware[0].kind, 'caldav')
   assert.ok(!JSON.stringify(groupware).includes('fixture-dav-password'))
   const destinations = await withAccount(account.id, async () => {
     const add = async (kind: string, name: string) =>
@@ -116,7 +130,7 @@ try {
     'Cross-origin removal is rejected',
   )
   assert.equal((await request(remove, 'DELETE')).status, 200)
-  assert.equal((await request('/api/settings/groupware').then(response => response.json())).configured, false)
+  assert.equal((await groupwareAccounts()).length, 0)
   console.log(
     JSON.stringify({
       login: 'server field rendered',

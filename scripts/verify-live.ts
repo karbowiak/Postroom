@@ -7,6 +7,7 @@ import { db, hash } from '../server/lib/db'
 import { publishEvent } from '../server/lib/events'
 import { recordAnnotation, listTags } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
+import { createMailAccount } from '../server/lib/mail-accounts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { LiveMessage } from '../shared/live'
@@ -101,9 +102,23 @@ try {
   const [aStatus, bStatus] = await Promise.all([get(alice, '/api/status'), get(bob, '/api/status')])
   assert.equal(aStatus.account.id, alice.id)
   assert.equal(bStatus.account.id, bob.id)
-  const settings = await get(bob, '/api/settings/connections')
-  assert.equal(settings.mail.user, bob.email)
-  assert.ok(!JSON.stringify(settings).includes('"password":'))
+  await withAccount(bob.id, async () =>
+    createMailAccount({
+      label: '',
+      email: bob.email,
+      host: '127.0.0.1',
+      port: 1,
+      security: 'tls',
+      user: bob.email,
+      password: 'fixture-mail-password',
+    }),
+  )
+  const settings = await get(bob, '/api/settings/mail/accounts')
+  assert.deepEqual(
+    settings.accounts.map((item: { user: string }) => item.user),
+    [bob.email],
+  )
+  assert.ok(!JSON.stringify(settings).includes('fixture-mail-password'))
   const bundleId = await withAccount(alice.id, async () => {
     const [tag, review] = await listTags()
     for (const [path, role] of [
@@ -257,7 +272,7 @@ try {
         concurrentAccountReads: 'isolated',
         serverRenderedMessages: 'isolated',
         mcpMailReads: 'isolated',
-        connectionSettings: 'no passwords',
+        mailSettings: 'no passwords',
         crossOriginWrites: 'blocked',
         websocketHandshake: 'authenticated and origin checked',
         websocketEvents: 'isolated',

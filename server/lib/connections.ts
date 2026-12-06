@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { createError } from 'h3'
-import { currentAccount } from './accounts'
 import { currentMailAccount, mailCredentials, updateMailAccount } from './mail-accounts'
 import {
   asConnection,
@@ -67,26 +66,6 @@ export async function connectionSettings() {
       user: smtp.user,
       useMailCredentials: smtp.useMailCredentials,
       hasPassword: !!smtp.password,
-    },
-  }
-}
-function summary(value: DavConnection | null) {
-  return value ? { url: value.url, user: value.user, hasPassword: !!value.password } : null
-}
-export async function groupwareSettings() {
-  const saved = await groupwareConnection()
-  return {
-    accounts: await groupwareAccountSummaries(),
-    provider: saved?.provider || 'generic',
-    configured: !!saved,
-    user: (await currentAccount())!.email,
-    nextcloud: summary(saved?.provider === 'nextcloud' ? saved.nextcloud : null),
-    caldav: summary(saved?.provider === 'generic' ? saved.caldav : null),
-    carddav: summary(saved?.provider === 'generic' ? saved.carddav : null),
-    features: {
-      trash: saved?.provider === 'nextcloud',
-      sharing: saved?.provider === 'nextcloud',
-      publishing: saved?.provider === 'nextcloud',
     },
   }
 }
@@ -265,7 +244,6 @@ export async function saveGroupware(connection: GroupwareConnection | null) {
   clearDavCache()
   await publishEvent('settings', { section: 'groupware' })
   await publishEvent('sync', { source: 'groupware', state: 'success' })
-  return await groupwareSettings()
 }
 export async function saveSmtp(input: z.infer<typeof smtpSchema>) {
   const account = await currentMailAccount()

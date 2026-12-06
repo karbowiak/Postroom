@@ -4,8 +4,8 @@ import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import {
   connectionSettings,
+  groupwareAccountSummaries,
   groupwareSchema,
-  groupwareSettings,
   resolveGroupware,
   saveGroupware,
   saveSmtp,
@@ -124,12 +124,9 @@ describe('Per-account groupware', () => {
       expect((await credentials(account.id)).nextcloud).toBeNull()
       await migrateLegacyGroupware()
       expect(await listGroupwareAccounts()).toHaveLength(1)
-      expect(await groupwareSettings()).toMatchObject({
-        provider: 'nextcloud',
-        configured: true,
-        features: { trash: true },
-      })
-      expect(JSON.stringify(await groupwareSettings())).not.toContain(cloud.password)
+      expect(await groupwareConnection()).toMatchObject({ provider: 'nextcloud' })
+      expect(await groupwareAccountSummaries()).toMatchObject([{ kind: 'nextcloud', user: cloud.user }])
+      expect(JSON.stringify(await groupwareAccountSummaries())).not.toContain(cloud.password)
     }))
   it('uses independent DAV credentials and supports a single enabled service', async () =>
     await withAccount(account.id, async () => {
