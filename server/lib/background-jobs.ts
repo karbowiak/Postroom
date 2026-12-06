@@ -6,6 +6,7 @@ import { db, safeError } from './db'
 import { accountJobKey, defineJob, enqueue, isPending, lastFinished, RetryLater } from './job-queue'
 import { syncMailServices, summarizeMailSync } from './mail'
 import { inMailAccountScope, listMailAccounts } from './mail-accounts'
+import { reservedTestHost } from './reserved-hosts'
 import { syncDav } from './dav'
 import { listGroupwareAccounts, syncDue } from './groupware-accounts'
 import { groupwarePreferences } from './groupware-preferences'
@@ -48,7 +49,7 @@ const jobs = {
   'mail:sync': {
     run: async () => await runMailSync(),
     due: async () => {
-      if (!(await listMailAccounts()).length) return false
+      if (!(await listMailAccounts()).some(account => !reservedTestHost(account.host))) return false
       const last = await lastFinished(accountJobKey('mail:sync', accountId()))
       return !last || Date.now() - last >= MAIL_RECONCILE_MS
     },

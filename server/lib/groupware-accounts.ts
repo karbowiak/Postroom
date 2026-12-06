@@ -7,6 +7,7 @@ import { digest } from './accounts'
 import { openSecret, sealSecret } from './secret-box'
 import { db, transaction } from './db'
 import { rememberSecret } from './secret-redaction'
+import { reservedTestUrl } from './reserved-hosts'
 import type { GroupwareConnection } from '../../shared/connections'
 import type { GroupwareAccountKind } from '../../shared/groupware'
 
@@ -275,8 +276,12 @@ export async function requestGroupwareSync(id?: number) {
     .prepare(`UPDATE groupware_accounts SET sync_requested_at=? ${id ? 'WHERE id=?' : ''}`)
     .run(Date.now(), ...(id ? [id] : []))
 }
-/** Accounts to sync now: requested, never synced, or past their interval (or the default one). */
+/**
+ * Accounts to sync now: requested, never synced, or past their interval (or the default one).
+ * A fixture service on a reserved test host never syncs on schedule.
+ */
 export function syncDue(account: GroupwareAccount, defaultMinutes: number, now = Date.now()) {
+  if (reservedTestUrl(account.url)) return false
   if (!account.syncedAt) return true
   if (account.syncRequestedAt && account.syncRequestedAt > account.syncedAt) return true
   const minutes = account.syncMinutes ?? defaultMinutes

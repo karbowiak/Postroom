@@ -8,6 +8,7 @@ import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './m
 import { db, hash, safeError, transaction, withLease } from './db'
 import { chunkSource, indexUnlessJunk, junkRule, reconcileJunkIndex } from './junk-index'
 import { syncedInline } from './attachment-inline'
+import { reservedTestHost } from './reserved-hosts'
 import { aiSettings, enqueueClassification } from './ai'
 import {
   listMailAccounts,
@@ -262,7 +263,10 @@ export async function syncMailbox(client: ImapFlow, path: string) {
 type ServiceOutcome = { accountId: number; result: Awaited<ReturnType<typeof syncAccountMail>> }
 export async function syncMailServices(onlyFolders?: string[]) {
   const scoped = scopedMailAccount()
-  const accounts = scoped ? [scoped] : await listMailAccounts()
+  // Fixture services on reserved test hosts have no server to reach.
+  const accounts = scoped
+    ? [scoped]
+    : (await listMailAccounts()).filter(account => !reservedTestHost(account.host))
   const results: ServiceOutcome[] = []
   for (const account of accounts) {
     const result = await withMailAccount(account, () => syncAccountMail(account, onlyFolders))

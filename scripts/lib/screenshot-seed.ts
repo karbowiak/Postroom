@@ -14,8 +14,9 @@ const seedMailAccount = (label: string, user: string) =>
   createMailAccount({
     label,
     email: user,
-    host: '127.0.0.1',
-    port: 1,
+    // A reserved test host: the shared dev server never syncs or listens to it.
+    host: 'imap.example.invalid',
+    port: 993,
     security: 'tls',
     user,
     password: 'unused',
@@ -189,7 +190,7 @@ export async function seedScreenshotAccount(secondMailAccount: boolean) {
   const cloud = await createGroupwareAccount({
     kind: 'nextcloud',
     label: 'Home cloud',
-    url: 'https://dav.example.test',
+    url: 'https://dav.example.invalid',
     user: 'ada',
     password: 'fixture',
     syncMinutes: null,
@@ -197,7 +198,7 @@ export async function seedScreenshotAccount(secondMailAccount: boolean) {
   const office = await createGroupwareAccount({
     kind: 'caldav',
     label: 'Office calendars',
-    url: 'https://calendar.example.test/dav',
+    url: 'https://calendar.example.invalid/dav',
     user: 'ada.lovelace',
     password: 'fixture',
     syncMinutes: 15,

@@ -7,6 +7,7 @@ import { inMailAccountScope, listMailAccounts } from './mail-accounts'
 import { withAccount } from './account-context'
 import { publishEvent } from './events'
 import { startPolling } from './polling'
+import { reservedTestHost } from './reserved-hosts'
 type Watcher = {
   accountId: string
   mailAccountId: number
@@ -201,7 +202,10 @@ export async function startAccountLive(accountId: string) {
   scans.set(accountId, scan)
   try {
     if (stopping || !(await getAccount(accountId))) return
-    const mailboxes = await withAccount(accountId, async () => await listMailAccounts())
+    // Fixture services on reserved test hosts get no IMAP listener.
+    const mailboxes = (await withAccount(accountId, async () => await listMailAccounts())).filter(
+      account => !reservedTestHost(account.host),
+    )
     if (scans.get(accountId) !== scan || stopping) return
     const desired = desiredFolders(accountId, mailboxes)
     for (const [key, w] of watchers) {
