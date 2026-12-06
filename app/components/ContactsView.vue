@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { mailSearch } from '~/utils/contact-format'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
-import { collectionSections } from '~/utils/calendar-colors'
+import { collectionSections, sectionMenuItems } from '~/utils/collections'
 import { useQuery } from '@pinia/colada'
 import { personHue, personInitials } from '~/utils/people'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
@@ -199,15 +199,10 @@ const contactMenu = computed(() => {
             {
               label: 'Move to',
               icon: 'i-lucide-folder-input',
-              children: collectionSections(books.value.filter(item => item.id !== contact.addressBookId)).map(
-                section => [
-                  ...(section.label ? [{ type: 'label' as const, label: section.label }] : []),
-                  ...section.items.map(item => ({
-                    label: item.name,
-                    icon: 'i-lucide-book-user',
-                    onSelect: () => void moveTo(contact, item),
-                  })),
-                ],
+              children: sectionMenuItems(
+                collectionSections(books.value.filter(item => item.id !== contact.addressBookId)),
+                'i-lucide-book-user',
+                item => void moveTo(contact, item),
               ),
             },
           ]

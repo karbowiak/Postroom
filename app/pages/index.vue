@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sectionMenuItems } from '~/utils/collections'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
@@ -305,16 +306,16 @@ const mailContextItems = computed(() => {
         label: 'Move to',
         icon: 'i-lucide-folder-input',
         // With several accounts, a group per account: moving into another one copies mail across.
-        children: moveTargets.value.map(target => [
-          ...(target.label ? [{ type: 'label' as const, label: target.label }] : []),
-          ...target.folders
-            .filter(path => path !== folder.value || target.mailAccountId !== mailAccount.value)
-            .map(path => ({
-              label: path,
-              icon: 'i-lucide-folder',
-              onSelect: run('move', path, target.mailAccountId),
-            })),
-        ]),
+        children: sectionMenuItems(
+          moveTargets.value.map(target => ({
+            label: target.label,
+            items: target.folders
+              .filter(path => path !== folder.value || target.mailAccountId !== mailAccount.value)
+              .map(name => ({ name, accountId: target.mailAccountId })),
+          })),
+          'i-lucide-folder',
+          item => run('move', item.name, item.accountId)(),
+        ),
       },
     ],
     [{ label: 'Suggest tags with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],

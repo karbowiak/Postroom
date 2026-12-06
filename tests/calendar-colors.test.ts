@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { assignCalendarHues, collectionSections, hexHue } from '../app/utils/calendar-colors'
+import { assignCalendarHues, hexHue } from '../app/utils/calendar-colors'
+import { collectionSections } from '../app/utils/collections'
 
 const distance = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b))
 

@@ -16,7 +16,7 @@ import {
   isoWeek,
 } from '~/utils/calendar'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
-import { collectionSections } from '~/utils/calendar-colors'
+import { collectionSections, sectionMenuItems } from '~/utils/collections'
 import { useCalendarHues } from '../composables/useCalendarHues'
 
 type Placed = { event: CalendarEvent; clock: string; continues: boolean }
@@ -290,14 +290,7 @@ function duplicate(event: CalendarEvent) {
 /** Calendars an event can move to: the writable ones besides its own, by account when there are several. */
 function moveChoices(event: CalendarEvent) {
   const targets = (calendarList.value || []).filter(item => item.writable && item.id !== event.calendarId)
-  return collectionSections(targets).map(section => [
-    ...(section.label ? [{ type: 'label' as const, label: section.label }] : []),
-    ...section.items.map(item => ({
-      label: item.name,
-      icon: 'i-lucide-calendar',
-      onSelect: () => void move(event, item),
-    })),
-  ])
+  return sectionMenuItems(collectionSections(targets), 'i-lucide-calendar', item => void move(event, item))
 }
 // ── Dragging events onto a calendar in the sidebar moves them there ─────
 const eventDrag = 'application/x-postroom-event'
