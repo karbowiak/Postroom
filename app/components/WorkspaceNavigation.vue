@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useNative } from '../composables/useNative'
+import { useEdgeDrawer } from '../composables/useEdgeDrawer'
 
 type Destination = { id: string; label: string; icon: string; to: string }
 const props = defineProps<{
@@ -15,6 +16,8 @@ const open = ref(false)
 const native = useNative()
 const toast = useToast()
 const route = useRoute()
+// The drawer exists below the desktop layout, where the menu button shows.
+const { dragged } = useEdgeDrawer(open, () => window.matchMedia('(width <= 1179px)').matches)
 async function changeServer() {
   try {
     await native.changeServer()
@@ -62,10 +65,10 @@ defineExpose({
         title="Navigation"
         description="Switch pages or choose a mailbox."
         :ui="{
-          content: 'workspace-navigation-drawer',
+          content: dragged ? 'workspace-navigation-drawer is-dragged' : 'workspace-navigation-drawer',
           body: 'workspace-navigation-body',
           footer: 'workspace-navigation-footer',
-          overlay: 'postroom-modal-backdrop',
+          overlay: 'postroom-modal-backdrop workspace-navigation-scrim',
         }"
       >
         <UButton

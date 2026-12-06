@@ -1,5 +1,6 @@
 import { shallowRef } from 'vue'
 import { useNative } from './useNative'
+import { drawerEdge } from './useEdgeDrawer'
 
 export type SwipeMailAction = 'archive' | 'trash' | 'read' | 'junk'
 const swipeActions = {
@@ -22,6 +23,8 @@ export function useNativeMailSwipe(act: (action: SwipeMailAction, id: number) =>
   function begin(event: PointerEvent, id: number) {
     suppressedClick = undefined
     if (!native.touchMailSwipe || event.pointerType !== 'touch' || !event.isPrimary) return
+    // The left edge belongs to the navigation drawer.
+    if (event.clientX <= drawerEdge) return
     start = { x: event.clientX, y: event.clientY, pointer: event.pointerId, id }
   }
   function cancel() {

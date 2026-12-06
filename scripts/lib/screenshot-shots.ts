@@ -93,6 +93,25 @@ async function reviewToday(page: Page, open: OpenPage) {
   await page.waitForTimeout(900)
 }
 
+/** Drags a finger from the left edge with CDP touch events, so the page sees real touches. */
+async function edgeDrag(page: Page, to: number, release: boolean) {
+  const session = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y: 320 }],
+    })
+  await touch('touchStart', 6)
+  for (let x = 20; x <= to; x += 20) {
+    await touch('touchMove', x)
+    await page.waitForTimeout(16)
+  }
+  if (release) await touch('touchEnd', to)
+  await page.waitForTimeout(release ? 500 : 200)
+}
+const drawerOnly = (viewport: string) =>
+  ['wide', 'desktop', 'laptop'].includes(viewport) ? 'The desktop layout has no navigation drawer' : null
+
 export const shots: Shot[] = [
   { page: 'mail', run: async ({ open, mailId }) => await open(`/mail/${mailId}`) },
   { page: 'mail-list', run: async ({ page, open }) => await openInbox(page, open) },
@@ -515,6 +534,23 @@ export const shots: Shot[] = [
       await open('/mail/inbox')
       await page.getByRole('button', { name: 'Compose message', exact: true }).first().click()
       await page.waitForTimeout(2000)
+    },
+  },
+  {
+    page: 'drawer',
+    applicable: drawerOnly,
+    run: async ({ page, open }) => {
+      await openInbox(page, open)
+      await edgeDrag(page, 240, true)
+      await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'visible' })
+    },
+  },
+  {
+    page: 'drawer-drag',
+    applicable: drawerOnly,
+    run: async ({ page, open }) => {
+      await openInbox(page, open)
+      await edgeDrag(page, 160, false)
     },
   },
 ]

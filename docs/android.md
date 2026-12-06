@@ -74,6 +74,8 @@ Send a test notification and tap it to open the Inbox. When unread mail arrives 
 
 Start on a mail row and swipe partway left to archive or partway right to mark as read. Swipe farther left for Trash or farther right for Junk. The phone pulses as the row reaches a new action and again when you release to run it.
 
+Drag from the left edge of the screen to pull out the navigation menu. Drag it back or tap outside it to close it. A row swipe that starts at the edge opens the menu instead.
+
 ## Recovery
 
 - If the server check fails, confirm that you entered the direct HTTPS address and that the phone trusts the certificate.

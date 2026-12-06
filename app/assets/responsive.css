@@ -6,6 +6,30 @@
   background: var(--card-solid);
 }
 
+/* An edge swipe (useEdgeDrawer) drives the drawer and scrim while the finger is down. */
+.drawer-dragging .workspace-navigation-drawer,
+.drawer-dragging .workspace-navigation-scrim,
+.workspace-navigation-drawer.is-dragged[data-state='open'] {
+  animation: none;
+}
+
+.drawer-dragging .workspace-navigation-drawer {
+  transform: translateX(var(--drawer-x, 0));
+  will-change: transform;
+}
+
+.drawer-dragging .workspace-navigation-scrim {
+  opacity: var(--drawer-scrim, 1);
+}
+
+.drawer-settling .workspace-navigation-drawer {
+  transition: transform 200ms var(--ease-out, ease-out);
+}
+
+.drawer-settling .workspace-navigation-scrim {
+  transition: opacity 200ms var(--ease-out, ease-out);
+}
+
 .workspace-navigation-body {
   padding: 8px 12px 20px;
   overscroll-behavior: contain;
@@ -843,7 +867,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .workspace-navigation-drawer {
+  .workspace-navigation-drawer,
+  .drawer-settling .workspace-navigation-drawer,
+  .drawer-settling .workspace-navigation-scrim {
     transition: none;
     animation: none;
   }
