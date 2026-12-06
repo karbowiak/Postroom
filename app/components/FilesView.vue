@@ -501,6 +501,24 @@ function kindIcon(kind: MailFileKind) {
   .file-meta > .file-narrow {
     display: inline;
   }
+
+  /* The date and size live in this line on narrow panes; let it wrap instead of cutting them off. */
+  .file-meta {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .file-meta > span {
+    white-space: nowrap;
+  }
+}
+
+/* A file name is a text line, not a 44 px button; widen its hit area without moving the row. */
+@media (pointer: coarse) {
+  .file-name {
+    padding-block: 8px;
+    margin-block: -8px;
+  }
 }
 
 @container files (width < 520px) {
