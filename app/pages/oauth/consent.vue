@@ -39,6 +39,14 @@ async function approve() {
         title="Invalid connection request"
         description="Return to your MCP client and start connecting again."
       />
+      <template v-else-if="data?.mcpEnabled === false">
+        <UAlert
+          color="warning"
+          title="MCP access is off"
+          description="Turn it on in Postroom to connect this client."
+        />
+        <UButton to="/connect" block variant="soft">Open MCP settings</UButton>
+      </template>
       <template v-else>
         <h1>Connect {{ data?.clientName }}?</h1>
         <p class="muted">Select the permissions you want to grant this client.</p>

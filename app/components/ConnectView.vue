@@ -1,7 +1,26 @@
 <script setup lang="ts">
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
+import { useAccountQuery } from '~/composables/useAccountQuery'
+import { useSettingsAction } from '~/composables/useSettingsAction'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
+
 const props = defineProps<{ url?: string; ready?: boolean }>()
 const copyText = useClipboardCopy()
+const accessQuery = useAccountQuery('mcp-access', request => request('/api/settings/mcp-access'))
+const { data: access, error: loadError } = accessQuery
+await accessQuery.refresh()
+const { busy, error, act } = useSettingsAction(accessQuery.refetch)
+const accessStatus = computed(() => {
+  if (access.value?.enabled === false) return 'Access off'
+  return props.ready && access.value?.enabled ? 'Ready' : 'Unavailable'
+})
+const saveAccess = (enabled: boolean) =>
+  act(
+    'mcp-access',
+    () => $fetch('/api/settings/mcp-access', { method: 'PATCH', body: { enabled } }),
+    'Could not change MCP access. Try again.',
+  )
 
 const toolGroups = [
   {
@@ -105,8 +124,8 @@ const toolGroups = [
   },
 ]
 const steps = [
-  'In ChatGPT, open Settings → Connectors and add a custom MCP server.',
-  'Paste the endpoint above and choose OAuth as the authentication method.',
+  'In ChatGPT on the web, open Plugins and select + → Add custom MCP server.',
+  'Paste the endpoint above and choose OAuth with dynamic client registration.',
   'Sign in to Postroom when it asks.',
   'Choose read access, mail changes/sending, calendar writes and contact writes separately. Configure your client to ask before writes.',
 ]
@@ -130,8 +149,8 @@ function copy() {
       <div class="hero-copy">
         <div class="hero-title">
           <h1>Connect your assistant</h1>
-          <span :class="['status-pill', { off: !ready }]"
-            ><span class="status-dot" />{{ ready ? 'Ready' : 'Unavailable' }}</span
+          <span :class="['status-pill', { off: accessStatus !== 'Ready' }]"
+            ><span class="status-dot" />{{ accessStatus }}</span
           >
         </div>
         <p>
@@ -156,6 +175,25 @@ function copy() {
     </section>
 
     <div class="dashboard-grid">
+      <SettingsGroup class="card dashboard-wide mcp-access" title="MCP access" title-hidden>
+        <SettingsRow
+          title="MCP access"
+          description="Turn off access for all MCP clients. Existing tokens resume when you turn access back on."
+        >
+          <USwitch
+            aria-label="MCP access"
+            :model-value="access?.enabled"
+            :disabled="!access || !!busy"
+            @update:model-value="saveAccess"
+          />
+        </SettingsRow>
+        <UAlert
+          v-if="loadError || error"
+          color="error"
+          :description="error || 'MCP access could not be loaded.'"
+        />
+      </SettingsGroup>
+
       <section class="card" aria-labelledby="connect-steps">
         <h2 id="connect-steps" class="card-title"><UIcon name="i-lucide-list-checks" />Set up ChatGPT</h2>
         <ol class="step-list">
@@ -202,6 +240,10 @@ function copy() {
 </template>
 
 <style>
+.mcp-access .setting-row {
+  border-top: 0;
+}
+
 .dashboard-hero {
   display: flex;
   gap: 20px;

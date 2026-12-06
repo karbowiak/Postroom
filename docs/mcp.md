@@ -13,6 +13,18 @@ The live `tools/list` response is the authority. Each tool there has a descripti
 - A credential gives access to the data of one user only.
 - A browser session cannot call MCP tools.
 - A request with no credential gets status 401 and the address of the OAuth metadata.
+- **MCP access** starts on for every user. Turn it off on the **MCP** page to pause all personal and OAuth tokens for that user. Turn it back on to use existing tokens again within their original lifetimes.
+
+### Views
+
+| Tool              | MCP Apps view                                         |
+| ----------------- | ----------------------------------------------------- |
+| `mail_search`     | Message list with sender, date, snippet and flags     |
+| `mail_get`        | Message header, plain text and attachment names       |
+| `calendar_events` | Agenda with event times, locations and calendar names |
+| `contacts_search` | Contact names, email addresses and phone numbers      |
+
+Postroom serves views as MCP Apps resources (`io.modelcontextprotocol/ui`, version `2026-01-26`). The host supplies the tool result and its light or dark theme. The views show provider content as text and make no network or tool calls. The host offers write tools to the model only. Every tool still returns text and structured data.
 
 ### Scopes
 
@@ -226,6 +238,7 @@ To merge duplicates:
 | Result                                        | Cause and action                                                             |
 | --------------------------------------------- | ---------------------------------------------------------------------------- |
 | Status 401, `MCP authentication required`     | The request has no valid credential.                                         |
+| Status 403, `MCP access is off`               | Turn on **MCP access** on the **MCP** page.                                  |
 | `mcp/www_authenticate` challenge              | The credential lacks the scope of the tool. Ask the user for more access.    |
 | `Choose folder or collection, not both.`      | `mail_search` got both arguments.                                            |
 | A stale `etag` or revision error              | The item changed. Read it again, then repeat the reviewed edit.              |

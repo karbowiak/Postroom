@@ -5,6 +5,7 @@ import { authDb as db, digest as hash, currentAccount } from './accounts'
 import { randomToken } from './auth'
 import { publicUrl } from './config'
 import { normalizeScopes, supportedScopes } from './mcp-scopes'
+import { requireMcpAccess } from './mcp-access'
 export { supportedScopes }
 const transaction = async <T>(fn: () => T): Promise<T> => await db().transaction(fn).immediate()
 export const resourceUrl = `${publicUrl}/mcp`
@@ -37,7 +38,7 @@ export async function validateAuthorization(input: unknown) {
   if (!client || !(JSON.parse(client.redirects) as string[]).includes(p.redirect_uri)) {
     throw createError({ statusCode: 400, message: 'Unknown OAuth client or redirect URI' })
   }
-  if (p.resource && p.resource !== resourceUrl) {
+  if (p.resource !== undefined && p.resource !== resourceUrl) {
     throw createError({ statusCode: 400, message: 'Invalid resource' })
   }
   return { ...p, scope: normalizeScopes(p.scope), clientName: client.name }
@@ -45,6 +46,7 @@ export async function validateAuthorization(input: unknown) {
 export async function issueCode(p: Awaited<ReturnType<typeof validateAuthorization>>, accountId?: string) {
   accountId ??= (await currentAccount())?.id
   if (!accountId) throw createError({ statusCode: 401, message: 'Sign in to authorize MCP' })
+  await requireMcpAccess(accountId)
   const code = randomToken()
   await db()
     .prepare(
@@ -92,56 +94,79 @@ async function issueTokens(clientId: string, grantId: string, accountId: string,
     scope: scopes,
   }
 }
-export async function exchangeTokens(body: Record<string, unknown>) {
-  return await transaction(async () => {
-    if (typeof body.client_id !== 'string') throw createError({ statusCode: 400, message: 'invalid_client' })
-    if (body.resource && body.resource !== resourceUrl) {
-      throw createError({ statusCode: 400, message: 'invalid_target' })
-    }
-    if (body.grant_type === 'authorization_code') {
-      if (
-        typeof body.code !== 'string' ||
-        typeof body.code_verifier !== 'string' ||
-        !/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)
-      ) {
-        throw createError({ statusCode: 400, message: 'invalid_grant' })
-      }
-      const row = await db().prepare('SELECT * FROM oauth_codes WHERE code_hash=? AND expires_at>?').get<{
-        client_id: string
-        redirect_uri: string
-        challenge: string
-        account_id: string
-        scopes: string
-      }>(hash(body.code), Date.now())
-      const challenge = createHash('sha256').update(body.code_verifier).digest('base64url')
-      if (
-        !row ||
-        row.client_id !== body.client_id ||
-        row.redirect_uri !== body.redirect_uri ||
-        row.challenge !== challenge
-      ) {
-        throw createError({ statusCode: 400, message: 'invalid_grant' })
-      }
-      await db().prepare('DELETE FROM oauth_codes WHERE code_hash=?').run(hash(body.code))
-      return await issueTokens(body.client_id, randomUUID(), row.account_id, row.scopes)
-    }
-    if (body.grant_type === 'refresh_token' && typeof body.refresh_token === 'string') {
-      const row = await db()
-        .prepare(`SELECT * FROM oauth_tokens WHERE token_hash=? AND kind='refresh' AND expires_at>?`)
-        .get<{ client_id: string; grant_id: string; account_id: string; scopes: string }>(
-          hash(body.refresh_token),
-          Date.now(),
-        )
-      if (!row || row.client_id !== body.client_id) {
-        throw createError({ statusCode: 400, message: 'invalid_grant' })
-      }
-      const scope = body.scope === undefined ? row.scopes : normalizeScopes(String(body.scope))
-      if (scope.split(' ').some((value: string) => !row.scopes.split(' ').includes(value))) {
-        throw createError({ statusCode: 400, message: 'invalid_scope' })
-      }
-      await db().prepare('DELETE FROM oauth_tokens WHERE grant_id=?').run(row.grant_id)
-      return await issueTokens(body.client_id, row.grant_id, row.account_id, scope)
-    }
-    throw createError({ statusCode: 400, message: 'unsupported_grant_type' })
-  })
+const tokenRequest = z.object({
+  client_id: z.string().min(1).max(256),
+  grant_type: z.string(),
+  resource: z.unknown().optional(),
+})
+const authorizationCodeGrant = z.object({
+  code: z.string().min(1),
+  redirect_uri: z.string(),
+  code_verifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/),
+})
+const refreshGrant = z.object({
+  refresh_token: z.string().min(1),
+  scope: z.string().optional(),
+})
+type TokenGrant = { client_id: string; account_id: string; scopes: string }
+type TokenError =
+  | 'invalid_client'
+  | 'invalid_request'
+  | 'invalid_grant'
+  | 'invalid_target'
+  | 'invalid_scope'
+  | 'unsupported_grant_type'
+const tokenError = (message: TokenError) => createError({ statusCode: 400, message })
+
+async function exchangeCode(clientId: string, input: unknown) {
+  const parsed = authorizationCodeGrant.safeParse(input)
+  if (!parsed.success) throw tokenError('invalid_grant')
+  const { code, redirect_uri: redirect, code_verifier: verifier } = parsed.data
+  const codeHash = hash(code)
+  const row = await db()
+    .prepare('SELECT * FROM oauth_codes WHERE code_hash=? AND resource=? AND expires_at>? FOR UPDATE')
+    .get<TokenGrant & { redirect_uri: string; challenge: string }>(codeHash, resourceUrl, Date.now())
+  const challenge = createHash('sha256').update(verifier).digest('base64url')
+  if (!row || row.client_id !== clientId || row.redirect_uri !== redirect || row.challenge !== challenge) {
+    throw tokenError('invalid_grant')
+  }
+  await requireMcpAccess(row.account_id)
+  await db().prepare('DELETE FROM oauth_codes WHERE code_hash=?').run(codeHash)
+  return await issueTokens(clientId, randomUUID(), row.account_id, row.scopes)
+}
+
+function refreshScope(requested: string | undefined, granted: string) {
+  if (requested === undefined) return granted
+  const values = requested.split(/\s+/).filter(Boolean)
+  if (!values.length || values.some(value => !granted.split(' ').includes(value))) {
+    throw tokenError('invalid_scope')
+  }
+  return normalizeScopes(requested)
+}
+
+async function refreshTokens(clientId: string, input: unknown) {
+  const parsed = refreshGrant.safeParse(input)
+  if (!parsed.success) throw tokenError('invalid_grant')
+  const row = await db()
+    .prepare(
+      `SELECT * FROM oauth_tokens WHERE token_hash=? AND kind='refresh' AND resource=? AND expires_at>? FOR UPDATE`,
+    )
+    .get<TokenGrant & { grant_id: string }>(hash(parsed.data.refresh_token), resourceUrl, Date.now())
+  if (!row || row.client_id !== clientId) throw tokenError('invalid_grant')
+  const scope = refreshScope(parsed.data.scope, row.scopes)
+  await requireMcpAccess(row.account_id)
+  await db().prepare('DELETE FROM oauth_tokens WHERE grant_id=?').run(row.grant_id)
+  return await issueTokens(clientId, row.grant_id, row.account_id, scope)
+}
+
+export async function exchangeTokens(body: unknown) {
+  const request = tokenRequest.safeParse(body)
+  if (!request.success) {
+    throw tokenError(request.error.issues[0]?.path[0] === 'client_id' ? 'invalid_client' : 'invalid_request')
+  }
+  const { client_id: clientId, grant_type: grant, resource } = request.data
+  if (resource !== undefined && resource !== resourceUrl) throw tokenError('invalid_target')
+  if (grant === 'authorization_code') return await transaction(() => exchangeCode(clientId, body))
+  if (grant === 'refresh_token') return await transaction(() => refreshTokens(clientId, body))
+  throw tokenError('unsupported_grant_type')
 }

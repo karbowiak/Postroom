@@ -10,7 +10,8 @@ Use a personal token for a client on your own computer. Use OAuth for a remote c
 
 - A Postroom user with at least one connected account.
 - An MCP client that supports Streamable HTTP.
-- For OAuth: Postroom on an HTTPS address, with `PUBLIC_URL` set to that exact origin.
+- For OAuth, make Postroom reachable from the client provider at an HTTPS address. Set `PUBLIC_URL` to that exact origin.
+- On the Postroom **MCP** page, check that **MCP access** is on.
 
 ## Procedure
 
@@ -39,16 +40,27 @@ Many clients use an `mcpServers` file. For those clients, the entry looks like t
 
 A personal token always has the three read scopes. Each user has one personal token, and a new token revokes the earlier one.
 
-### Connect a remote client with OAuth
+### Connect ChatGPT
 
-1. Copy the endpoint from the **MCP** page. It ends in `/mcp`.
-2. In the client, add a custom MCP server with that endpoint.
-3. Select OAuth as the authentication method.
-4. Sign in to Postroom when the client opens the consent page.
-5. Select the permissions to grant. The read permissions are selected at the start.
-6. Select **Allow selected access**.
+1. In ChatGPT on the web, enable **Developer mode** if your workspace requires it. Open **Plugins**, select **+**, then **Add custom MCP server**.
+2. Name it **Postroom** and paste the endpoint from Postroom's **MCP** page. It ends in `/mcp`.
+3. Choose **OAuth** with dynamic client registration. Leave the client ID and secret blank.
+4. Finish creating the plugin, then install it and sign in to Postroom when prompted.
+5. Select the permissions to grant and choose **Allow selected access**. Add the installed plugin to a conversation.
 
-Postroom supports dynamic client registration for public clients with Proof Key for Code Exchange (PKCE). It accepts redirect addresses of ChatGPT and of loopback hosts only.
+See [Add a custom MCP server in ChatGPT](https://developers.openai.com/api/docs/guides/custom-mcp-server).
+
+### Connect Claude on the web or in Claude Desktop
+
+1. Open **Customize → Connectors → + Add → Add custom connector**. In a managed workspace, the owner adds it from **Organization settings → Connectors**.
+2. Paste the endpoint from Postroom's **MCP** page. It ends in `/mcp`.
+3. Choose **OAuth**, then **Automatic registration (DCR)** or **Register automatically**.
+4. Add the connector and sign in to Postroom. Select the permissions to grant and choose **Allow selected access**.
+5. In a conversation, use **+ → Connectors** to enable Postroom.
+
+Use the remote connector flow in both Claude clients. See [Add a Claude custom connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+
+Postroom registers public OAuth clients and requires S256 PKCE. It accepts the documented ChatGPT callbacks, the exact Claude callback at `https://claude.ai/api/mcp/auth_callback`, and HTTP loopback callbacks.
 
 ## Verification
 
@@ -65,10 +77,11 @@ Postroom supports dynamic client registration for public clients with Proof Key 
 ## Recovery
 
 - **The client reports status 401.** The token is wrong or replaced. Create a new token.
+- **Postroom says MCP access is off.** Turn it on at the top of the **MCP** page. Your existing tokens can resume within their original lifetimes.
 - **A tool reports a missing permission.** Create a token with that permission, or connect with OAuth again.
 - **The token is exposed.** Select **Replace token** immediately. The old token stops when the new one exists.
 - **ChatGPT cannot connect.** ChatGPT needs an HTTPS address. Set `PUBLIC_URL`, then restart Postroom.
-- **Registration fails with `Only ChatGPT and loopback redirect URIs are allowed`.** The client uses a different redirect address. Use a personal token.
+- **Registration reports `invalid_redirect_uri`.** Check that the client uses a supported callback. For a local client with a different callback, use a personal token.
 - **You must remove an OAuth grant.** Revoke it in the client. An administrator can also disable the user, which revokes all credentials.
 
 ## Token lifetimes

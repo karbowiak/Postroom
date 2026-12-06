@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { createError, getHeader, getRequestIP, type H3Event } from 'h3'
 import { config, publicUrl } from './config'
 import { authDb, digest } from './accounts'
+import { mcpAccessOff } from './mcp-access'
 export { createSession, requireSession, session, sessionByToken } from './browser-sessions'
 export const randomToken = () => randomBytes(32).toString('base64url')
 export function allowedOrigin(origin: string | null | undefined) {
@@ -38,24 +39,25 @@ export async function rateLimit(event: H3Event, namespace: string, max: number, 
 }
 export async function bearerIdentity(event: H3Event) {
   const header = getHeader(event, 'authorization') || ''
-  if (!header.startsWith('Bearer ') || header.length > 4096) return false
-  const tokenHash = digest(header.slice(7))
+  if (header.length > 4096) return false
+  const token = /^Bearer +([^ ]+)$/i.exec(header)?.[1]
+  if (!token) return false
+  const tokenHash = digest(token)
   // Disabled accounts lose API and OAuth access along with their sessions.
-  const active = 'AND EXISTS(SELECT 1 FROM accounts a WHERE a.id=account_id AND a.disabled_at IS NULL)'
-  const row = ((await authDb()
-    .prepare(`SELECT account_id,scopes FROM api_tokens WHERE token_hash=? ${active}`)
-    .get(tokenHash)) ||
+  type Identity = { account_id: string; scopes: string; mcp_enabled: boolean }
+  const account = 'JOIN accounts a ON a.id=t.account_id AND a.disabled_at IS NULL'
+  const row =
+    (await authDb()
+      .prepare(`SELECT account_id,scopes,mcp_enabled FROM api_tokens t ${account} WHERE token_hash=?`)
+      .get<Identity>(tokenHash)) ??
     (await authDb()
       .prepare(
-        `SELECT account_id,scopes FROM oauth_tokens WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>? ${active}`,
+        `SELECT account_id,scopes,mcp_enabled FROM oauth_tokens t ${account}
+         WHERE token_hash=? AND kind='access' AND resource=? AND expires_at>?`,
       )
-      .get(tokenHash, `${publicUrl}/mcp`, Date.now()))) as
-    | {
-        account_id: string
-        scopes: string
-      }
-    | undefined
+      .get<Identity>(tokenHash, `${publicUrl}/mcp`, Date.now()))
   if (!row) return false
+  if (!row.mcp_enabled) throw createError({ statusCode: 403, message: mcpAccessOff })
   event.context.accountId = row.account_id
   event.context.mcpScopes = row.scopes.split(/\s+/)
   return true
