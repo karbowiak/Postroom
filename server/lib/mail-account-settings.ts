@@ -131,8 +131,12 @@ export async function editMailAccount(id: number, input: MailAccountInput) {
     ...(input.folders ? { folders: input.folders } : {}),
   })
   if (input.smtp) await withMailAccount(updated, async () => await saveSmtp(input.smtp!))
-  if (moved) await started()
-  else await publishEvent('settings', { section: 'mail' })
+  if (moved) {
+    await stopAccountLive(userId(), id)
+    await started()
+  } else {
+    await publishEvent('settings', { section: 'mail' })
+  }
   return await mailAccountSummary(await getMailAccount(id))
 }
 /** Removes the account and the mail Postroom cached for it; the server keeps everything. */

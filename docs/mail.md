@@ -61,6 +61,7 @@ If a selected folder no longer exists, choose another in **Special folders**.
 
 - A listener uses IMAP IDLE on the Inbox of each mail account. It also follows up to three folders that you have open.
 - A change on the server queues a sync of that folder.
+- A server without IDLE uses scheduled reconciliation. Changing its connection settings checks for IDLE again.
 - A full reconciliation of all folders runs each five minutes. It also runs at sign-in and when you select **Sync now**.
 - Synchronization opens folders read-only and does not mark messages as read.
 - New messages load newest first, with the Inbox before other folders.

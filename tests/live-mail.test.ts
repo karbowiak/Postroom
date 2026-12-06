@@ -5,7 +5,7 @@ import { withAccount } from '../server/lib/account-context'
 import { authDb } from '../server/lib/accounts'
 import { removeMailAccount } from '../server/lib/mail-account-settings'
 import { db } from '../server/lib/db'
-import { startLiveMail, stopLiveMail } from '../server/lib/live-mail'
+import { startLiveMail, stopLiveMail, liveMailStatus, startAccountLive } from '../server/lib/live-mail'
 
 const network = vi.hoisted(() => ({ accounts: [] as { id: string }[], make: vi.fn() }))
 vi.mock('../server/lib/accounts', async original => ({
@@ -69,6 +69,34 @@ describe('IMAP listener lifecycle', () => {
     client.emit('exists')
     await stopLiveMail()
     expect(log).not.toHaveBeenCalled()
+  })
+
+  it('keeps a non-IDLE service polling across scans without reconnecting', async () => {
+    const account = await createTestAccount({
+      host: 'mail.example.test',
+      port: 993,
+      user: 'poll@example.test',
+      password: 'fixture',
+    })
+    network.accounts = [account]
+    const client = new LiveClient()
+    client.capabilities.clear()
+    const logout = vi.spyOn(client, 'logout')
+    network.make.mockReset().mockResolvedValue(client)
+    await startLiveMail()
+    await vi.waitFor(() => expect(logout).toHaveBeenCalled())
+    await vi.waitFor(async () =>
+      expect(
+        await account.run(() => db().prepare("SELECT 1 FROM leases WHERE name LIKE 'imap:live:%'").get()),
+      ).toBeNull(),
+    )
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 120000)
+    await startAccountLive(account.id)
+    expect(await account.run(liveMailStatus)).toMatchObject({ state: 'polling', connected: false })
+    expect(network.make).toHaveBeenCalledTimes(1)
+    await account.run(async () => await removeMailAccount(await testMailAccountId()))
+    expect((await account.run(liveMailStatus)).folders).toEqual([])
   })
 
   it('drains a listener and its status writes before shutdown, including after a transient persistence error', async () => {

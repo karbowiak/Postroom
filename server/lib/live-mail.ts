@@ -12,6 +12,7 @@ type Watcher = {
   mailAccountId: number
   folder: string
   client?: ImapFlow
+  polling?: boolean
   stopped: boolean
   attempt: number
   retry?: ReturnType<typeof setTimeout>
@@ -109,6 +110,7 @@ async function connect(w: Watcher) {
                 await client.connect()
                 if (w.stopped || stopping) return
                 if (!client.capabilities.has('IDLE')) {
+                  w.polling = true
                   await persist(w, 'polling')
                   await client.logout()
                   return
@@ -140,7 +142,7 @@ async function connect(w: Watcher) {
   } catch (error) {
     if (!w.stopped) await persist(w, 'reconnecting', safeError(error))
   }
-  if (!w.stopped && !stopping) {
+  if (!w.stopped && !stopping && !w.polling) {
     await persist(w, 'reconnecting')
     w.retry = setTimeout(
       () => {
@@ -181,6 +183,18 @@ export async function stopAccountLive(accountId: string, mailAccountId?: number)
   }
   await Promise.all(closing)
 }
+function desiredFolders(accountId: string, mailboxes: { id: number }[]) {
+  const desired = new Set<string>()
+  for (const mailbox of mailboxes) {
+    desired.add(`${mailbox.id}:INBOX`)
+    for (const row of interests.values()) {
+      if (row.accountId === accountId && row.mailAccountId === mailbox.id) {
+        desired.add(`${mailbox.id}:${row.folder}`)
+      }
+    }
+  }
+  return desired
+}
 /** Keeps one IDLE watcher per mail account on its Inbox, plus folders someone is looking at. */
 export async function startAccountLive(accountId: string) {
   const scan = Symbol()
@@ -189,15 +203,7 @@ export async function startAccountLive(accountId: string) {
     if (stopping || !(await getAccount(accountId))) return
     const mailboxes = await withAccount(accountId, async () => await listMailAccounts())
     if (scans.get(accountId) !== scan || stopping) return
-    const desired = new Set<string>()
-    for (const mailbox of mailboxes) {
-      desired.add(`${mailbox.id}:INBOX`)
-      for (const row of interests.values()) {
-        if (row.accountId === accountId && row.mailAccountId === mailbox.id) {
-          desired.add(`${mailbox.id}:${row.folder}`)
-        }
-      }
-    }
+    const desired = desiredFolders(accountId, mailboxes)
     for (const [key, w] of watchers) {
       if (w.accountId === accountId && !desired.has(`${w.mailAccountId}:${w.folder}`)) {
         watchers.delete(key)
@@ -205,9 +211,14 @@ export async function startAccountLive(accountId: string) {
       }
     }
     if (scans.get(accountId) !== scan || stopping) return
+    const refresh = []
     for (const target of desired) {
       const key = `${accountId}:${target}`
-      if (watchers.has(key)) continue
+      const existing = watchers.get(key)
+      if (existing) {
+        if (existing.polling) refresh.push(persist(existing, 'polling'))
+        continue
+      }
       const separator = target.indexOf(':')
       const w: Watcher = {
         accountId,
@@ -221,6 +232,7 @@ export async function startAccountLive(accountId: string) {
       watchers.set(key, w)
       w.connection = connect(w)
     }
+    await Promise.all(refresh)
   } finally {
     if (scans.get(accountId) === scan) scans.delete(accountId)
   }
