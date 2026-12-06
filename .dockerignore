@@ -6,13 +6,9 @@ node_modules
 .nuxt
 .output
 .DS_Store
-coverage
-test-results
 screenshots
-research_notes
-reports
-design
 *.log
-**/*.sqlite
-**/*.sqlite-*
 **/credentials.key
+docs
+tests
+.impeccable

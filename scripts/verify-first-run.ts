@@ -7,7 +7,6 @@
  * removes both afterwards. Build first (`bun run build`), or pass `--server=<path to index.mjs>`.
  * Needs DATABASE_ADMIN_URL and POSTROOM_DATABASE_PASSWORD, like the tests.
  */
-import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'

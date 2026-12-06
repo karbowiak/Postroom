@@ -134,7 +134,7 @@ const secondary = computed<Action[]>(() => [
       ]),
   {
     key: 'suggest',
-    label: 'Suggest labels with AI',
+    label: 'Suggest tags with AI',
     icon: 'i-lucide-sparkles',
     tone: 'purple',
     run: () => emit('suggest'),

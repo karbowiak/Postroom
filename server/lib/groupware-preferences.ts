@@ -54,7 +54,7 @@ export async function creationCollectionId(kind: DavKind, explicit?: number) {
   if (!value) {
     throw createError({
       statusCode: 400,
-      message: `Choose a ${kind === 'calendar' ? 'calendar' : 'contact address book'}, or set a default in Settings → Groupware.`,
+      message: `Choose a ${kind === 'calendar' ? 'calendar' : 'contact address book'}, or set a default in Settings → Accounts → Defaults & synchronization.`,
     })
   }
   return value
@@ -107,10 +107,4 @@ export async function saveGroupwarePreferences(input: GroupwarePreferences) {
   })
   await publishEvent('settings', { section: 'groupware' })
   return await groupwarePreferenceSettings()
-}
-export async function clearGroupwareDefault(kind: DavKind) {
-  await writeSetting(key, {
-    ...(await stored()),
-    [kind === 'calendar' ? 'defaultCalendarUrl' : 'defaultAddressBookUrl']: null,
-  })
 }

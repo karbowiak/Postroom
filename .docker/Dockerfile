@@ -3,7 +3,7 @@ ARG BUN_VERSION=1.4.4
 
 FROM oven/bun:${BUN_VERSION} AS build
 WORKDIR /app
-ENV CI=true POSTROOM_SKIP_HOOK_INSTALL=1
+ENV CI=true
 
 # The local Drawer adapter is a dependency and must be present during installation.
 COPY package.json bun.lock ./
@@ -18,9 +18,7 @@ FROM oven/bun:${BUN_VERSION} AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
-    NITRO_HOST=0.0.0.0 \
-    PORT=3010 \
-    NITRO_PORT=3010
+    PORT=3010
 
 COPY --from=build --chown=bun:bun /app/.output ./.output
 RUN mkdir -p /app/.data && chown bun:bun /app/.data

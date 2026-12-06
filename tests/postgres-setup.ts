@@ -1,3 +1,4 @@
+// Vitest runs under Bun as `node`, and Bun does not load .env in that mode, so read it here.
 import 'dotenv/config'
 import { SQL } from 'bun'
 import { randomBytes } from 'node:crypto'

@@ -22,7 +22,6 @@ export interface MailViewSnapshot {
 export const useWorkspaceStore = defineStore('workspace', () => {
   const accountId = ref('')
   const socketState = ref<'connecting' | 'live' | 'reconnecting' | 'offline'>('connecting')
-  const lastEventAt = ref<number | null>(null)
   const watchedFolder = ref('INBOX')
   const watchedMailAccount = ref<number | undefined>()
   const lastMailPath = ref('/mail/inbox')
@@ -32,7 +31,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function reset() {
     accountId.value = ''
     socketState.value = 'offline'
-    lastEventAt.value = null
     watchedFolder.value = 'INBOX'
     watchedMailAccount.value = undefined
     lastMailPath.value = '/mail/inbox'
@@ -43,7 +41,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     accountId,
     socketState,
-    lastEventAt,
     watchedFolder,
     watchedMailAccount,
     lastMailPath,

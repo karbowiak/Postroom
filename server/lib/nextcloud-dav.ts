@@ -36,7 +36,7 @@ export type DavTarget = {
 async function cloudCredentials(kind: DavKind = 'calendar') {
   const cloud = await davCredentials(kind === 'calendar' ? 'caldav' : 'carddav')
   if (!cloud) {
-    throw createError({ statusCode: 409, message: 'Connect this service in Settings → Groupware first.' })
+    throw createError({ statusCode: 409, message: 'Connect this service in Settings → Accounts first.' })
   }
   return cloud
 }

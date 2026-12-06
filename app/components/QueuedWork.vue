@@ -10,6 +10,8 @@ import type { WorkKind, WorkSummary } from '../../shared/work-items'
  * moves next, which messages failed and why, and a retry for the failures.
  */
 const props = defineProps<{ paused?: Partial<Record<WorkKind, boolean>> }>()
+/** The settings section whose switch pauses each kind that can be paused. */
+const pausedIn: Partial<Record<WorkKind, string>> = { embed: 'Semantic search', classify: 'AI tagging' }
 const toast = useToast()
 const { data: work, refetch } = useAccountQuery(
   'work-items',
@@ -19,7 +21,7 @@ const { data: work, refetch } = useAccountQuery(
 const looks: Record<WorkKind, { label: string; icon: string; tone: string; unit: string }> = {
   embed: { label: 'Semantic index', icon: 'i-lucide-brain-circuit', tone: 'blue', unit: 'chunks' },
   classify: { label: 'AI tagging', icon: 'i-lucide-sparkles', tone: 'amber', unit: 'messages' },
-  mirror: { label: 'Label mirroring', icon: 'i-lucide-tags', tone: 'violet', unit: 'labels' },
+  mirror: { label: 'Tag mirroring', icon: 'i-lucide-tags', tone: 'violet', unit: 'tags' },
   notify: { label: 'Push notifications', icon: 'i-lucide-bell', tone: 'sky', unit: 'alerts' },
 }
 const segments = [
@@ -54,7 +56,9 @@ function counts(item: WorkSummary) {
     .join(' · ')
 }
 function when(item: WorkSummary) {
-  if (props.paused?.[item.kind] && pending(item)) return 'Paused in Settings'
+  if (props.paused?.[item.kind] && pending(item)) {
+    return pausedIn[item.kind] ? `Paused in Settings → ${pausedIn[item.kind]}` : 'Paused in Settings'
+  }
   if (item.counts.running) return 'Working now'
   if (!pending(item)) return 'Idle'
   if (item.nextAt && item.nextAt > now.value) return `Next try ${relativeTime(item.nextAt, now.value)}`

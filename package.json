@@ -36,7 +36,6 @@
     "audit": "bun audit --audit-level=high",
     "screenshots": "bun scripts/screenshots.ts",
     "inspect": "bun scripts/inspect.ts",
-    "smoke": "bun scripts/smoke.ts",
     "profile": "bun scripts/profile.ts",
     "verify:first-run": "bun scripts/verify-first-run.ts",
     "db:status": "bun scripts/database.ts status",
@@ -45,10 +44,7 @@
     "db:profile": "bun scripts/profile-database.ts --live",
     "db:benchmark": "bun scripts/benchmark-database.ts --run",
     "benchmark:ai": "bun scripts/benchmark-ai.ts",
-    "ai:models": "bun scripts/setup-ai-models.ts",
-    "server:start": "bun scripts/server.mjs start",
-    "server:stop": "bun scripts/server.mjs stop",
-    "server:status": "bun scripts/server.mjs status"
+    "ai:models": "bun scripts/setup-ai-models.ts"
   },
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
@@ -71,7 +67,6 @@
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.1.0",
     "css-tree": "^3.2.1",
-    "dotenv": "^18.0.10",
     "htmlparser2": "^12.0.0",
     "ical.js": "^2.2.1",
     "imapflow": "^2.12.2",
@@ -99,6 +94,7 @@
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",
+    "dotenv": "^18.0.10",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-sonarjs": "4.2.2",

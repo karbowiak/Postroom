@@ -35,7 +35,7 @@ export const jobLooks: Record<string, { label: string; icon: string; tone: strin
     when: 'Once a minute while mail waits to be tagged',
   },
   'mail:keywords': {
-    label: 'Label mirroring',
+    label: 'Tag mirroring',
     icon: 'i-lucide-tags',
     tone: 'violet',
     when: 'While tag changes wait to reach your mail server',

@@ -1,4 +1,3 @@
-import 'dotenv/config'
 import { postgres, initializePostgres, closePostgres } from '../server/lib/postgres'
 import { postgresMigrationStatus } from '../server/database/postgres/migrator'
 import { provisionDatabase } from './lib/provision-postgres'

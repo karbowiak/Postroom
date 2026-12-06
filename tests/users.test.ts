@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { authDb, getAccount, listAccounts } from '../server/lib/accounts'
+import { sealSecret } from '../server/lib/secret-box'
 import { base32Encode, totpCode, totpStep, verifyTotp } from '../server/lib/totp'
 import {
   authOptions,
@@ -180,7 +181,10 @@ describe('administration', () => {
     expect(overview.users).toMatchObject({ total: 3, active: 3, admins: 1, without_password: 1 })
     expect(overview.invites).toBe(1)
     await expect(deleteUser(admin.id, admin.id)).rejects.toThrow(/your own/)
+    await sealSecret(user.id, 'fixture', 'cached key')
     await deleteUser(admin.id, user.id)
     expect(await authDb().prepare('SELECT 1 AS found FROM accounts WHERE id=?').get(user.id)).toBeNull()
+    // The data key leaves the cache with the user, so nothing can seal or open their secrets.
+    await expect(sealSecret(user.id, 'fixture', 'after delete')).rejects.toThrow(/Account not found/)
   })
 })

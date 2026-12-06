@@ -263,7 +263,7 @@ const submit = () =>
       <UAlert v-if="error" color="error" variant="soft" :description="error" />
       <p v-if="mode === 'signin' && error && options?.mailLogin" class="login-note">
         Used your mailbox to sign in before? Accounts without a Postroom password sign in with the mailbox
-        once, then set a password in Settings → Account.
+        once, then set a password in Settings → Security.
       </p>
       <UButton
         type="submit"

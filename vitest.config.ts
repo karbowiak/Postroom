@@ -12,8 +12,6 @@ for (const path of allTests) {
   const group = isInterfaceTest(readFileSync(path, 'utf8')) ? uiTests : serverTests
   group.push(path)
 }
-process.env.PUBLIC_URL = 'http://localhost:3010'
-process.env.SYNC_ON_START = 'false'
 export default defineConfig({
   plugins: [vue()],
   resolve: { alias: { '~': new URL('./app', import.meta.url).pathname, h3: nitroRequire.resolve('h3') } },
@@ -36,7 +34,7 @@ export default defineConfig({
     maxWorkers: 1,
     server: { deps: { inline: ['zod'] } },
     env: {
-      PUBLIC_URL: process.env.PUBLIC_URL,
+      PUBLIC_URL: 'http://localhost:3010',
       SYNC_ON_START: 'false',
     },
   },

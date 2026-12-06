@@ -70,9 +70,6 @@ export function defineJob<P extends Record<string, unknown> = Record<string, unk
   // Payloads round-trip through JSON; the producer and the definition agree on their shape.
   definitions.set(name, { ...definition, run: payload => definition.run(payload as P) })
 }
-export function jobDefinition(name: string) {
-  return definitions.get(name)
-}
 
 export async function enqueue(name: string, options: EnqueueOptions = {}) {
   const now = Date.now()
@@ -297,15 +294,6 @@ export async function isPending(singletonKey: string) {
       "SELECT 1 AS found FROM queue.jobs WHERE singleton_key=? AND state IN ('queued','running') LIMIT 1",
     )
     .get(singletonKey))
-}
-
-export async function queueCounts() {
-  return await q()
-    .prepare(
-      `SELECT name,state,count(*)::int AS count FROM queue.jobs
-    WHERE state IN ('queued','running') OR finished_at>? GROUP BY name,state ORDER BY name,state`,
-    )
-    .all<{ name: string; state: string; count: number }>(Date.now() - 86_400_000)
 }
 
 // ---- Worker -------------------------------------------------------------------------------------

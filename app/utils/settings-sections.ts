@@ -85,7 +85,7 @@ export const settingsSections = [
     label: 'Tags & bundles',
     icon: 'i-lucide-tags',
     tone: 'rose',
-    description: 'Labels mirrored to your mail server. Bundles appear as shortcuts above the message list.',
+    description: 'Tags mirrored to your mail server. Bundles appear as shortcuts above the message list.',
   },
   {
     value: 'system',
@@ -109,7 +109,7 @@ export const settingsSections = [
     label: 'Audit log',
     icon: 'i-lucide-scroll-text',
     tone: 'neutral',
-    description: 'Sign-ins, account changes and administrative actions.',
+    description: 'Account changes and administrative actions.',
   },
   {
     value: 'about',

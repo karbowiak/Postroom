@@ -459,11 +459,6 @@ export async function useWorkspace() {
   function showReview() {
     return router.push('/mail/review')
   }
-  function toggle(id: number) {
-    selected.value = selected.value.includes(id)
-      ? selected.value.filter(value => value !== id)
-      : [...selected.value, id]
-  }
   function toggleAll() {
     selected.value = allSelected.value ? [] : result.value?.messages.map(row => row.id) || []
   }
@@ -771,7 +766,6 @@ export async function useWorkspace() {
     chooseBundle,
     chooseKeyword,
     showReview,
-    toggle,
     toggleAll,
     clearSearch,
     tagsChanged,

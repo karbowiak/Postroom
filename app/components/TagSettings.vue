@@ -34,7 +34,7 @@ async function retryMirroring() {
     await $fetch('/api/mail/labels/retry', { method: 'POST' })
     await refresh()
   } catch (e) {
-    error.value = message(e, 'Could not retry label mirroring.')
+    error.value = message(e, 'Could not retry tag mirroring.')
   }
 }
 function edit(tag?: Tag) {
@@ -208,7 +208,7 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
       to your mail server as IMAP keywords; keyword names stay stable when you rename a tag.
     </p>
     <UButton v-if="data?.mirroring.failed" variant="soft" color="neutral" @click="retryMirroring"
-      >Retry failed labels</UButton
+      >Retry failed tags</UButton
     >
     <p v-for="(item, index) in data?.mirroring.errors || []" :key="index" class="error-text">
       {{ item.name }}: {{ item.error }}

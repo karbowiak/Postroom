@@ -19,7 +19,6 @@ const props = withDefaults(
 )
 const emit = defineEmits<{
   read: [id: number | string]
-  toggle: [id: number | string]
   /** The whole new selection, for range and modifier clicks. */
   select: [ids: number[]]
   /** Messages a right-click applies to: the selection if the row is in it, else just that row. */

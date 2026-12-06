@@ -64,7 +64,6 @@ const {
   chooseBundle,
   chooseKeyword,
   showReview,
-  toggle,
   toggleAll,
   clearSearch,
   tagsChanged,
@@ -317,7 +316,7 @@ const mailContextItems = computed(() => {
         ]),
       },
     ],
-    [{ label: 'Suggest labels with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
+    [{ label: 'Suggest tags with AI', icon: 'i-lucide-sparkles', onSelect: () => void suggestTags(ids) }],
   ]
 })
 
@@ -390,7 +389,7 @@ const folderContextItems = computed(() => {
     ?.querySelector<HTMLButtonElement>('.folder-disclosure')
   const canReceive = !!target.path || ['junk', 'trash', 'archive'].includes(target.role || '')
   const box = accountBoxes(target.mailAccountId).find(item => item.path === target.path)
-  // Inbox and special-use folders are managed by the server and Settings → Mail, not here.
+  // The server and each mail service's folder roles in Settings → Accounts manage the inbox and special-use folders.
   const ordinary = !!box && !box.special_use && box.path.toLowerCase() !== 'inbox'
   return [
     [
@@ -965,7 +964,6 @@ function onMailShortcut(key: MailShortcutKey) {
                 :reference-time="mailClock"
                 :account-labels="unifiedAccountLabels"
                 @read="read(Number($event))"
-                @toggle="toggle(Number($event))"
                 @select="selected = $event"
                 @context="contextIds = $event"
               />

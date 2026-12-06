@@ -110,12 +110,6 @@ export async function mailCredentials(): Promise<MailCredentials> {
     : { host: '', port: 993, security: 'tls', user: '', password: '' }
 }
 
-export async function accountForMailbox(mailboxId: number) {
-  const row = await db()
-    .prepare('SELECT mail_account_id FROM mailboxes WHERE id=?')
-    .get<{ mail_account_id: number | null }>(mailboxId)
-  return row?.mail_account_id ? await getMailAccount(row.mail_account_id) : null
-}
 export async function accountForMessage(messageId: number) {
   const row = await db()
     .prepare('SELECT b.mail_account_id FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?')
@@ -127,11 +121,6 @@ export async function inMessageScope<T>(messageId: number, work: () => Promise<T
   const account = await accountForMessage(messageId)
   return account ? await withMailAccount(account, work) : await work()
 }
-export async function inMailboxScope<T>(mailboxId: number, work: () => Promise<T>) {
-  const account = await accountForMailbox(mailboxId)
-  return account ? await withMailAccount(account, work) : await work()
-}
-/** Runs in the given account, or the current one. */
 /**
  * Steps into another mail account from inside one, for the few things that span two on purpose
  * (moving mail between accounts). Everything else stays within one account at a time.

@@ -102,7 +102,7 @@ describe('Push-driven frontend state', () => {
   })
   it('ignores another account before touching state, and applies own snapshots without fetching them', async () => {
     const view = await app()
-    const before = view.store.lastEventAt
+    const before = view.store.socketState
     await vi.advanceTimersByTimeAsync(1000)
     view.socket.receive({
       type: 'events',
@@ -113,7 +113,7 @@ describe('Push-driven frontend state', () => {
       system: { marker: 'private' },
     })
     await vi.advanceTimersByTimeAsync(500)
-    expect(view.store.lastEventAt).toBe(before)
+    expect(view.store.socketState).toBe(before)
     expect(view.events).not.toHaveBeenCalled()
     expect(view.request).not.toHaveBeenCalled()
     expect(view.cache.getQueryData(['fixture', 'system-info'])).toEqual({ marker: 'initial' })

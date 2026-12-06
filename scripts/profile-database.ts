@@ -1,4 +1,3 @@
-import 'dotenv/config'
 import { SQL } from 'bun'
 if (!process.argv.includes('--live')) {
   throw new Error('Real-data profiling requires --live; every query runs in a read-only transaction')

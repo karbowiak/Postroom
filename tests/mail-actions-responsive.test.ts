@@ -35,7 +35,7 @@ it('renders every action inline and keeps the folding ones reachable from More',
     'Junk',
     'Mark unread',
     'Flag',
-    'Suggest labels with AI',
+    'Suggest tags with AI',
     'Inspect message',
   ])
   expect(wrapper.find('[aria-label="Reply"]').classes()).not.toContain('mail-action-collapsible')
