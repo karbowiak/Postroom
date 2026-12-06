@@ -381,13 +381,14 @@ const primaryDestinations = computed(() =>
 const secondaryDestinations = computed(() =>
   secondaryNav.map(item => ({ ...item, to: workspacePath(item.id) })),
 )
-const mobileBackLabel = computed(() =>
-  view.value === 'mail' && (readerId.value || parseWorkspacePath(currentRoute.path)?.mail?.queueItem)
-    ? 'Back to message list'
-    : undefined,
-)
+const mobileBackLabel = computed(() => {
+  const target = parseWorkspacePath(currentRoute.path)
+  if (view.value === 'mail' && (readerId.value || target?.mail?.queueItem)) return 'Back to message list'
+  return view.value === 'contacts' && target?.entityId ? 'Back to contacts' : undefined
+})
 function mobileBack() {
-  if (queue.value) void navigateTo(mailBundlePath(tagFilter.value, mailQueuePath(queue.value)))
+  if (view.value === 'contacts') void navigateTo('/contacts')
+  else if (queue.value) void navigateTo(mailBundlePath(tagFilter.value, mailQueuePath(queue.value)))
   else void closeMessage()
 }
 const calendarView = useTemplateRef<{ create: () => void }>('calendarView')

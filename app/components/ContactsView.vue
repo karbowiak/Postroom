@@ -638,6 +638,17 @@ watch(
   }
 }
 
+/* On a phone the top bar has the back arrow. */
+@media (width < 700px) {
+  .ppl-back {
+    display: none;
+  }
+
+  .ppl-detail .pane-toolbar {
+    justify-content: flex-end;
+  }
+}
+
 .ppl-new {
   margin-left: auto;
 }
