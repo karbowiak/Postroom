@@ -68,9 +68,87 @@ async function waitForEventMap(page: Page, timeout = 10_000) {
   }
 }
 
+/** The card inbox shots need Cards; another shot may have saved Classic for the same user. */
+async function openInbox(page: Page, open: OpenPage, path = '/mail/inbox') {
+  await open(path)
+  const cards = page.getByRole('group', { name: 'Inbox view' }).getByRole('button', { name: 'Cards' })
+  if ((await cards.count()) && (await cards.getAttribute('aria-pressed')) !== 'true') {
+    await cards.click()
+    await page.waitForTimeout(1200)
+  }
+}
+
+async function expandBundle(page: Page, name: string) {
+  await page.locator('.inbox-bundle-toggle').filter({ hasText: name }).first().click()
+  await page.waitForTimeout(900)
+}
+
+async function reviewToday(page: Page, open: OpenPage) {
+  await openInbox(page, open)
+  await page
+    .getByRole('button', { name: /^Mark all done for / })
+    .first()
+    .click()
+  await page.getByRole('dialog').waitFor({ state: 'visible' })
+  await page.waitForTimeout(900)
+}
+
 export const shots: Shot[] = [
   { page: 'mail', run: async ({ open, mailId }) => await open(`/mail/${mailId}`) },
-  { page: 'mail-list', run: async ({ open }) => await open('/mail/inbox') },
+  { page: 'mail-list', run: async ({ page, open }) => await openInbox(page, open) },
+  { page: 'inbox-cards', run: async ({ page, open }) => await openInbox(page, open) },
+  {
+    page: 'inbox-bundle',
+    run: async ({ page, open }) => {
+      await openInbox(page, open)
+      await expandBundle(page, 'Purchases')
+    },
+  },
+  {
+    // The dense day four days back fills the first page and continues on the next.
+    page: 'inbox-continued',
+    run: async ({ page, open }) => {
+      await openInbox(page, open)
+      await page.getByRole('button', { name: 'Older messages' }).click()
+      await page.waitForTimeout(1200)
+    },
+  },
+  {
+    page: 'inbox-tag-filter',
+    run: async ({ page, open }) => {
+      await openInbox(page, open)
+      await page.getByRole('button', { name: 'Filter by tag' }).click()
+      await page.waitForTimeout(400)
+      await page.getByRole('menuitemcheckbox', { name: /Finance/ }).click()
+      await page.waitForTimeout(1200)
+    },
+  },
+  { page: 'inbox-triage', run: async ({ page, open }) => await reviewToday(page, open) },
+  {
+    // The fixture IMAP server does not exist, so every move fails and the dialog reports it.
+    page: 'inbox-triage-result',
+    run: async ({ page, open }) => {
+      await reviewToday(page, open)
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /^Archive \d/ })
+        .click()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Close', exact: true })
+        .last()
+        .waitFor({ timeout: 30_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    page: 'inbox-classic',
+    run: async ({ page, open }) => {
+      await openInbox(page, open)
+      await page.getByRole('group', { name: 'Inbox view' }).getByRole('button', { name: 'Classic' }).click()
+      await page.waitForTimeout(1500)
+    },
+  },
   { page: 'calendar', run: async ({ open }) => await open('/calendar') },
   { page: 'contacts', run: async ({ open }) => await open('/contacts') },
   { page: 'files', run: async ({ open }) => await open('/mail/files') },
@@ -183,6 +261,19 @@ export const shots: Shot[] = [
   },
   { page: 'about', run: ({ page, open }) => open('/settings/about').then(() => page.waitForTimeout(1500)) },
   { page: 'tags', run: async ({ open }) => await open('/settings/tags') },
+  {
+    // Keyboard reorder: Move down on the first tag, then the announced position.
+    page: 'tag-priority',
+    run: async ({ page, open }) => {
+      await open('/settings/tags')
+      await page
+        .getByRole('button', { name: /^Move .* down$/ })
+        .first()
+        .focus()
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(1200)
+    },
+  },
   { page: 'ai-provider', run: async ({ open }) => await open('/settings/ai-provider') },
   {
     page: 'ai-tagging',
@@ -406,7 +497,8 @@ export const shots: Shot[] = [
   },
   {
     page: 'shortcuts',
-    applicable: viewport => (viewport === 'phone' ? 'Phones have no keyboard shortcuts' : null),
+    applicable: viewport =>
+      ['phone', 'narrow'].includes(viewport) ? 'Phones have no keyboard shortcuts' : null,
     run: async ({ page, open }) => {
       await open('/mail/inbox')
       // The shortcut only works once the workspace has hydrated and the list has rendered.

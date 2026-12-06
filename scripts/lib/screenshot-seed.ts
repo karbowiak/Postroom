@@ -332,6 +332,7 @@ export async function seedScreenshotAccount(secondMailAccount: boolean) {
   await contact('Barbara Liskov', 'barbara@example.test', '+1 617 555 0144', 'MIT')
   await seedAIRequests()
   await seedTags(ids.mailId)
+  await seedInboxBundles(inbox)
   await seedActivity(ids.mailId)
   if (workMail) await seedSecondMailAccount(workMail)
   return ids
@@ -428,6 +429,112 @@ async function seedQueue() {
     null,
     null,
   )
+}
+
+type InboxFixture = {
+  hours: number
+  sender: string
+  subject: string
+  snippet: string
+  tags?: string[]
+  seen?: boolean
+  flagged?: boolean
+}
+
+/**
+ * Card inbox fixtures: a Purchases bundle with unread and flagged mail, a Deliveries pair, a day of
+ * read newsletters, one message with three tags, and a dense day four days back that continues on the
+ * next page. Tags already exist from account seeding; the IMAP server is fake, so nothing mirrors.
+ */
+async function seedInboxBundles(inbox: number) {
+  const fixtures: InboxFixture[] = [
+    {
+      hours: 0.5,
+      sender: 'Kiln & Quill <orders@kiln.example.test>',
+      subject: 'Order confirmed: Sage mug',
+      snippet: 'Thanks for your order. One sage stoneware mug, ready to ship this week.',
+      tags: ['Purchases'],
+    },
+    {
+      hours: 1.5,
+      sender: 'Paper Lane <hello@paperlane.example.test>',
+      subject: 'Your receipt for notebooks',
+      snippet: 'Two dot-grid notebooks, paid with the card ending 4242.',
+      tags: ['Purchases', 'Finance', 'Newsletters'],
+      flagged: true,
+    },
+    {
+      hours: 2.5,
+      sender: 'Kiln & Quill <orders@kiln.example.test>',
+      subject: 'Leave a review of your last order',
+      snippet: 'Tell other makers what you thought of the teapot.',
+      tags: ['Purchases'],
+      seen: true,
+    },
+    {
+      hours: 3,
+      sender: 'Pinepost Parcel <track@pinepost.example.test>',
+      subject: 'Your scarf is on its way',
+      snippet: 'Expected by Wednesday. Track the parcel with the number in this message.',
+      tags: ['Deliveries'],
+    },
+    {
+      hours: 4,
+      sender: 'Pinepost Parcel <track@pinepost.example.test>',
+      subject: 'We have your parcel details',
+      snippet: 'The sender has created a label for your parcel.',
+      tags: ['Deliveries'],
+      seen: true,
+    },
+    ...['Weekly engine notes', 'Compiler digest', 'Typesetting monthly', 'Lab news'].map((subject, at) => ({
+      hours: 27 + at,
+      sender: `${subject} <news@digest.example.test>`,
+      subject: `${subject}: issue ${12 + at}`,
+      snippet: 'This week: three new essays, a reading list and an interview.',
+      tags: ['Newsletters'],
+      seen: true,
+    })),
+    ...Array.from({ length: 56 }, (_, at) => ({
+      hours: 4 * 24 + 1 + at * 0.12,
+      sender: `Build bot <ci@builds.example.test>`,
+      subject: `Build ${1400 - at} passed on main`,
+      snippet: 'All checks passed. The release candidate is ready for review.',
+      seen: at > 2,
+    })),
+  ]
+  // Deliveries is an optional preset; add it the way the tag library does.
+  if (!(await listTags()).some(tag => tag.name === 'Deliveries')) {
+    await saveTag({ name: 'Deliveries', color: 'teal', description: '', bundle: true })
+  }
+  const tags = new Map((await listTags()).map(tag => [tag.name, tag]))
+  const insert = db().prepare(
+    'INSERT INTO messages(mailbox_id,uid,subject,sender,recipients,date,text,snippet,flags,content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+  )
+  for (const [index, fixture] of fixtures.entries()) {
+    const flags = [...(fixture.seen ? ['\\Seen'] : []), ...(fixture.flagged ? ['\\Flagged'] : [])]
+    const id = Number(
+      (
+        await insert.run(
+          inbox,
+          100 + index,
+          fixture.subject,
+          fixture.sender,
+          'you@example.test',
+          ago(fixture.hours),
+          fixture.snippet,
+          fixture.snippet,
+          JSON.stringify(flags),
+          hash(`inbox-${index}-${fixture.subject}`),
+          ago(0),
+        )
+      ).lastInsertRowid,
+    )
+    const identity = await mailIdentity(id)
+    for (const name of fixture.tags || []) {
+      const tag = tags.get(name)
+      if (tag) await recordAnnotation(identity, tag, 'manual', 'accepted', null, null, null, false)
+    }
+  }
 }
 
 /** One applied tag and two AI suggestions on the opened message, as the reader header shows them. */

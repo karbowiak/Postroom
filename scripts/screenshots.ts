@@ -1,6 +1,6 @@
 // Screenshots of the running dev server for visual review.
 //
-//   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone] [--mail-accounts=2]
+//   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone|narrow] [--mail-accounts=2]
 //                              [--scheme=dark|light] [--base=http://localhost:3010] [--shifts] [--check-csp]
 //
 // --shifts also saves each page as the server sent it (<name>-ssr.png/.html/.txt, JavaScript off) next
@@ -28,6 +28,8 @@ const viewports = {
   // Galaxy Z Fold, unfolded in book posture.
   foldable: { width: 744, height: 860 },
   phone: { width: 390, height: 844 },
+  // The narrowest supported phone layout.
+  narrow: { width: 320, height: 700 },
 } as const
 
 function flag(name: string) {
