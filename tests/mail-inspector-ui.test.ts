@@ -76,9 +76,9 @@ describe('Inspector authentication verdict', () => {
       ['pass', 'DMARCpass'],
     ])
   })
-  it('says when the receiving server added no report', async () => {
+  it('says when there is no report it can trust', async () => {
     const shown = await inspect({ reporter: null, results: [], verified: false })
-    expect(shown.reporter).toContain('The receiving server added no authentication report.')
+    expect(shown.reporter).toContain('No trusted authentication report is available')
     expect(shown.verdicts.map(([tone]) => tone)).toEqual(['neutral', 'neutral', 'neutral'])
   })
 })

@@ -73,8 +73,7 @@ const headers = computed(() =>
     }),
 )
 /**
- * SPF, DKIM and DMARC from the server-side verdict: the topmost Authentication-Results header only,
- * which the receiving server wrote. A pass for a domain other than From is not shown as a pass.
+ * The server includes results only from the account's trusted reporter.
  */
 const verdicts = computed<Verdict[]>(() =>
   (['spf', 'dkim', 'dmarc'] as const).map(method => {
@@ -161,7 +160,7 @@ function attachmentIcon(type: string) {
           {{
             data.senderVerdict.reporter
               ? `Reported by ${data.senderVerdict.reporter}, the receiving server.`
-              : 'The receiving server added no authentication report.'
+              : 'No trusted authentication report is available for this message.'
           }}
           {{
             data.senderVerdict.verified

@@ -4,12 +4,10 @@ import { domainToASCII } from 'node:url'
 export type AuthMethod = 'spf' | 'dkim' | 'dmarc'
 /** One result from the receiving server's report. `domain` is the identity it checked. */
 export type AuthResult = { method: AuthMethod; result: string; domain: string | null; aligned: boolean }
-/**
- * What the receiving server reported about the sender, stored with the render cache. A saved
- * sender grant loads remote content only when `verified` is true.
- */
+/** Cached claims from the message. The reporter still needs to match the account's trusted id. */
+export type AuthenticationReport = { authservId: string | null; results: AuthResult[] }
 export type SenderVerdict = { reporter: string | null; results: AuthResult[]; verified: boolean }
-export const unverified: SenderVerdict = { reporter: null, results: [], verified: false }
+const noReport: AuthenticationReport = { authservId: null, results: [] }
 
 const domainOf = (value: string | undefined) => {
   const domain = value?.slice(value.lastIndexOf('@') + 1).replace(/\.$/, '')
@@ -23,8 +21,9 @@ const domainOf = (value: string | undefined) => {
 export function aligned(a: string | null, b: string | null) {
   return !!a && !!b && (a === b || a.endsWith('.' + b) || b.endsWith('.' + a))
 }
-/** Removes RFC 5322 comments, such as "(2048-bit key)", outside quoted strings. */
-function withoutComments(value: string) {
+/** Comments are whitespace. A semicolon separates clauses only outside comments and quoted strings. */
+function reportClauses(value: string) {
+  const clauses: string[] = []
   let out = ''
   let depth = 0
   let quoted = false
@@ -33,16 +32,20 @@ function withoutComments(value: string) {
     if (char === '\\') {
       if (!depth) out += value.slice(at, at + 2)
       at++
+    } else if (!depth && !quoted && char === ';') {
+      clauses.push(out)
+      out = ''
     } else if (quoted || (!depth && char !== '(')) {
       out += char
       if (char === '"') quoted = !quoted
     } else if (char === '(') {
+      if (!depth) out += ' '
       depth++
     } else if (char === ')') {
       depth--
     }
   }
-  return out
+  return quoted || depth ? [] : [...clauses, out]
 }
 /** One resinfo clause, for example `dkim=pass header.d=example.com header.s=one`. */
 function resultOf(clause: string, fromDomain: string | null): AuthResult | null {
@@ -67,26 +70,32 @@ function resultOf(clause: string, fromDomain: string | null): AuthResult | null 
   return { method, result: match[2]!.toLowerCase(), domain, aligned: isAligned }
 }
 /**
- * The verdict from the topmost Authentication-Results header only. The receiving server prepends its
- * own report, so every header below it may have been written by the sender (RFC 8601, section 5).
- * A grant applies on a DMARC pass, or on a DKIM pass whose signing domain aligns with From. SPF
- * checks the envelope sender, not From, so it never verifies the sender on its own.
+ * Parse the topmost Authentication-Results field only. Until its id is checked it is just a claim.
  */
-export function senderVerdict(
+export function authenticationReport(
   parsed: Pick<ParsedMail, 'headerLines'>,
   address: string | null,
-): SenderVerdict {
+): AuthenticationReport {
   const raw = parsed.headerLines.find(header => header.key === 'authentication-results')?.line
-  if (!raw) return unverified
+  if (!raw) return noReport
   // mailparser leaves raw 8-bit header bytes as Latin-1; RFC 8616 allows UTF-8 domains here.
   // eslint-disable-next-line no-control-regex -- any character above U+00FF means it is decoded already
   const line = /[^\x00-\xff]/.test(raw) ? raw : Buffer.from(raw, 'latin1').toString('utf8')
-  const value = withoutComments(line.slice(line.indexOf(':') + 1).replace(/\r?\n[ \t]+/g, ' '))
-  const [authserv, ...clauses] = value.split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+  const [authserv, ...clauses] = reportClauses(line.slice(line.indexOf(':') + 1).replace(/\r?\n[ \t]+/g, ' '))
+  // RFC 8601 allows a token or quoted id followed by an optional numeric version.
+  const id = /^(?:"((?:[^"\\]|\\.)+)"|([^\s()<>@,;:\\"/[\]?=]+))(?:\s+\d+)?$/.exec(authserv?.trim() || '')
+  const reporter = (id?.[1]?.replace(/\\(.)/g, '$1') || id?.[2])?.toLowerCase()
+  if (!reporter || !clauses.length) return noReport
   const fromDomain = address ? domainOf(address) : null
   const results = clauses.map(clause => resultOf(clause, fromDomain)).filter(result => !!result)
+  return { authservId: reporter, results }
+}
+
+export function senderVerdict(report: AuthenticationReport | null, trustedId: string | null): SenderVerdict {
+  if (!trustedId || report?.authservId !== trustedId) return { reporter: null, results: [], verified: false }
+  const { results } = report
   return {
-    reporter: authserv?.trim().split(/\s+/)[0] || null,
+    reporter: trustedId,
     results,
     verified: results.some(
       result =>
