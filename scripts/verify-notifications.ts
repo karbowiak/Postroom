@@ -1,3 +1,4 @@
+import { testMailAccountId } from '../tests/helpers/accounts'
 import assert from 'node:assert/strict'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -5,30 +6,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { chromiumExecutable } from './lib/chromium'
-import { authDb, registerAccount, digest } from '../server/lib/accounts'
+import { authDb, digest } from '../server/lib/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { publishEvent } from '../server/lib/events'
-import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
-
-await initializeScriptDatabase()
+import { verificationBaseUrl, withVerificationContext } from './lib/verification-context'
 
 // Disposable tenant and synthetic browser push only. No real IMAP/DAV writes,
 // notification permission changes in the user's browser, or external push sends.
-const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
+const base = verificationBaseUrl()
 const outDir = process.argv[2] || mkdtempSync(join(tmpdir(), 'postroom-notifications-'))
 mkdirSync(outDir, { recursive: true })
 const executablePath = chromiumExecutable()
-const account = await registerAccount({
-  host: '127.0.0.1',
-  port: 1,
-  user: `notifications-${randomUUID()}@example.test`,
-  password: '',
-})
-const token = randomUUID()
-await authDb()
-  .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-  .run(digest(token), account.id, account.email, Date.now() + 600_000)
 const curve = createECDH('prime256v1')
 curve.generateKeys()
 const subscription = {
@@ -36,20 +25,25 @@ const subscription = {
   expirationTime: null,
   keys: { p256dh: curve.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') },
 }
-await withAccount(account.id, async () => {
-  await db()
-    .prepare("INSERT INTO mailboxes(path,name,uid_validity,synced_at) VALUES('INBOX','Inbox','20',?)")
-    .run(new Date().toISOString())
-})
-const browser = await chromium.launch({ executablePath, headless: true })
-const context = await browser.newContext({
-  viewport: { width: 1440, height: 1000 },
-  colorScheme: 'dark',
-  permissions: ['notifications'],
-})
 const errors: string[] = []
 let registrationId = ''
-try {
+await withVerificationContext(base, async verification => {
+  const account = await verification.createAccount('notifications', { password: 'fixture' })
+  const { token } = await verification.issueSession(account, 600_000)
+  await withAccount(account.id, async () => {
+    await db()
+      .prepare(
+        "INSERT INTO mailboxes(mail_account_id,path,name,uid_validity,synced_at) VALUES(?,'INBOX','Inbox','20',?)",
+      )
+      .run(await testMailAccountId(), new Date().toISOString())
+  })
+  const browser = await chromium.launch({ executablePath, headless: true })
+  verification.defer(async () => await browser.close())
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    colorScheme: 'dark',
+    permissions: ['notifications'],
+  })
   await context.addCookies([
     { name: 'imapmcp_session', value: token, url: base, httpOnly: true, sameSite: 'Lax' },
   ])
@@ -278,9 +272,4 @@ try {
       2,
     ),
   )
-} finally {
-  await browser.close()
-
-  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  await closePostgres()
-}
+})

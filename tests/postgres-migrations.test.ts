@@ -1,3 +1,4 @@
+import { serviceOwnershipMigration } from '../server/database/postgres/0015-service-ownership'
 import { SQL } from 'bun'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -30,13 +31,21 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     await sql.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA app TO ${role}`)
     for (const id of [alice, bob]) {
       await sql`
-        INSERT INTO auth.accounts(id,email,server_key,credentials,created_at)
-        VALUES(${id},${`${id}@example.test`},'fixture','encrypted fixture',${Date.now()})
+        INSERT INTO auth.accounts(id,email,server_key,credentials,created_at,data_key,password_hash)
+        VALUES(${id},${`${id}@example.test`},'','encrypted fixture',${Date.now()},'wrapped fixture key','fixture password hash')
       `
+      await asAccount(id, async tx => {
+        await tx`INSERT INTO app.connected_accounts(id,provider,created_at,updated_at) VALUES(1,'imap',1,1)`
+        await tx`INSERT INTO app.mail_accounts(id,connected_account_id,email,host,port,username,secret,created_at,updated_at)
+          VALUES(1,1,'user@example.test','mail.example.test',993,'fixture','sealed',1,1)`
+        await tx`INSERT INTO app.groupware_accounts(id,connected_account_id,kind,url,username,secret,created_at,updated_at)
+          VALUES(1,1,'nextcloud','https://dav.example.test','fixture','sealed',1,1)`
+        await tx`INSERT INTO app.dav_collections(connection_id,kind,url,name) VALUES(1,'calendar','https://dav.example.test/work','Work')`
+      })
       await asAccount(
         id,
         transaction => transaction`
-        INSERT INTO app.mailboxes(id,path,name) VALUES(1,'INBOX','Inbox')
+        INSERT INTO app.mailboxes(mail_account_id,id,path,name) VALUES(1,1,'INBOX','Inbox')
       `,
       )
       await asAccount(
@@ -79,6 +88,27 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     `
     expect(relations.map(row => row.name).sort()).toEqual(required.sort())
     for (const relation of relations) expect(relation.primary_key, relation.name).toBe(true)
+  })
+  it('requires keys and service owners on populated tables and removes only retired settings', async () => {
+    await sql`INSERT INTO auth.instance_settings(key,value) VALUES ('mail',''),('nextcloud',''),('ollama_origins',''),('signup','invite')`
+    await sql.unsafe(serviceOwnershipMigration.sql).simple()
+    const settings = await sql<{ key: string }[]>`SELECT key FROM auth.instance_settings`
+    expect(settings.map(row => row.key)).toEqual(['signup'])
+  })
+  it.each([
+    ['auth.accounts', 'data_key'],
+    ['app.mail_accounts', 'connected_account_id'],
+    ['app.groupware_accounts', 'connected_account_id'],
+    ['app.mailboxes', 'mail_account_id'],
+    ['app.dav_collections', 'connection_id'],
+  ])('refuses existing nulls in %s.%s during migration', async (table, column) => {
+    await expect(
+      sql.begin(async tx => {
+        await tx.unsafe(`ALTER TABLE ${table} ALTER COLUMN ${column} DROP NOT NULL`)
+        await tx.unsafe(`UPDATE ${table} SET ${column}=NULL`)
+        await tx.unsafe(serviceOwnershipMigration.sql).simple()
+      }),
+    ).rejects.toThrow(`column "${column}" of relation "${table.split('.')[1]}" contains null values`)
   })
   it('rejects modified applied migrations', async () => {
     await expect(
@@ -161,7 +191,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
       asAccount(
         alice,
         transaction => transaction`
-      INSERT INTO app.mailboxes(account_id,path,name) VALUES(${bob},'forbidden','Forbidden')
+      INSERT INTO app.mailboxes(account_id,mail_account_id,path,name) VALUES(${bob},1,'forbidden','Forbidden')
     `,
       ),
     ).rejects.toThrow()
@@ -172,7 +202,7 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     await asAccount(
       alice,
       transaction => transaction`
-      INSERT INTO app.mailboxes(id,path,name) VALUES(99,'private','Private')
+      INSERT INTO app.mailboxes(mail_account_id,id,path,name) VALUES(1,99,'private','Private')
     `,
     )
     await expect(

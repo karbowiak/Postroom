@@ -3,7 +3,11 @@ import { db } from '../server/lib/db'
 import { listCalendarTrash, restoreCalendarTrash } from '../server/lib/nextcloud-dav'
 import { advancedDavRead, advancedDavWrite, davCapabilities } from '../server/lib/dav-operations'
 import { davTarget, davRequest, nextcloudDavUrl } from '../server/lib/dav-transport'
-import { createGroupwareAccount } from '../server/lib/groupware-accounts'
+import {
+  createGroupwareAccount,
+  withGroupwareAccount,
+  type GroupwareAccount,
+} from '../server/lib/groupware-accounts'
 const fixtures = vi.hoisted(() => ({ fetch: vi.fn(), sync: vi.fn(), account: vi.fn() }))
 vi.mock('../server/lib/outbound-servers', async original => ({
   ...(await original<typeof import('../server/lib/outbound-servers')>()),
@@ -13,11 +17,16 @@ vi.mock('../server/lib/dav', () => ({
   davClient: async () => ({ createAccount: fixtures.account }),
   syncDav: fixtures.sync,
 }))
+let cloud: GroupwareAccount
 let calendar: number
+const scopedRequest = (...args: Parameters<typeof davRequest>) =>
+  withGroupwareAccount(cloud, () => davRequest(...args))
+const scopedTarget = (...args: Parameters<typeof davTarget>) =>
+  withGroupwareAccount(cloud, () => davTarget(...args))
 beforeEach(async () => {
   await db().prepare('DELETE FROM groupware_accounts').run()
   await db().prepare('DELETE FROM dav_collections').run()
-  const cloud = await createGroupwareAccount({
+  cloud = await createGroupwareAccount({
     kind: 'nextcloud',
     label: 'Nextcloud',
     url: 'https://cloud.test',
@@ -62,13 +71,13 @@ describe('Scoped Nextcloud DAV requests', () => {
       '/absolute',
       'foo?download=1',
     ]) {
-      await expect(davTarget('calendar', { collectionId: calendar, relativePath })).rejects.toThrow()
+      await expect(scopedTarget('calendar', { collectionId: calendar, relativePath })).rejects.toThrow()
     }
     expect(fixtures.fetch).not.toHaveBeenCalled()
   })
   it('rejects mismatched kinds and ambiguous targets', async () => {
-    await expect(davTarget('contacts', { collectionId: calendar })).rejects.toThrow(/not found/)
-    await expect(davTarget('calendar', { collectionId: calendar, endpoint: 'home' })).rejects.toThrow(
+    await expect(scopedTarget('contacts', { collectionId: calendar })).rejects.toThrow(/not found/)
+    await expect(scopedTarget('calendar', { collectionId: calendar, endpoint: 'home' })).rejects.toThrow(
       /exactly one/,
     )
   })
@@ -86,7 +95,7 @@ describe('Scoped Nextcloud DAV requests', () => {
   })
   it('blocks XML entities and non-read reports before sending them', async () => {
     await expect(
-      davRequest(
+      scopedRequest(
         'https://cloud.test/remote.php/dav/',
         'REPORT',
         '<!DOCTYPE x [<!ENTITY y SYSTEM "file:///etc/passwd">]>',
@@ -139,11 +148,11 @@ describe('Scoped Nextcloud DAV requests', () => {
   })
   it('normalizes precondition failure and bounds response sizes', async () => {
     fixtures.fetch.mockResolvedValueOnce(new Response('', { status: 412 }))
-    await expect(davRequest('https://cloud.test/remote.php/dav/', 'DELETE')).rejects.toMatchObject({
+    await expect(scopedRequest('https://cloud.test/remote.php/dav/', 'DELETE')).rejects.toMatchObject({
       statusCode: 409,
     })
     fixtures.fetch.mockResolvedValueOnce(new Response('x'.repeat(2000001)))
-    await expect(davRequest('https://cloud.test/remote.php/dav/', 'GET')).rejects.toMatchObject({
+    await expect(scopedRequest('https://cloud.test/remote.php/dav/', 'GET')).rejects.toMatchObject({
       statusCode: 413,
     })
   })

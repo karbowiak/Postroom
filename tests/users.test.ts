@@ -47,12 +47,11 @@ describe('TOTP', () => {
 })
 
 describe('registration', () => {
-  it('offers mail sign-in while an account has no password', async () => {
-    expect(await authOptions()).toEqual({ setup: false, signup: false, mailLogin: true })
-  })
   it('needs an invite unless sign-up is open', async () => {
     await expect(registerUser({ email: 'a@example.test', password, name: 'A' })).rejects.toThrow(/invitation/)
+    expect(await authOptions()).toEqual({ setup: false, signup: false })
     await setSignupMode('open')
+    expect(await authOptions()).toEqual({ setup: false, signup: true })
     const account = await registerUser({ email: 'a@example.test', password, name: 'A' })
     expect(await getAccount(account.id)).toBeTruthy()
     await expect(registerUser({ email: 'A@Example.test', password, name: '' })).rejects.toThrow(
@@ -178,7 +177,7 @@ describe('administration', () => {
     })
     await invite()
     const overview = await instanceOverview()
-    expect(overview.users).toMatchObject({ total: 3, active: 3, admins: 1, without_password: 1 })
+    expect(overview.users).toMatchObject({ total: 3, active: 3, admins: 1 })
     expect(overview.invites).toBe(1)
     await expect(deleteUser(admin.id, admin.id)).rejects.toThrow(/your own/)
     await sealSecret(user.id, 'fixture', 'cached key')

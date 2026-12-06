@@ -1,9 +1,11 @@
+import { connectedAccountFor } from './connected-account-store'
+import type { ConnectedProvider } from '../../shared/connected-accounts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createError } from 'h3'
 import { databaseAccountId } from './postgres'
 import { digest } from './accounts'
 import { openSecret, sealSecret } from './secret-box'
-import { db } from './db'
+import { db, transaction } from './db'
 import { rememberSecret } from './secret-redaction'
 import type { GroupwareConnection } from '../../shared/connections'
 import type { GroupwareAccountKind } from '../../shared/groupware'
@@ -86,21 +88,29 @@ export async function listGroupwareAccounts() {
     .all<Row>()
   return await Promise.all(rows.map(decode))
 }
+// Status and tool discovery summarize enabled providers without selecting credentials.
+export async function groupwareConnection(knownServices?: Pick<GroupwareAccount, 'kind'>[]) {
+  const services =
+    knownServices ??
+    (await db().prepare('SELECT DISTINCT kind FROM groupware_accounts').all<Pick<GroupwareAccount, 'kind'>>())
+  if (!services.length) return null
+  return {
+    provider: services.some(service => service.kind === 'nextcloud')
+      ? ('nextcloud' as const)
+      : ('generic' as const),
+  }
+}
 export async function getGroupwareAccount(id: number) {
   const row = await db().prepare(`SELECT ${columns} FROM groupware_accounts WHERE id=?`).get<Row>(id)
   if (!row) throw createError({ statusCode: 404, message: 'Groupware account not found.' })
   return await decode(row)
 }
-/**
- * The account that provides a synchronized collection. Null for unknown collections and for those
- * cached before accounts existed; those resolve like any unscoped call, to the only account of their kind.
- */
 export async function accountForCollection(collectionId: number) {
   const row = await db()
     .prepare('SELECT connection_id FROM dav_collections WHERE id=?')
-    .get<{ connection_id: number | null }>(collectionId)
+    .get<{ connection_id: number }>(collectionId)
   // Unknown collections fall through, so the caller reports them in its own words.
-  if (!row?.connection_id) return null
+  if (!row) return null
   return await getGroupwareAccount(row.connection_id)
 }
 export async function accountForObject(objectId: number) {
@@ -150,7 +160,7 @@ export async function inAccountScope<T>(
   return await withGroupwareAccount(fits[0]!, work)
 }
 
-/** The legacy single-connection shape the DAV helpers understand, for one account. */
+/** The DAV credentials for one groupware account. */
 export function asConnection(account: GroupwareAccount): GroupwareConnection {
   const dav = { url: account.url, user: account.user, password: account.password }
   if (account.kind === 'nextcloud') return { provider: 'nextcloud', nextcloud: dav }
@@ -169,6 +179,8 @@ export async function accountFingerprint(id: number) {
 }
 
 export async function createGroupwareAccount(input: {
+  provider?: ConnectedProvider
+  connectedAccountId?: number
   kind: GroupwareAccountKind
   label: string
   url: string
@@ -176,26 +188,39 @@ export async function createGroupwareAccount(input: {
   password: string
   syncMinutes: number | null
 }) {
-  const now = Date.now()
-  if (
+  return await transaction(async () => {
+    const now = Date.now()
+    if (
+      await db()
+        .prepare('SELECT 1 AS found FROM groupware_accounts WHERE kind=? AND url=? AND username=?')
+        .get(input.kind, input.url, input.user)
+    ) {
+      throw createError({ statusCode: 409, message: 'This account is already connected.' })
+    }
+    const result = await db()
+      .prepare(
+        `INSERT INTO groupware_accounts(kind,label,url,username,secret,sync_minutes,created_at,updated_at,sync_requested_at,connected_account_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        input.kind,
+        input.label,
+        input.url,
+        input.user,
+        '',
+        input.syncMinutes,
+        now,
+        now,
+        now,
+        await connectedAccountFor(input.connectedAccountId, input.provider ?? input.kind, input.label),
+      )
+    // The password is bound to the row, so it is sealed once the row has its id.
+    const id = result.lastInsertRowid
     await db()
-      .prepare('SELECT 1 AS found FROM groupware_accounts WHERE kind=? AND url=? AND username=?')
-      .get(input.kind, input.url, input.user)
-  ) {
-    throw createError({ statusCode: 409, message: 'This account is already connected.' })
-  }
-  const result = await db()
-    .prepare(
-      `INSERT INTO groupware_accounts(kind,label,url,username,secret,sync_minutes,created_at,updated_at,sync_requested_at)
-    VALUES(?,?,?,?,?,?,?,?,?)`,
-    )
-    .run(input.kind, input.label, input.url, input.user, '', input.syncMinutes, now, now, now)
-  // The password is bound to the row, so it is sealed once the row has its id.
-  const id = result.lastInsertRowid
-  await db()
-    .prepare('UPDATE groupware_accounts SET secret=? WHERE id=?')
-    .run(await sealSecret(accountId(), `groupware:${id}`, input.password), id)
-  return await getGroupwareAccount(id)
+      .prepare('UPDATE groupware_accounts SET secret=? WHERE id=?')
+      .run(await sealSecret(accountId(), `groupware:${id}`, input.password), id)
+    return await getGroupwareAccount(id)
+  })
 }
 /**
  * Saves changes. A different server or login means different collections, so the old ones (and

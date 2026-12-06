@@ -1,40 +1,21 @@
-import { authenticatedSocket, initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+import { authenticatedSocket } from './lib/database-runtime'
 import assert from 'node:assert/strict'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
 import { H3Event } from 'h3'
-import { authDb, registerAccount } from '../server/lib/accounts'
+import { authDb, type Account } from '../server/lib/accounts'
 import { createSession, sessionByToken } from '../server/lib/browser-sessions'
-
-await initializeScriptDatabase()
+import { verificationBaseUrl, withVerificationContext } from './lib/verification-context'
 
 // Only disposable local accounts and a synthetic push subscription are used.
 // This never sends mail, connects to a real mail server or sends a notification.
-const base = process.env.POSTROOM_TEST_URL || 'http://localhost:3010'
-const account = await registerAccount({
-  host: '127.0.0.1',
-  port: 1,
-  user: `session-${randomUUID()}@example.test`,
-  password: '',
-})
+const base = verificationBaseUrl()
 let socket: WebSocket | undefined
-async function issue(remember: boolean) {
+async function issue(account: Account, remember: boolean) {
   const event = new H3Event(new Request(base))
   await createSession(event, account, remember)
   const value = event.res.headers.get('set-cookie')?.match(/imapmcp_session=([^;]+)/)?.[1]
   assert.ok(value, 'session cookie was issued')
   return value
-}
-async function request(path: string, token?: string, method = 'GET', origin = base, body?: unknown) {
-  return fetch(base + path, {
-    method,
-    headers: {
-      Origin: origin,
-      ...(token ? { Cookie: `imapmcp_session=${token}` } : {}),
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15_000),
-  })
 }
 async function connect(token: string) {
   const connection = authenticatedSocket(base.replace('http:', 'ws:') + '/live', {
@@ -56,7 +37,20 @@ async function connect(token: string) {
   })
   return connection
 }
-try {
+await withVerificationContext(base, async context => {
+  const request = async (path: string, token?: string, method = 'GET', origin = base, body?: unknown) =>
+    await context.request(path, {
+      method,
+      origin,
+      body,
+      cookie: token ? `imapmcp_session=${token}` : undefined,
+      timeoutMs: 15_000,
+    })
+  const account = await context.createAccount('session')
+  context.defer(async () => {
+    socket?.close()
+    await authDb().prepare('DELETE FROM push_subscriptions WHERE account_id=?').run(account.id)
+  })
   const login = await request('/login')
   assert.equal(login.status, 200)
   assert.ok(
@@ -64,8 +58,8 @@ try {
     'login option is server rendered',
   )
   assert.equal((await request('/api/auth/renew', undefined, 'POST')).status, 401)
-  const original = await issue(true)
-  const independent = await issue(false)
+  const original = await issue(account, true)
+  const independent = await issue(account, false)
   const identity = (await sessionByToken(original))!
   assert.equal((await request('/api/auth/renew', original, 'POST', 'https://evil.example')).status, 403)
   assert.equal((await request('/api/auth/logout', original, 'POST', 'https://evil.example')).status, 403)
@@ -133,9 +127,4 @@ try {
   console.log(
     'Sessions verified: login option, origin checks, daily rotation, concurrent recovery, fixed expiry, live continuity, device revocation and browser isolation.',
   )
-} finally {
-  socket?.close()
-  await authDb().prepare('DELETE FROM push_subscriptions WHERE account_id=?').run(account.id)
-  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-  await closePostgres()
-}
+})

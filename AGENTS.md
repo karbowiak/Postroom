@@ -38,7 +38,7 @@ These rules protect real mail and real accounts. They have no exceptions.
 - Do not send mail to a real recipient.
 - Do not write to a real mail, calendar or contacts server.
 - Do not print or copy message content from the development database. It can hold real mail. Read counts only.
-- Use a disposable user for tests of a running server. The scripts in `scripts/verify-*.ts` and `scripts/screenshots.ts` create and delete one.
+- Use a disposable user for tests of a running server. The live verification scripts and `scripts/screenshots.ts` create and remove their own disposable users.
 - Do not commit `.env`, `.data/`, a key or a token.
 - Do not change a migration that is applied. Add a new numbered file in `server/database/postgres/`.
 - Do not run `bun run build` in a checkout while `bun run dev` runs there. Use a Git worktree.

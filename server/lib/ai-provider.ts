@@ -1,12 +1,7 @@
+import { ollamaOrigins } from './config'
 import { z } from 'zod'
 import { createError } from 'h3'
-import {
-  type AICredentials,
-  credentials,
-  currentAccount,
-  instanceConnections,
-  saveCredentials,
-} from './accounts'
+import { type AICredentials, credentials, currentAccount, saveCredentials } from './accounts'
 import { safeError } from './db'
 import { publishEvent } from './events'
 import { recordAIRequest, type AIUsage, type AIRequestResult } from './ai-usage'
@@ -19,12 +14,12 @@ import {
   modelBenchmark,
 } from '../../shared/ai-providers'
 /** Remote endpoints this instance may call. POSTROOM_AI_ORIGINS replaces the presets. */
-export async function approvedAIOrigins() {
+export function approvedAIOrigins() {
   const listed = process.env.POSTROOM_AI_ORIGINS
     ? process.env.POSTROOM_AI_ORIGINS.split(',').map(origin => new URL(origin.trim()).origin)
     : aiPresets.map(preset => new URL(preset.baseUrl).origin)
   // Ollama serves the same API under /v1, so approved Ollama hosts work here too.
-  return [...new Set([...listed, ...(await instanceConnections()).ollamaOrigins])]
+  return [...new Set([...listed, ...ollamaOrigins()])]
 }
 export const aiConnectionSchema = z.object({
   baseUrl: z
@@ -52,17 +47,17 @@ export async function aiConnectionSettings() {
     hasKey: !!saved?.apiKey,
     keyHint: saved?.apiKey ? `…${saved.apiKey.slice(-4)}` : '',
     host: saved ? new URL(saved.baseUrl).host : '',
-    origins: await approvedAIOrigins(),
+    origins: approvedAIOrigins(),
   }
 }
 async function resolveConnection(input: z.infer<typeof aiConnectionSchema>): Promise<AICredentials> {
   const url = new URL(input.baseUrl)
   const baseUrl = url.href.replace(/\/$/, '')
-  const local = (await instanceConnections()).ollamaOrigins.includes(url.origin)
-  if (!(await approvedAIOrigins()).includes(url.origin) || (url.protocol !== 'https:' && !local)) {
+  const local = ollamaOrigins().includes(url.origin)
+  if (!approvedAIOrigins().includes(url.origin) || (url.protocol !== 'https:' && !local)) {
     throw createError({
       statusCode: 400,
-      message: `This AI provider is not approved for this Postroom instance. Approved: ${(await approvedAIOrigins()).join(', ')}`,
+      message: `This AI provider is not approved for this Postroom instance. Approved: ${approvedAIOrigins().join(', ')}`,
     })
   }
   const prior = await aiConnection()

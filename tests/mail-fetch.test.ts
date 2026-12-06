@@ -1,3 +1,4 @@
+import { testMailAccountId } from './helpers/accounts'
 import { defineEventHandler, getRouterParam, setHeaders } from 'h3'
 import { setRequestAccountResolver } from '../server/lib/account-context'
 import { databaseAccountId } from '../server/lib/postgres'
@@ -28,8 +29,8 @@ let imap: ReturnType<typeof client>
 beforeEach(async () => {
   await db().prepare('DELETE FROM mailboxes').run()
   const box = await db()
-    .prepare("INSERT INTO mailboxes(path,name,uid_validity) VALUES('INBOX','Inbox','1')")
-    .run()
+    .prepare("INSERT INTO mailboxes(mail_account_id,path,name,uid_validity) VALUES(?,'INBOX','Inbox','1')")
+    .run(await testMailAccountId())
   id = (
     await db()
       .prepare(

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
-import { withAccount } from '../server/lib/account-context'
+import { createTestAccount } from './helpers/accounts'
 import { db } from '../server/lib/db'
 import { createMailAccount, listMailAccounts } from '../server/lib/mail-accounts'
 import { syncMail } from '../server/lib/mail'
@@ -33,13 +32,13 @@ vi.mock('imapflow', () => ({
   },
 }))
 
-const user = await registerAccount({
+const user = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'sync-work@example.test',
   password: 'work-password',
 })
-const asUser = <T>(work: () => Promise<T>) => withAccount(user.id, work)
+const asUser = user.run
 const paths = async (mailAccountId: number) =>
   (
     await db()

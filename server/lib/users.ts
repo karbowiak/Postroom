@@ -1,8 +1,9 @@
+import { mailAccountCount } from './mail-accounts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { z } from 'zod'
 import { withAccount } from './account-context'
-import { authDb, digest, emptyCredentials, encryptCredentials, type Account } from './accounts'
+import { authDb, digest, encryptCredentials, type Account } from './accounts'
 import { setDefaultAccount } from './postgres'
 import { createUserKey, forgetUserKey, openSecret, sealSecret } from './secret-box'
 import { seedAccount } from './seed-account'
@@ -17,7 +18,8 @@ export const emailSchema = z.email().max(320)
 
 const token = () => randomBytes(32).toString('base64url')
 const now = () => Date.now()
-const hashPassword = async (password: string) => await Bun.password.hash(password, { algorithm: 'argon2id' })
+export const hashPassword = async (password: string) =>
+  await Bun.password.hash(password, { algorithm: 'argon2id' })
 // Unknown emails still pay for one verification, so response time does not reveal which accounts exist.
 let dummyHash: Promise<string> | undefined
 const dummy = () => (dummyHash ??= hashPassword(randomBytes(16).toString('hex')))
@@ -39,20 +41,11 @@ export async function setSignupMode(mode: SignupMode) {
     .run(mode)
 }
 
-/** What the sign-in page offers: first-run setup, open sign-up, and mail sign-in for accounts without a password. */
 export async function authOptions() {
-  const row = await authDb()
-    .prepare(
-      `SELECT count(*)::int AS account_count,
-      count(*) FILTER (WHERE password_hash IS NULL AND server_key<>'' AND disabled_at IS NULL)::int AS legacy
-    FROM accounts`,
-    )
-    .one<{ account_count: number; legacy: number }>()
-  return {
-    setup: row.account_count === 0,
-    signup: (await signupMode()) === 'open',
-    mailLogin: row.legacy > 0,
-  }
+  const { count } = await authDb()
+    .prepare('SELECT count(*)::int AS count FROM accounts')
+    .one<{ count: number }>()
+  return { setup: count === 0, signup: (await signupMode()) === 'open' }
 }
 
 // ---- Registration and invites -------------------------------------------------------------------
@@ -107,35 +100,40 @@ export async function registerUser(input: {
       if (await authDb().prepare('SELECT 1 AS found FROM accounts WHERE lower(email)=lower(?)').get(email)) {
         throw createError({ statusCode: 409, message: 'An account with this email already exists.' })
       }
-      const id = randomUUID()
-      const createdAt = now()
-      await authDb()
-        .prepare(
-          `INSERT INTO accounts(id,email,name,data_key,credentials,created_at,server_key,password_hash,password_changed_at,role)
-        VALUES(?,?,?,?,?,?,'',?,?,?)`,
-        )
-        .run(
-          id,
-          email,
-          input.name.trim(),
-          createUserKey(id),
-          await encryptCredentials(id, emptyCredentials()),
-          createdAt,
-          passwordHash,
-          createdAt,
-          role,
-        )
+      const account = await insertUser({ email, name: input.name.trim(), passwordHash, role })
       if (input.invite && count) {
         await authDb()
           .prepare('UPDATE invites SET used_at=?,used_by=? WHERE token_hash=?')
-          .run(createdAt, id, digest(input.invite))
+          .run(account.created_at, account.id, digest(input.invite))
       }
-      await withAccount(id, async () => await seedAccount())
-      return { id, email, created_at: createdAt } satisfies Account
+      return account
     })
     .immediate()
   setDefaultAccount((await firstActiveAccount())?.id)
   return account
+}
+/** Writes a new user with their own data key and empty credentials, and seeds their data. */
+export async function insertUser(input: { email: string; name: string; passwordHash: string; role: Role }) {
+  const id = randomUUID()
+  const createdAt = now()
+  await authDb()
+    .prepare(
+      `INSERT INTO accounts(id,email,name,data_key,credentials,created_at,server_key,password_hash,password_changed_at,role)
+    VALUES(?,?,?,?,?,?,'',?,?,?)`,
+    )
+    .run(
+      id,
+      input.email,
+      input.name,
+      createUserKey(id),
+      await encryptCredentials(id, {}),
+      createdAt,
+      input.passwordHash,
+      createdAt,
+      input.role,
+    )
+  await withAccount(id, async () => await seedAccount())
+  return { id, email: input.email, created_at: createdAt } satisfies Account
 }
 async function firstActiveAccount() {
   return await authDb()
@@ -283,8 +281,7 @@ export async function expireChallenges() {
 export async function accountProfile(accountId: string) {
   const row = await authDb()
     .prepare(
-      `SELECT id,email,name,role,created_at,password_changed_at,totp_enabled_at,server_key<>'' AS mail_connected,
-      password_hash IS NOT NULL AS has_password,
+      `SELECT id,email,name,role,created_at,password_changed_at,totp_enabled_at,
       (SELECT count(*)::int FROM recovery_codes r WHERE r.account_id=a.id AND r.used_at IS NULL) AS recovery_left
     FROM accounts a WHERE id=?`,
     )
@@ -296,8 +293,6 @@ export async function accountProfile(accountId: string) {
       created_at: number
       password_changed_at: number | null
       totp_enabled_at: number | null
-      mail_connected: boolean
-      has_password: boolean
       recovery_left: number
     }>(accountId)
   const passkeys = await authDb()
@@ -318,9 +313,8 @@ export async function accountProfile(accountId: string) {
     name: row.name,
     role: row.role,
     createdAt: row.created_at,
-    hasPassword: !!row.has_password,
     passwordChangedAt: row.password_changed_at,
-    mailConnected: !!row.mail_connected,
+    mailConnected: (await withAccount(accountId, mailAccountCount)) > 0,
     totp: {
       enabled: !!row.totp_enabled_at,
       enabledAt: row.totp_enabled_at,
@@ -340,10 +334,6 @@ export async function updateName(accountId: string, name: string) {
   await authDb().prepare('UPDATE accounts SET name=? WHERE id=?').run(name.trim(), accountId)
 }
 
-/**
- * Sets or changes the password. Changing one needs the current password; an account without one
- * (signed in through its mailbox) may set it directly. Other sessions are signed out.
- */
 export async function changePassword(
   accountId: string,
   sessionHash: string,
@@ -352,7 +342,7 @@ export async function changePassword(
   const row = await authDb()
     .prepare('SELECT password_hash FROM accounts WHERE id=?')
     .one<{ password_hash: string | null }>(accountId)
-  if (row.password_hash && !(await Bun.password.verify(input.current || '', row.password_hash))) {
+  if (!row.password_hash || !(await Bun.password.verify(input.current || '', row.password_hash))) {
     throw createError({ statusCode: 403, message: 'Your current password is not correct.' })
   }
   await setPassword(accountId, input.password)
@@ -380,18 +370,11 @@ export async function setPassword(accountId: string, password: string) {
     .run(await hashPassword(password), now(), accountId)
 }
 
-/**
- * Changes the sign-in email after confirming the password. Accounts still signing in through their
- * mailbox cannot: that sign-in matches on this email, so they set a password first.
- */
 export async function changeEmail(accountId: string, password: string, email: string) {
   const row = await authDb()
     .prepare('SELECT password_hash FROM accounts WHERE id=?')
     .one<{ password_hash: string | null }>(accountId)
-  if (!row.password_hash) {
-    throw createError({ statusCode: 409, message: 'Set a password before changing your email.' })
-  }
-  if (!(await Bun.password.verify(password, row.password_hash))) {
+  if (!row.password_hash || !(await Bun.password.verify(password, row.password_hash))) {
     throw createError({ statusCode: 403, message: 'Your password is not correct.' })
   }
   const next = email.trim()
@@ -479,10 +462,10 @@ export async function isAdmin(accountId: string) {
     .get(accountId))
 }
 export async function listUsers() {
-  return await authDb()
+  const users = await authDb()
     .prepare(
-      `SELECT a.id,a.email,a.name,a.role,a.created_at,a.disabled_at,a.password_hash IS NOT NULL AS has_password,
-      a.totp_enabled_at IS NOT NULL AS has_totp,a.server_key<>'' AS mail_connected,
+      `SELECT a.id,a.email,a.name,a.role,a.created_at,a.disabled_at,
+      a.totp_enabled_at IS NOT NULL AS has_totp,
       (SELECT count(*)::int FROM passkeys p WHERE p.account_id=a.id) AS passkey_count,
       (SELECT count(*)::int FROM sessions s WHERE s.account_id=a.id AND s.expires_at>?) AS session_count
     FROM accounts a ORDER BY a.created_at`,
@@ -494,12 +477,15 @@ export async function listUsers() {
       role: Role
       created_at: number
       disabled_at: number | null
-      has_password: boolean
       has_totp: boolean
-      mail_connected: boolean
       passkey_count: number
       session_count: number
     }>(now())
+  const result = []
+  for (const user of users) {
+    result.push({ ...user, mail_connected: (await withAccount(user.id, mailAccountCount)) > 0 })
+  }
+  return result
 }
 /** Role and access changes. The last active admin can neither be demoted nor disabled. */
 export async function updateUser(actorId: string, id: string, change: { role?: Role; disabled?: boolean }) {
@@ -565,11 +551,10 @@ export async function instanceOverview() {
       `SELECT count(*)::int AS total,
       count(*) FILTER (WHERE disabled_at IS NULL)::int AS active,
       count(*) FILTER (WHERE role='admin' AND disabled_at IS NULL)::int AS admins,
-      count(*) FILTER (WHERE totp_enabled_at IS NOT NULL OR EXISTS(SELECT 1 FROM passkeys p WHERE p.account_id=a.id))::int AS two_step,
-      count(*) FILTER (WHERE password_hash IS NULL)::int AS without_password
+      count(*) FILTER (WHERE totp_enabled_at IS NOT NULL OR EXISTS(SELECT 1 FROM passkeys p WHERE p.account_id=a.id))::int AS two_step
     FROM accounts a`,
     )
-    .one<{ total: number; active: number; admins: number; two_step: number; without_password: number }>()
+    .one<{ total: number; active: number; admins: number; two_step: number }>()
   const invites = await authDb()
     .prepare('SELECT count(*)::int AS pending FROM invites WHERE used_at IS NULL AND expires_at>?')
     .one<{ pending: number }>(now())

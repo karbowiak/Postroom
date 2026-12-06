@@ -1,3 +1,4 @@
+import { testMailAccountId } from './helpers/accounts'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineEventHandler, readBody } from 'h3'
 import { setRequestAccountResolver } from '../server/lib/account-context'
@@ -46,7 +47,9 @@ it.each(['API', 'MCP'])(
   async adapter => {
     const { default: change } = await import('../server/api/mail/tags.post')
     const { default: retry } = await import('../server/api/mail/labels/retry.post')
-    const box = await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()
+    const box = await db()
+      .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+      .run(await testMailAccountId())
     const message = await db()
       .prepare(
         "INSERT INTO messages(mailbox_id,uid,date,content_hash,indexed_at) VALUES(?,1,now(),'fixture',now())",

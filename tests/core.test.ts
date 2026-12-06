@@ -1,3 +1,4 @@
+import { testMailAccountId, createTestGroupwareAccount } from './helpers/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { db, hash, transaction } from '../server/lib/db'
@@ -13,6 +14,7 @@ vi.mock('../server/lib/embeddings', () => ({
   embeddingState: () => ({ status: 'ready', error: null }),
 }))
 const { table: vectorTable } = await ensureEmbeddingIndex()
+const davService = await createTestGroupwareAccount()
 beforeEach(
   async () =>
     await transaction(async () => {
@@ -26,8 +28,8 @@ beforeEach(
 )
 async function mail(subject: string, text: string, folder = 'INBOX') {
   await db()
-    .prepare('INSERT INTO mailboxes(path,name) VALUES(?,?) ON CONFLICT DO NOTHING')
-    .run(folder, folder)
+    .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?) ON CONFLICT DO NOTHING')
+    .run(await testMailAccountId(), folder, folder)
   const box = (await db().prepare('SELECT id FROM mailboxes WHERE path=?').get(folder)) as {
     id: number
   }
@@ -68,8 +70,10 @@ describe('Search and local index integrity', () => {
       .prepare('UPDATE messages SET flags=? WHERE id=?')
       .run(JSON.stringify(['\\Seen', '\\Flagged']), seen)
     await db()
-      .prepare("INSERT INTO mailboxes(path,name) VALUES('Empty','Empty') ON CONFLICT DO NOTHING")
-      .run()
+      .prepare(
+        "INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'Empty','Empty') ON CONFLICT DO NOTHING",
+      )
+      .run(await testMailAccountId())
     const boxes = (await status()).mail.mailboxes
     expect(boxes.find(box => box.path === 'INBOX')).toMatchObject({ indexed: 2, unread: 1 })
     expect(boxes.find(box => box.path === 'Empty')).toMatchObject({ indexed: 0, unread: 0 })
@@ -243,9 +247,9 @@ describe('Calendar recurrence exceptions', () => {
       (
         await db()
           .prepare(
-            `INSERT INTO dav_collections(kind,url,name) VALUES('calendar','https://example.test/cal','Personal')`,
+            `INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,'calendar','https://example.test/cal','Personal')`,
           )
-          .run()
+          .run(davService.id)
       ).lastInsertRowid,
     )
     const ics = [

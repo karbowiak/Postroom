@@ -1,25 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { credentials, registerAccount, saveCredentials } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import {
   connectionSettings,
   groupwareAccountSummaries,
-  groupwareSchema,
-  resolveGroupware,
-  saveGroupware,
   saveSmtp,
   smtpCredentials,
   testGroupware,
+  testGroupwareAccount,
 } from '../server/lib/connections'
-import { davCredentials, groupwareConnection } from '../server/lib/groupware-config'
 import { syncDav } from '../server/lib/dav'
 import { listCalendarTrash, restoreCalendarTrash } from '../server/lib/nextcloud-dav'
 import { advancedDavWrite } from '../server/lib/dav-operations'
 import { davTarget } from '../server/lib/dav-transport'
 import { parseMailServer } from '../server/lib/server-identity'
-import { listGroupwareAccounts } from '../server/lib/groupware-accounts'
-import { migrateLegacyGroupware } from '../server/lib/groupware-migration'
+import {
+  createGroupwareAccount,
+  withGroupwareAccount,
+  deleteGroupwareAccount,
+  updateGroupwareAccount,
+  listGroupwareAccounts,
+} from '../server/lib/groupware-accounts'
 import { currentMailAccount, updateMailAccount } from '../server/lib/mail-accounts'
 const network = vi.hoisted(() => ({
   create: vi.fn(),
@@ -35,7 +37,7 @@ const mail = {
   user: 'provider@example.test',
   password: 'fixture-mail-password',
 }
-const account = await registerAccount(mail)
+const account = await createTestAccount(mail)
 const cloud = { url: 'https://cloud.example.test', user: 'alice', password: 'fixture-cloud-password' }
 const caldav = {
   url: 'https://calendar.example.test/dav',
@@ -47,9 +49,10 @@ const carddav = {
   user: 'contacts-user',
   password: 'contacts-password',
 }
+const addService = (kind: 'nextcloud' | 'caldav' | 'carddav', login: typeof cloud) =>
+  createGroupwareAccount({ kind, label: kind, ...login, syncMinutes: null })
 beforeEach(async () => {
-  await saveCredentials(account.id, { mail, nextcloud: null })
-  await withAccount(account.id, async () => await db().prepare('DELETE FROM dav_collections').run())
+  await account.run(async () => await db().prepare('DELETE FROM groupware_accounts').run())
   network.create.mockReset().mockImplementation(async () => ({
     fetchCalendars: network.calendars,
     fetchAddressBooks: network.books,
@@ -70,7 +73,7 @@ async function collection(kind: 'calendar' | 'contacts', url: string, name: stri
     (
       await db()
         .prepare('INSERT INTO dav_collections(kind,url,name,connection_id) VALUES(?,?,?,?)')
-        .run(kind, url, name, owner?.id ?? null)
+        .run(kind, url, name, owner!.id)
     ).lastInsertRowid,
   )
 }
@@ -78,15 +81,6 @@ async function calendar() {
   return await collection('calendar', `${caldav.url}/work/`, 'Work')
 }
 describe('Mail server account identities', () => {
-  it('isolates identical logins on different servers, ports and case-sensitive accounts', async () => {
-    const other = await registerAccount({ ...mail, host: 'attacker.example.test' })
-    const port = await registerAccount({ ...mail, port: 1993 })
-    const userCase = await registerAccount({ ...mail, user: 'Provider@example.test' })
-    expect(new Set([account.id, other.id, port.id, userCase.id]).size).toBe(4)
-    expect((await credentials(account.id)).mail.password).toBe(mail.password)
-    expect((await registerAccount({ ...mail, host: 'MAIL.EXAMPLE.TEST.' })).id).toBe(account.id)
-    expect(other.id).not.toBe(account.id)
-  })
   it('parses encrypted IMAP endpoints and rejects URL credentials, paths and invalid ports', () => {
     expect(parseMailServer('MAIL.EXAMPLE.TEST')).toEqual({ host: mail.host, port: 993, security: 'tls' })
     expect(parseMailServer('imap://mail.example.test:1143')).toEqual({
@@ -105,30 +99,17 @@ describe('Mail server account identities', () => {
   })
 })
 describe('Per-account groupware', () => {
-  it('keeps legacy Nextcloud credentials working and never returns secrets in settings', async () =>
-    await withAccount(account.id, async () => {
-      // A connection stored the old way moves into a groupware account, keeping its collections.
-      await db().exec('DELETE FROM groupware_accounts')
-      await saveCredentials(account.id, { mail, nextcloud: cloud })
-      const cached = await collection('calendar', `${cloud.url}/remote.php/dav/calendars/alice/work/`, 'Work')
-      await migrateLegacyGroupware()
-      expect(await davCredentials('caldav')).toEqual(cloud)
-      expect(
-        await db()
-          .prepare('SELECT connection_id FROM dav_collections WHERE id=?')
-          .one<{ connection_id: number }>(cached),
-      ).toEqual({ connection_id: (await listGroupwareAccounts())[0]!.id })
-      expect((await credentials(account.id)).nextcloud).toBeNull()
-      await migrateLegacyGroupware()
-      expect(await listGroupwareAccounts()).toHaveLength(1)
-      expect(await groupwareConnection()).toMatchObject({ provider: 'nextcloud' })
+  it('lists connected services without exposing credentials', async () =>
+    account.run(async () => {
+      await addService('nextcloud', cloud)
       expect(await groupwareAccountSummaries()).toMatchObject([{ kind: 'nextcloud', user: cloud.user }])
       expect(JSON.stringify(await groupwareAccountSummaries())).not.toContain(cloud.password)
     }))
   it('uses independent DAV credentials and supports a single enabled service', async () =>
     await withAccount(account.id, async () => {
-      await saveGroupware({ provider: 'generic', caldav, carddav })
-      await testGroupware((await groupwareConnection())!)
+      const calendar = await addService('caldav', caldav)
+      await addService('carddav', carddav)
+      await testGroupware({ provider: 'generic', caldav, carddav })
       expect(
         network.create.mock.calls.map(([options]) => [options.serverUrl, options.credentials.username]),
       ).toEqual([
@@ -136,69 +117,45 @@ describe('Per-account groupware', () => {
         [carddav.url, carddav.user],
       ])
       network.create.mockClear()
-      await saveGroupware({ provider: 'generic', caldav: null, carddav })
+      await deleteGroupwareAccount(calendar.id)
       expect(await syncDav()).toMatchObject({ errors: [] })
       expect(network.create).toHaveBeenCalledTimes(1)
       expect(network.create.mock.calls[0]![0].defaultAccountType).toBe('carddav')
-      expect(() => groupwareSchema.parse({ provider: 'generic', caldav: null, carddav: null })).toThrow()
     }))
-  it('retains passwords only for the same provider, service, server and user', async () =>
-    await withAccount(account.id, async () => {
-      await saveGroupware({ provider: 'generic', caldav, carddav: null })
-      expect(
-        await resolveGroupware({ provider: 'generic', caldav: { ...caldav, password: '' }, carddav: null }),
-      ).toMatchObject({ caldav })
-      for (const replacement of [
-        { ...caldav, url: carddav.url },
-        { ...caldav, user: 'bob' },
-      ]) {
-        await expect(
-          async () =>
-            await resolveGroupware({
-              provider: 'generic',
-              caldav: { ...replacement, password: '' },
-              carddav: null,
-            }),
-        ).rejects.toThrow(/password/)
+  it('retains the saved password only for the same service and login', async () =>
+    account.run(async () => {
+      const prior = await addService('caldav', caldav)
+      const form = { ...prior, password: '' }
+      expect((await testGroupwareAccount(form, prior.id)).dav).toEqual(caldav)
+      for (const change of [{ url: carddav.url }, { user: 'bob' }]) {
+        await expect(testGroupwareAccount({ ...form, ...change }, prior.id)).rejects.toThrow(/password/)
       }
-      await expect(
-        async () =>
-          await resolveGroupware({ provider: 'generic', caldav: null, carddav: { ...caldav, password: '' } }),
-      ).rejects.toThrow(/password/)
-      await expect(
-        async () => await resolveGroupware({ provider: 'nextcloud', nextcloud: { ...caldav, password: '' } }),
-      ).rejects.toThrow(/password/)
+      await expect(testGroupwareAccount({ ...form, kind: 'carddav' }, prior.id)).rejects.toThrow(/type/)
     }))
   it('clears only affected local caches when switching or disconnecting', async () =>
     await withAccount(account.id, async () => {
-      await saveGroupware({ provider: 'generic', caldav, carddav })
+      const cal = await addService('caldav', caldav)
+      const book = await addService('carddav', carddav)
       await calendar()
       await collection('contacts', `${carddav.url}/people/`, 'People')
-      await saveGroupware({ provider: 'generic', caldav: { ...caldav, password: 'rotated' }, carddav })
+      await updateGroupwareAccount(cal, { ...cal, password: 'rotated' })
       expect(await db().prepare('SELECT COUNT(*) n FROM dav_collections').get()).toEqual({ n: 2 })
-      await saveGroupware({
-        provider: 'generic',
-        caldav: { ...caldav, url: 'https://other.example.test' },
-        carddav,
-      })
+      await updateGroupwareAccount(cal, { ...cal, url: 'https://other.example.test' })
       expect(await db().prepare('SELECT kind FROM dav_collections').all()).toEqual([{ kind: 'contacts' }])
-      await saveGroupware(null)
-      expect(await groupwareConnection()).toBeNull()
+      await deleteGroupwareAccount(book.id)
+      await deleteGroupwareAccount(cal.id)
+      expect(await listGroupwareAccounts()).toEqual([])
       expect(await db().prepare('SELECT COUNT(*) n FROM dav_collections').get()).toEqual({ n: 0 })
     }))
   it('fences an old sync after the provider changes during its REPORT', async () =>
     await withAccount(account.id, async () => {
-      await saveGroupware({ provider: 'generic', caldav, carddav: null })
+      const cal = await addService('caldav', caldav)
       network.calendars.mockResolvedValue([
         { url: `${caldav.url}/work/`, displayName: 'Work' },
         { url: `${caldav.url}/personal/`, displayName: 'Personal' },
       ])
       network.objects.mockImplementationOnce(async () => {
-        await saveGroupware({
-          provider: 'generic',
-          caldav: { ...caldav, url: 'https://new.example.test' },
-          carddav: null,
-        })
+        await updateGroupwareAccount(cal, { ...cal, url: 'https://new.example.test' })
         return [{ url: `${caldav.url}/work/old.ics`, data: 'stale', etag: 'one' }]
       })
       expect(await syncDav()).toMatchObject({ processed: 0 })
@@ -207,7 +164,8 @@ describe('Per-account groupware', () => {
     }))
   it('rejects Nextcloud trash, restore and sharing before making requests in generic mode', async () =>
     await withAccount(account.id, async () => {
-      await saveGroupware({ provider: 'generic', caldav, carddav })
+      const cal = await addService('caldav', caldav)
+      await addService('carddav', carddav)
       await expect(listCalendarTrash()).rejects.toThrow(/requires a Nextcloud/)
       await expect(restoreCalendarTrash('123.ics', 'one')).rejects.toThrow(/requires a Nextcloud/)
       const id = await calendar()
@@ -228,7 +186,9 @@ describe('Per-account groupware', () => {
         }),
       ).rejects.toThrow(/requires a Nextcloud/)
       expect(network.create).not.toHaveBeenCalled()
-      expect(await davTarget('calendar', { collectionId: id })).toBe(`${caldav.url}/work/`)
+      expect(await withGroupwareAccount(cal, () => davTarget('calendar', { collectionId: id }))).toBe(
+        `${caldav.url}/work/`,
+      )
     }))
 })
 describe('Per-account SMTP configuration', () => {

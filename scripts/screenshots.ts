@@ -13,18 +13,16 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chromium, type Page } from 'playwright-core'
-import { authDb, credentials, registerAccount, digest, saveCredentials } from '../server/lib/accounts'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { authDb, credentials, digest, saveCredentials } from '../server/lib/accounts'
 import { accountContext, withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { listTags, recordAnnotation, saveTag } from '../server/lib/tags'
 import { mailIdentity } from '../server/lib/mail-identity'
-import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
+import { withVerificationContext } from './lib/verification-context'
 import { chromiumExecutable } from './lib/chromium'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import { createMailAccount } from '../server/lib/mail-accounts'
-
-await initializeScriptDatabase()
 
 type Scheme = 'dark' | 'light'
 type Context = { mailId: number }
@@ -52,21 +50,19 @@ const shifts = process.argv.includes('--shifts')
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString()
 
+const seedMailAccount = (label: string, user: string) =>
+  createMailAccount({
+    label,
+    email: user,
+    host: '127.0.0.1',
+    port: 1,
+    security: 'tls',
+    user,
+    password: 'unused',
+  })
+
 /** With --mail-accounts=2: the seeded mail becomes Personal, beside a small Work account. */
-async function seedSecondMailAccount() {
-  const account = (label: string, user: string) =>
-    createMailAccount({
-      label,
-      email: user,
-      host: '127.0.0.1',
-      port: 1,
-      security: 'tls',
-      user,
-      password: 'unused',
-    })
-  const personal = await account('Personal', 'ada@example.test')
-  await db().prepare('UPDATE mailboxes SET mail_account_id=? WHERE mail_account_id IS NULL').run(personal.id)
-  const work = await account('Work', 'ada@engine.example.test')
+async function seedSecondMailAccount(work: Awaited<ReturnType<typeof createMailAccount>>) {
   const box = async (path: string, special: string | null) =>
     Number(
       (
@@ -110,13 +106,18 @@ async function seedSecondMailAccount() {
 }
 
 async function seed() {
+  const personalMail = await seedMailAccount('Personal', 'ada@example.test')
+  const workMail =
+    flag('mail-accounts') === '2' ? await seedMailAccount('Work', 'ada@engine.example.test') : null
   const ids: Context = { mailId: 0 }
   const box = async (path: string, name: string, count = 0) =>
     Number(
       (
         await db()
-          .prepare('INSERT INTO mailboxes(path,name,remote_count,synced_at) VALUES(?,?,?,?)')
-          .run(path, name, count, ago(0))
+          .prepare(
+            'INSERT INTO mailboxes(mail_account_id,path,name,remote_count,synced_at) VALUES(?,?,?,?,?)',
+          )
+          .run(personalMail.id, path, name, count, ago(0))
       ).lastInsertRowid,
     )
   const inbox = await box('INBOX', 'Inbox', 6)
@@ -354,7 +355,7 @@ async function seed() {
   await seedAIRequests()
   await seedTags(ids.mailId)
   await seedActivity(ids.mailId)
-  if (flag('mail-accounts') === '2') await seedSecondMailAccount()
+  if (workMail) await seedSecondMailAccount(workMail)
   return ids
 }
 
@@ -909,46 +910,109 @@ const shots: (Shot & { applicable?: (viewport: string) => string | null })[] = [
 ]
 
 const failures: { scenario: string; viewport: string; scheme: Scheme; error: string }[] = []
-const account = await registerAccount({
-  host: '127.0.0.1',
-  port: 1,
-  user: `postroom-shots-${randomUUID()}@example.test`,
-  password: '',
-})
-// An administrator, so Administration renders; two invites give it something to list.
-await authDb().prepare("UPDATE accounts SET role='admin',name='Ada Lovelace' WHERE id=?").run(account.id)
-const invite = authDb().prepare(
-  'INSERT INTO invites(token_hash,email,role,note,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)',
-)
-await invite.run(
-  digest(randomUUID()),
-  'grace@example.test',
-  'user',
-  'Compiler team',
-  account.id,
-  Date.now(),
-  Date.now() + 6 * 86_400_000,
-)
-await invite.run(
-  digest(randomUUID()),
-  null,
-  'admin',
-  '',
-  account.id,
-  Date.now() - 86_400_000,
-  Date.now() + 86_400_000,
-)
-const token = randomUUID()
-await authDb()
-  .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-  .run(digest(token), account.id, account.email, Date.now() + 15 * 60_000)
-
-try {
-  if (pageFilter?.some(name => !shots.some(shot => shot.page === name))) {
-    throw new Error('Unknown page filter')
+async function captureShot(
+  browser: Browser,
+  token: string,
+  ctx: Context,
+  shot: (typeof shots)[number],
+  viewport: string,
+  size: { width: number; height: number },
+  scheme: Scheme,
+) {
+  const name = `${viewport}-${shot.page}-${scheme}`
+  const reason = shot.applicable?.(viewport)
+  if (reason) {
+    console.log('not applicable', name, reason)
+    return
   }
-  if (viewportFilter && !(viewportFilter in viewports)) throw new Error('Unknown viewport filter')
-  if (schemeFilter && !['dark', 'light'].includes(schemeFilter)) throw new Error('Unknown scheme filter')
+  const recordFailure = (kind: string, error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error)
+    failures.push({ scenario: shot.page, viewport, scheme, error: message })
+    console.log(kind, name, message)
+  }
+  const context = await browser.newContext({
+    viewport: size,
+    colorScheme: scheme,
+    hasTouch: ['phone', 'foldable', 'tablet'].includes(viewport),
+  })
+  await context.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
+  const page = await context.newPage()
+  page.on('pageerror', error => recordFailure('pageerror', error))
+  if (shifts) {
+    serverRendered = async path => {
+      const ssr = await browser.newContext({
+        viewport: size,
+        colorScheme: scheme,
+        javaScriptEnabled: false,
+      })
+      await ssr.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
+      const still = await ssr.newPage()
+      await still.goto(base + path, { waitUntil: 'load' })
+      await still.screenshot({ path: join(outDir, `${name}-ssr.png`) })
+      writeFileSync(join(outDir, `${name}-ssr.html`), await still.content())
+      writeFileSync(join(outDir, `${name}-ssr.txt`), await still.locator('body').innerText())
+      await ssr.close()
+      serverRendered = null
+    }
+    page.on('console', message => {
+      const text = message.text()
+      if (text.startsWith('shift ') || /hydration/i.test(text)) console.log(name, text.slice(0, 300))
+    })
+    await page.addInitScript(logLayoutShifts)
+  }
+  try {
+    await shot.run(page, ctx)
+  } catch (error) {
+    // Keep going and capture the page as it was, so a broken step is visible.
+    recordFailure('failed', error)
+  }
+  try {
+    await page.screenshot({ path: join(outDir, `${name}.png`) })
+    if (shifts) writeFileSync(join(outDir, `${name}.txt`), await page.locator('body').innerText())
+  } catch (error) {
+    recordFailure('failed', error)
+  } finally {
+    serverRendered = null
+    await context.close()
+  }
+  console.log(name)
+}
+if (pageFilter?.some(name => !shots.some(shot => shot.page === name))) {
+  throw new Error('Unknown page filter')
+}
+if (viewportFilter && !(viewportFilter in viewports)) throw new Error('Unknown viewport filter')
+if (schemeFilter && !['dark', 'light'].includes(schemeFilter)) throw new Error('Unknown scheme filter')
+
+const capturedUserId = await withVerificationContext(base, async verification => {
+  const account = await verification.createAccount('postroom-shots')
+  verification.defer(async () => {
+    await authDb().prepare('DELETE FROM invites WHERE created_by=?').run(account.id)
+  })
+  // An administrator, so Administration renders; two invites give it something to list.
+  await authDb().prepare("UPDATE accounts SET role='admin',name='Ada Lovelace' WHERE id=?").run(account.id)
+  const invite = authDb().prepare(
+    'INSERT INTO invites(token_hash,email,role,note,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)',
+  )
+  await invite.run(
+    digest(randomUUID()),
+    'grace@example.test',
+    'user',
+    'Compiler team',
+    account.id,
+    Date.now(),
+    Date.now() + 6 * 86_400_000,
+  )
+  await invite.run(
+    digest(randomUUID()),
+    null,
+    'admin',
+    '',
+    account.id,
+    Date.now() - 86_400_000,
+    Date.now() + 86_400_000,
+  )
+  const { token } = await verification.issueSession(account, 15 * 60_000)
+
   const ctx = await withAccount(account.id, seed)
   mkdirSync(outDir, { recursive: true })
   const browser = await chromium.launch({ executablePath: chromiumExecutable() })
@@ -959,77 +1023,16 @@ try {
         if (viewportFilter && viewportFilter !== viewport) continue
         for (const shot of shots) {
           if (pageFilter && !pageFilter.includes(shot.page)) continue
-          const name = `${viewport}-${shot.page}-${scheme}`
-          const reason = shot.applicable?.(viewport)
-          if (reason) {
-            console.log('not applicable', name, reason)
-            continue
-          }
-          const recordFailure = (kind: string, error: unknown) => {
-            const message = error instanceof Error ? error.message : String(error)
-            failures.push({ scenario: shot.page, viewport, scheme, error: message })
-            console.log(kind, name, message)
-          }
-          const context = await browser.newContext({
-            viewport: size,
-            colorScheme: scheme,
-            hasTouch: ['phone', 'foldable', 'tablet'].includes(viewport),
-          })
-          await context.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
-          const page = await context.newPage()
-          page.on('pageerror', error => recordFailure('pageerror', error))
-          if (shifts) {
-            serverRendered = async path => {
-              const ssr = await browser.newContext({
-                viewport: size,
-                colorScheme: scheme,
-                javaScriptEnabled: false,
-              })
-              await ssr.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
-              const still = await ssr.newPage()
-              await still.goto(base + path, { waitUntil: 'load' })
-              await still.screenshot({ path: join(outDir, `${name}-ssr.png`) })
-              writeFileSync(join(outDir, `${name}-ssr.html`), await still.content())
-              writeFileSync(join(outDir, `${name}-ssr.txt`), await still.locator('body').innerText())
-              await ssr.close()
-              serverRendered = null
-            }
-            page.on('console', message => {
-              const text = message.text()
-              if (text.startsWith('shift ') || /hydration/i.test(text)) console.log(name, text.slice(0, 300))
-            })
-            await page.addInitScript(logLayoutShifts)
-          }
-          try {
-            await shot.run(page, ctx)
-          } catch (error) {
-            // Keep going and capture the page as it was, so a broken step is visible.
-            recordFailure('failed', error)
-          }
-          try {
-            await page.screenshot({ path: join(outDir, `${name}.png`) })
-            if (shifts) writeFileSync(join(outDir, `${name}.txt`), await page.locator('body').innerText())
-          } catch (error) {
-            recordFailure('failed', error)
-          } finally {
-            serverRendered = null
-            await context.close()
-          }
-          console.log(name)
+          await captureShot(browser, token, ctx, shot, viewport, size, scheme)
         }
       }
     }
   } finally {
     await browser.close()
   }
-} finally {
-  await authDb().prepare('DELETE FROM sessions WHERE account_id=?').run(account.id)
-  await authDb().prepare('DELETE FROM invites WHERE created_by=?').run(account.id)
-  await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
-
-  console.log('cleaned up', account.id)
-  await closePostgres()
-}
+  return account.id
+})
+console.log('cleaned up', capturedUserId)
 
 if (failures.length) {
   console.error('Screenshot failures:', JSON.stringify(failures, null, 2))

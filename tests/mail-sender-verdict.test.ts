@@ -9,7 +9,7 @@ import {
   renderMail,
   setSenderAllowed,
 } from '../server/lib/mail-render/cache'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { inspectMail } from '../server/lib/mail-source'
@@ -129,7 +129,7 @@ async function store(mailbox: number, uid: number, from: string, ...headers: str
 const pass = 'MX.Receiver.Test 1; dmarc=pass'
 
 describe('Saved sender grants', async () => {
-  const account = await registerAccount({
+  const account = await createTestAccount({
     host: '127.0.0.1',
     port: 1,
     user: 'render-verdict@example.test',

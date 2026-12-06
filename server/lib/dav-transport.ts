@@ -1,9 +1,14 @@
 import { createError } from 'h3'
-import { davCredentials, groupwareConnection, requireNextcloud, scopedDavUrl } from './groupware-config'
+import { davCredentials, requireNextcloud, scopedDavUrl } from './groupware-config'
 import { providerFetch } from './outbound-servers'
 import { davClient } from './dav'
 import { davCollection, davObject, guardDav, type DavKind } from './dav-write'
-import { inAccountScope, inCollectionScope, inObjectScope } from './groupware-accounts'
+import {
+  scopedGroupwareAccount,
+  inAccountScope,
+  inCollectionScope,
+  inObjectScope,
+} from './groupware-accounts'
 export type DavTarget = {
   /** For endpoints when several groupware accounts fit; collections and objects imply their account. */
   accountId?: number
@@ -20,9 +25,7 @@ async function serviceCredentials(kind: DavKind = 'calendar') {
   return cloud
 }
 async function serviceUrl(url: string, base: string) {
-  return (await groupwareConnection())?.provider === 'nextcloud'
-    ? nextcloudDavUrl(url, base)
-    : scopedDavUrl(url, base)
+  return scopedGroupwareAccount()?.kind === 'nextcloud' ? nextcloudDavUrl(url, base) : scopedDavUrl(url, base)
 }
 export function nextcloudDavUrl(url: string, base: string) {
   const target = new URL(url, base)
@@ -96,7 +99,7 @@ async function endpoint(kind: DavKind, name: NonNullable<DavTarget['endpoint']>)
   if (kind !== 'calendar' && name !== 'principals') {
     throw createError({ statusCode: 400, message: 'This endpoint is only available for calendars.' })
   }
-  if ((await groupwareConnection())?.provider === 'generic') {
+  if (scopedGroupwareAccount()?.kind !== 'nextcloud') {
     return await serviceUrl(await advertisedEndpoint(client, principal, name), cloud.url)
   }
   const user = new URL(principal).pathname.split('/').filter(Boolean).at(-1)!

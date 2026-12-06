@@ -2,7 +2,7 @@ import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { listCalendarTrash } from '../../lib/nextcloud-dav'
 import { objectId } from '../../lib/mcp-schemas'
-import { groupwareConnection } from '../../lib/groupware-config'
+import { groupwareConnection } from '../../lib/groupware-accounts'
 
 const scope = 'calendar.read'
 

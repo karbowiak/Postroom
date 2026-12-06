@@ -20,9 +20,6 @@ export function serverHost(input: string) {
   }
   return normalized
 }
-export function mailServerKey(server: MailServer) {
-  return JSON.stringify([serverHost(server.host), server.port, server.security || 'tls'])
-}
 export function parseMailServer(value: string, port?: number, security?: 'tls' | 'starttls'): MailServer {
   let url: URL
   try {

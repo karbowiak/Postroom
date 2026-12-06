@@ -16,7 +16,6 @@ import { startAccountLive } from './live-mail'
 import { queueAccountJob } from './background-jobs'
 import { publishEvent } from './events'
 import { connectionSettings, saveSmtp, smtpSchema } from './connections'
-import { connectedAccountFor } from './connected-account-store'
 import { db } from './db'
 import type { MailServiceSummary } from '../../shared/connected-accounts'
 
@@ -99,9 +98,9 @@ export async function addMailAccount(input: MailAccountInput) {
     user: input.user,
     password: input.password,
     folders: input.folders,
+    provider: input.provider,
+    connectedAccountId: input.connectedAccountId,
   })
-  const parent = await connectedAccountFor(input.connectedAccountId, input.provider, input.label)
-  await db().prepare('UPDATE mail_accounts SET connected_account_id=? WHERE id=?').run(parent, account.id)
   if (input.smtp) await withMailAccount(account, async () => await saveSmtp(input.smtp!))
   await started()
   return await mailAccountSummary(account)

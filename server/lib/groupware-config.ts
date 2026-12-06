@@ -9,25 +9,11 @@ import {
 } from './groupware-accounts'
 import type { GroupwareConnection } from '../../shared/connections'
 export type DavService = 'caldav' | 'carddav'
-/**
- * The connection DAV helpers use: the scoped groupware account. Outside a scope (single-account
- * setups, status) it is the first Nextcloud, else the first CalDAV and CardDAV accounts together.
- */
-export async function groupwareConnection(): Promise<GroupwareConnection | null> {
-  const scoped = scopedGroupwareAccount()
-  if (scoped) return asConnection(scoped)
-  const accounts = await listGroupwareAccounts()
-  const nextcloud = accounts.find(account => account.kind === 'nextcloud')
-  if (nextcloud) return asConnection(nextcloud)
-  const caldav = accounts.find(account => account.kind === 'caldav')
-  const carddav = accounts.find(account => account.kind === 'carddav')
-  if (!caldav && !carddav) return null
-  const dav = (account?: typeof caldav) =>
-    account ? { url: account.url, user: account.user, password: account.password } : null
-  return { provider: 'generic', caldav: dav(caldav), carddav: dav(carddav) }
-}
 export async function davCredentials(kind: DavService, connection?: GroupwareConnection | null) {
-  if (connection === undefined) connection = await groupwareConnection()
+  if (connection === undefined) {
+    const scoped = scopedGroupwareAccount()
+    connection = scoped ? asConnection(scoped) : null
+  }
   return connection?.provider === 'nextcloud' ? connection.nextcloud : connection?.[kind] || null
 }
 /** Detects the account being edited or removed while a DAV operation is in flight. */
@@ -46,7 +32,7 @@ export async function assertGroupwareCurrent(fingerprint: string) {
   }
 }
 export async function requireNextcloud() {
-  if ((await groupwareConnection())?.provider !== 'nextcloud') {
+  if (scopedGroupwareAccount()?.kind !== 'nextcloud') {
     throw createError({ statusCode: 409, message: 'This feature requires a Nextcloud groupware connection.' })
   }
 }

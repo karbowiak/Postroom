@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { authDb, digest, registerAccount } from '../server/lib/accounts'
+import { authDb, digest } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, transaction } from '../server/lib/db'
 import { postgres } from '../server/lib/postgres'
@@ -9,7 +10,7 @@ import { socketOpen, socketMessage, socketClose, stopSocketHub } from '../server
 import type { LiveMessage } from '../shared/live'
 
 const account = async (name: string) =>
-  registerAccount({
+  createTestAccount({
     host: 'mail.example.test',
     port: 993,
     user: `${name}-${randomUUID()}@example.test`,

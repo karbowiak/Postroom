@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { saveSmtp } from '../server/lib/connections'
 import { smtpTransport } from '../server/lib/mail-compose'
@@ -24,7 +24,7 @@ const mail = {
   user: 'transport@example.test',
   password: 'fixture-password',
 }
-const account = await registerAccount(mail)
+const account = await createTestAccount(mail)
 beforeEach(() => {
   sockets.imap.mockClear()
   sockets.smtp.mockClear()

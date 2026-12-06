@@ -1,7 +1,10 @@
+import { createMailAccount, deleteMailAccount } from '../server/lib/mail-accounts'
+import { accountProfile, listUsers } from '../server/lib/users'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
 import { requestEvent, responseHeader } from './helpers/http'
-import { authDb, digest, registerAccount } from '../server/lib/accounts'
+import { authDb, digest } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import {
   createSession,
   renewSession,
@@ -12,13 +15,13 @@ import {
 import { socketOpen, socketMessage, stopSocketHub } from '../server/lib/live-socket'
 const hour = 3600000
 const day = 24 * hour
-const account = await registerAccount({
+const account = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'sessions@example.test',
   password: '',
 })
-const other = await registerAccount({
+const other = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'other-sessions@example.test',
@@ -71,13 +74,37 @@ describe('Browser session lifetime and rotation', () => {
       email: account.email,
       name: '',
       role: 'user',
-      hasPassword: false,
-      mailConnected: true,
+      mailConnected: false,
       expires_at: now + 12 * hour,
       remembered: false,
     })
     vi.setSystemTime(now + 12 * hour)
     expect(await sessionByToken(token)).toBeUndefined()
+  })
+  it('updates the session, profile and administrator badge when a user connects or removes mail', async () => {
+    const { token } = await login()
+    const assertConnected = async (value: boolean) => {
+      expect((await session(event(token)))?.mailConnected).toBe(value)
+      expect((await accountProfile(account.id)).mailConnected).toBe(value)
+      const users = await listUsers()
+      expect(users.find(row => row.id === account.id)?.mail_connected).toBe(value)
+      expect(users.find(row => row.id === other.id)?.mail_connected).toBe(false)
+    }
+    await assertConnected(false)
+    const mail = await account.run(() =>
+      createMailAccount({
+        label: '',
+        email: account.email,
+        host: 'mail.example.test',
+        port: 993,
+        security: 'tls',
+        user: account.email,
+        password: 'fixture',
+      }),
+    )
+    await assertConnected(true)
+    await account.run(() => deleteMailAccount(mail.id))
+    await assertConnected(false)
   })
   it('remembers a browser for 30 days, including after overnight inactivity', async () => {
     const { token, header } = await login(true)

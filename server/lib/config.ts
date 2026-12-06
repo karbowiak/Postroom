@@ -6,18 +6,10 @@ const schema = z.object({
   DATA_DIR: z.string().default('.data'),
   DATABASE_URL: z.string().default(''),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
-  IMAP_HOST: z.string().default(''),
-  IMAP_PORT: z.coerce.number().int().default(993),
-  IMAP_USER: z.string().default(''),
-  IMAP_PASSWORD: z.string().default(''),
-  NEXTCLOUD_URL: z.string().default(''),
-  NEXTCLOUD_USER: z.string().default(''),
-  NEXTCLOUD_PASSWORD: z.string().default(''),
   POSTROOM_PRIVATE_SERVERS: z.string().default(''),
   SYNC_ON_START: z.string().default('true'),
   POSTROOM_BACKGROUND_TASKS: z.enum(['true', 'false']).default('true'),
   POSTROOM_QUEUE_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
-  MCP_API_TOKEN: z.string().default(''),
   TRUST_PROXY: z.string().default('false'),
   WEB_PUSH_SUBJECT: z
     .string()
@@ -39,3 +31,10 @@ if (
   throw new Error('PUBLIC_URL must be an HTTPS origin, or an HTTP loopback origin for local development.')
 }
 export const dataDirectory = resolve(config.DATA_DIR)
+
+/** The Ollama servers this instance permits. */
+export function ollamaOrigins() {
+  const origins =
+    process.env.POSTROOM_OLLAMA_ORIGINS || 'http://127.0.0.1:11434,http://localhost:11434,http://[::1]:11434'
+  return origins.split(',').map(origin => new URL(origin.trim()).origin)
+}

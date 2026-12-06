@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
-import { saveGroupware } from '../server/lib/connections'
 import {
   creationCollectionId,
   groupwarePreferenceSettings,
@@ -17,12 +16,19 @@ import { createMcpEvent } from '../server/lib/mcp-calendar'
 import { putDavObject } from '../server/lib/mcp-dav'
 import { syncDav } from '../server/lib/dav'
 import { syncRunHistory } from '../server/lib/sync-runs'
-import { listGroupwareAccounts, markGroupwareSynced, syncDue } from '../server/lib/groupware-accounts'
+import {
+  createGroupwareAccount,
+  updateGroupwareAccount,
+  deleteGroupwareAccount,
+  listGroupwareAccounts,
+  markGroupwareSynced,
+  syncDue,
+} from '../server/lib/groupware-accounts'
 const remote = vi.hoisted(() => ({ create: vi.fn(), put: vi.fn(), calendars: vi.fn(), books: vi.fn() }))
 vi.mock('tsdav', () => ({ createDAVClient: remote.create }))
 const mail = { host: 'mail.example.test', port: 993, user: 'defaults@example.test', password: 'fixture' }
-const alice = await registerAccount(mail)
-const bob = await registerAccount({ ...mail, user: 'other-defaults@example.test' })
+const alice = await createTestAccount(mail)
+const bob = await createTestAccount({ ...mail, user: 'other-defaults@example.test' })
 const dav = { url: 'https://dav.example.test', user: 'fixture', password: 'fixture' }
 let add: (kind: string, name: string) => Promise<number>
 let work = 0
@@ -35,7 +41,9 @@ beforeEach(
         "DELETE FROM dav_collections; DELETE FROM sync_runs; DELETE FROM app_settings WHERE key='groupware.preferences'",
       )
       await db().exec('DELETE FROM groupware_accounts')
-      await saveGroupware({ provider: 'generic', caldav: dav, carddav: dav })
+      for (const kind of ['caldav', 'carddav'] as const) {
+        await createGroupwareAccount({ kind, label: kind, ...dav, syncMinutes: null })
+      }
       add = async (kind: string, name: string) =>
         Number(
           (
@@ -116,9 +124,11 @@ describe('Groupware defaults', () => {
       expect(await preferredCollectionId('calendar')).toBeNull()
       const restored = await add('calendar', 'Work')
       expect(await preferredCollectionId('calendar')).toBe(restored)
-      await saveGroupware({ provider: 'generic', caldav: { ...dav, user: 'other' }, carddav: dav })
+      const accounts = await listGroupwareAccounts()
+      const calendar = accounts.find(item => item.kind === 'caldav')!
+      await updateGroupwareAccount(calendar, { ...calendar, user: 'other' })
       expect(await groupwarePreferences()).toEqual({ ...defaults(), defaultCalendarId: null })
-      await saveGroupware(null)
+      for (const account of accounts) await deleteGroupwareAccount(account.id)
       expect(await groupwarePreferences()).toEqual({
         defaultCalendarId: null,
         defaultAddressBookId: null,

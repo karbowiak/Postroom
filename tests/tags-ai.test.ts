@@ -1,3 +1,4 @@
+import { testMailAccountId } from './helpers/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, hash, transaction } from '../server/lib/db'
 import { changeTags, listTags, saveTag, serverKeywords, bundleCounts } from '../server/lib/tags'
@@ -18,8 +19,8 @@ import {
 vi.mock('../server/lib/embeddings', () => ({ embed: async () => [[1, ...Array(383).fill(0)]] }))
 async function mail(body = 'mail body', messageId = '<stable@example.test>', folder = 'INBOX') {
   await db()
-    .prepare('INSERT INTO mailboxes(path,name) VALUES(?,?) ON CONFLICT DO NOTHING')
-    .run(folder, folder)
+    .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?) ON CONFLICT DO NOTHING')
+    .run(await testMailAccountId(), folder, folder)
   const box = (await db().prepare('SELECT id FROM mailboxes WHERE path=?').get(folder)) as {
     id: number
   }

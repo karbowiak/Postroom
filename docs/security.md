@@ -51,7 +51,7 @@ Postroom counts each request from one network address in a 15-minute window.
 
 | Action                           | Limit             |
 | -------------------------------- | ----------------- |
-| Password or mailbox sign-in      | 10                |
+| Password sign-in                 | 10                |
 | Two-step code                    | 20                |
 | Sign-up                          | 10                |
 | Passkey sign-in                  | 30                |
@@ -150,7 +150,7 @@ See [MCP tools and permissions](mcp.md).
 
 ## Source
 
-- Encryption: [`server/lib/secret-box.ts`](../server/lib/secret-box.ts) and [`server/lib/secret-upgrade.ts`](../server/lib/secret-upgrade.ts)
+- Encryption: [`server/lib/secret-box.ts`](../server/lib/secret-box.ts)
 - Request checks: [`server/middleware/security.ts`](../server/middleware/security.ts) and [`server/lib/auth.ts`](../server/lib/auth.ts)
 - Outbound servers: [`server/lib/outbound-servers.ts`](../server/lib/outbound-servers.ts)
 - HTML mail: [`server/lib/mail-render/`](../server/lib/mail-render)

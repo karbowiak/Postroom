@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { startLiveMail, stopLiveMail } from '../server/lib/live-mail'
@@ -42,7 +42,7 @@ afterEach(async () => {
 
 describe('IMAP listener lifecycle', () => {
   it('drains a listener and its status writes before shutdown, including after a transient persistence error', async () => {
-    const account = await registerAccount({
+    const account = await createTestAccount({
       host: 'mail.example.test',
       port: 993,
       user: 'live-lifecycle@example.test',

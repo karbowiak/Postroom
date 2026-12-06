@@ -7,7 +7,6 @@ import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from './m
 import { db, hash, safeError, transaction, withLease } from './db'
 import { indexChunks } from './queue'
 import { aiSettings, enqueueClassification } from './ai'
-import { instanceConnections } from './accounts'
 import {
   listMailAccounts,
   mailboxScope,
@@ -21,11 +20,8 @@ import { cacheParsedMail } from './mail-render/cache'
 import { reconcileRemoteLabels } from './mail-keywords'
 import { serverLookup, assertServerHost } from './outbound-servers'
 import type { MailCredentials } from './accounts'
-export async function imapClient(user?: string, password?: string, live = false) {
-  const saved = user
-    ? { ...(await instanceConnections()).mail, user, password: password || '' }
-    : await mailCredentials()
-  return mailClient(saved, live)
+export async function imapClient(live = false) {
+  return mailClient(await mailCredentials(), live)
 }
 export function mailClient(saved: MailCredentials, live = false) {
   assertServerHost(saved.host)
@@ -51,10 +47,10 @@ export function mailClient(saved: MailCredentials, live = false) {
 export async function verifyMailLogin(
   email: string,
   password: string,
-  server?: Omit<MailCredentials, 'user' | 'password'>,
+  server: Omit<MailCredentials, 'user' | 'password'>,
 ) {
   if (!email || !password) return false
-  const client = server ? mailClient({ ...server, user: email, password }) : await imapClient(email, password)
+  const client = mailClient({ ...server, user: email, password })
   try {
     await client.connect()
     return true

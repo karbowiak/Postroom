@@ -1,5 +1,7 @@
 import { SQL } from 'bun'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { createUserKey, sealSecret, forgetUserKey } from '../server/lib/secret-box'
+import { hashPassword } from '../server/lib/users'
 import { provisionDatabase } from './lib/provision-postgres'
 import { migratePostgres } from '../server/database/postgres/migrator'
 if (!process.argv.includes('--run')) {
@@ -44,10 +46,29 @@ try {
       'GRANT USAGE ON SCHEMA app TO postroom_search;GRANT SELECT(account_id,id,search_document) ON app.messages TO postroom_search',
     )
     .simple()
-  await target`INSERT INTO auth.accounts(id,email,server_key,credentials,created_at)
-  SELECT md5('benchmark-'||n)::uuid,'benchmark-'||n||'@example.test','benchmark','synthetic fixture',n FROM generate_series(1,${accounts}) n`
-  await target`INSERT INTO app.mailboxes(account_id,id,path,name,remote_count,synced_at)
-  SELECT a.id,b.id,b.name,b.name,0,now() FROM auth.accounts a CROSS JOIN(VALUES(1,'INBOX'),(2,'Archive')) b(id,name)`
+  const passwordHash = await hashPassword(randomBytes(32).toString('hex'))
+  for (let n = 1; n <= accounts; n++) {
+    // Match the deterministic UUIDs used by the query workload.
+    const hex = createHash('md5')
+      .update('benchmark-' + n)
+      .digest('hex')
+    const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join(
+      '-',
+    )
+    const email = `benchmark-${n}@example.test`
+    const key = createUserKey(id)
+    const credentials = await sealSecret(id, 'credentials', '{}')
+    const secret = await sealSecret(id, 'mail:1', 'benchmark')
+    await target`INSERT INTO auth.accounts(id,email,data_key,credentials,created_at,server_key,password_hash,password_changed_at)
+      VALUES(${id},${email},${key},${credentials},${n},'',${passwordHash},${n})`
+    await target`INSERT INTO app.connected_accounts(account_id,id,provider,created_at,updated_at)
+      VALUES(${id},1,'imap',1,1)`
+    await target`INSERT INTO app.mail_accounts(account_id,id,email,host,port,username,secret,created_at,updated_at,connected_account_id)
+      VALUES(${id},1,${email},'mail.example.test',993,${email},${secret},1,1,1)`
+    forgetUserKey(id)
+  }
+  await target`INSERT INTO app.mailboxes(account_id,id,mail_account_id,path,name,remote_count,synced_at)
+  SELECT a.id,b.id,1,b.name,b.name,0,now() FROM auth.accounts a CROSS JOIN(VALUES(1,'INBOX'),(2,'Archive')) b(id,name)`
   const started = performance.now()
   for (let start = 1; start <= count; start += 100_000) {
     const end = Math.min(count, start + 99_999)

@@ -28,14 +28,6 @@ This reference describes Postroom users, the ways to sign in, and what an admini
 - A passkey signs you in without an email address. Select **Sign in with a passkey**.
 - Postroom has no self-service password reset. An administrator creates a reset link.
 
-### Mailbox sign-in for older users
-
-Users created before Postroom had passwords can sign in with their mailbox one more time. The sign-in page shows **Sign in with your mailbox instead** while such a user exists.
-
-- Postroom checks the login against the mail server. It does not create a user.
-- After sign-in, a notice asks the user to set a password.
-- After the user sets a password, mailbox sign-in stops for that user.
-
 ### Sessions
 
 | Property           | Value                                                   |
@@ -134,7 +126,6 @@ Older paths redirect. For example, `/settings/mail` and `/settings/groupware` op
 | `This invite link is no longer valid. Ask for a new one.` | The invite was used, revoked or expired.                       |
 | `This invite is for a different email address.`           | The invite is locked to a different address.                   |
 | `Sign-up is by invitation only.`                          | Open sign-up is off and the request has no invite.             |
-| `This account signs in with its password now.`            | Mailbox sign-in was tried for a user that has a password.      |
 | `This sign-in expired. Enter your password again.`        | The two-step challenge passed its 5-minute or 5-attempt limit. |
 | `Keep at least one active administrator.`                 | The change removes the last active administrator.              |
 

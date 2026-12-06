@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { renderDocument, outputTooLarge, type RenderSource } from '../server/lib/mail-render/document'
 import { inspectMail } from '../server/lib/mail-source'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 
@@ -53,19 +53,22 @@ describe('Rendered output budget', () => {
 })
 
 describe('Inspector budget', async () => {
-  const account = await registerAccount({
+  const account = await createTestAccount({
     host: '127.0.0.1',
     port: 1,
     user: 'render-budget@example.test',
-    password: '',
+    password: 'fixture',
   })
   afterAll(() => withAccount(account.id, () => undefined))
   it('falls back the same way as the reader', async () => {
     source.raw = `From: news@example.test\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=x\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n${'<img src="cid:logo">'.repeat(30)}<p>Hello</p>\r\n--x\r\nContent-Type: image/png\r\nContent-ID: <logo>\r\nContent-Transfer-Encoding: base64\r\n\r\n${png.toString('base64')}\r\n--x--`
     await withAccount(account.id, async () => {
       const mailbox = Number(
-        (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run())
-          .lastInsertRowid,
+        (
+          await db()
+            .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+            .run(await testMailAccountId())
+        ).lastInsertRowid,
       )
       const id = Number(
         (

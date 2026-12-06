@@ -1,9 +1,9 @@
 import { createError } from 'h3'
 import ICAL from 'ical.js'
-import { requireNextcloud, groupwareConnection } from './groupware-config'
+import { requireNextcloud } from './groupware-config'
 import { syncDav } from './dav'
 import { davObject, type DavKind } from './dav-write'
-import { inCollectionScope } from './groupware-accounts'
+import { scopedGroupwareAccount, inCollectionScope } from './groupware-accounts'
 import { davRequest, davTarget, inTargetScope, type DavTarget } from './dav-transport'
 const xml = (value: string) =>
   value.replace(
@@ -17,7 +17,7 @@ async function davCapabilitiesInScope(kind: DavKind, collectionId?: number) {
     davRequest(url, 'OPTIONS', '', {}, kind),
     davRequest(url, 'PROPFIND', propertyRequest, { Depth: '0' }, kind),
   ])
-  const provider = (await groupwareConnection())?.provider
+  const provider = scopedGroupwareAccount()?.kind === 'nextcloud' ? 'nextcloud' : 'generic'
   return {
     kind,
     provider,

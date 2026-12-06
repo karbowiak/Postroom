@@ -1,7 +1,7 @@
+import { ollamaOrigins } from './config'
 import { z } from 'zod'
 import type { OllamaModelInfo, OllamaModels } from '../../shared/ollama'
 import type { ProviderModel } from '../../shared/ai-providers'
-import { instanceConnections } from './accounts'
 /** A local Ollama address: loopback, private IP or a Kubernetes service. */
 export const ollamaUrlSchema = z
   .string()
@@ -57,7 +57,7 @@ export async function ollama<T = unknown>(
   body?: unknown,
   timeout = 90000,
 ): Promise<T> {
-  if (!(await instanceConnections()).ollamaOrigins.includes(new URL(settings.baseUrl).origin)) {
+  if (!ollamaOrigins().includes(new URL(settings.baseUrl).origin)) {
     throw new Error('This Ollama address is not approved for this Postroom instance.')
   }
   const controller = new AbortController()

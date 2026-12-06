@@ -1,17 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createInvitedTestUser } from './helpers/accounts'
 import { authDb, listAccounts } from '../server/lib/accounts'
 import { listAudit, recordAudit } from '../server/lib/audit'
 import { endSessions, listSessions, publicSessionId } from '../server/lib/browser-sessions'
 import { completeReset, createResetLink, resetByToken } from '../server/lib/password-resets'
 import { totpCode, totpStep } from '../server/lib/totp'
-import {
-  beginTotp,
-  changeEmail,
-  createInvite,
-  enableTotp,
-  registerUser,
-  verifyPasswordLogin,
-} from '../server/lib/users'
+import { beginTotp, changeEmail, enableTotp, verifyPasswordLogin } from '../server/lib/users'
 import { describeUserAgent } from '../app/utils/user-agent'
 
 let fixture: string
@@ -23,13 +17,7 @@ beforeEach(async () => {
   await authDb().prepare('DELETE FROM audit_log').run()
   await authDb().prepare('DELETE FROM sessions').run()
 })
-const user = async (email = 'user@example.test') =>
-  await registerUser({
-    email,
-    password,
-    name: '',
-    invite: (await createInvite(fixture, { role: 'user', days: 1 })).token,
-  })
+const user = async (email = 'user@example.test') => await createInvitedTestUser(fixture, { email, password })
 const session = async (accountId: string, hash: string, agent = '') =>
   await authDb()
     .prepare(
@@ -80,9 +68,6 @@ describe('changing the sign-in email', () => {
     await expect(changeEmail(account.id, password, 'TAKEN@example.test')).rejects.toThrow(/already uses/)
     await changeEmail(account.id, password, 'new@example.test')
     expect(await verifyPasswordLogin('new@example.test', password)).toBeTruthy()
-  })
-  it('is refused for accounts still signing in through their mailbox', async () => {
-    await expect(changeEmail(fixture, password, 'new@example.test')).rejects.toThrow(/Set a password/)
   })
 })
 

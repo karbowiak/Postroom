@@ -5,7 +5,6 @@ import { databaseReady } from '../lib/database-ready'
 /** Sign-in steps reachable without a session. */
 const publicAuthPaths = [
   '/api/auth/login',
-  '/api/auth/mail-login',
   '/api/auth/second-factor',
   '/api/auth/register',
   '/api/auth/reset',

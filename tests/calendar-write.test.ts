@@ -1,3 +1,4 @@
+import { createTestGroupwareAccount } from './helpers/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
 import { clearDavCache } from '../server/lib/dav'
@@ -49,6 +50,7 @@ const recurring = lines(
   'END:VCALENDAR',
 )
 let calendarId = 0
+const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
   await db().prepare('DELETE FROM dav_collections').run()
   await db().prepare('DELETE FROM live_events').run()
@@ -57,8 +59,8 @@ beforeEach(async () => {
   calendarId = Number(
     (
       await db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('calendar', 'https://cloud.test/dav/cal/', 'Work')
+        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
+        .run(davService.id, 'calendar', 'https://cloud.test/dav/cal/', 'Work')
     ).lastInsertRowid,
   )
 })
@@ -212,8 +214,8 @@ describe('create and delete', () => {
     const book = Number(
       (
         await db()
-          .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-          .run('contacts', 'https://cloud.test/dav/book/', 'Book')
+          .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
+          .run(davService.id, 'contacts', 'https://cloud.test/dav/book/', 'Book')
       ).lastInsertRowid,
     )
     client.createObject.mockResolvedValue(reply(201, '"c1"'))

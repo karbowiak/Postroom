@@ -1,64 +1,17 @@
 <script setup lang="ts">
-/** One-line nudges for accounts that are not fully set up: no password yet, or no mailbox yet. */
-const props = defineProps<{ view: string }>()
-const { data: session } = useNuxtData<{ user?: { hasPassword?: boolean; mailConnected?: boolean } }>(
-  'auth-session',
-)
-const dismissed = ref(false)
-onMounted(() => {
-  try {
-    dismissed.value = sessionStorage.getItem('postroom:password-notice') === 'dismissed'
-  } catch {
-    /* Storage can be unavailable; the notice simply shows again. */
-  }
-})
-function dismiss() {
-  dismissed.value = true
-  try {
-    sessionStorage.setItem('postroom:password-notice', 'dismissed')
-  } catch {
-    /* See above. */
-  }
-}
-const notice = computed(() => {
-  const user = session.value?.user
-  if (!user || props.view === 'settings') return null
-  if (user.mailConnected === false) {
-    return {
-      icon: 'i-lucide-plug',
-      text: 'Connect your mailbox to start indexing your mail.',
-      action: 'Connect mailbox',
-      to: '/settings/accounts',
-      dismissible: false,
-    }
-  }
-  if (user.hasPassword === false && !dismissed.value) {
-    return {
-      icon: 'i-lucide-key-round',
-      text: 'Postroom has its own sign-in now. Set a password; signing in with your mailbox then stops.',
-      action: 'Set a password',
-      to: '/settings/security',
-      dismissible: true,
-    }
-  }
-  return null
-})
+defineProps<{ view: string }>()
+const { data: session } = useNuxtData<{ user?: { mailConnected: boolean } }>('auth-session')
 </script>
 
 <template>
-  <div v-if="notice" class="account-notice" role="status">
-    <UIcon :name="notice.icon" />
-    <span>{{ notice.text }}</span>
-    <UButton :to="notice.to" size="xs" variant="soft">{{ notice.action }}</UButton>
-    <UButton
-      v-if="notice.dismissible"
-      size="xs"
-      variant="ghost"
-      color="neutral"
-      icon="i-lucide-x"
-      aria-label="Not now"
-      @click="dismiss"
-    />
+  <div
+    v-if="view !== 'settings' && session?.user?.mailConnected === false"
+    class="account-notice"
+    role="status"
+  >
+    <UIcon name="i-lucide-plug" />
+    <span>Connect your mailbox to start indexing your mail.</span>
+    <UButton to="/settings/accounts" size="xs" variant="soft">Connect mailbox</UButton>
   </div>
 </template>
 

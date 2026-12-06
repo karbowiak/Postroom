@@ -6,8 +6,12 @@ import { embeddingState } from './embeddings'
 import { aiSettings, classificationStatus } from './ai'
 import { liveMailStatus } from './live-mail'
 import { currentAccount } from './accounts'
-import { groupwareConnection } from './groupware-config'
-import { listGroupwareAccounts, servesCalendar, servesContacts } from './groupware-accounts'
+import {
+  groupwareConnection,
+  listGroupwareAccounts,
+  servesCalendar,
+  servesContacts,
+} from './groupware-accounts'
 import { accountRoleGroups, mailRoleGroups } from './mail-collections'
 import { listMailAccounts } from './mail-accounts'
 import { queueCount } from './mail-queue'
@@ -17,7 +21,7 @@ import { syncRunHistory } from './sync-runs'
 export type { SyncRun } from './sync-runs'
 export interface MailboxStatus {
   id: number
-  mail_account_id: number | null
+  mail_account_id: number
   path: string
   name: string
   remote_count: number
@@ -30,14 +34,14 @@ export interface MailboxStatus {
   special_use: string | null
 }
 export async function status() {
-  const [embedding, classifier, account, connection, preferences] = await Promise.all([
+  const [embedding, classifier, account, preferences] = await Promise.all([
     embeddingSettings(),
     aiSettings(),
     currentAccount(),
-    groupwareConnection(),
     groupwarePreferences(),
   ])
   const groupwareAccounts = await listGroupwareAccounts()
+  const provider = (await groupwareConnection(groupwareAccounts))?.provider ?? null
   const mailboxes = (await db()
     .prepare(
       `SELECT b.id,b.mail_account_id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path`,
@@ -78,7 +82,7 @@ export async function status() {
     groupware: {
       preferences,
       configured: groupwareAccounts.length > 0,
-      provider: connection?.provider || null,
+      provider,
       // One account is named by its label; several are just "Groupware".
       label: groupwareAccounts.length === 1 ? groupwareAccounts[0]!.label || 'Groupware' : 'Groupware',
       accounts: groupwareAccounts.length,
@@ -86,9 +90,9 @@ export async function status() {
       calendar: groupwareAccounts.some(account => servesCalendar(account.kind)),
       contacts: groupwareAccounts.some(account => servesContacts(account.kind)),
       features: {
-        trash: groupwareAccounts.some(account => account.kind === 'nextcloud'),
-        sharing: groupwareAccounts.some(account => account.kind === 'nextcloud'),
-        publishing: groupwareAccounts.some(account => account.kind === 'nextcloud'),
+        trash: provider === 'nextcloud',
+        sharing: provider === 'nextcloud',
+        publishing: provider === 'nextcloud',
       },
       live: false,
       collections: await db()

@@ -52,13 +52,6 @@ function checkSnapshot(cwd: string, oid: string, destinations: Set<string | null
       SYNC_ON_START: 'false',
       QUALITY_BASE_REF: '',
       PUBLIC_URL: 'http://localhost:3010',
-      IMAP_HOST: '',
-      IMAP_USER: '',
-      IMAP_PASSWORD: '',
-      NEXTCLOUD_URL: '',
-      NEXTCLOUD_USER: '',
-      NEXTCLOUD_PASSWORD: '',
-      MCP_API_TOKEN: '',
     }
     // Git exports repository/index paths to hooks. Those must never make the
     // isolated checks inspect or modify the developer's original checkout.

@@ -1,3 +1,4 @@
+import { createTestGroupwareAccount } from './helpers/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../server/lib/db'
 import { clearDavCache, contactCard, contactPhoto, listContacts } from '../server/lib/dav'
@@ -55,6 +56,7 @@ const field = (name: string, value: string[], extra: Partial<ContactField> = {})
 })
 const fieldsOf = (card: string) => readFields(parseVcard(card))
 let bookId = 0
+const davService = await createTestGroupwareAccount()
 beforeEach(async () => {
   await db().prepare('DELETE FROM dav_collections').run()
   clearDavCache()
@@ -62,8 +64,8 @@ beforeEach(async () => {
   bookId = Number(
     (
       await db()
-        .prepare('INSERT INTO dav_collections(kind,url,name) VALUES(?,?,?)')
-        .run('contacts', 'https://cloud.test/dav/book/', 'Friends')
+        .prepare('INSERT INTO dav_collections(connection_id,kind,url,name) VALUES(?,?,?,?)')
+        .run(davService.id, 'contacts', 'https://cloud.test/dav/book/', 'Friends')
     ).lastInsertRowid,
   )
 })

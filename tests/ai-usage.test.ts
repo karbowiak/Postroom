@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { db } from '../server/lib/db'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { aiUsageSummary, expireAIRequests, recordAIRequest } from '../server/lib/ai-usage'
 import { tracked } from '../server/lib/ai-provider'
@@ -67,7 +67,7 @@ describe('Account AI usage', () => {
   it('expires history during maintenance, scoped to the account, rather than on every request', async () => {
     const now = Date.now()
     vi.spyOn(Date, 'now').mockReturnValue(now)
-    const other = await registerAccount({
+    const other = await createTestAccount({
       host: 'mail.example.test',
       port: 993,
       user: `${randomUUID()}@example.test`,

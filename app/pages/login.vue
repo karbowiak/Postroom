@@ -6,24 +6,12 @@ import {
 } from '@simplewebauthn/browser'
 import { requestErrorMessage } from '~/utils/request-error'
 
-/**
- * Sign-in, first-run setup, invites and open sign-up. Accounts created before passwords existed can
- * still sign in through their mailbox until they set a password.
- */
-type Options = {
-  setup: boolean
-  signup: boolean
-  mailLogin: boolean
-  server: string
-  port: number
-  security: 'tls'
-}
-type Mode = 'signin' | 'second-factor' | 'register' | 'mail' | 'reset'
+type Mode = 'signin' | 'second-factor' | 'register' | 'reset'
 
 const route = useRoute()
 const inviteToken = typeof route.query.invite === 'string' ? route.query.invite : ''
 const resetToken = typeof route.query.reset === 'string' ? route.query.reset : ''
-const { data: options } = await useFetch<Options>('/api/auth/options')
+const { data: options } = await useFetch('/api/auth/options')
 const { data: invite } = await useFetch<{ valid: boolean; email?: string | null; role?: string }>(
   '/api/auth/invite',
   { query: { token: inviteToken }, immediate: !!inviteToken },
@@ -41,7 +29,6 @@ const name = ref('')
 const email = ref(invite.value?.email || reset.value?.email || '')
 const password = ref('')
 const code = ref('')
-const server = ref(options.value?.server || '')
 const remember = ref(false)
 const pending = ref(false)
 const error = ref('')
@@ -52,14 +39,12 @@ onMounted(() => (passkeys.value = browserSupportsWebAuthn()))
 
 const heading = computed(() => {
   if (mode.value === 'second-factor') return 'One more step.'
-  if (mode.value === 'mail') return 'Sign in with your mailbox.'
   if (mode.value === 'reset') return 'Choose a new password.'
   if (mode.value === 'register') return options.value?.setup ? 'Welcome to Postroom.' : 'Create your account.'
   return 'Welcome back.'
 })
 const subtitle = computed(() => {
   if (mode.value === 'second-factor') return 'Enter the code from your authenticator app, or a recovery code.'
-  if (mode.value === 'mail') return 'For accounts made before Postroom had passwords. You will set one next.'
   if (mode.value === 'reset') {
     if (!reset.value?.valid) return 'This reset link is no longer valid. Ask an administrator for a new one.'
     return reset.value.clearsTwoStep
@@ -143,14 +128,6 @@ const resetPassword = () =>
     mode.value = 'signin'
     await navigateTo({ path: '/login', query: {} }, { replace: true })
   }, 'Could not set the password.')
-const mailSignIn = () =>
-  run(async () => {
-    await $fetch('/api/auth/mail-login', {
-      method: 'POST',
-      body: { server: server.value, email: email.value, password: password.value, remember: remember.value },
-    })
-    await done()
-  }, 'Could not sign in. Please try again.')
 const passkeySignIn = () =>
   run(async () => {
     const { challengeId, options: request } = await $fetch<{
@@ -174,9 +151,7 @@ function show(next: Mode) {
   error.value = ''
 }
 const submit = () =>
-  ({ signin: signIn, 'second-factor': verifyCode, register, mail: mailSignIn, reset: resetPassword })[
-    mode.value
-  ]()
+  ({ signin: signIn, 'second-factor': verifyCode, register, reset: resetPassword })[mode.value]()
 </script>
 
 <template>
@@ -204,21 +179,6 @@ const submit = () =>
       <template v-else>
         <UFormField v-if="mode === 'register'" label="Name" name="name"
           ><UInput v-model="name" autocomplete="name" size="xl" class="w-full"
-        /></UFormField>
-        <UFormField
-          v-if="mode === 'mail'"
-          label="Mail server"
-          name="server"
-          help="IMAP hostname, optionally with a port. Use imap:// for STARTTLS."
-          ><UInput
-            v-model="server"
-            placeholder="mail.example.com"
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck="false"
-            size="xl"
-            class="w-full"
-            required
         /></UFormField>
         <UFormField label="Email" name="email"
           ><UInput
@@ -261,10 +221,6 @@ const submit = () =>
       <UCheckbox v-if="mode !== 'reset'" v-model="remember" label="Remember this browser for 30 days" />
       <UAlert v-if="notice && !error" color="success" variant="soft" :description="notice" />
       <UAlert v-if="error" color="error" variant="soft" :description="error" />
-      <p v-if="mode === 'signin' && error && options?.mailLogin" class="login-note">
-        Used your mailbox to sign in before? Accounts without a Postroom password sign in with the mailbox
-        once, then set a password in Settings → Security.
-      </p>
       <UButton
         type="submit"
         size="xl"
@@ -297,13 +253,6 @@ const submit = () =>
           >Create an account</UButton
         >
         <UButton
-          v-if="mode === 'signin' && options?.mailLogin"
-          variant="link"
-          color="neutral"
-          @click="show('mail')"
-          >Sign in with your mailbox instead</UButton
-        >
-        <UButton
           v-if="mode !== 'signin' && !options?.setup"
           variant="link"
           color="neutral"
@@ -311,9 +260,6 @@ const submit = () =>
           >Back to sign in</UButton
         >
       </div>
-      <p v-if="mode === 'mail'" class="login-note">
-        Your mail login is verified directly with the mail server.
-      </p>
     </form>
   </main>
 </template>

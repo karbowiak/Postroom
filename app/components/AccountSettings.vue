@@ -18,7 +18,6 @@ type Profile = {
   email: string
   name: string
   role: 'admin' | 'user'
-  hasPassword: boolean
   passwordChangedAt: number | null
   totp: { enabled: boolean; enabledAt: number | null; recoveryCodesLeft: number }
   passkeys: { id: string; name: string; synced: boolean; createdAt: number; lastUsedAt: number | null }[]
@@ -110,7 +109,6 @@ const savePassword = () =>
   act(
     'password',
     async () => {
-      const first = !profile.value?.hasPassword
       await $fetch('/api/account/password', {
         method: 'PUT',
         body: { current: passwords.current || undefined, password: passwords.next },
@@ -118,7 +116,7 @@ const savePassword = () =>
       Object.assign(passwords, { current: '', next: '', confirm: '' })
       await refreshNuxtData('auth-session')
       toast.add({
-        title: first ? 'Password set' : 'Password changed',
+        title: 'Password changed',
         description: 'Other browsers were signed out.',
       })
     },
@@ -257,7 +255,7 @@ const removePasskey = (id: string) =>
         <dd>
           {{ profile?.email }}
           <UButton
-            v-if="profile?.hasPassword && !emailChange.open"
+            v-if="profile && !emailChange.open"
             size="xs"
             variant="link"
             color="neutral"
@@ -305,19 +303,11 @@ const removePasskey = (id: string) =>
     </SettingsGroup>
 
     <SettingsGroup v-if="part === 'security'" class="setting-group-padded" form title="Password">
-      <UAlert
-        v-if="profile && !profile.hasPassword"
-        color="warning"
-        variant="soft"
-        icon="i-lucide-key-round"
-        title="Set a password"
-        description="You signed in through your mailbox. Postroom now has its own sign-in: once you set a password, signing in with the mailbox stops for this account."
-      />
-      <p v-else-if="profile?.passwordChangedAt" class="settings-note muted">
+      <p v-if="profile?.passwordChangedAt" class="settings-note muted">
         Last changed {{ formatDateTime(new Date(profile.passwordChangedAt).toISOString()) }}.
       </p>
       <form class="settings-form" @submit.prevent="savePassword">
-        <UFormField v-if="profile?.hasPassword" label="Current password"
+        <UFormField label="Current password"
           ><UInput
             v-model="passwords.current"
             type="password"
@@ -349,7 +339,7 @@ const removePasskey = (id: string) =>
             type="submit"
             :loading="busy === 'password'"
             :disabled="!passwords.next || passwords.next !== passwords.confirm"
-            >{{ profile?.hasPassword ? 'Change password' : 'Set password' }}</UButton
+            >Change password</UButton
           >
         </div>
       </form>
@@ -411,23 +401,13 @@ const removePasskey = (id: string) =>
             >On since {{ formatDateTime(new Date(profile.totp.enabledAt!).toISOString()) }} ·
             {{ profile.totp.recoveryCodesLeft }} recovery codes left</span
           >
-          <span v-else-if="profile?.hasPassword"
-            >After your password, ask for a code from your phone. Passkeys skip this step.</span
-          >
-          <span v-else>Set a password first.</span>
+          <span v-else>After your password, ask for a code from your phone. Passkeys skip this step.</span>
         </template>
         <div v-if="profile?.totp.enabled" class="settings-actions">
           <UButton variant="soft" color="neutral" @click="confirm.open = 'codes'">New recovery codes</UButton>
           <UButton variant="soft" color="error" @click="confirm.open = 'disable'">Turn off</UButton>
         </div>
-        <UButton
-          v-else
-          variant="soft"
-          :disabled="!profile?.hasPassword"
-          :loading="busy === 'totp'"
-          @click="beginTotp"
-          >Set up</UButton
-        >
+        <UButton v-else variant="soft" :loading="busy === 'totp'" @click="beginTotp">Set up</UButton>
       </SettingsRow>
       <form v-if="confirm.open" class="settings-form account-confirm" @submit.prevent="confirmed">
         <p class="settings-note">

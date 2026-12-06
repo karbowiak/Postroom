@@ -76,6 +76,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 describe('provider models', () => {
+  it('reads the current Ollama origins and falls back to the loopback defaults', () => {
+    try {
+      vi.stubEnv('POSTROOM_OLLAMA_ORIGINS', 'http://ollama.internal:11434')
+      expect(provider.approvedAIOrigins()).toContain('http://ollama.internal:11434')
+      vi.stubEnv('POSTROOM_OLLAMA_ORIGINS', '')
+      const defaults = provider.approvedAIOrigins()
+      expect(defaults).toContain('http://127.0.0.1:11434')
+      expect(defaults).not.toContain('http://ollama.internal:11434')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('reads Requesty prices and privacy facts, and OpenRouter pricing strings', () => {
     expect(normalizeModel(requestyModel)).toMatchObject({
       kind: 'chat',

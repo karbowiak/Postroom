@@ -3,7 +3,7 @@ import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { toolHints, scopedResult } from '../../lib/mcp-tools'
 import { etag, objectId } from '../../lib/mcp-schemas'
 import { restoreCalendarTrash } from '../../lib/nextcloud-dav'
-import { groupwareConnection } from '../../lib/groupware-config'
+import { groupwareConnection } from '../../lib/groupware-accounts'
 
 const scope = 'calendar.write'
 

@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
 import type { ImapFlow } from 'imapflow'
-import { authDb, registerAccount, digest } from '../server/lib/accounts'
+import { authDb, digest } from '../server/lib/accounts'
+import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash, transaction } from '../server/lib/db'
 import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from '../server/lib/mail-arrivals'
@@ -23,19 +24,19 @@ import {
 } from '../server/lib/live-socket'
 import { syncMailbox } from '../server/lib/mail'
 import { databaseActivity } from '../server/lib/database-activity'
-const account = await registerAccount({
+const account = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'notifications@example.test',
-  password: '',
+  password: 'fixture',
 })
-const other = await registerAccount({
+const other = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'other-notifications@example.test',
-  password: '',
+  password: 'fixture',
 })
-const asAccount = <T>(fn: () => T) => withAccount(account.id, fn)
+const asAccount = account.run
 let mailbox = 0
 let device = ''
 function subscription(suffix = 'device') {
@@ -58,8 +59,8 @@ async function add(
 ) {
   const folder = options.folder || 'INBOX'
   await db()
-    .prepare('INSERT INTO mailboxes(path,name) VALUES(?,?) ON CONFLICT DO NOTHING')
-    .run(folder, folder)
+    .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?) ON CONFLICT DO NOTHING')
+    .run(await testMailAccountId(), folder, folder)
   const box =
     folder === 'INBOX'
       ? mailbox
@@ -113,8 +114,10 @@ beforeEach(
       mailbox = Number(
         (
           await db()
-            .prepare("INSERT INTO mailboxes(path,name,uid_validity) VALUES('INBOX','Inbox','20')")
-            .run()
+            .prepare(
+              "INSERT INTO mailboxes(mail_account_id,path,name,uid_validity) VALUES(?,'INBOX','Inbox','20')",
+            )
+            .run(await testMailAccountId())
         ).lastInsertRowid,
       )
       device = (

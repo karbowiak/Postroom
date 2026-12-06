@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAccount } from '../server/lib/accounts'
+import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db } from '../server/lib/db'
 import { saveGroupwarePreferences } from '../server/lib/groupware-preferences'
@@ -26,7 +26,7 @@ const network = vi.hoisted(() => ({
   remove: vi.fn(),
 }))
 vi.mock('tsdav', () => ({ createDAVClient: network.create }))
-const owner = await registerAccount({
+const owner = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
   user: 'several-accounts@example.test',
@@ -126,15 +126,15 @@ describe('several groupware accounts', () => {
       const second = await add(family)
       const book = await add(people)
       await syncDav()
-      const legacy = await db()
+      const extra = await db()
         .prepare(
-          "INSERT INTO dav_collections(kind,url,name,color) VALUES('calendar','https://fixture.test/legacy/','Legacy','#123456')",
+          "INSERT INTO dav_collections(connection_id,kind,url,name,color) VALUES(?,'calendar','https://fixture.test/work/zulu/','Zulu','#123456')",
         )
-        .run()
+        .run(second.id)
       const books = await listDavCollections('contacts')
       await saveGroupwarePreferences({
         defaultAddressBookId: books[0]!.id,
-        defaultCalendarId: legacy.lastInsertRowid,
+        defaultCalendarId: extra.lastInsertRowid,
         syncIntervalMinutes: 5,
       })
       expect(await listDavCollections('calendar')).toEqual([
@@ -157,10 +157,10 @@ describe('several groupware accounts', () => {
           isDefault: false,
         },
         {
-          id: legacy.lastInsertRowid,
-          accountId: null,
-          accountLabel: null,
-          name: 'Legacy',
+          id: extra.lastInsertRowid,
+          accountId: second.id,
+          accountLabel: 'Family',
+          name: 'Zulu',
           color: '#123456',
           writable: true,
           isDefault: true,
