@@ -292,7 +292,9 @@ watch(
         <header class="pane-header">
           <div class="pane-title">
             <h1>{{ books.find(item => item.id === book)?.name || 'All contacts' }}</h1>
-            <UButton icon="i-lucide-user-plus" size="sm" class="ppl-new" @click="edit(null)">New</UButton>
+            <UButton icon="i-lucide-user-plus" size="sm" class="ppl-new" @click="edit(null)"
+              >New contact</UButton
+            >
           </div>
           <div class="pane-subline">
             <span role="status">
@@ -458,7 +460,7 @@ watch(
             {{
               all.length
                 ? `${all.length.toLocaleString('en-GB')} people across ${books.length} address book${books.length === 1 ? '' : 's'}.`
-                : 'Synchronized with your address book. Add someone with New.'
+                : 'Synchronized with your address book. Add someone with New contact.'
             }}
           </p>
         </div>

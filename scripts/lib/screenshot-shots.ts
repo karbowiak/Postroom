@@ -388,7 +388,7 @@ export const shots: Shot[] = [
     page: 'contact-new',
     run: async ({ page, open }) => {
       await open('/contacts')
-      await page.getByRole('button', { name: 'New', exact: true }).first().click()
+      await page.getByRole('button', { name: 'New contact', exact: true }).first().click()
       await page.getByRole('dialog').waitFor({ state: 'visible' })
       await page.waitForTimeout(600)
     },

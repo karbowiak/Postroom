@@ -452,7 +452,6 @@ const folderNav = computed(() => ({
         <UButton
           v-else-if="view === 'mail'"
           icon="i-lucide-square-pen"
-          variant="soft"
           aria-label="Compose message"
           :loading="composeBusy"
           @click="compose()"
@@ -530,7 +529,6 @@ const folderNav = computed(() => ({
         icon="i-lucide-square-pen"
         aria-label="Compose message"
         title="Compose message"
-        variant="soft"
         :loading="composeBusy"
         @click="compose()"
         ><span class="page-action-label">Compose</span></UButton
