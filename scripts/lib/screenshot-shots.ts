@@ -558,6 +558,17 @@ export const shots: Shot[] = [
     },
   },
   {
+    page: 'mail-tags',
+    applicable: viewport =>
+      ['phone', 'narrow'].includes(viewport) ? null : 'Only phones edit reader tags in a sheet',
+    run: async ({ page, open, mailId }) => {
+      await open(`/mail/${mailId}`)
+      await page.locator('.reader-tags-button').click()
+      await page.getByRole('dialog', { name: 'Tags' }).waitFor({ state: 'visible' })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     page: 'drawer',
     applicable: drawerOnly,
     run: async ({ page, open }) => {

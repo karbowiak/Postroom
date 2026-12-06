@@ -428,6 +428,36 @@
   outline-offset: -2px;
 }
 
+/* Phones show the tags as one button that opens the tag sheet (MailTagSheet). */
+.reader-tags-button {
+  display: none;
+}
+
+.reader-tags-add {
+  color: var(--muted);
+  background: var(--subtle);
+}
+
+@media (width < 700px) {
+  .reader-tags-button {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    min-height: 44px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .reader-header-topline:has(.reader-tags-button) .reader-header-tags > .reader-tag {
+    display: none;
+  }
+
+  .reader-header-topline:has(.reader-tags-button) .reader-header-tags:not(:has(.server-keyword)) {
+    display: none;
+  }
+}
+
 .reader-privacy-slot {
   max-width: 100%;
 }

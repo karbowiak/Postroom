@@ -685,7 +685,7 @@ export async function useWorkspace() {
       throw error
     }
   }
-  async function reviewTag(tagId: number, action: 'accept' | 'reject' | 'remove') {
+  async function reviewTag(tagId: number, action: 'apply' | 'accept' | 'reject' | 'remove') {
     if (!readerMessage.value) return
     try {
       await $fetch('/api/mail/tags', {

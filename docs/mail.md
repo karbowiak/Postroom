@@ -153,6 +153,7 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 - **Group in inbox** turns a tag's bundle on or off. A message with no grouped tag shows as its own row.
 - If a different window changed the order first, the list reloads and shows a notice. Make the move again.
 - Apply or remove tags with the tag button on a message or a selection.
+- On a phone, an open message shows its tags as compact chips. Tap them to open the tag sheet: accept or dismiss suggestions, remove tags and add others.
 - The message list header has **Filter by tag**, **Needs review** with its count, and the **Cards** and **Classic** switch. The switch shows in the Inbox only. On a narrow list it is one button that switches to the other view.
 - **Compose** is the round button in the bottom-right corner of the reader, and of the Drafts and Outbox preview. **Files** has a **Compose** button in its header. On a phone it is in the top bar.
 - The bar under the top navigation appears when you select messages, with the actions for the selection.

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PersonAvatar from './PersonAvatar.vue'
+import MailTagSheet, { type TagSheetAction } from './MailTagSheet.vue'
 import { computed, ref, watch } from 'vue'
 import { mailSender, mailHeaderDate, previewKeywords } from '~/utils/mail-presentation'
 import type { MailSummary } from '../../shared/mail'
@@ -8,19 +9,30 @@ const props = defineProps<{
     MailSummary,
     'sender' | 'subject' | 'recipients' | 'date' | 'folder' | 'tags' | 'serverKeywords'
   > & { id: number | string }
+  /** The tags a person can add; with it, a phone edits tags in a bottom sheet. */
+  available?: { id: number; name: string; color: string }[]
 }>()
-const emit = defineEmits<{ review: [id: number, action: 'accept' | 'reject' | 'remove'] }>()
+const emit = defineEmits<{ review: [id: number, action: TagSheetAction] }>()
 const expanded = ref(false)
+const sheetOpen = ref(false)
 const sender = computed(() => mailSender(props.message.sender))
 const tags = computed(() => props.message.tags || [])
 const acceptedTags = computed(() => tags.value.filter(tag => tag.state === 'accepted'))
 const suggestedTags = computed(() => tags.value.filter(tag => tag.state === 'suggested'))
 // System keywords such as $hasnoattachment come from servers and clients; people did not set them.
 const keywords = computed(() => previewKeywords(props.message.serverKeywords || []))
+const sheetLabel = computed(() => {
+  const names = [
+    ...acceptedTags.value.map(tag => tag.name),
+    ...suggestedTags.value.map(tag => `${tag.name} (suggested)`),
+  ]
+  return names.length ? `Tags: ${names.join(', ')}. Edit tags` : 'Add a tag'
+})
 watch(
   () => props.message.id,
   () => {
     expanded.value = false
+    sheetOpen.value = false
   },
 )
 </script>
@@ -49,6 +61,25 @@ watch(
       </div>
       <div class="reader-header-aside">
         <div class="reader-header-topline">
+          <!-- Phones show compact chips; a tap opens the tag sheet. -->
+          <button
+            v-if="available"
+            type="button"
+            class="reader-tags-button"
+            :aria-label="sheetLabel"
+            @click="sheetOpen = true"
+          >
+            <span v-for="tag in acceptedTags" :key="tag.id" :class="['mail-tag', `tag-${tag.color}`]">{{
+              tag.name
+            }}</span><span
+              v-for="tag in suggestedTags"
+              :key="tag.id"
+              :class="['mail-tag', 'reader-suggestion', `tag-${tag.color}`]"
+              ><UIcon name="i-lucide-sparkles" />{{ tag.name }}</span
+            ><span v-if="!acceptedTags.length && !suggestedTags.length" class="mail-tag reader-tags-add"
+              ><UIcon name="i-lucide-plus" />Tag</span
+            >
+          </button>
           <div
             v-if="acceptedTags.length || suggestedTags.length || keywords.length"
             class="reader-header-tags"
@@ -109,5 +140,12 @@ watch(
       <dt>Folder</dt>
       <dd>{{ message.folder }}</dd>
     </dl>
+    <MailTagSheet
+      v-if="available"
+      v-model:open="sheetOpen"
+      :tags="tags"
+      :available="available"
+      @review="(id, action) => emit('review', id, action)"
+    />
   </header>
 </template>
