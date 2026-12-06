@@ -10,3 +10,4 @@ export type CalendarSummary = Awaited<
 export type AddressBook = Awaited<
   ReturnType<typeof import('../../server/api/contacts/address-books.get').default>
 >['addressBooks'][number]
+export type AccountProfile = Awaited<ReturnType<typeof import('../../server/lib/users').accountProfile>>

@@ -97,16 +97,12 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
             <template #default>
               <div class="settings-body">
                 <div v-if="active.value === 'profile'" class="settings-stack">
-                  <AccountSettings part="profile" />
+                  <ProfileSettings />
                   <AppearanceSettings />
                   <SystemSettings :status="status" />
                 </div>
-                <AccountSettings v-else-if="active.value === 'security'" part="security" />
-                <AccountSettings
-                  v-else-if="active.value === 'sessions'"
-                  part="sessions"
-                  @sign-out="emit('signOut')"
-                />
+                <SecuritySettings v-else-if="active.value === 'security'" />
+                <SessionSettings v-else-if="active.value === 'sessions'" @sign-out="emit('signOut')" />
                 <AccountsSettings v-else-if="active.value === 'accounts'" />
                 <NotificationSettings v-else-if="active.value === 'notifications'" />
                 <MailPrivacySettings v-else-if="active.value === 'privacy'" />
@@ -115,8 +111,8 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
                 <EmbeddingSettings v-else-if="active.value === 'search'" />
                 <TagSettings v-else-if="active.value === 'tags'" />
                 <SystemSettings v-else-if="active.value === 'system'" scope="admin" :status="status" />
-                <AdminSettings v-else-if="active.value === 'users'" part="users" />
-                <AdminSettings v-else-if="active.value === 'audit'" part="audit" />
+                <AdminUsersSettings v-else-if="active.value === 'users'" />
+                <AuditLogSettings v-else-if="active.value === 'audit'" />
                 <AboutSettings v-else />
               </div>
             </template>

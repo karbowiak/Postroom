@@ -4,7 +4,7 @@ import StatTile from './StatTile.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
-import { useAccountQuery } from '../composables/useAccountQuery'
+import { useAccountId, useAccountQuery } from '../composables/useAccountQuery'
 import { useNow } from '~/composables/useNow'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
@@ -40,10 +40,7 @@ type Overview = {
   signup: 'invite' | 'open'
 }
 
-/** Users (with invites and sign-up) or the audit log. */
-withDefaults(defineProps<{ part?: 'users' | 'audit' }>(), { part: 'users' })
-const { data: session } = useNuxtData<{ user?: { accountId?: string } }>('auth-session')
-const me = computed(() => session.value?.user?.accountId)
+const me = useAccountId()
 const overviewQuery = useAccountQuery('admin-overview', request => request<Overview>('/api/admin/overview'), {
   staleTime: 0,
 })
@@ -56,34 +53,7 @@ const invitesQuery = useAccountQuery('admin-invites', request => request<Invite[
 const overview = overviewQuery.data
 const users = usersQuery.data
 const invites = invitesQuery.data
-type AuditEntry = {
-  id: number
-  actor_email: string
-  action: string
-  target_email: string
-  detail: string
-  created_at: number
-}
-const auditQuery = useAccountQuery('admin-audit', request => request<AuditEntry[]>('/api/admin/audit'), {
-  staleTime: 0,
-})
-const audit = auditQuery.data
-const refresh = () =>
-  Promise.all([overviewQuery.refetch(), usersQuery.refetch(), invitesQuery.refetch(), auditQuery.refetch()])
-const auditLabels: Record<string, string> = {
-  'user.role': 'changed the role of',
-  'user.disable': 'disabled',
-  'user.enable': 'enabled',
-  'user.delete': 'deleted',
-  'user.reset-link': 'created a password reset link for',
-  'invite.create': 'created an invite',
-  'invite.revoke': 'revoked an invite',
-  'signup.change': 'changed sign-up',
-  'account.email': 'changed their sign-in email',
-  'account.password-reset': 'reset their password',
-}
-const showAllAudit = ref(false)
-
+const refresh = () => Promise.all([overviewQuery.refetch(), usersQuery.refetch(), invitesQuery.refetch()])
 const toast = useToast()
 const { busy, error, act } = useSettingsAction(refresh)
 const now = useNow()
@@ -110,7 +80,7 @@ const deleteUser = () =>
     'Could not delete the user.',
   )
 function userMenu(user: User) {
-  const self = user.id === me.value
+  const self = user.id === me
   return [
     [
       user.role === 'admin'
@@ -248,7 +218,7 @@ const tiles = computed(() => {
   <div class="settings-stack admin-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <div v-if="part === 'users'" class="stat-tiles admin-tiles">
+    <div class="stat-tiles admin-tiles">
       <StatTile
         v-for="tile in tiles"
         :key="tile.label"
@@ -260,11 +230,7 @@ const tiles = computed(() => {
       />
     </div>
 
-    <SettingsGroup
-      v-if="part === 'users'"
-      :class="{ 'setting-group-padded': resetting || deleting }"
-      title="Users"
-    >
+    <SettingsGroup :class="{ 'setting-group-padded': resetting || deleting }" title="Users">
       <p class="settings-note muted">
         Administrators manage accounts and invites. They cannot read anyone else's mail, calendars or
         contacts.
@@ -355,7 +321,7 @@ const tiles = computed(() => {
       </form>
     </SettingsGroup>
 
-    <SettingsGroup v-if="part === 'users'" class="setting-group-padded" title="Invites">
+    <SettingsGroup class="setting-group-padded" title="Invites">
       <SettingsRow
         title="Open sign-up"
         description="Anyone who can reach this Postroom may create an account. Otherwise, only invite links work."
@@ -449,33 +415,6 @@ const tiles = computed(() => {
           >
         </li>
       </ul>
-    </SettingsGroup>
-
-    <SettingsGroup v-if="part === 'audit'" title="Audit log">
-      <p class="settings-note muted">Changes to users, invites and sign-up, newest first.</p>
-      <ol v-if="audit?.length" class="admin-audit">
-        <li v-for="entry in showAllAudit ? audit : audit.slice(0, 8)" :key="entry.id">
-          <span
-            ><strong>{{ entry.actor_email || 'A deleted account' }}</strong>
-            {{ auditLabels[entry.action] || entry.action }}
-            <strong v-if="entry.target_email && !entry.action.startsWith('account.')">{{
-              entry.target_email
-            }}</strong><span v-if="entry.detail" class="muted"> · {{ entry.detail }}</span></span
-          >
-          <time :datetime="new Date(entry.created_at).toISOString()" :title="date(entry.created_at)">{{
-            relativeTime(entry.created_at, now)
-          }}</time>
-        </li>
-      </ol>
-      <p v-else class="settings-note muted">Nothing recorded yet.</p>
-      <UButton
-        v-if="(audit?.length || 0) > 8"
-        variant="link"
-        color="neutral"
-        size="sm"
-        @click="showAllAudit = !showAllAudit"
-        >{{ showAllAudit ? 'Show fewer' : `Show all ${audit!.length}` }}</UButton
-      >
     </SettingsGroup>
   </div>
 </template>
@@ -582,33 +521,6 @@ const tiles = computed(() => {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
   white-space: nowrap;
-}
-
-.admin-audit {
-  display: grid;
-  padding: 0;
-  margin: 8px 0;
-  font-size: 13px;
-  list-style: none;
-}
-
-.admin-audit li {
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-block: 8px;
-  border-top: 1px solid var(--line);
-}
-
-.admin-audit li:first-child {
-  border-top: 0;
-}
-
-.admin-audit time {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 @media (width <= 640px) {
