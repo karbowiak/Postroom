@@ -86,6 +86,14 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       for (const kind of snapshots) kinds.delete(kind)
       snapshots.clear()
       await Promise.all([...kinds].map(kind => cache.invalidateQueries({ key: [accountId, kind] })))
+      // Colada resolves invalidation even when an active query fails to refetch.
+      if (
+        [...kinds].some(
+          kind => cache.getEntries({ key: [accountId, kind], active: true, status: 'error' }).length,
+        )
+      ) {
+        throw new Error('Live query refetch failed')
+      }
       if (document.visibilityState === 'visible' && !suspended && !stopped) await onEvents(pending)
       else for (const topic of pending) topics.add(topic)
       retryDelay = 1000
