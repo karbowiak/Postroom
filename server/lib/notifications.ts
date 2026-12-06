@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import { createError } from 'h3'
 import { authDb, currentAccount, forTaskAccounts } from './accounts'
 import { db, withLease, safeError } from './db'
