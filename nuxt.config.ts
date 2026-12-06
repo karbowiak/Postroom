@@ -1,3 +1,4 @@
+import { defineNuxtConfig } from 'nuxt/config'
 import { defaultPageMetadata, privateRobots } from './shared/page-metadata'
 
 export default defineNuxtConfig({
@@ -54,6 +55,15 @@ export default defineNuxtConfig({
       },
     },
     '/notifications-sw.js': { headers: { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } },
+  },
+  hooks: {
+    'nitro:config'(nitro) {
+      // The dev server answers static GETs before Nitro runs its runtime HSTS hook.
+      const headers = nitro.routeRules?.['/**']?.headers
+      if (nitro.dev && headers && process.env.PUBLIC_URL?.startsWith('https:')) {
+        headers['Strict-Transport-Security'] = 'max-age=31536000'
+      }
+    },
   },
   nitro: {
     preset: 'node-server',
