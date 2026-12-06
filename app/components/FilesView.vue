@@ -482,11 +482,27 @@ function kindIcon(kind: MailFileKind) {
   }
 }
 
-/* A file name is a text line, not a 44 px button; widen its hit area without moving the row. */
+/* On touch screens the name and the subject are each a 44 px band: the name reaches up into the
+   row padding and the subject reaches down over the plain-text meta line, so the text stays close. */
 @media (pointer: coarse) {
+  .file-copy {
+    gap: 0;
+  }
+
   .file-name {
-    padding-block: 8px;
-    margin-block: -8px;
+    display: block;
+    padding-top: 26px;
+    margin-top: -8px;
+    line-height: 18px;
+  }
+
+  .file-subject {
+    position: relative;
+    z-index: 1;
+    display: block;
+    padding-bottom: 28px;
+    margin-bottom: -28px;
+    line-height: 16px;
   }
 }
 

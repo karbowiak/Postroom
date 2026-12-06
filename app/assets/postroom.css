@@ -1606,6 +1606,13 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
+/* SettingsRow toggles its one switch from anywhere on the row. */
+.setting-row:has([role='switch']:not([disabled])):not(
+    :has(a, select, textarea, button:not([role='switch']))
+  ) {
+  cursor: pointer;
+}
+
 .setting-group-title + .setting-row,
 .setting-group-head + .setting-row,
 :is(.setting-group-title, .setting-group-head) + form > .setting-row:first-child {

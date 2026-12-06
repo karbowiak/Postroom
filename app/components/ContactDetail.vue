@@ -676,6 +676,22 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   color: var(--muted);
 }
 
+/* On touch screens the email, phone or link fills its row's copy column, label included. */
+@media (pointer: coarse) {
+  .cd-row-copy {
+    position: relative;
+    align-self: stretch;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .cd-row-copy > a::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+}
+
 @media (width <= 720px) {
   .cd-hero,
   .cd-grid {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { h, nextTick, ref } from 'vue'
 import type { AutosaveState } from '../app/composables/useAutosave'
 import SettingsGroup from '../app/components/SettingsGroup.vue'
 import SettingsRow from '../app/components/SettingsRow.vue'
@@ -49,4 +49,21 @@ it('shows the save state of an autosaved group, with a retry after a failure', a
   expect(group.get('[role=status]').text()).toContain('Could not save reading settings.')
   await group.get('[role=status] button').trigger('click')
   expect(retry).toHaveBeenCalledOnce()
+})
+
+it('toggles its only switch from anywhere on the row', async () => {
+  const toggled = vi.fn()
+  const row = mount(SettingsRow, {
+    props: { title: 'Allow MCP clients', description: 'Turn off access for all MCP clients.' },
+    slots: { default: () => h('button', { role: 'switch', onClick: toggled }) },
+  })
+  await row.get('strong').trigger('click')
+  await row.get('.setting-copy span').trigger('click')
+  expect(toggled).toHaveBeenCalledTimes(2)
+  const busy = mount(SettingsRow, {
+    props: { title: 'Two controls' },
+    slots: { default: () => [h('button', { role: 'switch', onClick: toggled }), h('button', 'Test')] },
+  })
+  await busy.get('strong').trigger('click')
+  expect(toggled).toHaveBeenCalledTimes(2)
 })
