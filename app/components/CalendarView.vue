@@ -810,8 +810,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <div v-if="comingUp.length" class="pane-scroll cal-upcoming-list">
               <section v-for="[day, items] in comingUp" :key="day" class="cal-upcoming-day">
                 <h3>
-                  <span>{{ weekdayOf(day).slice(0, 3) }}</span
-                  >{{ shortDay(day) }}
+                  <span>{{ weekdayOf(day).slice(0, 3) }}</span>{{ shortDay(day) }}
                 </h3>
                 <button
                   v-for="item in items"

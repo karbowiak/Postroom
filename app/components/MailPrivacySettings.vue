@@ -29,8 +29,7 @@ async function remove(address: string) {
     />
     <ul v-if="data?.senders.length" class="trusted-sender-list">
       <li v-for="sender in data.senders" :key="sender.address">
-        <span>{{ sender.address }}</span
-        ><UButton
+        <span>{{ sender.address }}</span><UButton
           variant="ghost"
           color="neutral"
           :loading="busy === sender.address"

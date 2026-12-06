@@ -69,8 +69,7 @@ async function copy() {
     <p v-if="token" class="muted">Granted: {{ granted.join(', ') }}</p>
     <UButton variant="soft" :loading="busy" @click="generate">{{
       token ? 'Replace token' : 'Create / replace token'
-    }}</UButton
-    ><template v-if="token"
+    }}</UButton><template v-if="token"
       ><UFormField
         label="Copy this token now"
         help="It is shown only once. Store it in your MCP client's secret configuration."

@@ -413,9 +413,8 @@ const isOpen = (kind: string, id?: number) =>
 
           <div v-if="removing === account.id" class="account-confirm">
             <p>
-              Remove <strong>{{ account.label }}</strong
-              >? Its mail, calendars and contacts disappear from Postroom. Nothing on the server changes, and
-              you can connect it again later.
+              Remove <strong>{{ account.label }}</strong>? Its mail, calendars and contacts disappear from
+              Postroom. Nothing on the server changes, and you can connect it again later.
             </p>
             <div class="settings-actions">
               <UButton color="error" :loading="busy === `remove:${account.id}`" @click="remove(account)"
