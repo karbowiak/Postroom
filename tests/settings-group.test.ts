@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { mount } from '@vue/test-utils'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
+import type { AutosaveState } from '../app/composables/useAutosave'
 import SettingsGroup from '../app/components/SettingsGroup.vue'
 import SettingsRow from '../app/components/SettingsRow.vue'
 
@@ -25,4 +27,26 @@ it('preserves row copy, a stacked layout and its control', () => {
   expect(row.get('strong').text()).toBe('Typeface')
   expect(row.get('span').text()).toBe('Menu font')
   expect(row.find('select').exists()).toBe(true)
+})
+
+it('shows the save state of an autosaved group, with a retry after a failure', async () => {
+  const state = ref<AutosaveState>('saving')
+  const error = ref('')
+  const retry = vi.fn()
+  const group = mount(SettingsGroup, {
+    props: { title: 'Reading', autosave: { state, error, retry } },
+    global: {
+      stubs: { UIcon: true, UButton: { template: '<button><slot /></button>' } },
+    },
+  })
+  expect(group.get('[role=status]').text()).toBe('Saving…')
+  state.value = 'saved'
+  await nextTick()
+  expect(group.get('[role=status]').text()).toBe('Saved')
+  state.value = 'error'
+  error.value = 'Could not save reading settings.'
+  await nextTick()
+  expect(group.get('[role=status]').text()).toContain('Could not save reading settings.')
+  await group.get('[role=status] button').trigger('click')
+  expect(retry).toHaveBeenCalledOnce()
 })

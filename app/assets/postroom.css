@@ -829,6 +829,32 @@ h1 {
   line-height: 1.7;
 }
 
+/* The quiet save state of an autosaved settings group, beside its title. */
+.autosave-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 6px;
+  align-items: center;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.autosave-status .iconify {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.autosave-saved .iconify {
+  color: var(--accent);
+}
+
+.autosave-error {
+  flex-shrink: 1;
+  color: var(--c-red, #e15353);
+}
+
 .classification-progress {
   display: grid;
   gap: 15px;
@@ -1540,8 +1566,22 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
-.setting-group-title + .setting-row {
+.setting-group-title + .setting-row,
+.setting-group-head + .setting-row {
   border-top: 0;
+}
+
+/* A group title with its autosave state on the right. */
+.setting-group-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.setting-group-head .autosave-status {
+  min-height: 0;
+  padding-bottom: 2px;
 }
 
 /* No wrapping here: a wrapping column gives children no definite width, so grids inside lay out one column tall. */
@@ -1601,6 +1641,11 @@ h1 {
 
 .setting-group .settings-section-heading {
   margin-top: 0;
+}
+
+/* A form group already spaces its children. */
+.setting-group.settings-form > .settings-section-heading {
+  margin-bottom: 0;
 }
 
 @media (width <= 760px) {
