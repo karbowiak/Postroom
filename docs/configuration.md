@@ -95,9 +95,9 @@ Compose reads these variables from `.env`:
 | `POSTROOM_POSTGRES_PASSWORD` | None, required          | PostgreSQL administrator password.       |
 | `POSTROOM_DATABASE_PASSWORD` | None, required          | Password of the app role `postroom_app`. |
 
-Compose passes this fixed list to the app container: `SYNC_ON_START`, `TRUST_PROXY`, `POSTROOM_MASTER_KEY`, `POSTROOM_PRIVATE_SERVERS`, `POSTROOM_OLLAMA_ORIGINS` and `WEB_PUSH_SUBJECT`. It builds `PUBLIC_URL` and `DATABASE_URL` from the table above.
+Compose passes this fixed list to the app container: `DATABASE_POOL_SIZE`, `SYNC_ON_START`, `TRUST_PROXY`, `POSTROOM_MASTER_KEY`, `POSTROOM_RETIRED_MASTER_KEYS`, `POSTROOM_PRIVATE_SERVERS`, `POSTROOM_OLLAMA_ORIGINS`, `POSTROOM_AI_ORIGINS`, `POSTROOM_QUEUE_CONCURRENCY`, `POSTROOM_BACKGROUND_TASKS` and `WEB_PUSH_SUBJECT`. Each one has the default that this page states. It builds `PUBLIC_URL` and `DATABASE_URL` from the table above.
 
-Compose does not pass other variables. To use one, add it to the `environment` list of the `postroom` service in `docker-compose.yml`. This applies to `POSTROOM_AI_ORIGINS`, `POSTROOM_RETIRED_MASTER_KEYS`, `POSTROOM_QUEUE_CONCURRENCY`, `POSTROOM_BACKGROUND_TASKS` and `DATABASE_POOL_SIZE`.
+Compose does not pass other variables. To use one, add it to the `environment` list of the `postroom` service in `docker-compose.yml`.
 
 In Compose, the default Ollama origin is `http://host.docker.internal:11434`.
 
