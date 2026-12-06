@@ -167,6 +167,8 @@ function edit(contact: Contact | null) {
   editing.value = contact?.id ?? null
   editorOpen.value = true
 }
+// Phones put New contact in the top bar.
+defineExpose({ create: () => edit(null) })
 function saved(contact: ContactCard) {
   // A new contact opens; one moved to another address book has a new id there.
   if (!editing.value) void router.push(`/contacts/${contact.id}`)
@@ -638,9 +640,10 @@ watch(
   }
 }
 
-/* On a phone the top bar has the back arrow. */
+/* On a phone the top bar has the back arrow and New contact. */
 @media (width < 700px) {
-  .ppl-back {
+  .ppl-back,
+  .ppl-new {
     display: none;
   }
 

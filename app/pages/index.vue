@@ -394,6 +394,7 @@ function mobileBack() {
   else void closeMessage()
 }
 const calendarView = useTemplateRef<{ create: () => void }>('calendarView')
+const contactsView = useTemplateRef<{ create: () => void }>('contactsView')
 const helpOpen = ref(false)
 const inMail = () => view.value === 'mail'
 const go = (path: string) => () => void navigateTo(path)
@@ -514,6 +515,12 @@ const folderNav = computed(() => ({
           icon="i-lucide-plus"
           aria-label="New event"
           @click="calendarView?.create()"
+        />
+        <UButton
+          v-else-if="view === 'contacts'"
+          icon="i-lucide-user-plus"
+          aria-label="New contact"
+          @click="contactsView?.create()"
         />
       </template>
       <template v-if="view === 'mail'" #folders>
@@ -908,7 +915,12 @@ const folderNav = computed(() => ({
           :detail="calendarDetail"
           :search="search"
         />
-        <ContactsView v-else-if="view === 'contacts'" :detail="contactDetail" :search="search" />
+        <ContactsView
+          v-else-if="view === 'contacts'"
+          ref="contactsView"
+          :detail="contactDetail"
+          :search="search"
+        />
 
         <ConnectView v-else-if="view === 'mcp'" :url="status?.mcp.url" :ready="!statusError" />
         <ActivityView
