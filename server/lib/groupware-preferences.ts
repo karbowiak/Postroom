@@ -57,7 +57,7 @@ export async function creationCollectionId(kind: DavKind, explicit?: number) {
   if (!value) {
     throw createError({
       statusCode: 400,
-      message: `Choose a ${kind === 'calendar' ? 'calendar' : 'contact address book'}, or set a default in Settings → Accounts → Defaults & synchronization.`,
+      message: `Choose a ${kind === 'calendar' ? 'calendar' : 'contact address book'}, or set a default in Settings → Calendar & contacts → Defaults & sync.`,
     })
   }
   return value
