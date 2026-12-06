@@ -390,6 +390,7 @@ function mobileBack() {
   if (queue.value) void navigateTo(mailBundlePath(tagFilter.value, mailQueuePath(queue.value)))
   else void closeMessage()
 }
+const calendarView = useTemplateRef<{ create: () => void }>('calendarView')
 const helpOpen = ref(false)
 const inMail = () => view.value === 'mail'
 const go = (path: string) => () => void navigateTo(path)
@@ -504,6 +505,12 @@ const folderNav = computed(() => ({
           aria-label="Compose message"
           :loading="composeBusy"
           @click="compose()"
+        />
+        <UButton
+          v-else-if="view === 'calendar'"
+          icon="i-lucide-plus"
+          aria-label="New event"
+          @click="calendarView?.create()"
         />
       </template>
       <template v-if="view === 'mail'" #folders>
@@ -886,7 +893,12 @@ const folderNav = computed(() => ({
             </div>
           </section>
         </div>
-        <CalendarView v-else-if="view === 'calendar'" :detail="calendarDetail" :search="search" />
+        <CalendarView
+          v-else-if="view === 'calendar'"
+          ref="calendarView"
+          :detail="calendarDetail"
+          :search="search"
+        />
         <ContactsView v-else-if="view === 'contacts'" :detail="contactDetail" :search="search" />
 
         <ConnectView v-else-if="view === 'mcp'" :url="status?.mcp.url" :ready="!statusError" />

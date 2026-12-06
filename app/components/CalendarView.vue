@@ -189,6 +189,8 @@ function create(day = selectedDay.value, allDay = false, time?: string) {
   dialogTime.value = time
   dialogOpen.value = true
 }
+// Phones put New event in the top bar.
+defineExpose({ create: () => create() })
 async function deleteFromPeek(occurrence: boolean) {
   const event = peek.value?.event
   if (event && (await remove(event, occurrence))) peek.value = null
@@ -504,33 +506,36 @@ useHotkeys(
                   name="i-lucide-loader-circle"
                   class="animate-spin muted"
                 />
-                <UButton icon="i-lucide-plus" size="sm" @click="create()">New event</UButton>
-                <UButton
-                  icon="i-lucide-chevron-left"
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  aria-label="Previous month"
-                  title="Previous month (Alt+←)"
-                  @click="shift(-1)"
-                />
-                <UButton
-                  variant="soft"
-                  size="xs"
-                  :disabled="month === today.slice(0, 7) && selectedDay === today"
-                  @click="goToday"
-                >
-                  Today
-                </UButton>
-                <UButton
-                  icon="i-lucide-chevron-right"
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  aria-label="Next month"
-                  title="Next month (Alt+→)"
-                  @click="shift(1)"
-                />
+                <UButton class="cal-new" icon="i-lucide-plus" size="sm" @click="create()">New event</UButton>
+                <!-- Previous, Today and Next wrap together on a narrow phone. -->
+                <span class="cal-step">
+                  <UButton
+                    icon="i-lucide-chevron-left"
+                    variant="ghost"
+                    color="neutral"
+                    size="sm"
+                    aria-label="Previous month"
+                    title="Previous month (Alt+←)"
+                    @click="shift(-1)"
+                  />
+                  <UButton
+                    variant="soft"
+                    size="xs"
+                    :disabled="month === today.slice(0, 7) && selectedDay === today"
+                    @click="goToday"
+                  >
+                    Today
+                  </UButton>
+                  <UButton
+                    icon="i-lucide-chevron-right"
+                    variant="ghost"
+                    color="neutral"
+                    size="sm"
+                    aria-label="Next month"
+                    title="Next month (Alt+→)"
+                    @click="shift(1)"
+                  />
+                </span>
               </div>
             </div>
             <div class="pane-subline">
@@ -694,6 +699,13 @@ useHotkeys(
   align-items: center;
 }
 
+.cal-step {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  margin-left: auto;
+}
+
 @media (width <= 1250px) {
   .cal-panes {
     grid-template-columns: minmax(0, 1fr) 300px;
@@ -734,6 +746,12 @@ useHotkeys(
   }
 
   .cal-modes .cal-mode-week {
+    display: none;
+  }
+
+  /* New event is the + in the top bar; the filter keeps its icon and name. */
+  .cal-nav .cal-new,
+  .cal-nav .calendar-filter-label {
     display: none;
   }
 }

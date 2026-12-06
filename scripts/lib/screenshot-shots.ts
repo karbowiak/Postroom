@@ -480,7 +480,11 @@ export const shots: Shot[] = [
     page: 'calendar-week',
     run: async ({ page, open }) => {
       await open('/calendar')
-      await page.getByRole('button', { name: 'Week', exact: true }).click()
+      // Phones offer 3 days in place of Week.
+      await page
+        .getByRole('button', { name: /^(Week|3 days)$/ })
+        .filter({ visible: true })
+        .click()
       await page.waitForTimeout(900)
     },
   },

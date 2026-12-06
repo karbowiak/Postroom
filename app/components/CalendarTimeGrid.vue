@@ -86,7 +86,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
 </script>
 
 <template>
-  <div :class="['tg', { 'multi-day': days.length > 1 }]" :style="gridStyle">
+  <div :class="['tg', { 'multi-day': days.length > 1, 'full-week': days.length > 3 }]" :style="gridStyle">
     <div class="tg-head">
       <div class="tg-gutter tg-week">{{ days.length > 1 ? `W${isoWeek(days[0]!)}` : '' }}</div>
       <div
@@ -196,14 +196,14 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
 
 /* Keep all seven days readable; the header and body pan together on a phone. */
 @media (width < 700px) {
-  .tg.multi-day {
+  .tg.full-week {
     overflow-x: auto;
     overscroll-behavior-x: contain;
   }
 
-  .tg.multi-day > .tg-head,
-  .tg.multi-day > .tg-allday,
-  .tg.multi-day > .tg-body {
+  .tg.full-week > .tg-head,
+  .tg.full-week > .tg-allday,
+  .tg.full-week > .tg-body {
     min-width: 608px;
   }
 }
