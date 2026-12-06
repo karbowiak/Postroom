@@ -1,0 +1,35 @@
+export type NativePlatform = 'web' | 'android' | 'desktop'
+
+type ShellMarkers = {
+  postroomDesktop?: boolean
+  Capacitor?: { getPlatform?: () => string; isPluginAvailable?: (name: string) => boolean }
+}
+
+export function detectNativePlatform(shell?: ShellMarkers): NativePlatform {
+  if (shell?.postroomDesktop === true) return 'desktop'
+  if (
+    shell?.Capacitor?.getPlatform?.() === 'android' &&
+    shell.Capacitor.isPluginAvailable?.('PostroomNative')
+  ) {
+    return 'android'
+  }
+  return 'web'
+}
+
+let platform: NativePlatform | undefined
+export function nativePlatform() {
+  if (typeof window === 'undefined') return 'web'
+  return (platform ??= detectNativePlatform(window as Window & ShellMarkers))
+}
+
+export function notificationTarget(path?: string) {
+  if (!path?.startsWith('/') || path.startsWith('//')) return undefined
+  const url = new URL(path, window.location.origin)
+  if (
+    url.origin !== window.location.origin ||
+    !/^\/(mail(?:\/inbox|\/\d+)|calendar(?:\/.*)?)$/.test(url.pathname)
+  ) {
+    return undefined
+  }
+  return url
+}

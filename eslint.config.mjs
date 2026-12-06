@@ -5,6 +5,7 @@ import sonarjs from 'eslint-plugin-sonarjs'
 import withNuxt from './.nuxt/eslint.config.mjs'
 
 export default withNuxt(
+  { ignores: ['src-tauri/target/**', 'src-tauri/gen/**'] },
   {
     plugins: { 'unused-imports': unusedImports },
     rules: {

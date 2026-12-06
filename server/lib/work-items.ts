@@ -243,7 +243,10 @@ export async function retryWork(kind?: WorkKind) {
 export async function pruneWork(now = Date.now()) {
   return (
     await db()
-      .prepare("DELETE FROM work_items WHERE state IN ('done','cancelled') AND completed_at<?")
-      .run(now - 7 * 86_400_000)
+      .prepare(
+        `DELETE FROM work_items WHERE (state IN ('done','cancelled') AND completed_at<?)
+        OR (kind='notify' AND scope='desktop' AND state='queued' AND created_at<?)`,
+      )
+      .run(now - 7 * 86_400_000, now - 3_600_000)
   ).changes
 }

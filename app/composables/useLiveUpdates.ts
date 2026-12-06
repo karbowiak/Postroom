@@ -1,5 +1,6 @@
 import { useQueryCache } from '@pinia/colada'
 import { useNotifications } from './useNotifications'
+import { useNative } from './useNative'
 import { useSessionRenewal } from './useSessionRenewal'
 import { computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -9,6 +10,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
   const store = useWorkspaceStore()
   const cache = useQueryCache()
   const notifications = useNotifications(accountId)
+  const native = useNative()
   const authentication = useSessionRenewal(accountId)
   let socket: WebSocket | undefined
   let reconnect: ReturnType<typeof setTimeout> | undefined
@@ -23,6 +25,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
   let lastMessage = Date.now()
   let lastFallback = 0
   let retryDelay = 1000
+  let stopNotifications: (() => void) | undefined
   const snapshots = new Set<string>()
   const topics = new Set<string>()
   const subscriptions = computed(() =>
@@ -36,6 +39,13 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     }
   }
   function applySnapshots(input: LiveSnapshots) {
+    if (input.status) {
+      const unread = input.status.mail.mailboxes.reduce(
+        (total, mailbox) => total + (mailbox.path.toLowerCase() === 'inbox' ? mailbox.unread : 0),
+        0,
+      )
+      void native.setUnreadCount(unread).catch(() => {})
+    }
     for (const [kind, value] of [
       ['status', input.status],
       ['system-info', input.system],
@@ -203,7 +213,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       return
     }
     if (ensureConnection()) void authentication.refresh()
-    if (notifications.state.value.android) void notifications.initialize()
+    if (native.refreshPermissionOnFocus) void notifications.initialize()
     topics.add('resync')
     schedule(0)
   }
@@ -236,6 +246,9 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     store.accountId = accountId
     connect()
     void notifications.initialize()
+    stopNotifications = native.listenForNotifications(() =>
+      stopped || paused ? null : notifications.state.value.id,
+    )
     document.addEventListener('visibilitychange', visibility)
     document.addEventListener('freeze', freeze)
     document.addEventListener('resume', resume)
@@ -245,7 +258,9 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     window.addEventListener('blur', presence)
     heartbeat = setInterval(() => {
       if (suspended) return
-      if (document.visibilityState === 'visible') void authentication.refresh()
+      if (document.visibilityState === 'visible' || native.refreshSessionInBackground) {
+        void authentication.refresh()
+      }
       // Slow recovery only while disconnected; healthy sockets never poll data APIs.
       if (
         store.socketState !== 'live' &&
@@ -262,6 +277,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
   })
   onBeforeUnmount(() => {
     stopped = true
+    stopNotifications?.()
     freeze()
     unwatch()
     unwatchDevice()

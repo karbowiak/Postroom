@@ -4,6 +4,14 @@ This changelog records user-visible changes to Postroom. It follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Install Postroom on macOS, Windows, and Linux. Keep Inbox notifications running from the system tray and click an alert to open its message.
+
+### Changed
+
+- See this device’s notification route in Settings, including Web Push, UnifiedPush, Firebase Cloud Messaging, and the desktop app.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

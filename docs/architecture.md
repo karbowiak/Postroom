@@ -42,6 +42,7 @@ flowchart LR
 | `server/lib/`               | Domain logic: mail, DAV, search, AI, queue, sign-in, encryption              |
 | `server/mcp/tools/`         | One file for each MCP tool                                                   |
 | `mcp-views/`                | Read-only MCP Apps views bundled as Nitro server assets                      |
+| `src-tauri/`                | Desktop app, server setup, system tray and native notifications              |
 | `server/routes/`            | OAuth endpoints and metadata                                                 |
 | `server/middleware/`        | Security headers, origin check and session check                             |
 | `server/plugins/`           | Startup: migrations first, then workers                                      |

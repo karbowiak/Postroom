@@ -37,7 +37,7 @@ The distributor receives an encrypted Web Push payload. Both Postroom and the ph
 
 ### Use Firebase Cloud Messaging
 
-If the APK and server both support FCM, Postroom uses FCM when the phone has no UnifiedPush distributor. If both routes are available, Postroom starts with UnifiedPush. Use **Switch to Firebase** or **Switch to UnifiedPush** in the **Notifications** section to change the route.
+If the APK and server both support FCM, Postroom uses FCM when the phone has no UnifiedPush distributor. If both routes are available, Postroom starts with UnifiedPush. The **Notification route** row shows which transport is in use. Use **Switch to Firebase Cloud Messaging** or **Switch to UnifiedPush** in that row to change the route.
 
 FCM sends a device token and short notification data through Google. Leave **Show sender and message preview** off to limit that data to a generic alert and delivery identifiers.
 

@@ -1,0 +1,93 @@
+import { nativePlatform } from '../utils/native/platform'
+import type { LocalNotification, Preferences, PushRoute } from '../utils/native/device'
+import { webNotifications } from '../utils/native/web'
+
+export function useNative() {
+  const platform = nativePlatform()
+  const loadNotifications = async () => {
+    if (platform === 'android') return (await import('../utils/native/android')).androidNotifications
+    if (platform === 'desktop') return (await import('../utils/native/desktop')).desktopNotifications
+    return webNotifications
+  }
+
+  async function openExternal(href: string) {
+    if (typeof window === 'undefined') return
+    const url = new URL(href, window.location.href)
+    if (!['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol)) return
+    if (platform === 'desktop') {
+      return (await import('../utils/native/desktop')).desktopShell.openExternal(url)
+    }
+    if (platform === 'android') {
+      try {
+        return await (await import('../utils/native/android')).androidShell.openExternal(url)
+      } catch {
+        // Existing APKs handle external navigation in the webview client.
+        window.location.assign(url)
+        return
+      }
+    }
+    window.open(url.href, '_blank', 'noopener,noreferrer')
+  }
+
+  return {
+    platform,
+    touchMailSwipe: platform === 'android',
+    refreshPermissionOnFocus: platform !== 'web',
+    refreshSessionInBackground: platform === 'desktop',
+    serverAddress: platform === 'web' ? null : window.location.origin,
+    lightImpact() {
+      if (platform === 'android') {
+        return import('../utils/native/android')
+          .then(module => module.androidShell.lightImpact())
+          .catch(() => {})
+      }
+    },
+    openExternal,
+    async setUnreadCount(count: number) {
+      const unread = Math.max(0, Math.min(0xffffffff, Math.trunc(count))) || 0
+      if (platform === 'desktop') {
+        return (await import('../utils/native/desktop')).desktopShell.setUnreadCount(unread)
+      }
+      if (platform === 'web' && typeof navigator !== 'undefined') {
+        if (unread) await navigator.setAppBadge?.(unread)
+        else await navigator.clearAppBadge?.()
+      }
+    },
+    async readPush(accountId: string) {
+      return (await loadNotifications()).read(accountId)
+    },
+    notificationPermission(request = false) {
+      // Start the web permission request inside the click gesture.
+      if (platform === 'web') return webNotifications.permission(request)
+      return loadNotifications().then(device => device.permission(request))
+    },
+    async registerPush(accountId: string, preferences: Preferences, route?: PushRoute) {
+      return (await loadNotifications()).register(accountId, preferences, route)
+    },
+    async savePush(accountId: string, preferences: Preferences) {
+      return (await loadNotifications()).save(accountId, preferences)
+    },
+    async clearPush(accountId: string) {
+      return (await loadNotifications()).clear(accountId)
+    },
+    async showNotification(notification: LocalNotification) {
+      return (await loadNotifications()).display(notification)
+    },
+    async testPush(id: string) {
+      return (await loadNotifications()).test(id)
+    },
+    listenForNotifications(deviceId: () => string | null) {
+      let disposed = false
+      let stop: (() => void) | undefined
+      if (platform === 'desktop') {
+        void import('../utils/native/desktop').then(module => {
+          if (!disposed) stop = module.desktopShell.listenForNotifications(deviceId)
+        })
+      }
+      return () => {
+        disposed = true
+        stop?.()
+      }
+    },
+  }
+}

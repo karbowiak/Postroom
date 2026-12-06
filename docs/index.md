@@ -58,14 +58,15 @@ The same workspace on a small screen.
 
 ## Set up
 
-| Document                                  | Type      | Use it to                                            |
-| ----------------------------------------- | --------- | ---------------------------------------------------- |
-| [Run Postroom locally](install.md)        | Procedure | Start a development server from a checkout           |
-| [Deploy with Docker Compose](deploy.md)   | Procedure | Run the production image with PostgreSQL             |
-| [Install Postroom on Android](android.md) | Procedure | Install the APK and set up Inbox notifications       |
-| [Connect your accounts](accounts.md)      | Procedure | Add mail, calendar and contacts providers            |
-| [Connect an MCP client](mcp-connect.md)   | Procedure | Give an AI client access with a token or OAuth       |
-| [Back up and restore](backup.md)          | Procedure | Save and restore the database and the encryption key |
+| Document                                  | Type      | Use it to                                              |
+| ----------------------------------------- | --------- | ------------------------------------------------------ |
+| [Run Postroom locally](install.md)        | Procedure | Start a development server from a checkout             |
+| [Deploy with Docker Compose](deploy.md)   | Procedure | Run the production image with PostgreSQL               |
+| [Install Postroom on Android](android.md) | Procedure | Install the APK and set up Inbox notifications         |
+| [Install Postroom on desktop](desktop.md) | Procedure | Install the desktop app and receive tray notifications |
+| [Connect your accounts](accounts.md)      | Procedure | Add mail, calendar and contacts providers              |
+| [Connect an MCP client](mcp-connect.md)   | Procedure | Give an AI client access with a token or OAuth         |
+| [Back up and restore](backup.md)          | Procedure | Save and restore the database and the encryption key   |
 
 ## Use
 

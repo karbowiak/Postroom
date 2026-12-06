@@ -1,22 +1,41 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { preferredNativePushRoute, useNativeBridge } from '../app/composables/useNativeBridge'
-import { useNativeMailSwipe } from '../app/composables/useNativeMailSwipe'
+import { globSync, readFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { platform, available, impact, getState, configurePush, clearPush } = vi.hoisted(() => ({
-  platform: vi.fn(),
-  available: vi.fn(),
-  impact: vi.fn().mockResolvedValue(undefined),
-  getState: vi.fn().mockResolvedValue({ permission: 'granted', unifiedPush: true }),
-  configurePush: vi.fn(),
-  clearPush: vi.fn(),
-}))
+const { impact, getState, configurePush, clearPush, unifiedPush, fcm, invoke, fetch, registerPlugin } =
+  vi.hoisted(() => ({
+    impact: vi.fn().mockResolvedValue(undefined),
+    getState: vi.fn(),
+    configurePush: vi.fn().mockResolvedValue(undefined),
+    clearPush: vi.fn().mockResolvedValue(undefined),
+    unifiedPush: vi.fn(),
+    fcm: vi.fn(),
+    invoke: vi.fn(),
+    fetch: vi.fn(),
+    registerPlugin: vi.fn(),
+  }))
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { getPlatform: platform, isPluginAvailable: available },
-  registerPlugin: () => ({ getState, configurePush, clearPush }),
+  Capacitor: { isPluginAvailable: () => true },
+  registerPlugin: () => {
+    registerPlugin()
+    return { getState, configurePush, clearPush, registerUnifiedPush: unifiedPush }
+  },
 }))
 vi.mock('@capacitor/haptics', () => ({ ImpactStyle: { Light: 'LIGHT' }, Haptics: { impact } }))
+vi.mock('@capacitor/push-notifications', () => ({
+  PushNotifications: {
+    addListener(event: string, callback: (result: { value: string }) => void) {
+      if (event === 'registration') {
+        fcm.mockImplementation(() => callback({ value: 'sample-fcm-registration-token' }))
+      }
+      return Promise.resolve({ remove: vi.fn() })
+    },
+    register: () => fcm(),
+  },
+}))
+
+const preferences = { preview: false, alwaysNotify: false }
 
 function touch(clientX: number, clientY = 10) {
   return new PointerEvent('pointermove', {
@@ -28,37 +47,139 @@ function touch(clientX: number, clientY = 10) {
   })
 }
 
+function android() {
+  vi.stubGlobal('Capacitor', { getPlatform: () => 'android', isPluginAvailable: () => true })
+}
+function desktop() {
+  vi.stubGlobal('postroomDesktop', true)
+  vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+}
+
 beforeEach(() => {
+  vi.resetModules()
   vi.clearAllMocks()
-  platform.mockReturnValue('web')
-  available.mockReturnValue(true)
+  localStorage.clear()
+  vi.stubGlobal(
+    '$fetch',
+    fetch.mockResolvedValue({ id: 'device', publicKey: 'AAAAAAAA', fcmAvailable: true }),
+  )
 })
+afterEach(() => vi.unstubAllGlobals())
 
-describe('Android bridge', () => {
-  it('does nothing on the web', async () => {
-    const bridge = useNativeBridge()
-    expect(bridge.android).toBe(false)
-    bridge.lightImpact()
-    expect(await bridge.pushState()).toBe(null)
-    expect(await bridge.requestPushPermission()).toBe(null)
-    expect(await bridge.register('fcm', '')).toBe(null)
-    await bridge.configurePush({ id: 'device', accountId: 'account', transport: 'fcm', preview: false })
-    await bridge.clearPush()
+describe('Native platform', () => {
+  it('detects the injected shell without importing a plugin and caches the result in the document', async () => {
+    const { detectNativePlatform, nativePlatform } = await import('../app/utils/native/platform')
+    expect(detectNativePlatform()).toBe('web')
+    expect(detectNativePlatform({ Capacitor: { getPlatform: () => 'android' } })).toBe('web')
+    android()
+    expect(nativePlatform()).toBe('android')
+    desktop()
+    expect(nativePlatform()).toBe('android')
+    expect(detectNativePlatform({ postroomDesktop: true })).toBe('desktop')
+    expect(registerPlugin).not.toHaveBeenCalled()
+  })
+
+  it('uses the service worker for Web Push and leaves native-only features idle', async () => {
+    const registration = {
+      active: { postMessage: vi.fn((_message, [port]: MessagePort[]) => port!.postMessage({ ok: true })) },
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue(null),
+        subscribe: vi.fn().mockResolvedValue({ toJSON: () => ({ endpoint: 'synthetic' }) }),
+      },
+    }
+    const worker = { ready: Promise.resolve(registration), register: vi.fn().mockResolvedValue(registration) }
+    vi.stubGlobal('navigator', { serviceWorker: worker })
+    const { useNative } = await import('../app/composables/useNative')
+    const native = useNative()
+    expect(native.serverAddress).toBeNull()
+    expect(native.touchMailSwipe).toBe(false)
+    expect(await native.lightImpact()).toBeUndefined()
+    expect(await native.setUnreadCount(2)).toBeUndefined()
+    native.listenForNotifications(() => 'device')()
+    await native.registerPush('account', preferences)
+    expect(worker.register).toHaveBeenCalledWith('/notifications-sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    })
+    expect(fetch).toHaveBeenLastCalledWith('/api/settings/notifications', {
+      method: 'PUT',
+      body: { subscription: { endpoint: 'synthetic' }, ...preferences },
+    })
+    expect(invoke).not.toHaveBeenCalled()
+    expect(registerPlugin).not.toHaveBeenCalled()
     expect(impact).not.toHaveBeenCalled()
-    expect(getState).not.toHaveBeenCalled()
-    expect(configurePush).not.toHaveBeenCalled()
-    expect(clearPush).not.toHaveBeenCalled()
   })
 
-  it('prefers UnifiedPush and uses FCM only when available', () => {
-    expect(preferredNativePushRoute(true, true)).toBe('unifiedpush')
-    expect(preferredNativePushRoute(true, false)).toBe('unifiedpush')
-    expect(preferredNativePushRoute(false, true)).toBe('fcm')
-    expect(preferredNativePushRoute(false, false)).toBe(null)
+  it('prefers UnifiedPush on Android and falls back to FCM when the distributor is absent', async () => {
+    android()
+    const { useNative } = await import('../app/composables/useNative')
+    const native = useNative()
+    unifiedPush.mockResolvedValue({
+      endpoint: 'https://push.example.test/device',
+      keys: { p256dh: 'public', auth: 'secret' },
+    })
+    getState.mockResolvedValue({ permission: 'granted', unifiedPush: true, googleServices: true })
+    await native.registerPush('account', preferences)
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/settings/notifications',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({ transport: 'unifiedpush' }),
+      }),
+    )
+    expect(fcm).not.toHaveBeenCalled()
+
+    getState.mockResolvedValue({ permission: 'granted', unifiedPush: false, googleServices: true })
+    await native.registerPush('account', preferences)
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/settings/notifications',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          transport: 'fcm',
+          subscription: { token: 'sample-fcm-registration-token' },
+        }),
+      }),
+    )
+    expect(configurePush).toHaveBeenLastCalledWith({
+      accountId: 'account',
+      id: 'device',
+      transport: 'fcm',
+      preview: false,
+    })
   })
 
-  it('pulses at each crossed swipe threshold and when dispatching a mail action', () => {
-    platform.mockReturnValue('android')
+  it('registers the installation with Postroom and creates a desktop notification through the shell', async () => {
+    desktop()
+    invoke.mockResolvedValue('granted')
+    const { useNative } = await import('../app/composables/useNative')
+    const native = useNative()
+    expect(native.platform).toBe('desktop')
+    expect(native.serverAddress).toBe(location.origin)
+    expect(await native.notificationPermission(true)).toBe('granted')
+    await native.registerPush('account', preferences)
+    expect(fetch).toHaveBeenCalledWith('/api/settings/notifications', {
+      method: 'PUT',
+      body: {
+        transport: 'desktop',
+        subscription: { installation: expect.stringMatching(/^[a-f0-9-]{36}$/) },
+        ...preferences,
+      },
+    })
+    await native.showNotification({ title: 'Postroom', body: 'New mail.', url: '/mail/12' })
+    expect(invoke).toHaveBeenLastCalledWith('show_notification', {
+      title: 'Postroom',
+      body: 'New mail.',
+      path: '/mail/12',
+    })
+    await native.setUnreadCount(3)
+    expect(invoke).toHaveBeenLastCalledWith('set_unread_count', { count: 3 })
+    expect(registerPlugin).not.toHaveBeenCalled()
+  })
+
+  it('pulses at each crossed swipe threshold and when dispatching a mail action', async () => {
+    android()
+    const { useNativeMailSwipe } = await import('../app/composables/useNativeMailSwipe')
     const act = vi.fn()
     const swipe = useNativeMailSwipe(act)
     swipe.begin(touch(220), 12)
@@ -67,15 +188,28 @@ describe('Android bridge', () => {
     swipe.move(touch(145))
     swipe.move(touch(128))
     swipe.move(touch(50))
-    expect(impact).toHaveBeenCalledTimes(2)
     expect(swipe.hint.value?.action).toBe('trash')
     swipe.finish(touch(50))
     expect(act).toHaveBeenCalledExactlyOnceWith('trash', 12)
-    expect(impact).toHaveBeenCalledTimes(3)
+    await vi.waitFor(() => expect(impact).toHaveBeenCalledTimes(3))
     expect(swipe.suppressClick(new MouseEvent('click', { detail: 1, cancelable: true }), 12)).toBe(true)
     swipe.begin(touch(220), 12)
     swipe.move(touch(215, 70))
     swipe.finish(touch(130, 110))
     expect(act).toHaveBeenCalledTimes(1)
   })
+})
+
+it('keeps shell imports and platform checks inside the native layer', () => {
+  const sources = ['app', 'server', 'shared']
+    .flatMap(directory => globSync(`${directory}/**/*.{ts,js,vue,mjs}`))
+    .filter(path => !path.startsWith('app/utils/native/'))
+  expect(sources.length).toBeGreaterThan(100)
+  expect(
+    sources.filter(path =>
+      /@(?:capacitor|tauri-apps)\/|\b(?:Capacitor|__TAURI_INTERNALS__|postroomDesktop)\b/.test(
+        readFileSync(path, 'utf8'),
+      ),
+    ),
+  ).toEqual([])
 })

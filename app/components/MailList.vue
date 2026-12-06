@@ -37,7 +37,7 @@ const swipe = useNativeMailSwipe((action, id) => emit('swipe', action, id))
 const { hint, swipeActions } = swipe
 const swipeEnabled = ref(false)
 onMounted(() => {
-  swipeEnabled.value = !!props.nativeSwipe && swipe.android
+  swipeEnabled.value = !!props.nativeSwipe && swipe.supported
 })
 const list = ref<HTMLUListElement>()
 /** Where Shift+click ranges start: the last row clicked with a modifier or checkbox. */

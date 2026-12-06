@@ -18,7 +18,8 @@ import {
   subscriptions,
   validPushEndpoint,
 } from '../server/lib/push-subscriptions'
-import { processNotifications, testPush } from '../server/lib/notifications'
+import { claimDesktopNotifications, processNotifications, testPush } from '../server/lib/notifications'
+import { enqueueWork } from '../server/lib/work-items'
 import {
   socketOpen,
   socketMessage,
@@ -41,6 +42,11 @@ const other = await createTestAccount({
   password: 'fixture',
 })
 const asAccount = account.run
+const desktopSession = digest('desktop-session')
+const desktopRegistration = () => ({
+  transport: 'desktop' as const,
+  subscription: { installation: randomUUID() },
+})
 let mailbox = 0
 let device = ''
 function subscription(suffix = 'device') {
@@ -138,6 +144,67 @@ afterAll(async () => {
     withAccount(row.id, () => undefined)
     await authDb().prepare('DELETE FROM accounts WHERE id=?').run(row.id)
   }
+})
+
+describe('Desktop delivery', () => {
+  it('waits for classification and claims an arrival once per installation', async () =>
+    await asAccount(async () => {
+      const { id } = await savePushSubscription(desktopRegistration(), desktopSession)
+      const message = await add(16)
+      const record = await db()
+        .prepare('SELECT identity FROM messages WHERE id=?')
+        .get<{ identity: string }>(message)
+      await enqueueWork('classify', [{ key: 'test-classification', subject: record!.identity }])
+      await pending()
+      const push = vi.fn()
+      await processNotifications(push)
+      expect(push).toHaveBeenCalledTimes(1)
+      expect((await claimDesktopNotifications(id, desktopSession, false)).notifications).toEqual([])
+      await db().prepare("UPDATE work_items SET state='done' WHERE kind='classify'").run()
+      const results = await Promise.all([
+        claimDesktopNotifications(id, desktopSession, false),
+        claimDesktopNotifications(id, desktopSession, false),
+      ])
+      expect(results.flatMap(result => result.notifications)).toEqual([
+        expect.objectContaining({
+          title: 'Postroom',
+          body: 'New mail in your Inbox.',
+          url: `/mail/${message}`,
+        }),
+      ])
+      await expect(claimDesktopNotifications(id, digest('another session'), false)).rejects.toMatchObject({
+        statusCode: 404,
+      })
+      await expect(
+        other.run(() => claimDesktopNotifications(id, desktopSession, false)),
+      ).rejects.toMatchObject({ statusCode: 404 })
+    }))
+
+  it('uses the device preview preference and suppresses active, read and expired arrivals', async () =>
+    await asAccount(async () => {
+      const registration = desktopRegistration()
+      const { id } = await savePushSubscription(registration, desktopSession)
+      await add(17)
+      await pending()
+      expect((await claimDesktopNotifications(id, desktopSession, true)).notifications).toEqual([])
+      expect((await claimDesktopNotifications(id, desktopSession, false)).notifications).toEqual([])
+      const read = await add(18)
+      await db()
+        .prepare('UPDATE messages SET flags=? WHERE id=?')
+        .run(JSON.stringify(['\\Seen']), read)
+      const expired = await add(19)
+      await db().prepare('UPDATE mail_arrivals SET expires_at=0 WHERE message_id=?').run(expired)
+      const unread = await add(20)
+      await pending()
+      await savePushSubscription({ ...registration, preview: true, alwaysNotify: true }, desktopSession)
+      expect((await claimDesktopNotifications(id, desktopSession, true)).notifications).toEqual([
+        expect.objectContaining({
+          title: 'Private sender',
+          body: 'Private subject\nPrivate preview',
+          url: `/mail/${unread}`,
+        }),
+      ])
+    }))
 })
 describe('Inbox arrival eligibility', () => {
   it('baselines an initial descending/partial import, including an empty Inbox', async () =>

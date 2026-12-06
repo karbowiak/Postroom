@@ -19,6 +19,7 @@ internal object PushState {
     const val SUBSCRIPTION = "unifiedPushSubscription"
     const val ERROR = "unifiedPushError"
     val mailPath = Regex("/mail/(?:[1-9][0-9]*|inbox)")
+    private val calendarPath = Regex("/calendar(?:/[-a-zA-Z0-9_%]+)*(?:\\?[^#]*)?")
     private const val channel = "postroom-inbox"
 
     data class Binding(
@@ -77,6 +78,20 @@ internal object PushState {
         if (route != binding.route || alert.optString("accountId") != binding.account ||
             alert.optString("deviceId") != binding.id ||
             !mailPath.matches(path) || id.isBlank() || id.length > 100 || ttl <= 0) return
+        val preview = binding.preview || id.startsWith("test-")
+        val body = if (preview) alert.optString("body").take(320) else "New mail in your Inbox."
+        val title = if (preview) alert.optString("title").take(120) else "Postroom"
+        display(context, binding, path, id, title, body, ttl.coerceAtMost(3600000))
+    }
+
+    fun notificationPath(path: String): Boolean = mailPath.matches(path) || calendarPath.matches(path)
+
+    fun showLocal(context: Context, path: String, id: String, title: String, body: String) {
+        val binding = binding(context) ?: return
+        if (notificationPath(path)) display(context, binding, path, id.take(100), title.take(120), body.take(320), 300000)
+    }
+
+    private fun display(context: Context, binding: Binding, path: String, id: String, title: String, body: String, ttl: Long) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return
         val tag = "postroom-" + binding.nonce + "-" + id
@@ -89,16 +104,14 @@ internal object PushState {
         manager.createNotificationChannel(
             NotificationChannel(channel, context.getString(R.string.mail_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
-        val preview = binding.preview || id.startsWith("test-")
-        val body = if (preview) alert.optString("body").take(320) else "New mail in your Inbox."
         val notification = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_mail_notification)
-            .setContentTitle(if (preview) alert.optString("title").take(120) else "Postroom")
+            .setContentTitle(title)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentText(body)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(Notification.CATEGORY_EMAIL)
-            .setTimeoutAfter(ttl.coerceAtMost(3600000))
+            .setTimeoutAfter(ttl)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(click)

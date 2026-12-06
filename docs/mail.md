@@ -169,9 +169,9 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 
 ### Notifications
 
-Postroom can send a browser notification for new mail. Turn it on for each browser in **Settings → Mail → Notifications**.
+Turn on notifications for each device in **Settings → Mail → Notifications**. The settings show the route in use. See [Android](android.md) and [desktop](desktop.md) for native setup.
 
-- No push provider account is necessary. Postroom creates its own keys.
+- Web Push uses keys that Postroom creates. Desktop alerts use the signed-in workspace in the tray.
 - Only new, unread Inbox mail causes a notification. A first import, an old message or a move does not.
 - A notification has no sender or preview text unless you turn on **Show sender and message preview**.
 - Postroom skips a notification while you use Postroom in a focused tab on that device.

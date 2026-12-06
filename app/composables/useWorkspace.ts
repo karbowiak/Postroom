@@ -17,8 +17,8 @@ import { mailRoleLabels, type MailCollection } from '../../shared/mail-folders'
 import { folderTree } from '~/utils/folders'
 import type { MailActionResult, MailMoveTarget, MailSummary } from '../../shared/mail'
 import { mailLocationChanged } from '../../shared/mail'
-import { clearNotificationDevice } from '~/utils/notifications'
 import { nextMailAfterFiling } from '~/utils/mail-reader'
+import { useNative } from './useNative'
 import type { MailMessage, MailSearchResult } from '~/types/api'
 import type { CalendarEvent } from '../../shared/calendar'
 import type { ContactCard } from '~/composables/useContactEditing'
@@ -675,7 +675,10 @@ export async function useWorkspace() {
       toast.add({ title: requestErrorMessage(error, 'Could not sign out. Try again.'), color: 'error' })
       return
     }
-    if (import.meta.client) await clearNotificationDevice().catch(() => {})
+    if (import.meta.client) {
+      const native = useNative()
+      await Promise.allSettled([native.clearPush(accountId), native.setUnreadCount(0)])
+    }
     for (const entry of cache.getEntries({ key: [accountId] })) {
       cache.cancel(entry)
       cache.remove(entry)

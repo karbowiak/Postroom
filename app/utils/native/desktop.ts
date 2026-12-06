@@ -1,0 +1,117 @@
+import { pushSettingsFor, type LocalNotification, type NotificationDevice, type Preferences } from './device'
+import { notificationTarget } from './platform'
+
+type DesktopWindow = Window & {
+  __TAURI_INTERNALS__?: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> }
+}
+
+function invoke<T>(command: string, args: Record<string, unknown>) {
+  const bridge = (window as DesktopWindow).__TAURI_INTERNALS__
+  if (!bridge) return Promise.reject(new Error('The desktop bridge is unavailable.'))
+  return bridge.invoke<T>(command, args).catch((error: unknown) => {
+    throw new Error(typeof error === 'string' ? error : 'The desktop app could not complete this request.')
+  })
+}
+
+const bindingKey = (accountId: string) => `postroom.desktop-notifications.${accountId}`
+function installationId() {
+  const key = 'postroom.desktop-installation'
+  const saved = localStorage.getItem(key)
+  if (saved) return saved
+  // getRandomValues is also available on explicitly allowed HTTP origins.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 15) | 64
+  bytes[8] = (bytes[8]! & 63) | 128
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  const fresh = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join(
+    '-',
+  )
+  localStorage.setItem(key, fresh)
+  return fresh
+}
+
+async function saveDevice(accountId: string, preferences: Preferences) {
+  const result = await $fetch('/api/settings/notifications', {
+    method: 'PUT',
+    body: {
+      transport: 'desktop',
+      subscription: { installation: installationId() },
+      preview: preferences.preview,
+      alwaysNotify: preferences.alwaysNotify,
+    },
+  })
+  localStorage.setItem(bindingKey(accountId), result.id)
+  return result
+}
+
+async function permission(request: boolean): Promise<NotificationPermission> {
+  return invoke<NotificationPermission>('desktop_permission', { request })
+}
+
+async function display(alert: LocalNotification) {
+  const target = notificationTarget(alert.url)
+  await invoke<null>('show_notification', {
+    title: alert.title,
+    body: alert.body,
+    path: target && target.pathname + target.search,
+  })
+}
+
+export const desktopNotifications: NotificationDevice = {
+  async read(accountId) {
+    const id = localStorage.getItem(bindingKey(accountId))
+    const [result, granted] = await Promise.all([pushSettingsFor(id), permission(false)])
+    const status = result.enabled ? await saveDevice(accountId, result) : { ...result, id: null }
+    return { ...status, supported: true, routes: ['desktop'], permission: granted }
+  },
+  permission,
+  register: saveDevice,
+  save: saveDevice,
+  async clear(accountId) {
+    localStorage.removeItem(bindingKey(accountId))
+  },
+  display,
+  async test() {
+    await display({ title: 'Postroom', body: 'Notifications are working. New Inbox mail will appear here.' })
+  },
+}
+
+export function listenForDesktopNotifications(deviceId: () => string | null) {
+  const controller = new AbortController()
+  let busy = false
+  async function pull() {
+    const id = deviceId()
+    if (!id || busy || controller.signal.aborted) return
+    busy = true
+    try {
+      if ((await permission(false)) !== 'granted' || controller.signal.aborted) return
+      const { notifications, unread } = await $fetch('/api/settings/notifications/desktop', {
+        method: 'POST',
+        body: { id, active: document.visibilityState === 'visible' && document.hasFocus() },
+        signal: controller.signal,
+        retry: 0,
+      })
+      if (controller.signal.aborted || deviceId() !== id) return
+      await desktopShell.setUnreadCount(unread).catch(() => {})
+      for (const notification of notifications) {
+        if (controller.signal.aborted || deviceId() !== id) return
+        if (notification.expiresAt > Date.now()) await display(notification).catch(() => {})
+      }
+    } finally {
+      busy = false
+    }
+  }
+  const check = () => void pull().catch(() => {})
+  const timer = setInterval(check, 12_000)
+  check()
+  return () => {
+    clearInterval(timer)
+    controller.abort()
+  }
+}
+
+export const desktopShell = {
+  openExternal: (url: URL) => invoke<null>('open_external', { url: url.href }),
+  setUnreadCount: (count: number) => invoke<null>('set_unread_count', { count }),
+  listenForNotifications: listenForDesktopNotifications,
+}

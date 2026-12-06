@@ -5,7 +5,7 @@ import type { LookupFunction } from 'node:net'
 import * as webpush from 'web-push'
 import { createError } from 'h3'
 import { authDb, currentAccount, forTaskAccounts } from './accounts'
-import { db, withLease, safeError } from './db'
+import { db, withLease, safeError, transaction } from './db'
 import { startPolling } from './polling'
 import { claimWork, failWork, finishWork } from './work-items'
 import {
@@ -25,6 +25,28 @@ type Payload = {
   url: string
   expiresAt: number
   deviceId?: string
+}
+type NotificationMessage = { subject: string; sender: string; snippet: string; flags: string; path: string }
+type Arrival = { id: string; message_id: number; expires_at: number }
+
+function eligibleMessage(message: NotificationMessage) {
+  return (
+    message.path.toLowerCase() === 'inbox' &&
+    !JSON.parse(message.flags).some((flag: string) => ['\\Seen', '\\Deleted', '\\Draft'].includes(flag))
+  )
+}
+
+function mailPayload(sub: StoredPushSubscription, arrival: Arrival, message: NotificationMessage): Payload {
+  return {
+    id: arrival.id,
+    accountId: sub.account_id,
+    title: sub.preview ? message.sender.slice(0, 120) || 'New mail' : 'Postroom',
+    body: sub.preview
+      ? [message.subject, message.snippet].filter(Boolean).join('\n').slice(0, 320)
+      : 'New mail in your Inbox.',
+    url: `/mail/${arrival.message_id}`,
+    expiresAt: arrival.expires_at,
+  }
 }
 export type PushSender = (
   subscription: webpush.PushSubscription,
@@ -74,6 +96,9 @@ async function sendPayload(sub: StoredPushSubscription, payload: Payload, send: 
 }
 async function deliver(sub: StoredPushSubscription, payload: Payload, send: PushSender, fcm: FcmSender) {
   await sendPayload(sub, payload, send, fcm)
+  await recordDelivery(sub)
+}
+async function recordDelivery(sub: StoredPushSubscription) {
   await authDb()
     .prepare('UPDATE push_subscriptions SET last_delivered_at=?,last_error=NULL WHERE id=? AND account_id=?')
     .run(Date.now(), sub.id, sub.account_id)
@@ -95,6 +120,9 @@ function deliveryError(error: unknown) {
 export async function testPush(id: string, send: PushSender = webpush.sendNotification, fcm = sendFcm) {
   const sub = (await subscriptions()).find(row => row.id === id)
   if (!sub) throw createError({ statusCode: 404, message: 'Enable notifications on this device first.' })
+  if (sub.transport === 'desktop') {
+    throw createError({ statusCode: 400, message: 'Send a test from the Postroom desktop app.' })
+  }
   try {
     await deliver(
       sub,
@@ -129,7 +157,7 @@ export async function testPush(id: string, send: PushSender = webpush.sendNotifi
 }
 /** Claims due deliveries with their arrival: the message and how long the alert stays relevant. */
 async function claimDeliveries() {
-  const items = await claimWork('notify', 20)
+  const items = await claimWork('notify', 20, '')
   if (!items.length) return []
   const arrivals = await db()
     .prepare(
@@ -164,23 +192,15 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
                   `SELECT m.subject,m.sender,m.snippet,m.flags,b.path
           FROM messages m JOIN mailboxes b ON b.id=m.mailbox_id WHERE m.id=?`,
                 )
-                .get(row.message_id)) as {
-                subject: string
-                sender: string
-                snippet: string
-                flags: string
-                path: string
-              } | null)
+                .get(row.message_id)) as NotificationMessage | null)
             : null
           if (
             !sub ||
+            !row.message_id ||
             !message ||
             row.expires_at <= Date.now() ||
             row.created_at < sub.created_at ||
-            message.path.toLowerCase() !== 'inbox' ||
-            JSON.parse(message.flags).some((flag: string) =>
-              ['\\Seen', '\\Deleted', '\\Draft'].includes(flag),
-            ) ||
+            !eligibleMessage(message) ||
             (!sub.always_notify && (await notificationDeviceActive(accountId, sub.id)))
           ) {
             // Read, moved, expired or seen on an active device: nothing to send.
@@ -190,16 +210,7 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
           try {
             await deliver(
               sub,
-              {
-                id: row.subject,
-                accountId,
-                title: sub.preview ? message.sender.slice(0, 120) || 'New mail' : 'Postroom',
-                body: sub.preview
-                  ? [message.subject, message.snippet].filter(Boolean).join('\n').slice(0, 320)
-                  : 'New mail in your Inbox.',
-                url: `/mail/${row.message_id}`,
-                expiresAt: row.expires_at,
-              },
+              mailPayload(sub, { ...row, id: row.subject, message_id: row.message_id }, message),
               send,
               fcm,
             )
@@ -223,6 +234,50 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
     }
     return { processed: rows.length }
   })
+}
+
+export async function claimDesktopNotifications(id: string, sessionHash: string, active: boolean) {
+  const sub = (await subscriptions()).find(row => row.id === id && row.transport === 'desktop')
+  if (!sub || sub.session_hash !== sessionHash) {
+    throw createError({ statusCode: 404, message: 'Enable notifications on this device first.' })
+  }
+  const now = Date.now()
+  const rows = await transaction(async () => {
+    // Classification and sync use the same message identity. Terminal classification
+    // states allow delivery even when AI tagging failed or was cancelled.
+    const due = await db()
+      .prepare(
+        `SELECT w.id AS work_id,a.id,a.message_id,a.expires_at,m.subject,m.sender,m.snippet,m.flags,b.path
+        FROM work_items w JOIN mail_arrivals a ON a.id=w.subject
+        JOIN messages m ON m.id=a.message_id JOIN mailboxes b ON b.id=m.mailbox_id
+        WHERE w.kind='notify' AND w.scope='desktop' AND w.detail=? AND w.state='queued'
+          AND w.available_at<=? AND a.expires_at>? AND a.created_at>=?
+          AND NOT EXISTS (SELECT 1 FROM work_items c WHERE c.kind='classify' AND c.subject=m.identity
+            AND c.state IN ('queued','running','retry'))
+        ORDER BY w.available_at,w.id LIMIT 20 FOR UPDATE OF w SKIP LOCKED`,
+      )
+      .all<Arrival & NotificationMessage & { work_id: number }>(id, now, now, sub.created_at)
+    for (const row of due) {
+      await db()
+        .prepare('UPDATE work_items SET state=?,completed_at=?,updated_at=? WHERE id=?')
+        .run(
+          (sub.always_notify || !active) && eligibleMessage(row) ? 'done' : 'cancelled',
+          now,
+          now,
+          row.work_id,
+        )
+    }
+    return due
+  })
+  const notifications =
+    active && !sub.always_notify ? [] : rows.filter(eligibleMessage).map(row => mailPayload(sub, row, row))
+  if (notifications.length) await recordDelivery(sub)
+  const inbox = await db()
+    .prepare(
+      "SELECT COALESCE(SUM(unread_count),0)::integer AS unread FROM mailboxes WHERE LOWER(path)='inbox'",
+    )
+    .get<{ unread: number }>()
+  return { notifications, unread: inbox?.unread || 0 }
 }
 export function startNotificationWorker() {
   if (stopPolling) return

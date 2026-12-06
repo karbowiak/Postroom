@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue'
-import { useNativeBridge } from './useNativeBridge'
+import { useNative } from './useNative'
 
 export type SwipeMailAction = 'archive' | 'trash' | 'read' | 'junk'
 const swipeActions = {
@@ -15,13 +15,13 @@ export function mailSwipeAction(offset: number): SwipeMailAction {
 }
 
 export function useNativeMailSwipe(act: (action: SwipeMailAction, id: number) => void) {
-  const native = useNativeBridge()
+  const native = useNative()
   let start: { x: number; y: number; pointer: number; id: number } | undefined
   let suppressedClick: number | undefined
   const hint = shallowRef<{ id: number; action: SwipeMailAction; armed: boolean; right: boolean }>()
   function begin(event: PointerEvent, id: number) {
     suppressedClick = undefined
-    if (!native.android || event.pointerType !== 'touch' || !event.isPrimary) return
+    if (!native.touchMailSwipe || event.pointerType !== 'touch' || !event.isPrimary) return
     start = { x: event.clientX, y: event.clientY, pointer: event.pointerId, id }
   }
   function cancel() {
@@ -58,5 +58,5 @@ export function useNativeMailSwipe(act: (action: SwipeMailAction, id: number) =>
     event.preventDefault()
     return true
   }
-  return { android: native.android, hint, swipeActions, begin, move, finish, cancel, suppressClick }
+  return { supported: native.touchMailSwipe, hint, swipeActions, begin, move, finish, cancel, suppressClick }
 }

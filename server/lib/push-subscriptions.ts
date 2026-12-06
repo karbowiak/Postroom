@@ -96,10 +96,18 @@ const fcmSubscription = z
     ...nativePreferences,
   })
   .strict()
+const desktopSubscription = z
+  .object({
+    transport: z.literal('desktop'),
+    subscription: z.object({ installation: z.uuid() }).strict(),
+    ...preferences,
+  })
+  .strict()
 export const pushSubscriptionSchema = z.discriminatedUnion('transport', [
   browserSubscription,
   unifiedPushSubscription,
   fcmSubscription,
+  desktopSubscription,
 ])
 export const subscriptionIdSchema = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) }).strict()
 export type StoredPushSubscription = {
@@ -162,7 +170,8 @@ export async function pushSettings(id?: string) {
     error: row?.last_error || null,
   }
 }
-async function validateSubscription(value: z.infer<typeof pushSubscriptionSchema>) {
+async function validateSubscription(value: z.infer<typeof pushSubscriptionSchema>, accountId: string) {
+  if (value.transport === 'desktop') return hash(`desktop:${accountId}:${value.subscription.installation}`)
   if (value.transport === 'fcm') {
     await fcmSender()
     return hash(`fcm:${value.subscription.token}`)
@@ -187,15 +196,17 @@ export async function savePushSubscription(
   sessionHash: string,
 ) {
   const value = pushSubscriptionSchema.parse(input)
-  const id = await validateSubscription(value)
   const account = await accountId()
+  const id = await validateSubscription(value, account)
   const sql = authDb()
   await sql
     .transaction(async () => {
       await sql.prepare('SELECT id FROM accounts WHERE id=? FOR UPDATE').get(account)
-      if (value.transport !== 'web' && value.replaceId && value.replaceId !== id) {
+      if ('replaceId' in value && value.replaceId && value.replaceId !== id) {
         await sql
-          .prepare("DELETE FROM push_subscriptions WHERE id=? AND account_id=? AND transport<>'web'")
+          .prepare(
+            "DELETE FROM push_subscriptions WHERE id=? AND account_id=? AND transport IN ('unifiedpush','fcm')",
+          )
           .run(value.replaceId, account)
       }
       const devices = await subscriptions()

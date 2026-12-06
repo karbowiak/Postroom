@@ -93,6 +93,7 @@ These rules protect real mail and real accounts. They have no exceptions.
 - Use `ListPager` for page navigation, `PersonAvatar` for people and `StatTile` for summary metrics.
 - Use `EventDeleteConfirm` for calendar deletion. Reuse `MailFolderNav` for desktop and mobile folder navigation.
 - Use `useNow` for a clock that updates while the page is visible. Mail views share `useMailClock`.
+- Use `useNative` for platform-specific behavior. Load native plugins only from `app/utils/native/`.
 - Check a visual change with `scripts/screenshots.ts`, then open the PNG files.
 
 ### Tests

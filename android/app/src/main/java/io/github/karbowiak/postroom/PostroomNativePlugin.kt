@@ -2,6 +2,8 @@ package io.github.karbowiak.postroom
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -143,5 +145,30 @@ class PostroomNativePlugin : Plugin() {
     fun clearPush(call: PluginCall) {
         PushState.clear(context)
         call.resolve()
+    }
+
+    @PluginMethod
+    fun showLocal(call: PluginCall) {
+        val path = call.getString("url") ?: "/mail/inbox"
+        val id = call.getString("id") ?: UUID.randomUUID().toString()
+        val title = call.getString("title") ?: "Postroom"
+        val body = call.getString("body") ?: ""
+        PushState.showLocal(context, path, id, title, body)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun openExternal(call: PluginCall) {
+        val url = Uri.parse(call.getString("url") ?: "")
+        if (url.scheme !in listOf("https", "http", "mailto", "tel") || url.userInfo != null) {
+            call.reject("This link type cannot be opened in the browser.")
+            return
+        }
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+            call.resolve()
+        } catch (_: android.content.ActivityNotFoundException) {
+            call.reject("No application can open this link.")
+        }
     }
 }

@@ -50,6 +50,15 @@ See [PostgreSQL](database.md#data-and-user-isolation).
 - `POST /api/csp-report` logs only the directive and resource category. It discards URLs, script samples and message text.
 - Pages tell search engines not to index them.
 
+### Desktop app
+
+- The Tauri app verifies the selected server’s manifest without following redirects. Workspace navigation stays on the exact scheme, hostname and port that the user chose.
+- The bundled setup page uses a content security policy that permits local scripts, styles, images, and Tauri IPC. It can read and save the selected server address.
+- The server controls the workspace page’s content security policy. A runtime Tauri capability permits four commands on the selected server origin and workspace window only.
+- These commands check notification permission, show notifications, open web links in the system browser, and update the unread count. Each command also rechecks the workspace origin in Rust.
+- Notification clicks accept same-origin mail and calendar paths. The selected server has no Tauri permissions for file access, process execution or changing the server address.
+- Desktop alert claims require the account’s signed-in session and device ID. One request claims each alert for that installation. An interrupted response after the claim can lose the alert.
+
 ### Rate limits
 
 Postroom counts each request from one network address in a 15-minute window.

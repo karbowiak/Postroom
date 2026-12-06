@@ -130,7 +130,7 @@ class MainActivity : BridgeActivity() {
         intent.removeExtra(PushState.PATH_EXTRA)
         val binding = PushState.binding(this) ?: return null
         return path.takeIf {
-            PushState.mailPath.matches(it) && binding.nonce == intent.getStringExtra(PushState.NONCE_EXTRA)
+            PushState.notificationPath(it) && binding.nonce == intent.getStringExtra(PushState.NONCE_EXTRA)
         }
     }
 

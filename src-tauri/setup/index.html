@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Postroom · Server</title>
+    <link rel="stylesheet" href="setup.css" />
+    <script defer src="setup.js"></script>
+  </head>
+  <body>
+    <main>
+      <img src="postroom.png" width="40" height="40" alt="" />
+      <h1>Connect to Postroom</h1>
+      <p>Enter the address of your Postroom server to open your workspace.</p>
+      <form>
+        <label for="address">Server address</label>
+        <input id="address" type="url" placeholder="https://mail.example.com" required spellcheck="false" />
+        <label class="choice"
+          ><input id="allow-http" type="checkbox" /> Allow HTTP on the local network</label
+        >
+        <p class="hint">
+          Use this option only for localhost or a private IP address. HTTP sends data without encryption.
+        </p>
+        <button type="submit">Connect</button>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+    </main>
+  </body>
+</html>

@@ -6,3 +6,5 @@ bun.lock
 .impeccable/
 server/assets/mcp-views/*.html
 android/app/src/main/assets/
+src-tauri/target/
+src-tauri/gen/

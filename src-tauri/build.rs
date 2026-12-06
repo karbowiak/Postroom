@@ -1,0 +1,12 @@
+fn main() {
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "saved_server",
+        "connect_server",
+        "desktop_permission",
+        "show_notification",
+        "open_external",
+        "set_unread_count",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("configure Tauri build");
+}

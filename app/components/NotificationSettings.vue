@@ -3,14 +3,18 @@ import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import type { AuthSession } from '~/types/api'
 const { data: session } = useNuxtData<AuthSession>('auth-session')
-const { state, initialize, enable, disable, save, test } = useNotifications(
-  session.value?.user?.accountId || '',
-)
-const alternateRoute = computed(() => {
-  if (state.value.nativeTransport === 'unifiedpush' && state.value.fcm) return 'fcm'
-  if (state.value.nativeTransport === 'fcm' && state.value.unifiedPush) return 'unifiedpush'
-  return null
-})
+const {
+  state,
+  description,
+  routeDescription,
+  alternateRoute,
+  routeNames,
+  initialize,
+  enable,
+  disable,
+  save,
+  test,
+} = useNotifications(session.value?.user?.accountId || '')
 onMounted(() => {
   if (!state.value.ready) void initialize()
 })
@@ -20,8 +24,7 @@ onMounted(() => {
   <div class="settings-stack">
     <SettingsGroup form title="Notifications">
       <p class="muted">
-        Get notified when unread mail arrives in your Inbox, even when Postroom is closed. Other folders stay
-        quiet.
+        Get notified when unread mail arrives in your Inbox. The desktop app can deliver alerts from the tray.
       </p>
       <!-- Until this browser is checked, the form renders disabled in place so nothing jumps. -->
       <template v-if="state.ready && !state.supported">
@@ -40,15 +43,7 @@ onMounted(() => {
                 ? 'Notifications enabled'
                 : 'Notifications off'
           "
-          :description="
-            state.android
-              ? state.permission === 'denied'
-                ? 'Allow notifications in Android settings. Signing out disables notifications.'
-                : 'Applies to this Android device. Signing out disables notifications.'
-              : state.permission === 'denied'
-                ? 'Blocked in your browser’s site settings. Allow notifications there to enable them.'
-                : 'Applies to this browser. Signing out disables its notifications.'
-          "
+          :description="description"
         >
           <UButton v-if="state.enabled" variant="soft" color="neutral" :loading="state.busy" @click="disable"
             >Disable notifications</UButton
@@ -62,28 +57,14 @@ onMounted(() => {
             >Enable notifications</UButton
           >
         </SettingsRow>
-        <SettingsRow
-          v-if="state.android"
-          title="Notification route"
-          :description="
-            state.nativeTransport === 'unifiedpush'
-              ? 'UnifiedPush'
-              : state.nativeTransport === 'fcm'
-                ? 'Firebase Cloud Messaging'
-                : !state.unifiedPush && !state.fcm
-                  ? 'Install and open a UnifiedPush distributor such as ntfy, then enable notifications.'
-                  : state.unifiedPush
-                    ? 'Postroom will use UnifiedPush through your distributor.'
-                    : 'Postroom will use Firebase Cloud Messaging on this device.'
-          "
-        >
+        <SettingsRow title="Notification route" :description="routeDescription">
           <UButton
             v-if="alternateRoute"
             variant="soft"
             color="neutral"
             :disabled="state.busy"
             @click="enable(alternateRoute)"
-            >{{ alternateRoute === 'fcm' ? 'Switch to Firebase' : 'Switch to UnifiedPush' }}</UButton
+            >Switch to {{ routeNames[alternateRoute] }}</UButton
           >
         </SettingsRow>
         <USwitch
@@ -97,11 +78,7 @@ onMounted(() => {
           :model-value="state.alwaysNotify"
           :disabled="!state.enabled || state.busy"
           label="Notify while I’m using Postroom"
-          :description="
-            state.android
-              ? 'By default, alerts stay quiet while Postroom is open on this device.'
-              : 'By default, alerts stay quiet while a Postroom tab in this browser is visible and focused.'
-          "
+          description="By default, alerts stay quiet while Postroom is visible and focused on this device."
           @update:model-value="value => save(state.preview, value)"
         />
         <div>

@@ -78,6 +78,7 @@ export async function observeMailArrival(input: {
     'notify',
     (await subscriptions()).map(sub => ({
       key: `${id}:${sub.id}`,
+      scope: sub.transport === 'desktop' ? 'desktop' : '',
       subject: id,
       detail: sub.id,
       at: now + 1500,
