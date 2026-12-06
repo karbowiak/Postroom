@@ -264,7 +264,7 @@ const isOpen = (kind: string, id?: number) =>
                 @dragstart="dragService($event, { kind: 'mail', id: service.id, from: account.id })"
               >
                 <UIcon name="i-lucide-mail" />
-                <span
+                <span class="account-service-label"
                   ><strong>Mail</strong> {{ service.email || service.user }} ·
                   <span class="muted">{{ service.host }}</span></span
                 >
@@ -325,7 +325,7 @@ const isOpen = (kind: string, id?: number) =>
                 <UIcon
                   :name="service.kind === 'carddav' ? 'i-lucide-contact-round' : 'i-lucide-calendar-days'"
                 />
-                <span
+                <span class="account-service-label"
                   ><strong>{{ provides(service) }}</strong>
                   <span class="muted">
                     ·
@@ -590,7 +590,7 @@ const isOpen = (kind: string, id?: number) =>
   border-radius: var(--radius-control);
 }
 
-.account-service > span {
+.account-service-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -724,14 +724,18 @@ const isOpen = (kind: string, id?: number) =>
   gap: 16px;
 }
 
+/* Phones: the icon and label fill the first line, and the actions wrap to a line of their own. */
 @media (width <= 640px) {
   .account-service {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-auto-flow: row;
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    justify-content: flex-end;
+    padding-block: 6px;
   }
 
-  .account-service > span {
-    grid-column: 2 / -1;
+  .account-service-label {
+    flex: 1 1 calc(100% - 32px);
   }
 }
 </style>
