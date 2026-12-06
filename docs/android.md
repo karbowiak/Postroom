@@ -97,4 +97,5 @@ Drag from the left edge of the screen to pull out the navigation menu. Drag it b
 - If the notification settings report no route, install and open a UnifiedPush distributor. Then reopen notification settings.
 - If notifications are blocked, open Android’s app settings for Postroom and allow notifications. Try the test again.
 - If Android blocks installs from Postroom, look for **Install unknown apps** in Android settings. Allow Postroom and retry the update. If your device policy blocks this setting, ask your administrator.
-- If a new APK has a different signature, uninstall the earlier build before installing it. Then reconnect to your server and enable notifications again.
+- If Android reports a signature mismatch, get an APK signed with the same key as your installed app.
+- To switch from a local debug build to an official release, uninstall the debug build first. After you install the release, reconnect to your server and enable notifications again.
