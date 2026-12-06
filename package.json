@@ -46,6 +46,9 @@
     "ai:models": "bun scripts/setup-ai-models.ts"
   },
   "dependencies": {
+    "@capacitor/core": "9.1.0",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/push-notifications": "9.0.2",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/ibm-plex-sans": "^5.3.0",
@@ -82,6 +85,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@capacitor/android": "9.1.0",
+    "@capacitor/cli": "9.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@nuxt/eslint": "^1.17.0",
     "@types/bun": "^1.4.5",
