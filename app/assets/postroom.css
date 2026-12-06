@@ -726,7 +726,18 @@ a {
   align-items: center;
 }
 
-.mobile-only {
+/*
+ * Phone-only controls are hidden here, in the first stylesheet, and shown only by the phone media
+ * queries in responsive.css. A stylesheet that arrives late can then never show them on a desktop.
+ */
+.mobile-only,
+.mobile-app-tabs,
+.mobile-page-title,
+.mobile-reader-back,
+.mobile-navigation-actions,
+.navigation-menu-trigger,
+.calendar-filter-trigger,
+.mail-folder-rail {
   display: none;
 }
 

@@ -1,14 +1,5 @@
-/* Keep the desktop vocabulary; adapt navigation and pane count to available space. */
-.mobile-app-tabs,
-.mobile-page-title,
-.mobile-reader-back,
-.mobile-navigation-actions,
-.navigation-menu-trigger,
-.calendar-filter-trigger,
-.mail-folder-rail {
-  display: none;
-}
-
+/* Keep the desktop vocabulary; adapt navigation and pane count to available space.
+   Phone-only controls start hidden in postroom.css; the media queries below show them. */
 .workspace-navigation-drawer {
   width: min(360px, calc(100vw - 36px));
   max-width: 100vw;
