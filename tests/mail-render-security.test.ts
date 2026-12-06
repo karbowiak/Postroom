@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import * as css from 'css-tree'
 import { schemeFor } from '../shared/schemes'
 import { externalURL, publicAddress } from '../server/lib/mail-render/external'
-import { safeImage } from '../server/lib/mail-render/media'
+import { safeImage, attachmentDisposition } from '../server/lib/mail-render/media'
 import {
   cacheParsedMail,
   renderMail,
@@ -509,6 +509,83 @@ describe('Sanitizer stability', () => {
       }
       expect(once).not.toMatch(/<(?:script|svg|math|iframe|textarea|title|noscript|template|xmp)\b/i)
     }
+  })
+})
+const u16 = (value: number) => Buffer.from([value >> 8, value & 0xff])
+const le = (value: number, bytes: number) => {
+  const out = Buffer.alloc(bytes)
+  out.writeUIntLE(value, 0, bytes)
+  return out
+}
+const be32 = (value: number) => {
+  const out = Buffer.alloc(4)
+  out.writeUInt32BE(value)
+  return out
+}
+// Headers only: the checks read dimensions, so no fixture needs real pixel data.
+const jpeg = (width: number, height: number) =>
+  Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+    Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0', 'latin1'),
+    Buffer.from([0xff, 0xff, 0xc2, 0x00, 0x11, 0x08]),
+    u16(height),
+    u16(width),
+    Buffer.from([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xd9]),
+  ])
+const riff = (chunk: string, body: Buffer) =>
+  Buffer.concat([
+    Buffer.from('RIFF'),
+    le(12 + body.length, 4),
+    Buffer.from('WEBP'),
+    Buffer.from(chunk),
+    le(body.length, 4),
+    body,
+  ])
+const webp = {
+  lossy: (width: number, height: number) =>
+    riff('VP8 ', Buffer.concat([Buffer.from([0x10, 2, 0, 0x9d, 1, 0x2a]), le(width, 2), le(height, 2)])),
+  lossless: (width: number, height: number) =>
+    riff('VP8L', Buffer.concat([Buffer.from([0x2f]), le((((height - 1) << 14) | (width - 1)) >>> 0, 4)])),
+  extended: (width: number, height: number) =>
+    riff('VP8X', Buffer.concat([Buffer.alloc(4), le(width - 1, 3), le(height - 1, 3)])),
+}
+const box = (type: string, body: Buffer) => Buffer.concat([be32(8 + body.length), Buffer.from(type), body])
+const ispe = (width: number, height: number) =>
+  box('ispe', Buffer.concat([Buffer.alloc(4), be32(width), be32(height)]))
+const avif = (...extents: Buffer[]) =>
+  Buffer.concat([
+    box('ftyp', Buffer.from('avif\0\0\0\0avifmif1')),
+    box('meta', Buffer.concat([Buffer.alloc(4), box('iprp', box('ipco', Buffer.concat(extents)))])),
+  ])
+describe('Inline image dimensions and downloads', () => {
+  // VP8L and VP8X store width and height minus one, so they cannot express zero.
+  it.each([
+    ['JPEG', jpeg, true],
+    ['lossy WebP', webp.lossy, true],
+    ['lossless WebP', webp.lossless, false],
+    ['extended WebP', webp.extended, false],
+    ['AVIF', (width: number, height: number) => avif(ispe(width, height)), true],
+  ])('checks the pixel count of %s', async (_, image, zero) => {
+    expect(await safeImage(image(600, 400))).toMatch(/^data:image\/(?:jpeg|webp|avif);base64,/)
+    await expect(safeImage(image(5000, 4001))).rejects.toThrow('dimensions')
+    if (zero) await expect(safeImage(image(0, 400))).rejects.toThrow('dimensions')
+  })
+  it('finds a large AVIF extent behind a small decoy and rejects a JPEG without a frame header', async () => {
+    await expect(safeImage(avif(ispe(10, 10), ispe(60000, 60000)))).rejects.toThrow('dimensions')
+    await expect(safeImage(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 8, 1, 2, 3, 4, 5, 6]))).rejects.toThrow(
+      'dimensions',
+    )
+  })
+  it('names a download with an exact UTF-8 filename and a safe ASCII fallback', () => {
+    const name = "Rapport d'été (final)*!.pdf"
+    const header = attachmentDisposition(name)
+    expect(header).toBe(
+      `attachment; filename="Rapport d'_t_ (final)*!.pdf"; filename*=UTF-8''Rapport%20d%27%C3%A9t%C3%A9%20%28final%29%2A%21.pdf`,
+    )
+    expect(decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(header)![1]!)).toBe(name)
+    const hostile = attachmentDisposition('a"b\\c\r\n; filename=x.exe')
+    expect(hostile).toMatch(/^attachment; filename="abc__; filename=x\.exe"; filename\*=UTF-8''[\w%.-]+$/)
+    expect(hostile).not.toMatch(/[\r\n]/)
   })
 })
 describe('External content network boundary', () => {
