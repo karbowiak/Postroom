@@ -182,6 +182,7 @@ defineExpose({ refresh })
       />
     </section>
     <section class="pane mail-reader-pane" aria-label="Message preview">
+      <slot name="compose" />
       <div v-if="selected" class="pane-toolbar mail-reader-toolbar">
         <UButton
           v-if="draft?.state === 'draft'"

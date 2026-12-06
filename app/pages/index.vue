@@ -588,22 +588,8 @@ const folderNav = computed(() => ({
         @click="selected = []"
         ><span class="selection-clear-label">Clear selection</span></UButton
       >
-      <MailListTools
-        v-if="!selected.length && !filesOpen"
-        class="mail-toolbar-tools"
-        v-bind="listTools"
-        @tag="chooseBundle"
-        @review="showReview"
-        @view="inboxView.choose"
-      />
       <span class="toolbar-spacer" />
     </div>
-    <MailComposeButton
-      v-if="view === 'mail' && mailConnected && (filesOpen || queue)"
-      fixed
-      :busy="composeBusy"
-      @compose="compose()"
-    />
 
     <div :class="['workspace', { 'with-folders': view === 'mail', 'reading-message': !!readerId }]">
       <MailFolderRail
@@ -635,7 +621,14 @@ const folderNav = computed(() => ({
           title="Status unavailable"
           description="The server could not load current status. Refresh the page to retry."
         />
-        <FilesView v-if="view === 'mail' && filesOpen" />
+        <FilesView v-if="view === 'mail' && filesOpen"
+          ><template #compose
+            ><MailComposeButton
+              v-if="mailConnected"
+              inline
+              :busy="composeBusy"
+              @compose="compose()" /></template
+        ></FilesView>
         <MailQueueView
           v-else-if="view === 'mail' && queue"
           :queue="queue"
@@ -648,6 +641,8 @@ const folderNav = computed(() => ({
               :items="folderOptions"
               aria-label="Mail folder"
               class="mobile-only" /></template
+          ><template #compose
+            ><MailComposeButton v-if="mailConnected" :busy="composeBusy" @compose="compose()" /></template
         ></MailQueueView>
         <div v-else-if="view === 'mail'" ref="mailPanes" class="pane-layout mail-panes">
           <section
@@ -829,9 +824,9 @@ const folderNav = computed(() => ({
               @previous="page(false)"
               @next="page(true)"
             />
-            <MailComposeButton v-if="mailConnected" :busy="composeBusy" @compose="compose()" />
           </section>
           <section class="pane mail-reader-pane" aria-label="Message reader">
+            <MailComposeButton v-if="mailConnected" :busy="composeBusy" @compose="compose()" />
             <div v-if="readerMessage" class="pane-toolbar mail-reader-toolbar">
               <MailActions
                 :key="readerMessage.id"

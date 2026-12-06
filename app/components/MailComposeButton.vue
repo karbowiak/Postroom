@@ -1,20 +1,31 @@
 <script setup lang="ts">
 /**
- * Compose as a floating action button in the bottom corner of the message list, clear of the reader.
- * Phones keep the Compose button in the top bar, so this one shows from tablet width up.
+ * Compose as a floating action button in the bottom-right corner of the right-hand pane: the reader,
+ * the Drafts and Outbox preview, or Files. That pane's scroll area keeps room for it, so the message
+ * list is never covered. Phones keep the Compose button in the top bar, so this one shows from tablet
+ * width up.
  */
 defineProps<{
   busy?: boolean
-  /** Over the whole view, for Files, Drafts and Outbox, which have no message list column. */
-  fixed?: boolean
+  /** A labelled button in a pane header, where a corner button would cover row actions (Files). */
+  inline?: boolean
 }>()
 const emit = defineEmits<{ compose: [] }>()
 </script>
 
 <template>
-  <UTooltip text="Compose message" :content="{ side: 'left' }">
+  <UButton
+    v-if="inline"
+    class="mail-compose-inline"
+    icon="i-lucide-square-pen"
+    size="sm"
+    :loading="busy"
+    @click="emit('compose')"
+    >Compose</UButton
+  >
+  <UTooltip v-else text="Compose message" :content="{ side: 'left' }">
     <UButton
-      :class="['mail-compose-fab', { 'is-fixed': fixed }]"
+      class="mail-compose-fab"
       icon="i-lucide-square-pen"
       size="xl"
       aria-label="Compose message"
@@ -40,15 +51,14 @@ const emit = defineEmits<{ compose: [] }>()
       0 2px 6px rgb(0 0 0 / 18%);
   }
 
-  /* Clear of the status bar at the bottom of the window. */
-  .mail-compose-fab.is-fixed {
-    position: fixed;
-    right: 28px;
-    bottom: 52px;
+  .mail-compose-inline {
+    flex-shrink: 0;
+    margin-left: auto;
   }
 
   @media (width < 700px) {
-    .mail-compose-fab {
+    .mail-compose-fab,
+    .mail-compose-inline {
       display: none;
     }
   }

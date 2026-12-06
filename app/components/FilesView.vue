@@ -146,6 +146,7 @@ function kindIcon(kind: MailFileKind) {
             @click="clear()"
             >Clear filters</UButton
           >
+          <slot name="compose" />
         </div>
         <div class="pane-subline">
           <span role="status">{{ countText }}</span>

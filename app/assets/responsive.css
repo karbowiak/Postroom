@@ -63,7 +63,7 @@
 }
 
 @media (width >= 700px) {
-  .adaptive-shell .mail-list-pane {
+  .adaptive-shell .mail-reader-pane {
     position: relative;
   }
 
@@ -72,14 +72,13 @@
     min-width: 0;
   }
 
-  /* Compose floats above the pager, and the last row scrolls clear of it. */
-  .adaptive-shell .mail-list-pane:has(> .pane-footer) .mail-compose-fab {
+  /* Compose floats above a pager, and the pane's content scrolls clear of the button. */
+  .adaptive-shell .pane:has(> .pane-footer) .mail-compose-fab {
     bottom: 64px;
   }
 
-  .adaptive-shell .mail-list-pane .message-list,
-  .adaptive-shell .mail-list-pane .inbox-cards {
-    padding-bottom: 80px;
+  .adaptive-shell .mail-reader-pane > .pane-scroll {
+    padding-bottom: 84px;
   }
 }
 
