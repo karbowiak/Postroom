@@ -44,6 +44,30 @@ async function openVisibleCalendarEvent(page: Page, event: typeof fixtureEvent) 
   return row
 }
 
+/**
+ * The event map geocodes, loads the OpenStreetMap embed, then draws its tiles: about 3 s on a fresh
+ * user. Wait for the tiles, but at most `timeout` in all, so a capture without network still finishes.
+ */
+async function waitForEventMap(page: Page, timeout = 10_000) {
+  const until = Date.now() + timeout
+  const left = () => Math.max(until - Date.now(), 1)
+  try {
+    const frame = page.locator('.event-map-frame iframe').filter({ visible: true }).first()
+    await frame.waitFor({ state: 'attached', timeout: left() })
+    const content = await (await frame.elementHandle({ timeout: left() }))?.contentFrame()
+    await content?.waitForFunction(
+      () => {
+        const tiles = [...document.querySelectorAll('.leaflet-tile')]
+        return tiles.length > 0 && tiles.every(tile => tile.classList.contains('leaflet-tile-loaded'))
+      },
+      undefined,
+      { timeout: left() },
+    )
+  } catch {
+    // No map for this event, or no network: photograph what is there.
+  }
+}
+
 export const shots: Shot[] = [
   { page: 'mail', run: async ({ open, mailId }) => await open(`/mail/${mailId}`) },
   { page: 'mail-list', run: async ({ open }) => await open('/mail/inbox') },
@@ -291,6 +315,7 @@ export const shots: Shot[] = [
       await (await openVisibleCalendarEvent(page, fixtureEvent)).click()
       await page.getByRole('article', { name: 'Event', exact: true }).waitFor({ state: 'visible' })
       await page.getByRole('button', { name: 'Open event', exact: true }).click({ trial: true })
+      await waitForEventMap(page)
       await page.waitForTimeout(900)
     },
   },
@@ -302,6 +327,7 @@ export const shots: Shot[] = [
       await page.waitForTimeout(400)
       await page.getByRole('button', { name: 'Open event' }).click()
       await page.getByRole('dialog').waitFor({ state: 'visible' })
+      await waitForEventMap(page)
       await page.waitForTimeout(800)
     },
   },
