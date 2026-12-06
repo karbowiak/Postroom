@@ -1,6 +1,6 @@
 // Screenshots of the running dev server for visual review.
 //
-//   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=desktop|phone|narrow] [--mail-accounts=2]
+//   bun scripts/screenshots.ts [outDir] [--page=mail,calendar] [--viewport=wide|desktop|phone|narrow] [--mail-accounts=0|2]
 //                              [--scheme=dark|light] [--base=http://localhost:3010] [--shifts] [--check-csp]
 //
 // --shifts also saves each page as the server sent it (<name>-ssr.png/.html/.txt, JavaScript off) next
@@ -22,6 +22,7 @@ import { shots } from './lib/screenshot-shots'
 import { captureShot, type Scheme, type CaptureFailure } from './lib/screenshot-capture'
 
 const viewports = {
+  wide: { width: 2560, height: 1080 },
   desktop: { width: 1440, height: 900 },
   laptop: { width: 1180, height: 820 },
   tablet: { width: 1024, height: 768 },
@@ -81,7 +82,11 @@ const capturedUserId = await withVerificationContext(base, async verification =>
   )
   const { token } = await verification.issueSession(account, 15 * 60_000)
 
-  const { mailId } = await withAccount(account.id, () => seedScreenshotAccount(flag('mail-accounts') === '2'))
+  // --mail-accounts=0 keeps the fresh user as registered: no mailbox, mail, calendars or contacts.
+  const { mailId } =
+    flag('mail-accounts') === '0'
+      ? { mailId: 0 }
+      : await withAccount(account.id, () => seedScreenshotAccount(flag('mail-accounts') === '2'))
   mkdirSync(outDir, { recursive: true })
   const browser = await chromium.launch({ executablePath: chromiumExecutable() })
   try {
