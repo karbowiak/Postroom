@@ -101,10 +101,13 @@ describe('Attachment preview', () => {
 })
 
 describe('Files filters in the address', () => {
-  it('gives the files library its own address', () => {
-    expect(workspacePath('files')).toBe('/files')
-    expect(parseWorkspacePath('/files')).toEqual({ view: 'files' })
-    expect(parseWorkspacePath('/files/1')).toBeNull()
+  it('gives the files library an address in Mail', () => {
+    expect(workspacePath('files')).toBe('/mail/files')
+    expect(parseWorkspacePath('/mail/files')).toEqual({ view: 'mail', mail: { kind: 'files' } })
+    expect(parseWorkspacePath('/mail/files/1')).toBeNull()
+    expect(parseWorkspacePath('/mail/bundle/3/files')).toBeNull()
+    // The old address is no longer a view; the auth middleware redirects it.
+    expect(parseWorkspacePath('/files')).toBeNull()
   })
 
   it('round-trips filters and drops defaults and invalid values', () => {

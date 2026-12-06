@@ -12,6 +12,8 @@ const props = defineProps<{
   folder: string
   collection?: string
   queue?: string
+  /** The Files view is open. */
+  files?: boolean
   filtered?: boolean
   /** Several accounts: unified mailboxes first, then a section per account (Apple Mail style). */
   accounts?: MailAccountSection[]
@@ -24,6 +26,7 @@ const emit = defineEmits<{
   folder: [path: string, mailAccountId?: number]
   collection: [role: 'sent' | 'junk' | 'trash' | 'archive', mailAccountId?: number]
   queue: [queue: 'drafts' | 'outbox']
+  files: []
   /** Mail dropped on a folder (path) or on a standard mailbox (role), within an account when given. */
   drop: [target: { path?: string; role?: MailRole; mailAccountId?: number }, ids: number[]]
   newFolder: [mailAccountId?: number]
@@ -214,6 +217,17 @@ const dropFolder = (path: string, ids: number[]) => emit('drop', { path, mailAcc
       /></template>
     </li>
   </ul>
+  <div v-if="!section" class="folder-tree-row">
+    <span class="folder-disclosure-spacer" /><button
+      data-mailbox-files
+      :class="['side-nav-item', 'tone-emerald', { active: files }]"
+      :aria-current="files ? 'page' : undefined"
+      title="Attachments in all your mail"
+      @click="emit('files')"
+    >
+      <UIcon name="i-lucide-paperclip" /><span class="side-nav-name">Files</span>
+    </button>
+  </div>
   <template v-if="sections.length">
     <section
       v-for="account in sections"

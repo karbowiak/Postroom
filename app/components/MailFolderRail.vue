@@ -1,26 +1,27 @@
 <script setup lang="ts">
 import type { MailCollection } from '../../shared/mail-folders'
-const props = defineProps<{ folder: string; collection?: string; queue?: string }>()
+const props = defineProps<{ folder: string; collection?: string; queue?: string; files?: boolean }>()
 const emit = defineEmits<{
   inbox: []
   all: []
   folders: []
   collection: [value: MailCollection]
   queue: [value: 'drafts' | 'outbox']
+  files: []
 }>()
 const items = computed(() => [
   {
     id: 'inbox',
     label: 'Inbox',
     icon: 'i-lucide-inbox',
-    active: !props.collection && !props.queue && props.folder.toLowerCase() === 'inbox',
+    active: !props.collection && !props.queue && !props.files && props.folder.toLowerCase() === 'inbox',
     run: () => emit('inbox'),
   },
   {
     id: 'all',
     label: 'All mail',
     icon: 'i-lucide-mails',
-    active: !props.folder && !props.collection && !props.queue,
+    active: !props.folder && !props.collection && !props.queue && !props.files,
     run: () => emit('all'),
   },
   {
@@ -43,6 +44,13 @@ const items = computed(() => [
     icon: 'i-lucide-archive',
     active: props.collection === 'archive',
     run: () => emit('collection', 'archive'),
+  },
+  {
+    id: 'files',
+    label: 'Files',
+    icon: 'i-lucide-paperclip',
+    active: !!props.files,
+    run: () => emit('files'),
   },
 ])
 </script>

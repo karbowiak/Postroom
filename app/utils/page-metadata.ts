@@ -17,12 +17,12 @@ const mailPages = {
   message: { title: 'Message', description: 'Read a message, manage its tags and view its details.' },
   folder: { title: 'Mail folder', description: 'Browse and organise messages in this folder.' },
   keyword: { title: 'Server keyword', description: 'Browse messages with a mail-server keyword.' },
+  files: { title: 'Files', description: 'Find attachments sent and received in your mail.' },
 } satisfies Record<string, PageMetadata>
 
 const workspacePages = {
   calendar: { title: 'Calendar', description: 'Browse your calendars, plan events and manage invitations.' },
   contacts: { title: 'Contacts', description: 'Find people and manage contacts across your address books.' },
-  files: { title: 'Files', description: 'Find attachments sent and received in your mail.' },
   mcp: {
     title: 'MCP',
     description: 'Connect an assistant and manage its access to mail, calendars and contacts.',
@@ -59,6 +59,8 @@ export function pageMetadata(path: string, query: Record<string, unknown> = {}):
     return { title: `${section.label} · Settings`, description: section.description }
   }
   if (route.view === 'mail') {
+    // Files reads q as a file name, not a mail search.
+    if (route.mail?.kind === 'files') return mailPages.files
     if (typeof query.q === 'string' && query.q.trim()) {
       return {
         title: 'Mail search',

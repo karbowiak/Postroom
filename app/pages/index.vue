@@ -31,6 +31,7 @@ const {
   folder,
   collection,
   queue,
+  filesOpen,
   offset,
   mailTab,
   tagFilter,
@@ -64,6 +65,7 @@ const {
   chooseFolder,
   chooseCollection,
   chooseQueue,
+  chooseFiles,
   chooseBundle,
   chooseKeyword,
   showReview,
@@ -384,12 +386,14 @@ const folderNav = computed(() => ({
     folder: folder.value,
     collection: queue.value ? undefined : collection.value,
     queue: queue.value,
-    filtered: !!(keywordFilter.value || mailTab.value === 'review'),
+    files: filesOpen.value,
+    filtered: !!(keywordFilter.value || mailTab.value === 'review' || filesOpen.value),
     accounts: mailAccounts.value,
     mailAccount: mailAccount.value,
     onFolder: chooseFolder,
     onCollection: chooseCollection,
     onQueue: chooseQueue,
+    onFiles: chooseFiles,
     onDrop: dropMail,
     onNewFolder: (id?: number) => editFolder('create', undefined, id),
   },
@@ -479,7 +483,7 @@ const folderNav = computed(() => ({
     <ShortcutHelp v-model:open="helpOpen" />
 
     <AccountNotices :view="view" />
-    <div v-if="view === 'mail'" class="page-toolbar">
+    <div v-if="view === 'mail'" :class="['page-toolbar', { 'files-toolbar': filesOpen }]">
       <span v-if="selected.length" class="toolbar-label">{{ selected.length }} selected</span>
       <UButton v-if="selected.length === 1" variant="ghost" color="neutral" @click="read(selected[0]!)"
         >Read message</UButton
@@ -505,7 +509,7 @@ const folderNav = computed(() => ({
         @click="selected = []"
         >Clear selection</UButton
       >
-      <nav v-if="!selected.length" class="bundle-nav" aria-label="Mail bundles">
+      <nav v-if="!selected.length && !filesOpen" class="bundle-nav" aria-label="Mail bundles">
         <button
           v-for="tag in bundles"
           :key="tag.id"
@@ -532,6 +536,7 @@ const folderNav = computed(() => ({
         ><span class="page-action-label">Compose</span></UButton
       >
       <UButton
+        v-if="!filesOpen"
         icon="i-lucide-refresh-cw"
         aria-label="Refresh mail results"
         title="Refresh mail results"
@@ -550,10 +555,12 @@ const folderNav = computed(() => ({
         :folder="folder"
         :collection="collection"
         :queue="queue"
+        :files="filesOpen"
         @inbox="chooseFolder('INBOX')"
         @all="chooseFolder('')"
         @collection="chooseCollection"
         @queue="chooseQueue"
+        @files="chooseFiles"
         @folders="navigationPanel?.show()"
       />
       <aside v-if="view === 'mail'" class="side-nav" aria-label="Mail folders">
@@ -572,8 +579,9 @@ const folderNav = computed(() => ({
           title="Status unavailable"
           description="The server could not load current status. Refresh the page to retry."
         />
+        <FilesView v-if="view === 'mail' && filesOpen" />
         <MailQueueView
-          v-if="view === 'mail' && queue"
+          v-else-if="view === 'mail' && queue"
           ref="queueView"
           :queue="queue"
           :refresh-key="draftRefresh"
@@ -777,7 +785,6 @@ const folderNav = computed(() => ({
         </div>
         <CalendarView v-else-if="view === 'calendar'" :detail="calendarDetail" :search="search" />
         <ContactsView v-else-if="view === 'contacts'" :detail="contactDetail" :search="search" />
-        <FilesView v-else-if="view === 'files'" />
 
         <ConnectView v-else-if="view === 'mcp'" :url="status?.mcp.url" :ready="!statusError" />
         <ActivityView

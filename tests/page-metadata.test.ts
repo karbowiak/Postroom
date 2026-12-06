@@ -44,6 +44,7 @@ describe('Private page metadata', () => {
       '/mail/outbox': 'Outbox',
       '/mail/42': 'Message',
       '/mail/bundle/3/inbox': 'Inbox',
+      '/mail/files': 'Files',
       '/calendar': 'Calendar',
       '/calendar/42': 'Calendar event',
       '/contacts': 'Contacts',
@@ -56,6 +57,10 @@ describe('Private page metadata', () => {
       expect(metadata.description, path).not.toContain('Postroom')
       expect(metadata.description.length, path).toBeGreaterThan(15)
     }
+  })
+
+  it('names Files by its view even when it filters by file name', () => {
+    expect(pageMetadata('/mail/files', { q: 'invoice' }).title).toBe('Files')
   })
 
   it('shares Settings section names, descriptions, aliases and fallback with the interface', () => {

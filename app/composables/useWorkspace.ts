@@ -9,6 +9,7 @@ import {
   mailBundlePath,
   mailCollectionPath,
   mailQueuePath,
+  mailFilesPath,
   parseWorkspacePath,
   type WorkspaceRoute,
 } from '~/utils/workspace-routes'
@@ -44,7 +45,6 @@ export async function useWorkspace() {
     { id: 'mail', label: 'Mail', icon: 'i-lucide-mail' },
     { id: 'calendar', label: 'Calendar', icon: 'i-lucide-calendar-days' },
     { id: 'contacts', label: 'Contacts', icon: 'i-lucide-contact-round' },
-    { id: 'files', label: 'Files', icon: 'i-lucide-paperclip' },
   ]
   const secondaryNav = [
     { id: 'mcp', label: 'MCP', icon: 'i-lucide-plug' },
@@ -63,6 +63,8 @@ export async function useWorkspace() {
   const mailAccount = ref(ctx.mailAccountId)
   const collection = ref(ctx.collection)
   const queue = computed(() => (parsed.value?.mail?.kind === 'queue' ? parsed.value.mail.queue : undefined))
+  /** The Files view, the attachments of all mail, in place of the message list. */
+  const filesOpen = computed(() => parsed.value?.mail?.kind === 'files')
   const mode = ref(ctx.mode)
   const offset = ref(ctx.offset)
   const mailTab = ref(ctx.mailTab)
@@ -195,6 +197,7 @@ export async function useWorkspace() {
   const title = computed(() => [...primaryNav, ...secondaryNav].find(item => item.id === view.value)?.label)
   const mailboxTitle = computed(
     () =>
+      (filesOpen.value ? 'Files' : null) ||
       (queue.value ? mailRoleLabels[queue.value] : null) ||
       keywordFilter.value ||
       (mailTab.value === 'review'
@@ -206,7 +209,9 @@ export async function useWorkspace() {
             : folder.value || 'All mail'),
   )
   const mailAccountLabel = computed(
-    () => mailAccounts.value.find(item => item.id === mailAccount.value && !queue.value)?.label,
+    () =>
+      mailAccounts.value.find(item => item.id === mailAccount.value && !queue.value && !filesOpen.value)
+        ?.label,
   )
   const collectionTitle = computed(() =>
     [mailboxTitle.value, mailAccountLabel.value, activeTag.value?.name].filter(Boolean).join(' · '),
@@ -368,6 +373,11 @@ export async function useWorkspace() {
   }
   async function openMailRoute(mail: MailRoute, current: number, initial: boolean) {
     const restored = restoreBundleContext(mail)
+    if (mail.kind === 'files') {
+      message.value = null
+      result.value = null
+      return
+    }
     if (mail.kind === 'queue') {
       tagFilter.value = mail.tagId
       message.value = null
@@ -445,6 +455,10 @@ export async function useWorkspace() {
   function chooseCollection(role: MailCollection, mailAccountId?: number) {
     store.bundleReturn = null
     return router.push(mailBundlePath(tagFilter.value, mailCollectionPath(role, accountScope(mailAccountId))))
+  }
+  function chooseFiles() {
+    store.bundleReturn = null
+    return router.push(mailFilesPath)
   }
   function chooseQueue(value: 'drafts' | 'outbox') {
     store.bundleReturn = null
@@ -731,6 +745,7 @@ export async function useWorkspace() {
     mailAccounts,
     collection,
     queue,
+    filesOpen,
     offset,
     mailTab,
     tagFilter,
@@ -765,6 +780,7 @@ export async function useWorkspace() {
     chooseFolder,
     chooseCollection,
     chooseQueue,
+    chooseFiles,
     chooseBundle,
     chooseKeyword,
     showReview,

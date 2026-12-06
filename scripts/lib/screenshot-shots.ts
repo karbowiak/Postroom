@@ -73,8 +73,8 @@ export const shots: Shot[] = [
   { page: 'mail-list', run: async ({ open }) => await open('/mail/inbox') },
   { page: 'calendar', run: async ({ open }) => await open('/calendar') },
   { page: 'contacts', run: async ({ open }) => await open('/contacts') },
-  { page: 'files', run: async ({ open }) => await open('/files') },
-  { page: 'files-filtered', run: async ({ open }) => await open('/files?kind=pdf&sort=largest') },
+  { page: 'files', run: async ({ open }) => await open('/mail/files') },
+  { page: 'files-filtered', run: async ({ open }) => await open('/mail/files?kind=pdf&sort=largest') },
   {
     page: 'contact',
     run: async ({ page, open }) => {
@@ -393,12 +393,12 @@ export const shots: Shot[] = [
       await page.waitForTimeout(600)
     },
   },
-  { page: 'files-empty', run: async ({ open }) => await open('/files?q=zebra') },
+  { page: 'files-empty', run: async ({ open }) => await open('/mail/files?q=zebra') },
   {
     // The fixture has metadata only, so the preview shows its failure state.
     page: 'files-preview',
     run: async ({ page, open }) => {
-      await open('/files')
+      await open('/mail/files')
       await page.locator('button.file-name').filter({ hasText: 'pad-diagram.png' }).click()
       await page.getByRole('dialog').waitFor({ state: 'visible' })
       await page.waitForTimeout(1500)

@@ -132,214 +132,182 @@ function kindIcon(kind: MailFileKind) {
 </script>
 
 <template>
-  <div class="pane-view">
-    <aside class="side-nav" aria-label="File types">
-      <div class="side-nav-heading">
-        <h2>Files</h2>
-        <span>Attachments in your mail</span>
-      </div>
-      <button
-        :class="['side-nav-item', 'tone-emerald', { active: !filters.kind }]"
-        :aria-current="!filters.kind ? 'page' : undefined"
-        @click="update({ kind: undefined })"
-      >
-        <UIcon name="i-lucide-files" />
-        <span class="side-nav-name">All files</span>
-      </button>
-      <button
-        v-for="kind in mailFileKinds"
-        :key="kind"
-        :class="['side-nav-item', 'tone-sky', { active: filters.kind === kind }]"
-        :aria-current="filters.kind === kind ? 'page' : undefined"
-        @click="update({ kind })"
-      >
-        <UIcon :name="kindIcon(kind)" />
-        <span class="side-nav-name">{{ mailFileKindLabels[kind] }}</span>
-      </button>
-    </aside>
-
-    <div class="pane-layout files-panes">
-      <section class="pane files-pane" aria-label="Files">
-        <header class="pane-header">
-          <div class="pane-title">
-            <h1>{{ heading }}</h1>
-            <UButton
-              v-if="filtered"
-              icon="i-lucide-filter-x"
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              @click="clear()"
-              >Clear filters</UButton
-            >
-          </div>
-          <div class="pane-subline">
-            <span role="status">{{ countText }}</span>
-          </div>
-          <USelect v-model="kindChoice" :items="kindItems" aria-label="File type" class="mobile-only" />
-          <UInput
-            v-model="name"
-            icon="i-lucide-search"
-            placeholder="Search by file name"
-            aria-label="Search by file name"
-            class="w-full"
-          >
-            <template v-if="name" #trailing>
-              <UButton
-                icon="i-lucide-x"
-                variant="link"
-                color="neutral"
-                size="xs"
-                aria-label="Clear file name search"
-                @click="name = ''"
-              />
-            </template>
-          </UInput>
+  <div class="pane-layout files-panes">
+    <section class="pane files-pane" aria-label="Files">
+      <header class="pane-header">
+        <div class="pane-title">
+          <h1>{{ heading }}</h1>
           <UButton
-            class="files-filter-toggle"
-            icon="i-lucide-sliders-horizontal"
-            variant="soft"
+            v-if="filtered"
+            icon="i-lucide-filter-x"
+            size="sm"
+            variant="ghost"
             color="neutral"
-            :aria-expanded="filtersOpen"
-            aria-controls="files-filters"
-            @click="filtersOpen = !filtersOpen"
-            >{{ activeFilters ? `Filters and sort (${activeFilters})` : 'Filters and sort' }}</UButton
+            @click="clear()"
+            >Clear filters</UButton
           >
-          <div id="files-filters" :class="['files-filters', { open: filtersOpen }]">
-            <USelect v-model="folderChoice" :items="folderItems" aria-label="Folder" />
-            <USelect v-model="directionChoice" :items="directionItems" aria-label="Sent or received" />
-            <USelect
-              v-if="accounts.length > 1"
-              v-model="accountChoice"
-              :items="accountItems"
-              aria-label="Mail account"
-            />
-            <UInput
-              v-model="person"
-              icon="i-lucide-user-round"
-              placeholder="From or to"
-              aria-label="Person"
-            />
-            <UInput
-              :model-value="filters.after"
-              type="date"
-              aria-label="Received on or after"
-              title="On or after"
-              :ui="{ base: 'ps-16' }"
-              @update:model-value="value => update({ after: String(value || '') })"
-              ><template #leading><span class="files-date-label">After</span></template></UInput
-            >
-            <UInput
-              :model-value="filters.before"
-              type="date"
-              aria-label="Received on or before"
-              title="On or before"
-              :ui="{ base: 'ps-16' }"
-              @update:model-value="value => update({ before: String(value || '') })"
-              ><template #leading><span class="files-date-label">Before</span></template></UInput
-            >
-            <USelect v-model="sortChoice" :items="sortItems" aria-label="Sort" />
-          </div>
-          <UAlert v-if="files.error.value" color="error" variant="soft" description="Could not load files." />
-        </header>
-
-        <div class="pane-scroll files-scroll">
-          <div v-if="!page && files.isPending.value" class="files-loading">
-            <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
-          </div>
-          <div v-else-if="!page?.files.length" class="pane-empty">
-            <UIcon mode="svg" :name="filtered ? 'i-lucide-search-x' : 'i-lucide-paperclip'" />
-            <h2>{{ filtered ? 'No files match these filters' : 'No files yet' }}</h2>
-            <p>
-              {{
-                filtered
-                  ? 'Try another name, type, folder or date.'
-                  : 'Attachments appear here once your mail has synchronized. Junk is never listed.'
-              }}
-            </p>
-          </div>
-          <ul v-else class="files-list">
-            <li v-for="file in page.files" :key="`${file.messageId}:${file.index}`" class="list-row file-row">
-              <span class="file-icon" :data-kind="file.kind" aria-hidden="true"
-                ><UIcon :name="kindIcon(file.kind)"
-              /></span>
-              <span class="file-copy">
-                <button
-                  v-if="mailFilePreview(file.contentType, file.filename)"
-                  class="file-name"
-                  :title="`Preview ${file.filename}`"
-                  @click="preview(file)"
-                >
-                  {{ file.filename }}
-                </button>
-                <a
-                  v-else
-                  class="file-name"
-                  :href="attachmentUrl(file.messageId, file.index)"
-                  :title="`Download ${file.filename}`"
-                  >{{ file.filename }}</a
-                >
-                <NuxtLink :to="mailMessagePath(file.messageId)" class="file-subject">{{
-                  file.subject || '(No subject)'
-                }}</NuxtLink>
-                <span class="file-meta">
-                  <span>{{ personLabel(file) }}</span>
-                  <span>{{ folderLabel(file) }}</span>
-                  <span v-if="accountLabel(file.mailAccountId)">{{ accountLabel(file.mailAccountId) }}</span>
-                  <span class="file-narrow">{{ mailListDate(file.date, now) }}</span>
-                  <span class="file-narrow">{{ formatFileSize(file.size) }}</span>
-                </span>
-              </span>
-              <time class="file-date" :datetime="file.date">{{ mailListDate(file.date, now) }}</time>
-              <span class="file-size">{{ formatFileSize(file.size) }}</span>
-              <span class="file-actions">
-                <UButton
-                  v-if="mailFilePreview(file.contentType, file.filename)"
-                  class="file-action-secondary"
-                  icon="i-lucide-eye"
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  :aria-label="`Preview ${file.filename}`"
-                  :title="`Preview ${file.filename}`"
-                  @click="preview(file)"
-                />
-                <UButton
-                  :href="attachmentUrl(file.messageId, file.index)"
-                  icon="i-lucide-download"
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  external
-                  :aria-label="`Download ${file.filename}`"
-                  :title="`Download ${file.filename}`"
-                />
-                <UButton
-                  :to="mailMessagePath(file.messageId)"
-                  class="file-action-secondary"
-                  icon="i-lucide-mail-open"
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  aria-label="Open message"
-                  title="Open message"
-                />
-              </span>
-            </li>
-          </ul>
         </div>
-        <ListPager
-          v-if="page?.total && (filters.offset || page.total > mailFilePageSize)"
-          :offset="filters.offset"
-          :page-size="mailFilePageSize"
-          :total="page.total"
-          :has-next="filters.offset + mailFilePageSize < page.total"
-          :disabled="files.isLoading.value"
-          @previous="update({ offset: Math.max(0, filters.offset - mailFilePageSize) })"
-          @next="update({ offset: filters.offset + mailFilePageSize })"
-        />
-      </section>
-    </div>
+        <div class="pane-subline">
+          <span role="status">{{ countText }}</span>
+        </div>
+        <USelect v-model="kindChoice" :items="kindItems" aria-label="File type" class="files-kind" />
+        <UInput
+          v-model="name"
+          icon="i-lucide-search"
+          placeholder="Search by file name"
+          aria-label="Search by file name"
+          class="w-full"
+        >
+          <template v-if="name" #trailing>
+            <UButton
+              icon="i-lucide-x"
+              variant="link"
+              color="neutral"
+              size="xs"
+              aria-label="Clear file name search"
+              @click="name = ''"
+            />
+          </template>
+        </UInput>
+        <UButton
+          class="files-filter-toggle"
+          icon="i-lucide-sliders-horizontal"
+          variant="soft"
+          color="neutral"
+          :aria-expanded="filtersOpen"
+          aria-controls="files-filters"
+          @click="filtersOpen = !filtersOpen"
+          >{{ activeFilters ? `Filters and sort (${activeFilters})` : 'Filters and sort' }}</UButton
+        >
+        <div id="files-filters" :class="['files-filters', { open: filtersOpen }]">
+          <USelect v-model="folderChoice" :items="folderItems" aria-label="Folder" />
+          <USelect v-model="directionChoice" :items="directionItems" aria-label="Sent or received" />
+          <USelect
+            v-if="accounts.length > 1"
+            v-model="accountChoice"
+            :items="accountItems"
+            aria-label="Mail account"
+          />
+          <UInput v-model="person" icon="i-lucide-user-round" placeholder="From or to" aria-label="Person" />
+          <UInput
+            :model-value="filters.after"
+            type="date"
+            aria-label="Received on or after"
+            title="On or after"
+            :ui="{ base: 'ps-16' }"
+            @update:model-value="value => update({ after: String(value || '') })"
+            ><template #leading><span class="files-date-label">After</span></template></UInput
+          >
+          <UInput
+            :model-value="filters.before"
+            type="date"
+            aria-label="Received on or before"
+            title="On or before"
+            :ui="{ base: 'ps-16' }"
+            @update:model-value="value => update({ before: String(value || '') })"
+            ><template #leading><span class="files-date-label">Before</span></template></UInput
+          >
+          <USelect v-model="sortChoice" :items="sortItems" aria-label="Sort" />
+        </div>
+        <UAlert v-if="files.error.value" color="error" variant="soft" description="Could not load files." />
+      </header>
+
+      <div class="pane-scroll files-scroll">
+        <div v-if="!page && files.isPending.value" class="files-loading">
+          <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
+        </div>
+        <div v-else-if="!page?.files.length" class="pane-empty">
+          <UIcon mode="svg" :name="filtered ? 'i-lucide-search-x' : 'i-lucide-paperclip'" />
+          <h2>{{ filtered ? 'No files match these filters' : 'No files yet' }}</h2>
+          <p>
+            {{
+              filtered
+                ? 'Try another name, type, folder or date.'
+                : 'Attachments appear here once your mail has synchronized. Junk is never listed.'
+            }}
+          </p>
+        </div>
+        <ul v-else class="files-list">
+          <li v-for="file in page.files" :key="`${file.messageId}:${file.index}`" class="list-row file-row">
+            <span class="file-icon" :data-kind="file.kind" aria-hidden="true"
+              ><UIcon :name="kindIcon(file.kind)"
+            /></span>
+            <span class="file-copy">
+              <button
+                v-if="mailFilePreview(file.contentType, file.filename)"
+                class="file-name"
+                :title="`Preview ${file.filename}`"
+                @click="preview(file)"
+              >
+                {{ file.filename }}
+              </button>
+              <a
+                v-else
+                class="file-name"
+                :href="attachmentUrl(file.messageId, file.index)"
+                :title="`Download ${file.filename}`"
+                >{{ file.filename }}</a
+              >
+              <NuxtLink :to="mailMessagePath(file.messageId)" class="file-subject">{{
+                file.subject || '(No subject)'
+              }}</NuxtLink>
+              <span class="file-meta">
+                <span>{{ personLabel(file) }}</span>
+                <span>{{ folderLabel(file) }}</span>
+                <span v-if="accountLabel(file.mailAccountId)">{{ accountLabel(file.mailAccountId) }}</span>
+                <span class="file-narrow">{{ mailListDate(file.date, now) }}</span>
+                <span class="file-narrow">{{ formatFileSize(file.size) }}</span>
+              </span>
+            </span>
+            <time class="file-date" :datetime="file.date">{{ mailListDate(file.date, now) }}</time>
+            <span class="file-size">{{ formatFileSize(file.size) }}</span>
+            <span class="file-actions">
+              <UButton
+                v-if="mailFilePreview(file.contentType, file.filename)"
+                class="file-action-secondary"
+                icon="i-lucide-eye"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                :aria-label="`Preview ${file.filename}`"
+                :title="`Preview ${file.filename}`"
+                @click="preview(file)"
+              />
+              <UButton
+                :href="attachmentUrl(file.messageId, file.index)"
+                icon="i-lucide-download"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                external
+                :aria-label="`Download ${file.filename}`"
+                :title="`Download ${file.filename}`"
+              />
+              <UButton
+                :to="mailMessagePath(file.messageId)"
+                class="file-action-secondary"
+                icon="i-lucide-mail-open"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                aria-label="Open message"
+                title="Open message"
+              />
+            </span>
+          </li>
+        </ul>
+      </div>
+      <ListPager
+        v-if="page?.total && (filters.offset || page.total > mailFilePageSize)"
+        :offset="filters.offset"
+        :page-size="mailFilePageSize"
+        :total="page.total"
+        :has-next="filters.offset + mailFilePageSize < page.total"
+        :disabled="files.isLoading.value"
+        @previous="update({ offset: Math.max(0, filters.offset - mailFilePageSize) })"
+        @next="update({ offset: filters.offset + mailFilePageSize })"
+      />
+    </section>
     <AttachmentPreview v-model:open="previewOpen" :file="previewing" />
   </div>
 </template>

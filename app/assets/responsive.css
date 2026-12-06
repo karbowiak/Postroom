@@ -362,6 +362,7 @@
   .adaptive-shell .page-compose,
   .adaptive-shell .page-refresh,
   .adaptive-shell .page-toolbar > .toolbar-spacer,
+  .adaptive-shell .page-toolbar.files-toolbar:not(:has(.toolbar-label)),
   .adaptive-shell .mail-list-pane .mobile-only,
   .adaptive-shell .mail-reader-navigation {
     display: none;

@@ -1,18 +1,10 @@
 import type { MailCollection } from '../../shared/mail-folders'
-export const workspaceViews = [
-  'mail',
-  'calendar',
-  'contacts',
-  'files',
-  'mcp',
-  'activity',
-  'settings',
-] as const
+export const workspaceViews = ['mail', 'calendar', 'contacts', 'mcp', 'activity', 'settings'] as const
 export type WorkspaceView = (typeof workspaceViews)[number]
 export type WorkspaceRoute = {
   view: WorkspaceView
   mail?: {
-    kind: 'folder' | 'all' | 'keyword' | 'review' | 'message' | 'collection' | 'queue'
+    kind: 'folder' | 'all' | 'keyword' | 'review' | 'message' | 'collection' | 'queue' | 'files'
     folder?: string
     /** One mail account's folder or special mailbox; without it, the unified one. */
     mailAccountId?: number
@@ -30,12 +22,16 @@ const mailRoutes: Record<string, MailRoute> = {
   inbox: { kind: 'folder', folder: 'INBOX' },
   all: { kind: 'all' },
   review: { kind: 'review' },
+  files: { kind: 'files' },
   sent: { kind: 'collection', collection: 'sent' },
   junk: { kind: 'collection', collection: 'junk' },
   deleted: { kind: 'collection', collection: 'trash' },
   archive: { kind: 'collection', collection: 'archive' },
 }
+/** Files, the attachments in all mail, is a mail view. /files is its old address. */
+export const mailFilesPath = '/mail/files'
 export function workspacePath(view: string) {
+  if (view === 'files') return mailFilesPath
   return view === 'mail' ? '/mail/inbox' : view === 'mcp' ? '/connect' : `/${view}`
 }
 /** Scopes a mail path to one account: /mail/account/<id>/…, e.g. /mail/account/2/all for its All mail. */
@@ -82,13 +78,14 @@ function parseQueueRoute(queue: 'drafts' | 'outbox', rest: string[]): MailRoute 
   }
   return null
 }
+/** A bundle narrows a mailbox to one tag: /mail/bundle/<tag>/<mailbox>. Files has no bundles. */
+function parseBundleRoute([tagId, ...scope]: string[]): MailRoute | null {
+  if (!tagId || !/^[1-9]\d*$/.test(tagId) || !positiveId(tagId) || scope[0] === 'bundle') return null
+  const target = parseWorkspacePath('/mail/' + scope.map(encodeURIComponent).join('/'))
+  return target?.mail && target.mail.kind !== 'files' ? { ...target.mail, tagId: Number(tagId) } : null
+}
 function parseMailRoute(part: string | undefined, rest: string[]): MailRoute | null {
-  if (part === 'bundle') {
-    const [tagId, ...scope] = rest
-    if (!tagId || !/^[1-9]\d*$/.test(tagId) || !positiveId(tagId) || scope[0] === 'bundle') return null
-    const target = parseWorkspacePath('/mail/' + scope.map(encodeURIComponent).join('/'))
-    return target?.mail ? { ...target.mail, tagId: Number(tagId) } : null
-  }
+  if (part === 'bundle') return parseBundleRoute(rest)
   if (part === 'account') {
     const [id, ...scope] = rest
     if (!id || !positiveId(id) || !scope.length) return null

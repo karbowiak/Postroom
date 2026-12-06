@@ -100,7 +100,7 @@ The footer shows the listener state, the indexed message count and the semantic 
 
 ### Files
 
-**Files** at `/files` lists the attachments of your mail across all mail accounts. It uses the attachment names, types and sizes from the local index. It downloads a file only when you preview or download it.
+**Files** lists the attachments of your mail across all mail accounts. Select **Files** in the mail sidebar, below the standard mailboxes. Its address is `/mail/files`; the old address `/files` redirects there and keeps its filters. It uses the attachment names, types and sizes from the local index. It downloads a file only when you preview or download it.
 
 - Each row shows the file name, the message subject, the sender or first recipient, the folder, the date and the size.
 - Select the subject to open the message.
@@ -108,7 +108,7 @@ The footer shows the listener state, the indexed message count and the semantic 
 - Filter by folder: Inbox, Sent, Archive, other folders or Deleted. Filter by direction: received or sent. Mail in a Sent folder counts as sent.
 - Filter by mail account, by a name or address in From, To or Cc, and by a range of days. Days are UTC days.
 - Search by file name. Sort by date, name or size.
-- The filters are part of the address, for example `/files?kind=pdf&sort=largest`.
+- The filters are part of the address, for example `/mail/files?kind=pdf&sort=largest`.
 
 Files never lists the attachments of mail in a Junk folder or with a junk flag. A message that moves out of Junk shows its files again. Files also hides inline images, and mail in Drafts and the Outbox. It shows mail in a Trash folder only with the **Deleted** filter.
 

@@ -4,6 +4,10 @@ export default defineNuxtRouteMiddleware(async to => {
     return navigateTo({ path: '/login', query: { next: to.fullPath } })
   }
   if (data.value?.user && to.path === '/login') return navigateTo('/mail/inbox')
+  // Files moved into Mail; old links keep their filters.
+  if (to.path === '/files') {
+    return navigateTo({ path: mailFilesPath, query: to.query }, { replace: true, redirectCode: 301 })
+  }
   if (!['/login', '/oauth/consent'].includes(to.path) && !parseWorkspacePath(to.path)) {
     throw createError({ statusCode: 404, message: 'Page not found' })
   }
