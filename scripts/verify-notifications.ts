@@ -172,9 +172,11 @@ await withVerificationContext(base, async verification => {
     }),
   )
   await page.getByRole('button', { name: 'Send test notification', exact: true }).click()
-  await page.getByText('Synthetic push service outage. Try again.', { exact: true }).waitFor()
+  const outage = page.getByText('Synthetic push service outage. Try again.', { exact: true })
+  await outage.waitFor()
   await page.screenshot({ path: join(outDir, 'notifications-desktop.png') })
   await page.setViewportSize({ width: 390, height: 844 })
+  await outage.scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(outDir, 'notifications-mobile.png') })
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
