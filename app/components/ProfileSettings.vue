@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useAutosave } from '~/composables/useAutosave'
 import { useSettingsAction } from '~/composables/useSettingsAction'
@@ -50,27 +51,17 @@ const saveEmail = () =>
   <div class="settings-stack account-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <SettingsGroup class="setting-group-padded" form title="Profile" :autosave="profileName">
-      <dl class="setting-facts">
-        <dt>Email</dt>
-        <dd>
-          {{ profile?.email }}
-          <UButton
-            v-if="profile && !emailChange.open"
-            size="xs"
-            variant="link"
-            color="neutral"
-            @click="Object.assign(emailChange, { open: true, email: profile.email, password: '' })"
-            >Change</UButton
-          >
-        </dd>
-        <dt>Role</dt>
-        <dd>
-          <UBadge :color="profile?.role === 'admin' ? 'primary' : 'neutral'" variant="subtle">{{
-            profile?.role === 'admin' ? 'Administrator' : 'Member'
-          }}</UBadge>
-        </dd>
-      </dl>
+    <SettingsGroup title="Profile" :autosave="profileName">
+      <SettingsRow title="Email" :description="profile?.email">
+        <UButton
+          v-if="profile && !emailChange.open"
+          size="sm"
+          variant="soft"
+          color="neutral"
+          @click="Object.assign(emailChange, { open: true, email: profile.email, password: '' })"
+          >Change</UButton
+        >
+      </SettingsRow>
       <form v-if="emailChange.open" class="settings-form account-email" @submit.prevent="saveEmail">
         <div class="account-inline">
           <UFormField label="New email" class="grow"
@@ -93,16 +84,23 @@ const saveEmail = () =>
           <UButton variant="ghost" color="neutral" @click="emailChange.open = false">Cancel</UButton>
         </div>
       </form>
-      <UFormField label="Name" :error="nameErrors.name || undefined"
-        ><UInput
+      <SettingsRow title="Role" description="Administrators also see Users, Audit log and System.">
+        <UBadge :color="profile?.role === 'admin' ? 'primary' : 'neutral'" variant="subtle">{{
+          profile?.role === 'admin' ? 'Administrator' : 'Member'
+        }}</UBadge>
+      </SettingsRow>
+      <SettingsRow title="Name" :error="nameErrors.name || undefined">
+        <UInput
           :model-value="nameDraft.name"
           maxlength="120"
           autocomplete="name"
-          class="w-full"
+          aria-label="Name"
+          class="setting-field"
           @update:model-value="value => profileName.edit({ name: String(value) })"
           @blur="profileName.flush()"
           @keydown.enter="profileName.flush()"
-      /></UFormField>
+        />
+      </SettingsRow>
     </SettingsGroup>
   </div>
 </template>

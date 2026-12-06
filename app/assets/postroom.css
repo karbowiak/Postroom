@@ -1068,10 +1068,6 @@ h1 {
   cursor: pointer;
 }
 
-.embedding-prefixes .settings-form-grid {
-  margin-top: 15px;
-}
-
 @media (width <= 700px) {
   .settings-form-grid {
     grid-template-columns: 1fr;
@@ -1583,7 +1579,8 @@ h1 {
 }
 
 .setting-group-title + .setting-row,
-.setting-group-head + .setting-row {
+.setting-group-head + .setting-row,
+:is(.setting-group-title, .setting-group-head) + form > .setting-row:first-child {
   border-top: 0;
 }
 
@@ -1622,6 +1619,48 @@ h1 {
   font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
+}
+
+.setting-copy .setting-error {
+  color: var(--ui-error);
+}
+
+/* A row's copy takes the free width; its control keeps a steady width on the right. */
+.setting-row:not(.setting-row-stacked) > .setting-copy {
+  flex: 1 1 240px;
+}
+
+.setting-field {
+  width: min(100%, 320px);
+}
+
+/* A note between two rows keeps clear of both. */
+.setting-row + .settings-note {
+  margin-block: 2px 12px;
+}
+
+/* Notices, notes and actions between the rows of a form keep some air. */
+.setting-rows-form > :not(.setting-row, .setting-row-actions) {
+  margin-block: 8px;
+}
+
+/* A field and its button on the right of a row, e.g. a name and Add. */
+.setting-inline-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* The submit row of a form made of setting rows, under the last field's control. */
+.setting-row-actions {
+  justify-content: flex-end;
+  padding: 2px 0 14px;
+}
+
+/* Inside a form group, rows bring their own spacing and dividers. */
+.setting-group.settings-form:has(> .setting-row) {
+  gap: 0;
 }
 
 .setting-facts {

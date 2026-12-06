@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAccountId, useAccountQuery } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import { useAutosave } from '~/composables/useAutosave'
 import { useQueryCache } from '@pinia/colada'
 import {
@@ -50,26 +51,35 @@ const bookOptions = computed(() => [
     color="error"
     description="Calendar and contacts settings could not be loaded. Refresh before editing."
   />
-  <SettingsGroup v-else form title="Defaults &amp; sync" :autosave="preferences">
-    <UFormField
-      label="Default calendar"
-      help="Selected for new events unless you choose another calendar. Existing events stay where they are."
-      ><USelect
+  <SettingsGroup v-else title="Defaults &amp; sync" :autosave="preferences">
+    <SettingsRow
+      title="Default calendar"
+      description="Selected for new events unless you choose another calendar. Existing events stay where they are."
+    >
+      <USelect
         :model-value="form.defaultCalendarId || 0"
         :items="calendarOptions"
-        class="w-full"
+        aria-label="Default calendar"
+        class="setting-field"
         @update:model-value="value => preferences.change({ defaultCalendarId: Number(value) || null })"
-    /></UFormField>
-    <UFormField
-      label="Default address book"
-      help="Used for new contacts unless another address book is selected."
-      ><USelect
+      />
+    </SettingsRow>
+    <SettingsRow
+      title="Default address book"
+      description="Used for new contacts unless another address book is selected."
+    >
+      <USelect
         :model-value="form.defaultAddressBookId || 0"
         :items="bookOptions"
-        class="w-full"
+        aria-label="Default address book"
+        class="setting-field"
         @update:model-value="value => preferences.change({ defaultAddressBookId: Number(value) || null })"
-    /></UFormField>
-    <p v-if="!query.data.value?.calendars.length && !query.data.value?.addressBooks.length" class="muted">
+      />
+    </SettingsRow>
+    <p
+      v-if="!query.data.value?.calendars.length && !query.data.value?.addressBooks.length"
+      class="settings-note muted"
+    >
       Connect a calendar or contacts account under Accounts and let its first sync finish to choose
       destinations.
     </p>
@@ -77,20 +87,27 @@ const bookOptions = computed(() => [
       Defaults also apply to MCP creates when no destination is specified. If no default is set, the AI must
       choose a destination explicitly.
     </p>
-    <UFormField
-      label="Default sync interval"
-      help="Accounts set to the default interval sync on this schedule, even when your browser is closed. Each account can choose its own."
-      ><USelect
+    <SettingsRow
+      title="Default sync interval"
+      description="Accounts set to the default interval sync on this schedule, even when your browser is closed. Each account can choose its own."
+    >
+      <USelect
         :model-value="form.syncIntervalMinutes"
         :items="groupwareSyncIntervals"
-        class="w-full"
+        aria-label="Default sync interval"
+        class="setting-field"
         @update:model-value="value => preferences.change({ syncIntervalMinutes: Number(value) })"
-    /></UFormField>
-    <USwitch
-      :model-value="form.showEventMaps"
-      label="Show maps for event locations"
+      />
+    </SettingsRow>
+    <SettingsRow
+      title="Show maps for event locations"
       description="Sends each event address to OpenStreetMap to show it on a map. When off, events show only links to map services."
-      @update:model-value="value => preferences.change({ showEventMaps: value })"
-    />
+    >
+      <USwitch
+        :model-value="form.showEventMaps"
+        aria-label="Show maps for event locations"
+        @update:model-value="value => preferences.change({ showEventMaps: value })"
+      />
+    </SettingsRow>
   </SettingsGroup>
 </template>

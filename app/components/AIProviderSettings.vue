@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { aiPresets } from '../../shared/ai-providers'
 import { useAccountQuery, useAiConnection } from '../composables/useAccountQuery'
@@ -92,32 +93,38 @@ const purposes: Record<string, string> = {
           connection?.configured ? connection.host : 'Not connected'
         }}</UBadge>
       </template>
-      <form class="settings-form" @submit.prevent="save">
-        <div class="settings-form-grid">
-          <UFormField label="Provider"
-            ><USelect v-model="preset" :items="presetItems" class="w-full"
-          /></UFormField>
-          <UFormField label="API address" help="Must be approved for this Postroom instance."
-            ><UInput v-model="draft.baseUrl" type="url" required class="w-full"
-          /></UFormField>
-          <UFormField
-            label="API key"
-            :help="
-              sameHost && connection?.hasKey
-                ? `Saved key ${connection.keyHint}. Leave blank to keep it.`
-                : 'Paste a key from your provider dashboard.'
-            "
-            class="ai-key-field"
-            ><UInput
-              v-model="draft.apiKey"
-              type="password"
-              autocomplete="off"
-              :placeholder="sameHost && connection?.hasKey ? '••••••••' + connection.keyHint.slice(1) : ''"
-              class="w-full"
-          /></UFormField>
-        </div>
+      <form class="setting-rows-form" @submit.prevent="save">
+        <SettingsRow title="Provider">
+          <USelect v-model="preset" :items="presetItems" aria-label="Provider" class="setting-field" />
+        </SettingsRow>
+        <SettingsRow title="API address" description="Must be approved for this Postroom instance.">
+          <UInput
+            v-model="draft.baseUrl"
+            type="url"
+            required
+            aria-label="API address"
+            class="setting-field"
+          />
+        </SettingsRow>
+        <SettingsRow
+          title="API key"
+          :description="
+            sameHost && connection?.hasKey
+              ? `Saved key ${connection.keyHint}. Leave blank to keep it.`
+              : 'Paste a key from your provider dashboard.'
+          "
+        >
+          <UInput
+            v-model="draft.apiKey"
+            type="password"
+            autocomplete="off"
+            aria-label="API key"
+            :placeholder="sameHost && connection?.hasKey ? '••••••••' + connection.keyHint.slice(1) : ''"
+            class="setting-field"
+          />
+        </SettingsRow>
         <UAlert v-if="error" color="error" variant="soft" :description="error" />
-        <div class="settings-actions">
+        <div class="settings-actions setting-row-actions">
           <UButton type="submit" :loading="!!busy">{{
             connection?.configured ? 'Save & test' : 'Connect'
           }}</UButton>
@@ -229,10 +236,6 @@ const purposes: Record<string, string> = {
 </template>
 
 <style scoped>
-.ai-key-field {
-  grid-column: 1 / -1;
-}
-
 .ai-usage-totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));

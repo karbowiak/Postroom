@@ -558,8 +558,8 @@ onBeforeUnmount(() => {
               class="composer-signature"
               :title="
                 signature
-                  ? 'Your account signature is configured in Settings → Accounts.'
-                  : 'Add a signature in Settings → Accounts.'
+                  ? 'Your signature is set in Settings → Mail.'
+                  : 'Add a signature in Settings → Mail.'
               "
               >Signature: {{ signature && form.text.includes(signature) ? 'Account' : 'None' }}</span
             ><span class="composer-format">Plain text</span>

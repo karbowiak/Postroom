@@ -2,6 +2,7 @@
 import { useQueryCache } from '@pinia/colada'
 import { useAccountId, useMailPreferences } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import { useAutosave } from '~/composables/useAutosave'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
 const cache = useQueryCache()
@@ -44,10 +45,10 @@ const { draft: composingDraft, errors: composingErrors } = composing
     description="Mail settings could not be loaded. Refresh before editing."
   />
   <div v-else class="settings-stack mail-settings">
-    <SettingsGroup form title="Reading" :autosave="reading">
-      <UFormField
-        label="Mark a message as read"
-        help="Only while its content is open in the active browser tab. Marking it unread keeps it unread until you reopen it."
+    <SettingsGroup title="Reading" :autosave="reading">
+      <SettingsRow
+        title="Mark a message as read"
+        description="Only while its content is open in the active browser tab. Marking it unread keeps it unread until you reopen it."
       >
         <USelect
           :model-value="readingDraft.markReadDelay === null ? -1 : readingDraft.markReadDelay"
@@ -59,21 +60,27 @@ const { draft: composingDraft, errors: composingErrors } = composing
             { label: 'After 30 seconds', value: 30 },
             { label: 'Never automatically', value: -1 },
           ]"
+          aria-label="Mark a message as read"
+          class="setting-field"
           @update:model-value="
             value => reading.change({ markReadDelay: value === -1 ? null : Number(value) })
           "
         />
-      </UFormField>
-      <USwitch
-        :model-value="readingDraft.mirrorLabels"
-        label="Mirror tags as IMAP keywords"
+      </SettingsRow>
+      <SettingsRow
+        title="Mirror tags as IMAP keywords"
         description="Accepted tags appear in other mail clients. Changes to known Postroom keywords sync back here; AI suggestions stay local."
-        @update:model-value="value => reading.change({ mirrorLabels: value })"
-      />
+      >
+        <USwitch
+          :model-value="readingDraft.mirrorLabels"
+          aria-label="Mirror tags as IMAP keywords"
+          @update:model-value="value => reading.change({ mirrorLabels: value })"
+        />
+      </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup form title="Composing" :autosave="composing">
-      <UFormField label="Undo send window" help="Mail stays in the Outbox until this delay expires."
-        ><USelect
+    <SettingsGroup title="Composing" :autosave="composing">
+      <SettingsRow title="Undo send window" description="Mail stays in the Outbox until this delay expires.">
+        <USelect
           :model-value="composingDraft.sendDelay"
           :items="
             [0, 5, 10, 20, 30].map(value => ({
@@ -81,17 +88,27 @@ const { draft: composingDraft, errors: composingErrors } = composing
               value,
             }))
           "
+          aria-label="Undo send window"
+          class="setting-field"
           @update:model-value="value => composing.change({ sendDelay: Number(value) })"
-      /></UFormField>
-      <UFormField label="Signature" :error="composingErrors.signature || undefined"
-        ><UTextarea
+        />
+      </SettingsRow>
+      <SettingsRow
+        stacked
+        title="Signature"
+        description="Added to the end of each new message."
+        :error="composingErrors.signature || undefined"
+      >
+        <UTextarea
           :model-value="composingDraft.signature"
           :rows="4"
           class="w-full"
+          aria-label="Signature"
           placeholder="Your signature"
           @update:model-value="value => composing.edit({ signature: String(value) })"
           @blur="composing.flush()"
-      /></UFormField>
+        />
+      </SettingsRow>
     </SettingsGroup>
   </div>
 </template>

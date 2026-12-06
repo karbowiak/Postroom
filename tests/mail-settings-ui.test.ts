@@ -68,6 +68,12 @@ const Field = defineComponent({
       ])
   },
 })
+/** The settings row with this title. */
+function row(scope: Pick<DOMWrapper<Element>, 'findAll'>, title: string) {
+  const found = scope.findAll('.setting-row').find(node => node.find('.setting-copy strong').text() === title)
+  expect(found, title).toBeDefined()
+  return found!
+}
 async function choose(field: Pick<DOMWrapper<Element>, 'get'>, name: string) {
   await field.get('[role=combobox]').trigger('keydown', { key: 'Enter' })
   await flushPromises()
@@ -240,7 +246,7 @@ describe('Mail settings', () => {
     const app = await settings()
     await app.section('Calendar & contacts')
     const preferences = wrapper!.getComponent(GroupwarePreferences)
-    const field = (label: string) => preferences.get('[data-field="' + label + '"]')
+    const field = (label: string) => row(preferences, label)
     await choose(field('Default calendar'), 'Work')
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
       method: 'PUT',
@@ -399,7 +405,7 @@ describe('Mail settings', () => {
     const app = await settings()
     await app.section('Mail')
     const mail = wrapper!.getComponent(MailSettings)
-    await choose(mail.get('[data-field="Undo send window"]'), '20 seconds')
+    await choose(row(mail, 'Undo send window'), '20 seconds')
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', {
       method: 'PUT',
       body: { sendDelay: 20, signature: defaultMailPreferences.signature },
@@ -418,7 +424,7 @@ describe('Mail settings', () => {
     signature.vm.$emit('blur')
     await flushPromises()
     expect(app.request).toHaveBeenCalledTimes(2)
-    expect(mail.get('[data-field="Signature"] .field-error').text()).toBe('Use at most 10,000 characters.')
+    expect(row(mail, 'Signature').get('.setting-error').text()).toBe('Use at most 10,000 characters.')
     expect(app.errors).toEqual([])
   })
 

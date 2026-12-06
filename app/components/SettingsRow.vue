@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ title?: string; description?: string; stacked?: boolean }>()
+defineProps<{ title?: string; description?: string; stacked?: boolean; error?: string }>()
 </script>
 
 <template>
@@ -9,6 +9,7 @@ defineProps<{ title?: string; description?: string; stacked?: boolean }>()
       <slot name="description"
         ><span v-if="description">{{ description }}</span></slot
       >
+      <span v-if="error" class="setting-error" role="alert">{{ error }}</span>
     </div>
     <slot />
   </div>

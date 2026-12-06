@@ -180,32 +180,29 @@ function reset() {
           </RadioGroupItem>
         </ChoiceGroup>
       </SettingsRow>
-      <SettingsRow class="scheme-variants">
-        <UFormField label="Dark scheme">
-          <USelect
-            :model-value="appearance.schemeDark"
-            :items="schemeChoices('dark')"
-            class="w-56"
-            @update:model-value="update({ schemeDark: String($event) })"
-          />
-        </UFormField>
-        <UFormField label="Light scheme">
-          <USelect
-            :model-value="appearance.schemeLight"
-            :items="schemeChoices('light')"
-            class="w-56"
-            @update:model-value="update({ schemeLight: String($event) })"
-          />
-        </UFormField>
-        <a
-          v-if="activeScheme.source"
-          :href="activeScheme.source"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="scheme-source"
-        >
-          {{ familyName(activeScheme) }} palette <UIcon name="i-lucide-arrow-up-right" />
-        </a>
+      <SettingsRow title="Dark scheme" description="Used while the colour mode is dark.">
+        <USelect
+          :model-value="appearance.schemeDark"
+          :items="schemeChoices('dark')"
+          aria-label="Dark scheme"
+          class="setting-field"
+          @update:model-value="update({ schemeDark: String($event) })"
+        />
+      </SettingsRow>
+      <SettingsRow title="Light scheme" description="Used while the colour mode is light.">
+        <template v-if="activeScheme.source" #description>
+          <span>Used while the colour mode is light.</span>
+          <a :href="activeScheme.source" target="_blank" rel="noopener noreferrer" class="scheme-source">
+            {{ familyName(activeScheme) }} palette <UIcon name="i-lucide-arrow-up-right" />
+          </a>
+        </template>
+        <USelect
+          :model-value="appearance.schemeLight"
+          :items="schemeChoices('light')"
+          aria-label="Light scheme"
+          class="setting-field"
+          @update:model-value="update({ schemeLight: String($event) })"
+        />
       </SettingsRow>
     </SettingsGroup>
 
@@ -536,17 +533,10 @@ function reset() {
   color: var(--muted);
 }
 
-.scheme-variants {
-  justify-content: flex-start;
-}
-
 .scheme-source {
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  align-self: end;
-  padding-bottom: 8px;
-  margin-left: auto;
   font-size: 12px;
   color: var(--muted);
 }

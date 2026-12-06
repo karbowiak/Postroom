@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAccountQuery, useAiConnection } from '~/composables/useAccountQuery'
 import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import type { ProviderModel } from '../../shared/ai-providers'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 const toast = useToast()
@@ -87,48 +88,70 @@ const save = () =>
       title="Embedding settings could not be loaded"
       description="Refresh this page before editing the configuration."
     />
-    <form v-else class="settings-form" @submit.prevent="save">
-      <USwitch v-model="draft.enabled" label="Generate embeddings in the background" />
-      <div class="settings-form-grid">
-        <UFormField label="Runs on"
-          ><USelect
-            v-model="draft.provider"
-            :items="[
-              { label: 'Local Ollama', value: 'ollama' },
-              {
-                label: connection?.configured
-                  ? `AI provider · ${connection.host}`
-                  : 'AI provider (not connected)',
-                value: 'openai',
-                disabled: !connection?.configured && draft.provider !== 'openai',
-              },
-            ]"
-            class="w-full" /></UFormField
-        ><UFormField v-if="!remote" label="Ollama address"
-          ><UInput v-model="draft.baseUrl" type="url" required class="w-full" /></UFormField
-        ><UFormField label="Vector dimensions" help="Must be supported by the selected model."
-          ><UInput
-            v-model.number="draft.dimensions"
-            type="number"
-            min="32"
-            max="4096"
-            required
-            class="w-full" /></UFormField
-        ><UFormField label="Batch size" help="Chunks sent in one request."
-          ><USelect
-            v-model="draft.batchSize"
-            :items="[1, 4, 8, 16, 32, 64, 128]"
-            class="w-full" /></UFormField
-        ><UFormField
-          label="Parallel requests"
-          :help="
-            remote
-              ? 'Requests in flight at once. Raise until the provider rate-limits you.'
-              : 'Local Ollama is usually fastest at 1.'
-          "
-          ><USelect v-model="draft.concurrency" :items="[1, 2, 3, 4, 6, 8, 12, 16]" class="w-full"
-        /></UFormField>
-      </div>
+    <form v-else class="setting-rows-form" @submit.prevent="save">
+      <SettingsRow title="Generate embeddings in the background">
+        <USwitch v-model="draft.enabled" aria-label="Generate embeddings in the background" />
+      </SettingsRow>
+      <SettingsRow title="Runs on">
+        <USelect
+          v-model="draft.provider"
+          :items="[
+            { label: 'Local Ollama', value: 'ollama' },
+            {
+              label: connection?.configured
+                ? `AI provider · ${connection.host}`
+                : 'AI provider (not connected)',
+              value: 'openai',
+              disabled: !connection?.configured && draft.provider !== 'openai',
+            },
+          ]"
+          aria-label="Runs on"
+          class="setting-field"
+        />
+      </SettingsRow>
+      <SettingsRow v-if="!remote" title="Ollama address">
+        <UInput
+          v-model="draft.baseUrl"
+          type="url"
+          required
+          aria-label="Ollama address"
+          class="setting-field"
+        />
+      </SettingsRow>
+      <SettingsRow title="Vector dimensions" description="Must be supported by the selected model.">
+        <UInput
+          v-model.number="draft.dimensions"
+          type="number"
+          min="32"
+          max="4096"
+          required
+          aria-label="Vector dimensions"
+          class="setting-field"
+        />
+      </SettingsRow>
+      <SettingsRow title="Batch size" description="Chunks sent in one request.">
+        <USelect
+          v-model="draft.batchSize"
+          :items="[1, 4, 8, 16, 32, 64, 128]"
+          aria-label="Batch size"
+          class="setting-field"
+        />
+      </SettingsRow>
+      <SettingsRow
+        title="Parallel requests"
+        :description="
+          remote
+            ? 'Requests in flight at once. Raise until the provider rate-limits you.'
+            : 'Local Ollama is usually fastest at 1.'
+        "
+      >
+        <USelect
+          v-model="draft.concurrency"
+          :items="[1, 2, 3, 4, 6, 8, 12, 16]"
+          aria-label="Parallel requests"
+          class="setting-field"
+        />
+      </SettingsRow>
       <p v-if="pace" class="settings-note muted" role="status">
         Recent pace: about {{ pace.msPerChunk.toFixed(0) }} ms per chunk. At {{ draft.batchSize }} per request
         and {{ draft.concurrency }} at once, that is roughly
@@ -136,15 +159,16 @@ const save = () =>
           · {{ pace.queued.toLocaleString('en-GB') }} waiting, about {{ pace.eta }} to go</template
         >. An estimate: providers slow down or rate-limit under load.
       </p>
-      <UFormField label="Embedding model"
-        ><AIModelPicker
+      <SettingsRow stacked title="Embedding model">
+        <AIModelPicker
           v-model="draft.model"
           :provider="draft.provider"
           kind="embedding"
           :base-url="draft.baseUrl"
           :suggestions="remote ? remoteModels : []"
           @info="info = $event"
-      /></UFormField>
+        />
+      </SettingsRow>
       <UAlert
         v-if="info?.dimensions && draft.dimensions > info.dimensions"
         color="warning"
@@ -157,13 +181,24 @@ const save = () =>
       />
       <details class="embedding-prefixes">
         <summary>Retrieval instructions</summary>
-        <div class="settings-form-grid">
-          <UFormField label="Query prefix" help="Qwen3 uses an instruction on queries only."
-            ><UTextarea v-model="draft.queryPrefix" :rows="3" maxlength="500" class="w-full" /></UFormField
-          ><UFormField label="Document prefix"
-            ><UTextarea v-model="draft.passagePrefix" :rows="3" maxlength="500" class="w-full"
-          /></UFormField>
-        </div>
+        <SettingsRow stacked title="Query prefix" description="Qwen3 uses an instruction on queries only.">
+          <UTextarea
+            v-model="draft.queryPrefix"
+            :rows="3"
+            maxlength="500"
+            aria-label="Query prefix"
+            class="w-full"
+          />
+        </SettingsRow>
+        <SettingsRow stacked title="Document prefix">
+          <UTextarea
+            v-model="draft.passagePrefix"
+            :rows="3"
+            maxlength="500"
+            aria-label="Document prefix"
+            class="w-full"
+          />
+        </SettingsRow>
       </details>
       <div v-if="needsRebuild" class="rebuild-warning" role="alert">
         <div class="rebuild-warning-head">
@@ -187,7 +222,7 @@ const save = () =>
         <UCheckbox v-model="confirmed" label="I understand that all embeddings will be deleted" />
       </div>
       <UAlert v-if="error" color="error" variant="soft" :description="error" />
-      <div class="settings-actions">
+      <div class="settings-actions setting-row-actions">
         <UButton
           type="submit"
           :color="needsRebuild ? 'error' : 'primary'"

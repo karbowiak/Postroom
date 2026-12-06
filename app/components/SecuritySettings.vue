@@ -167,39 +167,50 @@ const removePasskey = (id: string) =>
   <div class="settings-stack account-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <SettingsGroup class="setting-group-padded" form title="Password">
-      <p v-if="profile?.passwordChangedAt" class="settings-note muted">
-        Last changed {{ formatDateTime(profile.passwordChangedAt) }}.
-      </p>
-      <form class="settings-form" @submit.prevent="savePassword">
-        <UFormField label="Current password"
-          ><UInput
+    <SettingsGroup title="Password">
+      <form @submit.prevent="savePassword">
+        <SettingsRow
+          title="Current password"
+          :description="
+            profile?.passwordChangedAt
+              ? `Last changed ${formatDateTime(profile.passwordChangedAt)}.`
+              : undefined
+          "
+        >
+          <UInput
             v-model="passwords.current"
             type="password"
             autocomplete="current-password"
-            class="w-full"
+            aria-label="Current password"
+            class="setting-field"
             required
-        /></UFormField>
-        <UFormField label="New password" help="At least 10 characters. A passphrase works well."
-          ><UInput
+          />
+        </SettingsRow>
+        <SettingsRow title="New password" description="At least 10 characters. A passphrase works well.">
+          <UInput
             v-model="passwords.next"
             type="password"
             autocomplete="new-password"
             minlength="10"
-            class="w-full"
+            aria-label="New password"
+            class="setting-field"
             required
-        /></UFormField>
-        <UFormField
-          label="Repeat new password"
+          />
+        </SettingsRow>
+        <SettingsRow
+          title="Repeat new password"
           :error="passwordMismatch ? 'The passwords differ.' : undefined"
-          ><UInput
+        >
+          <UInput
             v-model="passwords.confirm"
             type="password"
             autocomplete="new-password"
-            class="w-full"
+            aria-label="Repeat new password"
+            class="setting-field"
             required
-        /></UFormField>
-        <div class="settings-actions">
+          />
+        </SettingsRow>
+        <div class="settings-actions setting-row-actions">
           <UButton
             type="submit"
             :loading="busy === 'password'"
@@ -346,18 +357,26 @@ const removePasskey = (id: string) =>
           </template>
         </li>
       </ul>
-      <form class="account-inline" @submit.prevent="addPasskey">
-        <UFormField label="Name (optional)" class="grow"
-          ><UInput v-model="passkeyName" maxlength="80" placeholder="e.g. MacBook" class="w-full"
-        /></UFormField>
-        <UButton
-          type="submit"
-          icon="i-lucide-plus"
-          variant="soft"
-          :loading="busy === 'passkey'"
-          :disabled="!passkeysSupported"
-          >Add a passkey</UButton
-        >
+      <form @submit.prevent="addPasskey">
+        <SettingsRow title="New passkey" description="Name it after the device, or leave it blank.">
+          <div class="setting-inline-control">
+            <UInput
+              v-model="passkeyName"
+              maxlength="80"
+              placeholder="e.g. MacBook"
+              aria-label="Passkey name (optional)"
+              class="setting-field"
+            />
+            <UButton
+              type="submit"
+              icon="i-lucide-plus"
+              variant="soft"
+              :loading="busy === 'passkey'"
+              :disabled="!passkeysSupported"
+              >Add a passkey</UButton
+            >
+          </div>
+        </SettingsRow>
       </form>
       <p v-if="!passkeysSupported" class="settings-note muted">This browser does not support passkeys.</p>
     </SettingsGroup>

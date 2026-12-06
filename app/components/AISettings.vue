@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import { useAutosave } from '~/composables/useAutosave'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { type ProviderModel, readableCharacters } from '../../shared/ai-providers'
@@ -182,28 +183,36 @@ const retryFailed = () =>
   />
   <div v-else class="settings-stack ai-settings">
     <SettingsGroup
-      form
       title="Tagging"
       description="Suggest tags with a model in local Ollama or through your AI provider."
       :autosave="rules"
     >
-      <USwitch
-        :model-value="ruleDraft.enabled"
-        label="Classify newly indexed mail"
+      <SettingsRow
+        title="Classify newly indexed mail"
         description="Existing mail is processed only when you queue it below."
-        @update:model-value="value => rules.change({ enabled: value })"
-      />
-      <USwitch
-        :model-value="ruleDraft.autoApply"
-        label="Automatically apply matching tags"
+      >
+        <USwitch
+          :model-value="ruleDraft.enabled"
+          aria-label="Classify newly indexed mail"
+          @update:model-value="value => rules.change({ enabled: value })"
+        />
+      </SettingsRow>
+      <SettingsRow
+        title="Automatically apply matching tags"
         description="When off, every suggestion waits in Needs review. Your manual decisions always take priority."
-        @update:model-value="value => rules.change({ autoApply: value })"
-      />
-      <UFormField
+      >
+        <USwitch
+          :model-value="ruleDraft.autoApply"
+          aria-label="Automatically apply matching tags"
+          @update:model-value="value => rules.change({ autoApply: value })"
+        />
+      </SettingsRow>
+      <SettingsRow
         v-if="ruleDraft.autoApply"
-        label="Minimum model score"
-        help="Model estimates need checking against your mail; this is not a measured accuracy rate."
-        ><USelect
+        title="Minimum model score"
+        description="Model estimates need checking against your mail; this is not a measured accuracy rate."
+      >
+        <USelect
           :model-value="ruleDraft.threshold"
           :items="[
             { label: '80%', value: 0.8 },
@@ -211,20 +220,27 @@ const retryFailed = () =>
             { label: '95%', value: 0.95 },
             { label: '99%', value: 0.99 },
           ]"
-          class="w-full"
+          aria-label="Minimum model score"
+          class="setting-field"
           @update:model-value="value => rules.change({ threshold: Number(value) })"
-      /></UFormField>
-      <USwitch
-        :model-value="ruleDraft.senderMemory"
-        label="Learn from your tagging, per sender"
+        />
+      </SettingsRow>
+      <SettingsRow
+        title="Learn from your tagging, per sender"
         description="When you keep giving a sender's mail the same tag, new mail from that address gets it straight away, without asking the model. Tags you keep removing for a sender are never suggested for it again."
-        @update:model-value="value => rules.change({ senderMemory: value })"
-      />
-      <UFormField
+      >
+        <USwitch
+          :model-value="ruleDraft.senderMemory"
+          aria-label="Learn from your tagging, per sender"
+          @update:model-value="value => rules.change({ senderMemory: value })"
+        />
+      </SettingsRow>
+      <SettingsRow
         v-if="ruleDraft.senderMemory"
-        label="Decisions before it learns"
-        help="Your own choices only: applying, accepting, removing or dismissing a tag. The model's guesses never count."
-        ><USelect
+        title="Decisions before it learns"
+        description="Your own choices only: applying, accepting, removing or dismissing a tag. The model's guesses never count."
+      >
+        <USelect
           :model-value="ruleDraft.senderMemoryMin"
           :items="[
             { label: '2 times', value: 2 },
@@ -232,9 +248,11 @@ const retryFailed = () =>
             { label: '5 times', value: 5 },
             { label: '10 times', value: 10 },
           ]"
-          class="w-full"
+          aria-label="Decisions before it learns"
+          class="setting-field"
           @update:model-value="value => rules.change({ senderMemoryMin: Number(value) })"
-      /></UFormField>
+        />
+      </SettingsRow>
       <details v-if="ruleDraft.senderMemory && learned?.senders.length" class="learned-senders">
         <summary>{{ learned.senders.length }} learned sender rules</summary>
         <ul>
@@ -257,41 +275,52 @@ const retryFailed = () =>
       title="Model"
       description="Where the model runs and which one it is. Test model checks a choice before you save it."
     >
-      <form class="settings-form" @submit.prevent="save">
-        <div class="settings-form-grid">
-          <UFormField label="Runs on"
-            ><USelect
-              v-model="draft.provider"
-              :items="[
-                { label: 'Local Ollama', value: 'ollama' },
-                {
-                  label: connection?.configured
-                    ? `AI provider · ${connection.host}`
-                    : 'AI provider (not connected)',
-                  value: 'openai',
-                  disabled: !connection?.configured && draft.provider !== 'openai',
-                },
-              ]"
-              class="w-full"
-          /></UFormField>
-          <UFormField
-            v-if="!remote"
-            label="Ollama address"
-            help="A local instance, private IP, or Kubernetes service address."
-            ><UInput v-model="draft.baseUrl" type="url" required class="w-full"
-          /></UFormField>
-          <UFormField label="Classification engine"
-            ><USelect
-              v-model="draft.engine"
-              :items="[
-                { label: 'Decision · System One (Clef, Jev, …)', value: 'decision' },
-                { label: 'Chat · structured JSON', value: 'chat' },
-              ]"
-              class="w-full"
-          /></UFormField>
-          <UFormField label="Message text" help="Maximum characters per message; attachments are excluded."
-            ><USelect v-model="draft.maxCharacters" :items="textLimits" class="w-full" />
-            <p
+      <form class="setting-rows-form" @submit.prevent="save">
+        <SettingsRow title="Runs on">
+          <USelect
+            v-model="draft.provider"
+            :items="[
+              { label: 'Local Ollama', value: 'ollama' },
+              {
+                label: connection?.configured
+                  ? `AI provider · ${connection.host}`
+                  : 'AI provider (not connected)',
+                value: 'openai',
+                disabled: !connection?.configured && draft.provider !== 'openai',
+              },
+            ]"
+            aria-label="Runs on"
+            class="setting-field"
+          />
+        </SettingsRow>
+        <SettingsRow
+          v-if="!remote"
+          title="Ollama address"
+          description="A local instance, private IP, or Kubernetes service address."
+        >
+          <UInput
+            v-model="draft.baseUrl"
+            type="url"
+            required
+            aria-label="Ollama address"
+            class="setting-field"
+          />
+        </SettingsRow>
+        <SettingsRow title="Classification engine">
+          <USelect
+            v-model="draft.engine"
+            :items="[
+              { label: 'Decision · System One (Clef, Jev, …)', value: 'decision' },
+              { label: 'Chat · structured JSON', value: 'chat' },
+            ]"
+            aria-label="Classification engine"
+            class="setting-field"
+          />
+        </SettingsRow>
+        <SettingsRow title="Message text">
+          <template #description>
+            <span>Maximum characters per message; attachments are excluded.</span>
+            <span
               v-if="capacity"
               :class="['text-capacity', { over: draft.maxCharacters > capacity.characters }]"
             >
@@ -300,12 +329,19 @@ const retryFailed = () =>
               {{ capacity.tags }} tags).<template v-if="draft.maxCharacters > capacity.characters">
                 Longer text is cut by the provider, or the request is retried with less.</template
               >
-            </p></UFormField
-          >
-        </div>
-        <UFormField
-          :label="draft.engine === 'decision' ? 'Decision model' : 'Model'"
-          :help="
+            </span>
+          </template>
+          <USelect
+            v-model="draft.maxCharacters"
+            :items="textLimits"
+            aria-label="Message text"
+            class="setting-field"
+          />
+        </SettingsRow>
+        <SettingsRow
+          stacked
+          :title="draft.engine === 'decision' ? 'Decision model' : 'Model'"
+          :description="
             remote
               ? draft.engine === 'decision'
                 ? 'Decision models answer one yes/no question per tag and only bill input tokens.'
@@ -314,14 +350,16 @@ const retryFailed = () =>
                 ? 'Decision models answer System One questions. Install them on the Ollama host first.'
                 : 'Install models on the Ollama host first.'
           "
-          ><AIModelPicker
+        >
+          <AIModelPicker
             v-model="draft.model"
             :provider="draft.provider"
             :kind="draft.engine === 'decision' ? 'decision' : 'chat'"
             :base-url="draft.baseUrl"
             auto-select
             @info="info = $event"
-        /></UFormField>
+          />
+        </SettingsRow>
         <UAlert
           v-if="remote"
           color="warning"
@@ -362,7 +400,7 @@ const retryFailed = () =>
           {{ runtime.allocatedMiB.toLocaleString('en-GB') }} MiB allocated ·
           {{ runtime.gpuMiB.toLocaleString('en-GB') }} MiB on GPU
         </p>
-        <div class="settings-actions">
+        <div class="settings-actions setting-row-actions">
           <UButton type="submit" :loading="busy === 'save'" :disabled="!dirty">Save model</UButton
           ><UButton variant="outline" color="neutral" :loading="busy === 'test'" @click="test"
             >Test model</UButton
