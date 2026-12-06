@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string">
 defineProps<{
-  items: readonly { label: string; value: T; icon?: string }[]
+  items: readonly { label: string; value: T; icon?: string; class?: string }[]
   label: string
   modelValue: string
 }>()
@@ -13,7 +13,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: T] }>()
       v-for="item in items"
       :key="item.value"
       type="button"
-      :class="{ active: modelValue === item.value }"
+      :class="[item.class, { active: modelValue === item.value }]"
       :aria-pressed="modelValue === item.value"
       @click="emit('update:modelValue', item.value)"
     >

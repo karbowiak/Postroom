@@ -17,7 +17,11 @@ import {
   shortDay,
   eventDays,
   isoWeek,
+  spanDays,
+  spanStep,
+  swipePage,
 } from '~/utils/calendar'
+import { drawerEdge } from '~/composables/useEdgeDrawer'
 import { parseWorkspacePath } from '~/utils/workspace-routes'
 import { collectionSections, sectionMenuItems } from '~/utils/collections'
 import { useCalendarHues } from '../composables/useCalendarHues'
@@ -352,31 +356,46 @@ function hue(target: CalendarEvent | number) {
   return { '--cal-h': hueOf(target) }
 }
 // ── Day, week and month views ───────────────────────────────────────────
-type CalendarMode = 'day' | 'week' | 'month'
-const modes: { value: CalendarMode; label: string }[] = [
+type CalendarMode = 'day' | 'days' | 'week' | 'month'
+// Phones offer 3 days instead of Week; CSS shows one of the two.
+const modes: { value: CalendarMode; label: string; class?: string }[] = [
   { value: 'day', label: 'Day' },
-  { value: 'week', label: 'Week' },
+  { value: 'days', label: '3 days', class: 'cal-mode-days' },
+  { value: 'week', label: 'Week', class: 'cal-mode-week' },
   { value: 'month', label: 'Month' },
 ]
 const mode = ref<CalendarMode>('month')
-/** Monday to Sunday around the selected day; the month query always covers it. */
-const weekDays = computed(() => {
-  const offset = (new Date(`${selectedDay.value}T00:00:00Z`).getUTCDay() + 6) % 7
-  return Array.from({ length: 7 }, (_, index) => addDays(selectedDay.value, index - offset))
-})
+/** The days of the time grid; the month query always covers the selected day. */
+const spanned = computed(() => (mode.value === 'month' ? [] : spanDays(mode.value, selectedDay.value)))
 const heading = computed(() => {
   if (mode.value === 'month') return monthLabel(month.value)
   if (mode.value === 'day') return dayLabel(selectedDay.value)
-  const [first, last] = [weekDays.value[0]!, weekDays.value[6]!]
+  const [first, last] = [spanned.value[0]!, spanned.value.at(-1)!]
   return `${shortDay(first)} – ${shortDay(last)} ${last.slice(0, 4)}`
 })
 function shift(count: number) {
   if (mode.value !== 'month') {
-    selectDay(addDays(selectedDay.value, count * (mode.value === 'week' ? 7 : 1)))
+    selectDay(addDays(selectedDay.value, count * spanStep[mode.value]))
     return
   }
   month.value = addMonths(month.value, count)
   if (!selectedDay.value.startsWith(month.value)) selectedDay.value = `${month.value}-01`
+}
+// A sideways swipe on the Day or 3 days grid pages it; Week pans instead on a phone.
+let swipeFrom: { x: number; y: number } | undefined
+function swipeStart(event: TouchEvent) {
+  const touch = event.touches[0]
+  swipeFrom =
+    event.touches.length === 1 && touch && touch.clientX > drawerEdge && mode.value !== 'week'
+      ? { x: touch.clientX, y: touch.clientY }
+      : undefined
+}
+function swipeEnd(event: TouchEvent) {
+  const touch = event.changedTouches[0]
+  if (!swipeFrom || !touch) return
+  const page = swipePage(touch.clientX - swipeFrom.x, touch.clientY - swipeFrom.y)
+  swipeFrom = undefined
+  if (page) shift(page)
 }
 function goToday() {
   month.value = today.slice(0, 7)
@@ -558,11 +577,13 @@ useHotkeys(
           <CalendarTimeGrid
             v-if="mode !== 'month'"
             class="cal-time-grid"
-            :days="mode === 'week' ? weekDays : [selectedDay]"
+            :days="spanned"
             :events="visible"
             :today="today"
             :active-id="peek?.event.id"
             :hue-of="hueOf"
+            @touchstart.passive="swipeStart"
+            @touchend="swipeEnd"
             @peek="peekAt"
             @open="expand"
             @create="(day, time) => create(day, !time, time)"
@@ -701,6 +722,20 @@ useHotkeys(
 
 .cal-modes {
   flex: 0 0 auto;
+}
+
+.cal-modes .cal-mode-days {
+  display: none;
+}
+
+@media (width < 700px) {
+  .cal-modes .cal-mode-days {
+    display: inline-flex;
+  }
+
+  .cal-modes .cal-mode-week {
+    display: none;
+  }
 }
 
 .cal-month > .cal-time-grid {

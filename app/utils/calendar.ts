@@ -25,6 +25,20 @@ export function addMonths(month: string, count: number) {
   date.setUTCMonth(date.getUTCMonth() + count)
   return date.toISOString().slice(0, 7)
 }
+export type CalendarSpan = 'day' | 'days' | 'week'
+/** The days a time grid shows: one, three from the selected day (phones), or Monday to Sunday. */
+export function spanDays(span: CalendarSpan, selected: string) {
+  if (span === 'day') return [selected]
+  if (span === 'days') return [0, 1, 2].map(count => addDays(selected, count))
+  const offset = (new Date(`${selected}T00:00:00Z`).getUTCDay() + 6) % 7
+  return Array.from({ length: 7 }, (_, index) => addDays(selected, index - offset))
+}
+export const spanStep = { day: 1, days: 3, week: 7 } satisfies Record<CalendarSpan, number>
+/** -1 or 1 for a sideways swipe that pages the time grid, else 0. */
+export function swipePage(dx: number, dy: number) {
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return 0
+  return dx < 0 ? 1 : -1
+}
 /** 42 day keys, Monday first, covering the month. */
 export function monthGrid(month: string) {
   const first = `${month}-01`
