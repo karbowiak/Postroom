@@ -103,6 +103,21 @@ describe('several mail accounts', () => {
       expect(unified.paths.sort()).toEqual(['Archive', 'Saved'])
     }))
 
+  it('chooses a root alias for writes in each service and rejects a missing override', async () =>
+    asUser(async () => {
+      for (const account of [work, home]) {
+        for (const path of ['Projects/Sent Items', 'Sent Items']) {
+          await db()
+            .prepare('INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,?,?)')
+            .run(account.id, path, path)
+        }
+        expect(await withMailAccount(account, () => mailFolder('sent'))).toBe('Sent Items')
+      }
+      await expect(
+        withMailAccount({ ...home, folders: { sent: 'Missing' } }, () => mailFolder('sent')),
+      ).rejects.toMatchObject({ statusCode: 409 })
+    }))
+
   it('archives a mixed selection through each account, into each account’s own archive', async () =>
     asUser(async () => {
       const connections: string[] = []

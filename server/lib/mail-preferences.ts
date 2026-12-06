@@ -1,3 +1,4 @@
+import { resolveMailRoles, type RoleMailbox } from '../../shared/mail-folders'
 import { z } from 'zod'
 import { createError } from 'h3'
 import { db, transaction } from './db'
@@ -75,29 +76,22 @@ export async function saveMailPreferences(input: unknown) {
     return await mailPreferences()
   })
 }
-/** The current mail account's folder for a role: its saved choice, else the server's special-use folder. */
+/** The current mail account's folder for a role: its saved choice, then SPECIAL-USE, then a root alias. */
 export async function mailFolder(role: keyof MailPreferences['folders']) {
   const account = await currentMailAccount()
   const configured = account?.folders[role]
   const scope = await mailboxScope()
-  const row = (
-    configured
-      ? await db()
-          .prepare(`SELECT path FROM mailboxes WHERE path=? AND selectable=1 AND ${scope.sql}`)
-          .get(configured, ...scope.params)
-      : await db()
-          .prepare(
-            `SELECT path FROM mailboxes WHERE special_use=? AND selectable=1 AND ${scope.sql} ORDER BY id LIMIT 1`,
-          )
-          .get('\\' + role[0]!.toUpperCase() + role.slice(1), ...scope.params)
-  ) as {
-    path: string
-  } | null
-  if (!row) {
+  const boxes = await db()
+    .prepare(
+      `SELECT path,name,special_use,delimiter FROM mailboxes WHERE selectable=1 AND ${scope.sql} ORDER BY path`,
+    )
+    .all<RoleMailbox>(...scope.params)
+  const primary = resolveMailRoles(boxes, account?.folders).find(group => group.role === role)?.path
+  if (!primary || (configured && primary !== configured)) {
     throw createError({
       statusCode: 409,
       message: `Choose the ${role} folder of this mail service in Settings → Accounts.`,
     })
   }
-  return row.path
+  return primary
 }

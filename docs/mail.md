@@ -52,9 +52,10 @@ Postroom finds the Drafts, Sent, Junk, Trash and Archive folders of each mail ac
 
 1. The folder that you select in **Special folders**, in the **Edit** form of the mail service.
 2. The folder that the server marks with a special-use flag.
-3. For the sidebar only: a root folder with a common name, such as `Spam` or `Sent Items`.
+3. A root folder with a common name, such as `Spam` or `Sent Items`.
 
-Actions use rules 1 and 2 only. If the server sets no flags, select the folders in **Special folders**.
+The sidebar includes all matching folders. An action uses one destination in the order above.
+If a selected folder no longer exists, choose another in **Special folders**.
 
 ### Synchronization
 
