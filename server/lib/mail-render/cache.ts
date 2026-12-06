@@ -5,15 +5,16 @@ import { db } from '../db'
 import { databaseAccountId } from '../postgres'
 import { mailSource } from '../mail-fetch'
 import { safeImage } from './media'
-import { senderVerdict, unverified, type SenderVerdict } from './authentication'
-export interface RenderMail {
+import { authenticationReport, senderVerdict, type AuthenticationReport } from './authentication'
+import { trustedReporter } from './trusted-reporter'
+interface CachedMail {
   html: string | null
   senderAddress: string | null
   inlineImages: Record<string, string>
   baseUrl: string | null
-  /** The receiving server's report on the sender; a saved grant applies only when it verifies. */
-  verdict: SenderVerdict
+  report: AuthenticationReport | null
 }
+export type RenderMail = Awaited<ReturnType<typeof verifiedMail>>
 export function senderAddress(parsed: Pick<ParsedMail, 'from'>) {
   const values = parsed.from?.value || []
   if (values.length !== 1) return null
@@ -59,19 +60,23 @@ export async function cacheParsedMail(messageId: number, parsed: ParsedMail) {
   const html =
     typeof parsed.html === 'string' && Buffer.byteLength(parsed.html) <= 2 * 1024 * 1024 ? parsed.html : null
   const sender = senderAddress(parsed)
-  const verdict = senderVerdict(parsed, sender)
+  const report = authenticationReport(parsed, sender)
   await db()
     .prepare(
       `INSERT INTO mail_render_cache(message_id,html,sender_address,inline_images,base_url,sender_verdict,cached_at) VALUES(?,?,?,?,?,?::text::jsonb,?)
     ON CONFLICT(account_id,message_id) DO UPDATE SET html=excluded.html,sender_address=excluded.sender_address,inline_images=excluded.inline_images,base_url=excluded.base_url,sender_verdict=excluded.sender_verdict,cached_at=excluded.cached_at`,
     )
-    .run(messageId, html, sender, JSON.stringify(inlineImages), baseUrl, JSON.stringify(verdict), Date.now())
-  return { html, senderAddress: sender, inlineImages, baseUrl, verdict } satisfies RenderMail
+    .run(messageId, html, sender, JSON.stringify(inlineImages), baseUrl, JSON.stringify(report), Date.now())
+  return { html, senderAddress: sender, inlineImages, baseUrl, report } satisfies CachedMail
 }
-async function cached(messageId: number): Promise<RenderMail | undefined> {
+async function cached(messageId: number): Promise<CachedMail | undefined> {
   const row = (await db()
     .prepare(
-      'SELECT html,sender_address,inline_images,base_url,sender_verdict FROM mail_render_cache WHERE message_id=?',
+      `SELECT html,sender_address,inline_images,base_url,
+         CASE WHEN jsonb_exists(sender_verdict,'authservId') THEN sender_verdict
+              WHEN sender_verdict->>'reporter' IS NULL THEN '{"authservId":null,"results":[]}'::jsonb
+         END AS sender_verdict
+       FROM mail_render_cache WHERE message_id=?`,
     )
     .get(messageId)) as {
     html: string | null
@@ -80,36 +85,43 @@ async function cached(messageId: number): Promise<RenderMail | undefined> {
     base_url: string | null
     sender_verdict: string | null
   } | null
-  // A row written without a verdict counts as unverified; migration 0013 cleared the older rows.
   return row
     ? {
         html: row.html,
         senderAddress: row.sender_address,
         inlineImages: JSON.parse(row.inline_images),
         baseUrl: row.base_url,
-        verdict: row.sender_verdict ? (JSON.parse(row.sender_verdict) as SenderVerdict) : unverified,
+        report: row.sender_verdict ? (JSON.parse(row.sender_verdict) as AuthenticationReport) : null,
       }
     : undefined
 }
-const pending = new Map<string, Promise<RenderMail>>()
-export async function renderMail(messageId: number) {
+const pending = new Map<string, Promise<CachedMail>>()
+async function loadMail(messageId: number) {
   const message = (await db().prepare('SELECT size FROM messages WHERE id=?').get(messageId)) as {
     size: number
   } | null
   if (!message) throw new Error('Message not found')
   const existing = await cached(messageId)
-  if (existing) return existing
+  if (existing?.report) return existing
   if (message.size > 50 * 1024 * 1024) {
+    if (existing) return existing
     throw new Error('This message is too large for HTML rendering; use its text view.')
   }
   const key = `${databaseAccountId()}:${messageId}`
   if (pending.has(key)) return pending.get(key)!
   const work = (async () => {
-    const parsed = await simpleParser(await mailSource(messageId), {
-      skipTextToHtml: true,
-      skipImageLinks: true,
-    })
-    return await cacheParsedMail(messageId, parsed)
+    try {
+      const parsed = await simpleParser(await mailSource(messageId), {
+        skipTextToHtml: true,
+        skipImageLinks: true,
+      })
+      return await cacheParsedMail(messageId, parsed)
+    } catch (error) {
+      // Older caches hold a decision made before the account's reporter was checked.
+      // Preserve their HTML offline, but never use that decision or count it as evidence.
+      if (existing) return existing
+      throw error
+    }
   })()
   pending.set(key, work)
   try {
@@ -117,6 +129,13 @@ export async function renderMail(messageId: number) {
   } finally {
     pending.delete(key)
   }
+}
+export async function verifiedMail(messageId: number, { report, ...mail }: CachedMail) {
+  const trustedId = await trustedReporter(messageId)
+  return { ...mail, trustedReporter: trustedId, verdict: senderVerdict(report, trustedId) }
+}
+export async function renderMail(messageId: number) {
+  return verifiedMail(messageId, await loadMail(messageId))
 }
 /**
  * Whether this render may load remote content. A saved grant names a From address, which anyone can

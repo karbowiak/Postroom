@@ -5,6 +5,7 @@ import { withAccount } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
 import { simpleParser } from 'mailparser'
 import { cacheParsedMail } from '../server/lib/mail-render/cache'
+import { createMailAccount } from '../server/lib/mail-accounts'
 import { Window } from 'happy-dom'
 import { initializeScriptDatabase, closePostgres } from './lib/database-runtime'
 
@@ -16,8 +17,8 @@ const suffix = randomUUID()
 const accounts: Account[] = []
 const tokens = new Map<string, string>()
 const messageIds = new Map<string, number>()
-// Authentication-Results headers, topmost first. The topmost is the receiving server's report.
-async function add(label: string, authentication: string[]) {
+// Synthetic Inbox history for a reporting or a silent receiving server.
+async function add(label: string, authentication: string[], reporting = true) {
   const account = await registerAccount({
     host: '127.0.0.1',
     port: 1,
@@ -31,9 +32,34 @@ async function add(label: string, authentication: string[]) {
     .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
     .run(digest(token), account.id, account.email, Date.now() + 60_000)
   await withAccount(account.id, async () => {
+    const service = await createMailAccount({
+      label,
+      email: account.email,
+      user: account.email,
+      host: '127.0.0.1',
+      port: 1,
+      security: 'tls',
+      password: '',
+    })
     const mailbox = Number(
-      (await db().prepare("INSERT INTO mailboxes(path,name) VALUES('INBOX','Inbox')").run()).lastInsertRowid,
+      (
+        await db()
+          .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
+          .run(service.id)
+      ).lastInsertRowid,
     )
+    for (let uid = 2; uid <= 7; uid++) {
+      const { lastInsertRowid } = await db()
+        .prepare(
+          "INSERT INTO messages(mailbox_id,uid,date,content_hash,indexed_at) VALUES(?,?,'now',?,'now')",
+        )
+        .run(mailbox, uid, hash(`${label}-${uid}`))
+      const header = reporting ? 'Authentication-Results: mx.receiver.test; none\r\n' : ''
+      await cacheParsedMail(
+        lastInsertRowid,
+        await simpleParser(`${header}From: news@sender${uid}.test\r\n\r\nHello`),
+      )
+    }
     const message = await db()
       .prepare(
         "INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,1,?,'now','Plain original',?,'now')",
@@ -74,6 +100,7 @@ type RenderResponse = {
   externalAllowed: boolean
   alwaysAllowed: boolean
   senderVerified: boolean
+  trustedReporter: string | null
 }
 async function ok<T = RenderResponse>(account: Account, path: string, method = 'POST', body: unknown = {}) {
   const response = await request(account, path, method, body)
@@ -128,6 +155,7 @@ try {
     'mx.receiver.test; dmarc=fail header.from=example.test',
     'mx.google.com; dkim=pass header.d=example.test; dmarc=pass',
   ])
+  const silent = await add('silent', ['mx.receiver.test; dmarc=pass'], false)
   const route = '/api/mail/1/render'
   const policy = '/api/mail/1/sender-policy'
   const start = performance.now()
@@ -157,8 +185,16 @@ try {
   assert.equal(strict.externalAllowed, false)
   assert.equal(strict.alwaysAllowed, true)
   assert.equal(strict.senderVerified, false)
+  assert.equal(strict.trustedReporter, 'mx.receiver.test')
   assert.equal((await ok(bob, route, 'POST', { external: 'once' })).externalAllowed, true)
   await ok(bob, policy, 'PUT', { allow: false })
+  await ok(silent, policy, 'PUT', { allow: true })
+  const noReporter = await ok(silent, route)
+  assert.equal(noReporter.trustedReporter, null)
+  assert.equal(noReporter.senderVerified, false)
+  assert.equal(noReporter.alwaysAllowed, true)
+  assert.equal(noReporter.externalAllowed, false)
+  assert.equal((await ok(silent, route, 'POST', { external: 'once' })).externalAllowed, true)
   assert.equal(
     (await ok<{ senders: { address: string }[] }>(alice, '/api/settings/mail-rendering', 'GET')).senders[0]!
       .address,
@@ -181,6 +217,7 @@ try {
         once: 'browser URLs enabled without saved permission',
         always: 'exact sender persisted for one account, applied to verified mail only',
         forgedAuthentication: 'grant blocked, Allow once still works',
+        silentReceiver: 'topmost pass ignored, Allow once still works',
         revocation: 'blocked on next render',
         authentication: 'required',
         crossOriginWrites: 'blocked',

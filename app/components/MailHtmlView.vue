@@ -12,6 +12,7 @@ type RenderResult = {
   senderAddress: string | null
   alwaysAllowed: boolean
   senderVerified: boolean
+  trustedReporter: string | null
   externalAllowed: boolean
   fallback: string | null
 }
@@ -158,9 +159,11 @@ onBeforeUnmount(() => {
               >{{ rendered.alwaysAllowed ? 'Block sender' : 'Always allow' }}</UButton
             >
           </div>
-          <p v-if="rendered.alwaysAllowed && !rendered.senderVerified">
-            Not loaded automatically: the receiving server did not verify that this message comes from
-            {{ rendered.senderAddress }}.
+          <p v-if="!rendered.trustedReporter">
+            Your mail server does not report sender verification consistently.
+          </p>
+          <p v-else-if="rendered.alwaysAllowed && !rendered.senderVerified">
+            The receiving server did not verify that this message comes from {{ rendered.senderAddress }}.
           </p>
         </div>
         <div v-else-if="rendered.externalCount" class="mail-privacy-summary">
