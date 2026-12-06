@@ -248,7 +248,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     connect()
     void notifications.initialize()
     stopNotifications = native.listenForNotifications(() => ({
-      id: stopped || paused ? null : notifications.state.value.id,
+      id: stopped || paused || !notifications.state.value.enabled ? null : notifications.state.value.id,
       preview: notifications.state.value.preview,
     }))
     document.addEventListener('visibilitychange', visibility)

@@ -107,6 +107,7 @@ export function useNotifications(accountId: string) {
   async function disable() {
     await action(async () => {
       await native.clearPush(accountId)
+      state.value.enabled = false
       if (state.value.id) {
         await $fetch('/api/settings/notifications', { method: 'DELETE', body: { id: state.value.id } })
       }

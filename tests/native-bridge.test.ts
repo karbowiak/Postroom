@@ -203,6 +203,9 @@ describe('Native platform', () => {
           body: { id: 'device', active: expect.any(Boolean) },
         }),
       )
+      fetch.mockResolvedValueOnce({ unread: 2, notifications: [] })
+      window.dispatchEvent(new Event('postroom:desktop-notification-tick'))
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
     } finally {
       stop()
     }

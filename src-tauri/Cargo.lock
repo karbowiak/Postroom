@@ -2821,6 +2821,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "tokio",
  "url",
 ]
 

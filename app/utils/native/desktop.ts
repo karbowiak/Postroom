@@ -113,10 +113,11 @@ export function listenForDesktopNotifications(settings: () => DeliverySettings) 
     }
   }
   const check = () => void pull().catch(() => {})
-  const timer = setInterval(check, 12_000)
+  const tick = 'postroom:desktop-notification-tick'
+  window.addEventListener(tick, check)
   check()
   return () => {
-    clearInterval(timer)
+    window.removeEventListener(tick, check)
     controller.abort()
   }
 }

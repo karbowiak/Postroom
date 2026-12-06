@@ -19,6 +19,7 @@ tauri = { version = "=2.13.0", features = ["tray-icon"] }
 tauri-plugin-autostart = "=2.7.0"
 tauri-plugin-notification = "=2.8.1"
 tauri-plugin-single-instance = "=2.5.5"
+tokio = { version = "=1.54.1", features = ["time"] }
 url = "=2.5.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]

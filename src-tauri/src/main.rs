@@ -4,7 +4,10 @@ mod alerts;
 mod server;
 
 use serde_json::json;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -192,6 +195,22 @@ fn update_badge(window: &WebviewWindow, count: u32) {
     });
 }
 
+fn start_notification_clock(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        // A hidden webview can throttle JavaScript timers, especially on Windows and Linux.
+        // Keep time in the shell and let the webview use its own authenticated session.
+        let mut clock = tokio::time::interval(Duration::from_secs(12));
+        clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            clock.tick().await;
+            if let Some(window) = server::workspace_window(&app) {
+                let _ = window
+                    .eval("window.dispatchEvent(new Event('postroom:desktop-notification-tick'))");
+            }
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -212,6 +231,7 @@ fn main() {
         ])
         .setup(|app| {
             app.manage(server::Workspace::default());
+            start_notification_clock(app.handle().clone());
             alerts::install(app.handle())?;
             tray(app.handle())?;
             if let Some(url) = server::read_server(app.handle()) {

@@ -33,7 +33,7 @@ To switch instances, select **Change server** from the tray menu. Sign in and en
 4. Check that **Notification route** shows **Postroom desktop**.
 5. Select **Send test notification**.
 
-The tray keeps the signed-in workspace running after you close its window. The workspace claims pending alerts from your server about every 12 seconds. It awaits pending classification and skips arrivals that have been read, moved, or have expired. Keep the desktop app running to receive notifications. Pending alerts expire one hour after arrival.
+The tray keeps the signed-in workspace running after you close its window. The shell asks the workspace to claim pending alerts about every 12 seconds. It awaits pending classification and skips arrivals that have been read, moved, or have expired. Keep the desktop app running to receive notifications. Pending alerts expire one hour after arrival.
 
 By default, the alert says new mail arrived. Turn on **Show sender and message preview** to include the sender, subject and snippet. Turn on **Notify while I’m using Postroom** to receive alerts while the window has focus. Signing out disables delivery for the current desktop session.
 
