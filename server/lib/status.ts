@@ -6,7 +6,6 @@ import { embeddingState } from './embeddings'
 import { aiSettings, classificationStatus } from './ai'
 import { liveMailStatus } from './live-mail'
 import { currentAccount } from './accounts'
-import { groupwareConnection } from './groupware-config'
 import { listGroupwareAccounts, servesCalendar, servesContacts } from './groupware-accounts'
 import { accountRoleGroups, mailRoleGroups } from './mail-collections'
 import { listMailAccounts } from './mail-accounts'
@@ -30,11 +29,10 @@ export interface MailboxStatus {
   special_use: string | null
 }
 export async function status() {
-  const [embedding, classifier, account, connection, preferences] = await Promise.all([
+  const [embedding, classifier, account, preferences] = await Promise.all([
     embeddingSettings(),
     aiSettings(),
     currentAccount(),
-    groupwareConnection(),
     groupwarePreferences(),
   ])
   const groupwareAccounts = await listGroupwareAccounts()
@@ -78,7 +76,11 @@ export async function status() {
     groupware: {
       preferences,
       configured: groupwareAccounts.length > 0,
-      provider: connection?.provider || null,
+      provider: groupwareAccounts.some(item => item.kind === 'nextcloud')
+        ? 'nextcloud'
+        : groupwareAccounts.length
+          ? 'generic'
+          : null,
       // One account is named by its label; several are just "Groupware".
       label: groupwareAccounts.length === 1 ? groupwareAccounts[0]!.label || 'Groupware' : 'Groupware',
       accounts: groupwareAccounts.length,

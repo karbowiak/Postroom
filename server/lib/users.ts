@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { z } from 'zod'
 import { withAccount } from './account-context'
-import { authDb, digest, emptyCredentials, encryptCredentials, type Account } from './accounts'
+import { authDb, digest, encryptCredentials, type Account } from './accounts'
 import { setDefaultAccount } from './postgres'
 import { createUserKey, forgetUserKey, openSecret, sealSecret } from './secret-box'
 import { seedAccount } from './seed-account'
@@ -134,7 +134,7 @@ export async function insertUser(input: { email: string; name: string; passwordH
       input.email,
       input.name,
       createUserKey(id),
-      await encryptCredentials(id, emptyCredentials()),
+      await encryptCredentials(id, {}),
       createdAt,
       input.passwordHash,
       createdAt,

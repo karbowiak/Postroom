@@ -1,4 +1,5 @@
 import { imapClient } from '../server/lib/mail'
+import { listGroupwareAccounts, withGroupwareAccount } from '../server/lib/groupware-accounts'
 import { davClient } from '../server/lib/dav'
 import { safeError } from '../server/lib/db'
 import { initializeScriptDatabase } from './lib/database-runtime'
@@ -20,7 +21,11 @@ try {
 }
 for (const kind of ['caldav', 'carddav'] as const) {
   try {
-    const dav = await davClient(kind)
+    const accounts = await listGroupwareAccounts()
+    const account =
+      accounts.find(item => item.kind === 'nextcloud') ?? accounts.find(item => item.kind === kind)
+    if (!account) throw new Error('No matching groupware account is configured.')
+    const dav = await withGroupwareAccount(account, () => davClient(kind))
     const collections = kind === 'caldav' ? await dav.fetchCalendars() : await dav.fetchAddressBooks()
     console.log(JSON.stringify({ source: kind, status: 'connected', collections: collections.length }))
   } catch (error) {

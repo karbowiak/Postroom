@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ImapFlow } from 'imapflow'
-import { credentials, emptyCredentials, saveCredentials } from '../server/lib/accounts'
 import { createTestAccount } from './helpers/accounts'
 import { setRequestAccountResolver } from '../server/lib/account-context'
 import { db, hash } from '../server/lib/db'
@@ -21,7 +20,6 @@ import {
 } from '../server/lib/mail-account-settings'
 import { createDraft, moveDraftToAccount } from '../server/lib/mail-compose'
 import { smtpCredentials } from '../server/lib/connections'
-import { migrateLegacyMailFor } from '../server/lib/mail-migration'
 import { mailFolder } from '../server/lib/mail-preferences'
 import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'
 import { classificationEligibility } from '../server/lib/mail-classification-scope'
@@ -95,22 +93,6 @@ beforeAll(async () =>
 )
 
 describe('several mail accounts', () => {
-  it('moves the stored mailbox into the first account and keeps the old copy unread', async () =>
-    asUser(async () => {
-      expect(work).toMatchObject({ host: 'mail.example.test', user: 'two-mailboxes@example.test' })
-      expect(work.password).toBe('first-password')
-      const legacy = { host: 'mail.example.test', port: 993, user: 'two-mailboxes@example.test' }
-      await saveCredentials(user.id, {
-        ...emptyCredentials(),
-        mail: { ...legacy, security: 'tls', password: 'first-password' },
-      })
-      await migrateLegacyMailFor(user.id)
-      const saved = await credentials(user.id)
-      expect(saved.mail.host).toBe('')
-      expect(saved.legacyMail?.mail.user).toBe('two-mailboxes@example.test')
-      expect(await listMailAccounts()).toHaveLength(2)
-    }))
-
   it('resolves logins and special folders within each account', async () =>
     asUser(async () => {
       expect((await withMailAccount(work, mailCredentials)).user).toBe('two-mailboxes@example.test')
@@ -372,14 +354,13 @@ describe('several mail accounts', () => {
     }
   })
 
-  it('removes an account with its mailboxes, and a restart does not bring it back', async () =>
+  it('removes an account with its mailboxes, and leaves the user without mail services', async () =>
     asUser(async () => {
       await deleteMailAccount(home.id)
       expect(
         await db().prepare('SELECT 1 AS found FROM mailboxes WHERE id=?').get(inbox[home.id]!),
       ).toBeNull()
       await deleteMailAccount(work.id)
-      await migrateLegacyMailFor(user.id)
       expect(await listMailAccounts()).toEqual([])
     }))
 })

@@ -1,10 +1,11 @@
+import { withAccount } from '../../lib/account-context'
+import { listMailAccounts, updateMailAccount } from '../../lib/mail-accounts'
 import { z } from 'zod'
 import { verifyMailLogin } from '../../lib/mail'
 import { rateLimit } from '../../lib/auth'
-import { authDb, credentials, saveCredentials, type Account } from '../../lib/accounts'
-import { mailServerKey, parseMailServer, serverHost } from '../../lib/server-identity'
+import { authDb, type Account } from '../../lib/accounts'
+import { mailServerKey, parseMailServer } from '../../lib/server-identity'
 import { signedIn } from '../../lib/sign-in'
-import { migrateLegacyMailFor } from '../../lib/mail-migration'
 /**
  * Signing in with a mailbox, for accounts created before passwords existed. It never creates an
  * account, and stops working for an account once it has a password (which may also have 2FA).
@@ -49,18 +50,11 @@ export default defineEventHandler(async event => {
   if (account.has_password) {
     throw createError({ statusCode: 409, message: 'This account signs in with its password now.' })
   }
-  const saved = await credentials(account.id)
-  await saveCredentials(account.id, {
-    ...saved,
-    mail: {
-      ...server,
-      host: serverHost(server.host),
-      security: server.security || 'tls',
-      user: body.email,
-      password: body.password,
-    },
+  await withAccount(account.id, async () => {
+    const mailbox = (await listMailAccounts()).find(
+      item => item.host === server.host && item.port === server.port && item.user === body.email,
+    )
+    if (mailbox) await updateMailAccount(mailbox, { password: body.password })
   })
-  // The mailbox's (possibly new) password reaches its mail account.
-  await migrateLegacyMailFor(account.id)
   return await signedIn(event, account, body.remember)
 })

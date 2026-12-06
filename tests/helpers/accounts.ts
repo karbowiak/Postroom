@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { authDb, type Account, type MailCredentials } from '../../server/lib/accounts'
 import { withAccount } from '../../server/lib/account-context'
-import { createConnectedAccount } from '../../server/lib/connected-account-store'
 import { createMailAccount } from '../../server/lib/mail-accounts'
 import { serverHost } from '../../server/lib/server-identity'
 import { createInvite, hashPassword, insertUser, registerUser, type Role } from '../../server/lib/users'
@@ -43,7 +42,6 @@ export async function createTestAccount(
         security: mail.security || 'tls',
         user: mail.user,
         password: mail.password,
-        connectedAccountId: await createConnectedAccount('imap'),
       })
     })
   }

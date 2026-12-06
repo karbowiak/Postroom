@@ -1,17 +1,11 @@
 import { createError } from 'h3'
-import { withAccount } from './account-context'
-import { authDb } from './accounts'
-import { db, safeError, transaction } from './db'
+import { db, transaction } from './db'
 import { z } from 'zod'
 import { groupwareAccountSummaries, removeGroupwareAccount, saveGroupwareAccount } from './connections'
 import { addMailAccount, mailAccountSummaries, removeMailAccount } from './mail-account-settings'
 import { publishEvent } from './events'
 import { createConnectedAccount, getConnectedAccount, type ConnectedRow } from './connected-account-store'
-import {
-  connectedProviders,
-  type ConnectedAccountView,
-  type ConnectedProvider,
-} from '../../shared/connected-accounts'
+import { connectedProviders, type ConnectedAccountView } from '../../shared/connected-accounts'
 
 /**
  * A provider login a user added, with the services it provides underneath: mail accounts and
@@ -20,7 +14,6 @@ import {
 
 /** Every connected account with its mail and its calendars and contacts, for Settings → Accounts. */
 export async function connectedAccountViews(): Promise<ConnectedAccountView[]> {
-  await attachOrphans()
   const [rows, mail, groupware, links] = await Promise.all([
     db()
       .prepare('SELECT id,provider,label,position,created_at FROM connected_accounts ORDER BY position,id')
@@ -104,42 +97,6 @@ export async function removeConnectedAccount(id: number) {
   }
   await db().prepare('DELETE FROM connected_accounts WHERE id=?').run(id)
   await publishEvent('settings', { section: 'accounts' })
-}
-
-/**
- * Gives every mail and groupware account without one a parent of its own, named after it. Runs at
- * startup (accounts from before connected accounts) and after creating services outside Settings.
- */
-export async function attachConnectedAccountsFor(accountId: string) {
-  await withAccount(accountId, attachOrphans)
-}
-async function attachOrphans() {
-  const orphans = await db()
-    .prepare(
-      `SELECT 'mail' AS kind,id,'imap' AS provider,label FROM mail_accounts WHERE connected_account_id IS NULL
-        UNION ALL SELECT 'groupware',id,kind,label FROM groupware_accounts WHERE connected_account_id IS NULL
-        ORDER BY 1 DESC,2`,
-    )
-    .all<{ kind: 'mail' | 'groupware'; id: number; provider: ConnectedProvider; label: string }>()
-  for (const orphan of orphans) {
-    await transaction(async () => {
-      const parent = await createConnectedAccount(orphan.provider, orphan.label)
-      await db()
-        .prepare(
-          `UPDATE ${orphan.kind === 'mail' ? 'mail_accounts' : 'groupware_accounts'} SET connected_account_id=? WHERE id=?`,
-        )
-        .run(parent, orphan.id)
-    })
-  }
-}
-export async function attachConnectedAccounts() {
-  for (const { id } of await authDb().prepare('SELECT id FROM accounts').all<{ id: string }>()) {
-    try {
-      await attachConnectedAccountsFor(id)
-    } catch (error) {
-      console.error(`[accounts] could not group the accounts of ${id}: ${safeError(error)}`)
-    }
-  }
 }
 
 export const presetAccountSchema = z.object({

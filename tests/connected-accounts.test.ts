@@ -3,7 +3,6 @@ import { createTestAccount } from './helpers/accounts'
 import { db } from '../server/lib/db'
 import { createGroupwareAccount } from '../server/lib/groupware-accounts'
 import {
-  attachConnectedAccountsFor,
   connectedAccountViews,
   moveService,
   removeConnectedAccount,
@@ -19,7 +18,7 @@ const user = await createTestAccount({
 const asUser = user.run
 
 describe('connected accounts', () => {
-  it('gives existing mail and groupware accounts a parent each, once', async () =>
+  it('creates each service with its own connected account', async () =>
     asUser(async () => {
       await createGroupwareAccount({
         kind: 'nextcloud',
@@ -29,8 +28,6 @@ describe('connected accounts', () => {
         password: 'dav-password',
         syncMinutes: null,
       })
-      await attachConnectedAccountsFor(user.id)
-      await attachConnectedAccountsFor(user.id)
       const accounts = await connectedAccountViews()
       expect(
         accounts.map(account => [account.provider, account.mail.length, account.groupware.length]),

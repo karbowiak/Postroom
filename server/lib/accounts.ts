@@ -1,19 +1,12 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { createError } from 'h3'
 import { config } from './config'
 import { accountContext, withAccount } from './account-context'
 import { registryDatabase, setDefaultAccount } from './postgres'
-import { seedAccount } from './seed-account'
-import { rememberSecrets } from './secret-redaction'
-import { createUserKey, masterKey, openSecret, sealSecret } from './secret-box'
-import type { MailServer, GroupwareConnection, SmtpConnection } from '../../shared/connections'
-import { mailServerKey, serverHost } from './server-identity'
+import { rememberSecret } from './secret-redaction'
+import { masterKey, openSecret, sealSecret } from './secret-box'
+import type { MailServer } from '../../shared/connections'
 export type MailCredentials = MailServer & {
-  user: string
-  password: string
-}
-export type CloudCredentials = {
-  url: string
   user: string
   password: string
 }
@@ -23,14 +16,6 @@ export type AICredentials = {
   apiKey: string
 }
 export type Credentials = {
-  mail: MailCredentials
-  nextcloud: CloudCredentials | null
-  groupware?: GroupwareConnection | null
-  /** The pre-accounts groupware connection, kept unread after its move to groupware accounts. */
-  legacyGroupware?: GroupwareConnection | null
-  /** The pre-accounts mailbox, kept unread after its move to a mail account. */
-  legacyMail?: { mail: MailCredentials; smtp: SmtpConnection | null } | null
-  smtp?: SmtpConnection | null
   ai?: AICredentials | null
 }
 export interface Account {
@@ -53,7 +38,7 @@ export async function encryptCredentials(accountId: string, value: Credentials) 
 }
 export async function decryptCredentials(accountId: string, value: string): Promise<Credentials> {
   const result = JSON.parse(await openSecret(accountId, 'credentials', value)) as Credentials
-  rememberSecrets(result)
+  rememberSecret(result.ai?.apiKey)
   return result
 }
 export function authDb() {
@@ -117,10 +102,6 @@ export async function mailAddress() {
   const mailbox = await currentMailAccount()
   return mailbox?.email || mailbox?.user || (await currentAccount())!.email
 }
-/** Credentials for a user who has not connected mail yet. */
-export function emptyCredentials(): Credentials {
-  return { mail: { host: '', port: 993, security: 'tls', user: '', password: '' }, nextcloud: null }
-}
 export async function defaultAccount() {
   return (await listAccounts())[0]
 }
@@ -148,45 +129,10 @@ export async function credentials(id?: string): Promise<Credentials> {
   return await decryptCredentials(id, row.credentials)
 }
 export async function saveCredentials(id: string, value: Credentials) {
-  rememberSecrets(value)
+  rememberSecret(value.ai?.apiKey)
   await authDb()
     .prepare('UPDATE accounts SET credentials=? WHERE id=?')
     .run(await encryptCredentials(id, value), id)
-}
-export async function registerAccount(mail: MailCredentials): Promise<Account> {
-  mail = { ...mail, host: serverHost(mail.host), security: mail.security || 'tls' }
-  const serverKey = mailServerKey(mail)
-  const existing = (await authDb()
-    .prepare('SELECT id,email,created_at FROM accounts WHERE server_key=? AND email=?')
-    .get<Account>(serverKey, mail.user)) as Account | undefined
-  if (existing) {
-    await saveCredentials(existing.id, { ...(await credentials(existing.id)), mail })
-    await (await import('./mail-migration')).migrateLegacyMailFor(existing.id)
-    return existing
-  }
-  const id = randomUUID()
-  const createdAt = Date.now()
-  await authDb()
-    .transaction(async () => {
-      await authDb()
-        .prepare(
-          'INSERT INTO accounts(id,email,data_key,credentials,created_at,server_key) VALUES(?,?,?,?,?,?)',
-        )
-        .run(
-          id,
-          mail.user,
-          createUserKey(id),
-          await encryptCredentials(id, { mail, nextcloud: null }),
-          createdAt,
-          serverKey,
-        )
-      await withAccount(id, async () => await seedAccount())
-    })
-    .immediate()
-  // The mailbox becomes the account's first mail account.
-  await (await import('./mail-migration')).migrateLegacyMailFor(id)
-  setDefaultAccount((await listAccounts())[0]?.id)
-  return { id, email: mail.user, created_at: createdAt }
 }
 export async function forTaskAccounts<T>(fn: () => Promise<T>) {
   const context = accountContext()

@@ -1,9 +1,11 @@
+import { connectedAccountFor } from './connected-account-store'
+import type { ConnectedProvider } from '../../shared/connected-accounts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createError } from 'h3'
 import { databaseAccountId } from './postgres'
 import type { MailCredentials } from './accounts'
 import { openSecret, sealSecret } from './secret-box'
-import { db } from './db'
+import { db, transaction } from './db'
 import { rememberSecret } from './secret-redaction'
 import type { ConnectionSecurity, SmtpConnection } from '../../shared/connections'
 import type { MailPreferences } from '../../shared/mail'
@@ -156,49 +158,52 @@ type AccountInput = {
   smtp?: SmtpConnection | null
   folders?: MailFolders
   /** The connected account this mailbox belongs to. */
+  provider?: ConnectedProvider
   connectedAccountId?: number
 }
 const sealSmtp = async (id: number, smtp?: SmtpConnection | null) =>
   smtp ? await sealSecret(userId(), `smtp:${id}`, JSON.stringify(smtp)) : null
 
 export async function createMailAccount(input: AccountInput) {
-  const now = Date.now()
-  if (
-    await db()
-      .prepare('SELECT 1 AS found FROM mail_accounts WHERE host=? AND port=? AND username=?')
-      .get(input.host, input.port, input.user)
-  ) {
-    throw createError({ statusCode: 409, message: 'This mailbox is already connected.' })
-  }
-  const { position } = await db()
-    .prepare('SELECT coalesce(max(position)+1,0)::int AS position FROM mail_accounts')
-    .one<{ position: number }>()
-  const result = await db()
-    .prepare(
-      `INSERT INTO mail_accounts(label,email,host,port,security,username,secret,smtp,folders,position,created_at,updated_at,connected_account_id)
+  return await transaction(async () => {
+    const now = Date.now()
+    if (
+      await db()
+        .prepare('SELECT 1 AS found FROM mail_accounts WHERE host=? AND port=? AND username=?')
+        .get(input.host, input.port, input.user)
+    ) {
+      throw createError({ statusCode: 409, message: 'This mailbox is already connected.' })
+    }
+    const { position } = await db()
+      .prepare('SELECT coalesce(max(position)+1,0)::int AS position FROM mail_accounts')
+      .one<{ position: number }>()
+    const result = await db()
+      .prepare(
+        `INSERT INTO mail_accounts(label,email,host,port,security,username,secret,smtp,folders,position,created_at,updated_at,connected_account_id)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    )
-    .run(
-      input.label,
-      input.email,
-      input.host,
-      input.port,
-      input.security,
-      input.user,
-      '',
-      null,
-      JSON.stringify(input.folders || {}),
-      position,
-      now,
-      now,
-      input.connectedAccountId ?? null,
-    )
-  // Secrets are bound to the row, so they are sealed once the row has its id.
-  const id = result.lastInsertRowid
-  await db()
-    .prepare('UPDATE mail_accounts SET secret=?,smtp=? WHERE id=?')
-    .run(await sealSecret(userId(), `mail:${id}`, input.password), await sealSmtp(id, input.smtp), id)
-  return await getMailAccount(id)
+      )
+      .run(
+        input.label,
+        input.email,
+        input.host,
+        input.port,
+        input.security,
+        input.user,
+        '',
+        null,
+        JSON.stringify(input.folders || {}),
+        position,
+        now,
+        now,
+        await connectedAccountFor(input.connectedAccountId, input.provider ?? 'imap', input.label),
+      )
+    // Secrets are bound to the row, so they are sealed once the row has its id.
+    const id = result.lastInsertRowid
+    await db()
+      .prepare('UPDATE mail_accounts SET secret=?,smtp=? WHERE id=?')
+      .run(await sealSecret(userId(), `mail:${id}`, input.password), await sealSmtp(id, input.smtp), id)
+    return await getMailAccount(id)
+  })
 }
 export async function updateMailAccount(account: MailAccount, change: Partial<AccountInput>) {
   const next = { ...account, ...change }
