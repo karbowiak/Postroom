@@ -161,7 +161,7 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 - Each bundle appears at the position of its newest matching message. It includes a total, an unread count and a star when any member has a star.
 - A busy day can continue on a later page. The repeated day header keeps the counts for the full day.
 - Select a bundle header to expand its messages in place. Expansion keeps the messages' read state.
-- The bundle menu has **View all with this tag**, which opens the tag filter, and **Archive N…**, which opens the same review as **Mark all done** for the bundle only. A swipe on a bundle never moves mail.
+- The bundle menu has **View all with this tag**, which opens the tag filter, and **Archive N…**, which opens the same review as **Mark all done** for the bundle only. In the Android app, a left swipe on the bundle header opens that review too. A swipe never moves a bundle by itself.
 - A tag filter shows individual messages with that accepted tag. It includes messages whose winning bundle uses another tag.
 - **Mark all done** previews an Inbox day or bundle for Archive. The preview gives counts for eligible mail, starred exclusions and missing Archive folders.
 - Confirm to archive the reviewed copies in batches of up to 100. Each mail account uses its own Archive folder.

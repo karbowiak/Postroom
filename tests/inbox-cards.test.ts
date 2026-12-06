@@ -18,18 +18,29 @@ import {
 } from '../app/utils/inbox-cards'
 import type { GroupedMailMessage, GroupedMailPage, MailTriageStatus } from '../app/types/api'
 
-vi.mock('../app/composables/useNativeMailSwipe', () => ({
-  useNativeMailSwipe: () => ({
-    supported: false,
-    hint: ref(undefined),
-    swipeActions: {},
-    begin: () => {},
-    move: () => {},
-    finish: () => {},
-    cancel: () => {},
-    suppressClick: () => false,
-  }),
+const swipeMode = vi.hoisted(() => ({ real: false }))
+vi.mock('../app/composables/useNative', () => ({
+  useNative: () => ({ touchMailSwipe: true, lightImpact: () => {} }),
 }))
+vi.mock('../app/composables/useNativeMailSwipe', async importActual => {
+  const actual = await importActual<typeof import('../app/composables/useNativeMailSwipe')>()
+  return {
+    ...actual,
+    useNativeMailSwipe: (...args: Parameters<typeof actual.useNativeMailSwipe>) =>
+      swipeMode.real
+        ? actual.useNativeMailSwipe(...args)
+        : {
+            supported: false,
+            hint: ref(undefined),
+            swipeActions: {},
+            begin: () => {},
+            move: () => {},
+            finish: () => {},
+            cancel: () => {},
+            suppressClick: () => false,
+          },
+  }
+})
 
 const Checkbox = defineComponent({
   props: ['modelValue'],
@@ -253,6 +264,40 @@ describe('InboxCardList', () => {
     expect(list.emitted('archiveBundle')?.[0]?.[1]).toMatchObject({ tag: { id: 7 } })
     await items.find(item => item.text() === 'View all with this tag')!.trigger('click')
     expect(list.emitted('viewTag')).toEqual([[7]])
+  })
+
+  it('opens the bundle Archive review from a left swipe, never archiving by itself', async () => {
+    swipeMode.real = true
+    try {
+      const list = cardList()
+      await flushPromises()
+      const head = list.get('.inbox-bundle-head')
+      const touch = (x: number) => ({
+        pointerType: 'touch',
+        isPrimary: true,
+        pointerId: 3,
+        clientX: x,
+        clientY: 200,
+      })
+      await head.trigger('pointerdown', touch(300))
+      await head.trigger('pointermove', touch(330))
+      expect(list.find('.native-swipe-hint').exists()).toBe(false)
+      await head.trigger('pointermove', touch(200))
+      expect(list.get('.native-swipe-hint').text()).toBe('Archive 3…')
+      await head.trigger('pointerup', touch(200))
+      expect(list.emitted('archiveBundle')).toHaveLength(1)
+      expect(list.emitted('archiveBundle')?.[0]?.[1]).toMatchObject({ tag: { id: 7 } })
+      expect(list.emitted('swipe')).toBeUndefined()
+      // The click that ends the swipe does not also expand the bundle.
+      await list.get('.inbox-bundle-toggle').trigger('click', { detail: 1 })
+      expect(list.emitted('toggle')).toBeUndefined()
+      await head.trigger('pointerdown', touch(300))
+      await head.trigger('pointermove', touch(260))
+      await head.trigger('pointerup', touch(260))
+      expect(list.emitted('archiveBundle')).toHaveLength(1)
+    } finally {
+      swipeMode.real = false
+    }
   })
 
   it('names a continued day', () => {

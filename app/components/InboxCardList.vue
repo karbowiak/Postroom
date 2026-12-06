@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import InboxBundleRow from './InboxBundleRow.vue'
 import InboxMessageRow from './InboxMessageRow.vue'
 import type { GroupedMailMessage, GroupedMailPage } from '~/types/api'
@@ -69,7 +69,31 @@ function open(event: MouseEvent, message: GroupedMailMessage) {
   if (swipeEnabled.value && swipe.suppressClick(event, message.id)) return
   selection.rowClick(event, message, position(message))
 }
-// Only single rows swipe. A bundle offers Archive through its menu, so no gesture moves a group.
+// A bundle swipe only opens the same Archive review as its menu; no gesture moves a group by itself.
+const swipedBundle = shallowRef<{ day: InboxDay; bundle: InboxBundle }>()
+const bundleSwipe = useNativeMailSwipe(
+  () => swipedBundle.value && emit('archiveBundle', swipedBundle.value.day, swipedBundle.value.bundle),
+  {
+    leftOnly: true,
+  },
+)
+const bundleHint = bundleSwipe.hint
+function bundlePointer(event: PointerEvent, day: InboxDay, bundle: InboxBundle) {
+  if (!swipeEnabled.value || !props.triage) return
+  if (event.type === 'pointerdown') {
+    swipedBundle.value = { day, bundle }
+    bundleSwipe.begin(event, bundle.tag.id)
+  } else if (event.type === 'pointermove') {
+    bundleSwipe.move(event)
+  } else if (event.type === 'pointerup') {
+    bundleSwipe.finish(event)
+  } else {
+    bundleSwipe.cancel()
+  }
+}
+function bundleClick(event: MouseEvent, bundle: InboxBundle) {
+  if (swipeEnabled.value && bundleSwipe.suppressClick(event, bundle.tag.id)) event.stopPropagation()
+}
 function pointer(event: PointerEvent, message: GroupedMailMessage) {
   if (!swipeEnabled.value) return
   if (event.type === 'pointerdown') swipe.begin(event, message.id)
@@ -129,11 +153,23 @@ function dayCount(day: InboxDay) {
             :day="day.day"
             :expansion="expansions.get(bundleKey(day.day, row.tag.id))"
             :triage="triage"
+            :swipeable="swipeEnabled && triage"
+            @click.capture="bundleClick($event, row)"
+            @pointer="bundlePointer($event, day, row)"
             @toggle="emit('toggle', day.day, row.tag.id)"
             @more="emit('more', day.day, row.tag.id)"
             @archive="emit('archiveBundle', day, row)"
             @view-all="emit('viewTag', row.tag.id)"
           >
+            <template #hint>
+              <span
+                v-if="bundleHint?.id === row.tag.id && swipedBundle?.bundle === row"
+                :class="['native-swipe-hint', { 'is-armed': bundleHint.armed }]"
+                aria-hidden="true"
+              >
+                <UIcon name="i-lucide-archive" />Archive {{ row.total.toLocaleString('en-GB') }}…
+              </span>
+            </template>
             <InboxMessageRow
               v-for="message in members(day.day, row.tag.id)"
               :key="message.id"

@@ -15,7 +15,11 @@ export function mailSwipeAction(offset: number): SwipeMailAction {
   return offset >= 152 ? 'junk' : 'read'
 }
 
-export function useNativeMailSwipe(act: (action: SwipeMailAction, id: number) => void) {
+/** `leftOnly` keeps one gesture: a left swipe to `archive`, however far, and no right swipe. */
+export function useNativeMailSwipe(
+  act: (action: SwipeMailAction, id: number) => void,
+  options: { leftOnly?: boolean } = {},
+) {
   const native = useNative()
   let start: { x: number; y: number; pointer: number; id: number } | undefined
   let suppressedClick: number | undefined
@@ -33,13 +37,13 @@ export function useNativeMailSwipe(act: (action: SwipeMailAction, id: number) =>
   }
   function move(event: PointerEvent) {
     if (!start || start.pointer !== event.pointerId) return
-    const offset = event.clientX - start.x
+    const offset = options.leftOnly ? Math.min(0, event.clientX - start.x) : event.clientX - start.x
     const distance = Math.abs(offset)
     if (!hint.value && Math.abs(event.clientY - start.y) > Math.max(12, distance)) {
       cancel()
       return
     }
-    const action = mailSwipeAction(offset)
+    const action = options.leftOnly ? 'archive' : mailSwipeAction(offset)
     const armed = distance >= 72
     if (armed && (!hint.value?.armed || hint.value.action !== action)) native.lightImpact()
     hint.value = distance > 16 ? { id: start.id, action, armed, right: offset > 0 } : undefined

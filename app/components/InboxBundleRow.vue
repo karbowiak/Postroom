@@ -22,12 +22,15 @@ const props = defineProps<{
   expansion?: BundleExpansion
   /** Inbox contexts offer Archive for the bundle. */
   triage: boolean
+  /** A left swipe on the header opens the Archive review (Android). */
+  swipeable?: boolean
 }>()
 const emit = defineEmits<{
   toggle: []
   more: []
   archive: []
   viewAll: []
+  pointer: [event: PointerEvent]
 }>()
 const membersId = useId()
 const expanded = computed(() => !!props.expansion)
@@ -62,7 +65,13 @@ const menu = computed<DropdownMenuItem[][]>(() => [
 
 <template>
   <div :class="['inbox-bundle', `tag-${bundle.tag.color}`, { expanded }]">
-    <div class="inbox-bundle-head">
+    <div
+      :class="['inbox-bundle-head', { 'is-swipeable': swipeable }]"
+      @pointerdown="emit('pointer', $event)"
+      @pointermove="emit('pointer', $event)"
+      @pointerup="emit('pointer', $event)"
+      @pointercancel="emit('pointer', $event)"
+    >
       <button
         type="button"
         class="inbox-bundle-toggle"
@@ -105,6 +114,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
           :aria-label="`${bundle.tag.name} bundle actions`"
         />
       </UDropdownMenu>
+      <slot name="hint" />
     </div>
     <div v-if="!expanded" class="inbox-bundle-latest" @click="emit('toggle')">
       <strong>{{ newestSender }}</strong><span>{{ bundle.newest.subject || '(No subject)' }}</span>
@@ -151,6 +161,11 @@ const menu = computed<DropdownMenuItem[][]>(() => [
     gap: 4px;
     align-items: center;
     padding: 4px 4px 0 6px;
+  }
+
+  .inbox-bundle-head.is-swipeable {
+    position: relative;
+    touch-action: pan-y pinch-zoom;
   }
 
   .inbox-bundle-toggle {
