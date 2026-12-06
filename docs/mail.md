@@ -154,7 +154,7 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 - If a different window changed the order first, the list reloads and shows a notice. Make the move again.
 - Apply or remove tags with the tag button on a message or a selection.
 - The message list header has **Filter by tag**, **Needs review** with its count, and the **Cards** and **Classic** switch. The switch shows in the Inbox only. On a narrow list it is one button that switches to the other view.
-- **Compose** is the round button in the bottom corner of the message list. On a phone it is in the top bar.
+- **Compose** is the round button in the bottom-right corner of the reader, and of the Drafts and Outbox preview. **Files** has a **Compose** button in its header. On a phone it is in the top bar.
 - The bar under the top navigation appears when you select messages, with the actions for the selection.
 - While messages are selected, new mail does not enter the list. A **Show N new messages** button appears above the list instead. The new mail shows when you select it or clear the selection.
 - Cards group mail by day in the Europe/Copenhagen time zone. The classic list shows individual messages.
