@@ -104,17 +104,6 @@ const saveEmail = () =>
 </template>
 
 <style scoped>
-.account-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.grow {
-  flex: 1 1 200px;
-}
-
 .account-email {
   margin-bottom: 12px;
 }

@@ -61,7 +61,7 @@ const endOthers = () =>
       <ul class="session-list">
         <li v-for="item in sessions" :key="item.id">
           <UIcon :name="describeUserAgent(item.userAgent).icon" />
-          <div class="passkey-copy">
+          <div class="account-list-copy">
             <strong
               >{{ describeUserAgent(item.userAgent).label
               }}<UBadge v-if="item.current" size="sm" variant="subtle" class="session-current"
@@ -136,16 +136,5 @@ const endOthers = () =>
 
 .session-current {
   margin-left: 8px;
-}
-
-.passkey-copy {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-
-.passkey-copy span {
-  font-size: 12px;
-  color: var(--muted);
 }
 </style>

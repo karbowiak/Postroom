@@ -613,12 +613,6 @@ const isOpen = (kind: string, id?: number) =>
   margin-right: 4px;
 }
 
-.account-confirm {
-  padding-top: 10px;
-  font-size: 13px;
-  border-top: 1px solid var(--line);
-}
-
 .account-add {
   display: flex;
   align-items: center;

@@ -675,14 +675,6 @@ useHotkeys(
   align-items: center;
 }
 
-.cal-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  background: oklch(68% 0.15 var(--cal-h));
-  border-radius: 50%;
-}
-
 @media (width <= 1250px) {
   .cal-panes {
     grid-template-columns: minmax(0, 1fr) 300px;

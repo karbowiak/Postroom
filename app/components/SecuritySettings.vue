@@ -316,7 +316,7 @@ const removePasskey = (id: string) =>
             <UButton size="sm" variant="ghost" color="neutral" @click="renaming.id = ''">Cancel</UButton>
           </form>
           <template v-else>
-            <div class="passkey-copy">
+            <div class="account-list-copy">
               <strong>{{ key.name }}</strong>
               <span
                 >{{ key.synced ? 'Synced passkey' : 'This device only' }} · added
@@ -365,17 +365,6 @@ const removePasskey = (id: string) =>
 </template>
 
 <style scoped>
-.account-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.grow {
-  flex: 1 1 200px;
-}
-
 .totp-setup {
   display: flex;
   flex-wrap: wrap;
@@ -423,10 +412,6 @@ const removePasskey = (id: string) =>
   font-size: 14px;
 }
 
-.account-confirm {
-  margin-top: 12px;
-}
-
 .passkey-list {
   display: grid;
   padding: 0;
@@ -449,16 +434,5 @@ const removePasskey = (id: string) =>
 .passkey-list > li > .iconify {
   flex-shrink: 0;
   color: var(--accent);
-}
-
-.passkey-copy {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-
-.passkey-copy span {
-  font-size: 12px;
-  color: var(--muted);
 }
 </style>
