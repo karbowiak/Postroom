@@ -53,11 +53,12 @@ The file name of each capture has the viewport, the page and the scheme, for exa
 ## Verification
 
 - The log ends with `cleaned up` and the ID of the disposable user.
-- The log has no line that starts with `failed` or `pageerror`.
+- The command exits with code 0. A failed step or browser page error makes it exit with code 1 after cleanup.
+- A step that needs another viewport is logged as `not applicable`, with the reason.
 - Each PNG shows fictional names, such as Ada Lovelace and Grace Hopper.
 - No PNG shows a real name, address or message.
 
-The script can save a capture after a failed step. Read the log and open each file before you share it.
+The script saves a diagnostic PNG after a failed step and prints a failure summary. Open each file before you share it.
 
 ## Recovery
 

@@ -66,7 +66,6 @@ beforeEach(async () => {
 afterEach(stopMailWorkers)
 afterAll(async () => {
   for (const account of [alice, bob]) {
-    withAccount(account.id, () => undefined)
     await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
   }
 })

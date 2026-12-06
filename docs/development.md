@@ -50,7 +50,7 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 - `bun run test` needs `DATABASE_ADMIN_URL` and `POSTROOM_DATABASE_PASSWORD`, and a running PostgreSQL.
 - The run creates a database with a random name, uses synthetic data, then drops that database.
 - The tests stop if the database name does not start with `postroom_test_`.
-- Server tests are the default. A test file with the comment `@vitest-environment happy-dom` is an interface test.
+- Server tests are the default. An interface test starts with the directive `// @vitest-environment happy-dom`. Leading whitespace and a byte order mark are allowed. Mentions elsewhere do not select the interface test project.
 - Tests run in one worker.
 - Tests never contact a real mail, groupware or model server.
 
@@ -59,6 +59,8 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 These scripts test a running development server. Each one creates a disposable user with synthetic data and removes it at the end.
 
 `POSTROOM_TEST_URL` selects the server. The default is `http://localhost:3010`.
+
+`verify-notifications.ts` saves screenshots in a new temporary directory and prints its path. Pass an output directory as its first argument to keep captures in a chosen location. It uses the shared Chromium locator: set `PLAYWRIGHT_CHROMIUM`, or install Chromium with `bunx playwright-core install chromium`.
 
 | Script                                 | Checks                                                              |
 | -------------------------------------- | ------------------------------------------------------------------- |

@@ -35,39 +35,15 @@ it('formats request dates consistently without runtime-specific locale punctuati
     ],
   }
   const queries = accountQueries({ 'ai-usage': usage })
-  vi.stubGlobal('useFetch', async (url: string) => ({
-    data: ref(
-      url.endsWith('/usage')
-        ? {
-            day: {},
-            month: {},
-            models: [],
-            recent: [
-              {
-                id: 1,
-                createdAt: Date.parse('2026-10-31T12:18:00Z'),
-                purpose: 'embed',
-                provider: 'ollama',
-                model: 'fixture',
-                items: 1,
-                inputTokens: 10,
-                outputTokens: 0,
-                durationMs: 100,
-                cost: 0,
-                ok: 1,
-                error: null,
-              },
-            ],
-          }
-        : {
-            configured: false,
-            baseUrl: 'https://api.example.test/v1',
-            host: 'api.example.test',
-            hasKey: false,
-            keyHint: '',
-            origins: [],
-          },
-    ),
+  vi.stubGlobal('useFetch', async () => ({
+    data: ref({
+      configured: false,
+      baseUrl: 'https://api.example.test/v1',
+      host: 'api.example.test',
+      hasKey: false,
+      keyHint: '',
+      origins: [],
+    }),
     refresh: vi.fn(),
   }))
   const wrapper = mount(
