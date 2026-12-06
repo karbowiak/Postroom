@@ -191,7 +191,7 @@ export async function groupedMailQuery(input: z.infer<typeof groupedMailSchema>)
     LEFT JOIN page p ON true LEFT JOIN messages m ON m.account_id=p.account_id AND m.id=p.id
     LEFT JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
     LEFT JOIN mail_tags t ON t.account_id=p.account_id AND t.id=p.bundle_id
-    ${cardTags('p.bundle_id IS NULL')}
+    ${cardTags('(p.bundle_id IS NULL OR p.total=1)')}
     ORDER BY p.date DESC,p.id DESC`,
     params: [
       ...ceiling.params,
@@ -251,8 +251,11 @@ function cardMessage(row: CardRow) {
 }
 export type GroupedMailMessage = ReturnType<typeof cardMessage>
 
+// A winning tag with one member on this day and filter shows as that message's own row.
 function groupedRow(row: GroupRow) {
-  if (row.bundle_id === null) return { kind: 'message' as const, message: cardMessage(row) }
+  if (row.bundle_id === null || row.total === 1) {
+    return { kind: 'message' as const, message: cardMessage(row) }
+  }
   return {
     kind: 'bundle' as const,
     tag: { id: row.bundle_id, name: row.bundle_name!, color: row.bundle_color! },

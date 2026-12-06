@@ -128,11 +128,9 @@ function dayCount(day: InboxDay) {
             :bundle="row"
             :day="day.day"
             :expansion="expansions.get(bundleKey(day.day, row.tag.id))"
-            :current="current"
             :triage="triage"
             @toggle="emit('toggle', day.day, row.tag.id)"
             @more="emit('more', day.day, row.tag.id)"
-            @open="emit('read', $event)"
             @archive="emit('archiveBundle', day, row)"
             @view-all="emit('viewTag', row.tag.id)"
           >

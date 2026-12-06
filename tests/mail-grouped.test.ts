@@ -230,7 +230,15 @@ describe('grouped mail', () => {
       ])
       expect(
         (await listGroupedMail({ folder: 'INBOX', mailAccountId: secondOwner })).days[0]!.rows[0],
-      ).toMatchObject({ kind: 'bundle', total: 1, newest: { id: newest } })
+      ).toMatchObject({
+        kind: 'message',
+        message: {
+          id: newest,
+          starred: true,
+          hasAttachments: true,
+          tags: expect.arrayContaining([expect.objectContaining({ id: first, state: 'accepted' })]),
+        },
+      })
       expect(messageIds(await bob.run(() => listGroupedMail({ folder: 'INBOX' })))).toEqual([])
       for (const tagId of [tied, unbundled]) {
         const filtered = await listGroupedMail({ tagId })

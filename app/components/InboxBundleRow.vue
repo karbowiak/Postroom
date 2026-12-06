@@ -13,28 +13,24 @@ import {
 import { mailSender } from '~/utils/mail-presentation'
 
 /**
- * One winning tag on one day. The header expands the members in place; only the menu navigates.
- * A one-message bundle also opens its message directly.
+ * One winning tag with several messages on one day. The header expands the members in place; only
+ * the menu navigates. The server sends a winning tag with one message as that message's own row.
  */
 const props = defineProps<{
   bundle: InboxBundle
   day: string
   expansion?: BundleExpansion
-  /** The open message, to mark a one-message bundle as current. */
-  current?: number
   /** Inbox contexts offer Archive for the bundle. */
   triage: boolean
 }>()
 const emit = defineEmits<{
   toggle: []
   more: []
-  open: [id: number]
   archive: []
   viewAll: []
 }>()
 const membersId = useId()
 const expanded = computed(() => !!props.expansion)
-const single = computed(() => props.bundle.total === 1)
 const newestSender = computed(() => mailSender(props.bundle.newest.sender).name)
 const label = computed(() => `${props.bundle.tag.name}, ${bundleCountDescription(props.bundle)}`)
 const menu = computed<DropdownMenuItem[][]>(() => [
@@ -65,13 +61,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
 </script>
 
 <template>
-  <div
-    :class="[
-      'inbox-bundle',
-      `tag-${bundle.tag.color}`,
-      { expanded, active: single && current === bundle.newest.id },
-    ]"
-  >
+  <div :class="['inbox-bundle', `tag-${bundle.tag.color}`, { expanded }]">
     <div class="inbox-bundle-head">
       <button
         type="button"
@@ -116,21 +106,9 @@ const menu = computed<DropdownMenuItem[][]>(() => [
         />
       </UDropdownMenu>
     </div>
-    <template v-if="!expanded">
-      <button
-        v-if="single"
-        type="button"
-        class="inbox-bundle-latest"
-        :data-message-id="bundle.newest.id"
-        :aria-current="current === bundle.newest.id ? 'true' : undefined"
-        @click="emit('open', bundle.newest.id)"
-      >
-        <strong>{{ newestSender }}</strong><span>{{ bundle.newest.subject || '(No subject)' }}</span>
-      </button>
-      <div v-else class="inbox-bundle-latest" @click="emit('toggle')">
-        <strong>{{ newestSender }}</strong><span>{{ bundle.newest.subject || '(No subject)' }}</span>
-      </div>
-    </template>
+    <div v-if="!expanded" class="inbox-bundle-latest" @click="emit('toggle')">
+      <strong>{{ newestSender }}</strong><span>{{ bundle.newest.subject || '(No subject)' }}</span>
+    </div>
     <div
       v-else
       :id="membersId"
@@ -166,11 +144,6 @@ const menu = computed<DropdownMenuItem[][]>(() => [
     background: var(--ui-bg);
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
-  }
-
-  .inbox-bundle.active {
-    background: var(--selected);
-    border-color: var(--selected-ring);
   }
 
   .inbox-bundle-head {

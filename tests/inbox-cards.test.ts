@@ -97,13 +97,14 @@ const purchases = {
   unread: 2,
   starred: true,
 }
+// A winning tag with one message on the day arrives as an ordinary row that keeps its tag.
 const single = {
-  ...purchases,
-  tag: { id: 8, name: 'Deliveries', color: 'teal' as const },
-  newest: { ...purchases.newest, id: 9, subject: 'Your scarf is on its way' },
-  total: 1,
-  unread: 0,
-  starred: false,
+  kind: 'message' as const,
+  message: message(9, {
+    subject: 'Your scarf is on its way',
+    tags: [{ id: 8, name: 'Deliveries', color: 'teal', state: 'accepted' }],
+    tagCount: 1,
+  }),
 }
 const page: GroupedMailPage = {
   days: [
@@ -163,8 +164,8 @@ describe('card inbox helpers', () => {
   it('flattens single rows and open bundles in display order, and counts continued days once', () => {
     const members = (day: string, tagId: number) =>
       day === '2026-12-06' && tagId === 7 ? [message(5), message(4)] : undefined
-    expect(visibleCardMessages(page, members).map(row => row.id)).toEqual([5, 4, 1, 2])
-    expect(visibleCardMessages(page, () => undefined).map(row => row.id)).toEqual([1, 2])
+    expect(visibleCardMessages(page, members).map(row => row.id)).toEqual([5, 4, 1, 9, 2])
+    expect(visibleCardMessages(page, () => undefined).map(row => row.id)).toEqual([1, 9, 2])
     const continued = { ...page, days: [...page.days, { ...page.days[1]!, continued: true, rows: [] }] }
     expect(cardPageTotals(continued)).toEqual({ days: 2, total: 6, unread: 3 })
   })
@@ -199,13 +200,16 @@ describe('InboxCardList', () => {
     ])
   })
 
-  it('expands in place on the header and opens a one-message bundle directly', async () => {
+  it('expands in place on the header and opens a lone tagged message as a row', async () => {
     const list = cardList()
     await list.get('.inbox-bundle-toggle').trigger('click')
     expect(list.emitted('toggle')).toEqual([['2026-12-06', 7]])
     await list.get('.inbox-bundle-latest').trigger('click')
     expect(list.emitted('toggle')).toHaveLength(2)
-    await list.get('[data-message-id="9"]').trigger('click')
+    expect(list.findAll('.inbox-bundle')).toHaveLength(1)
+    const lone = list.get('[data-message-id="9"]')
+    expect(lone.text()).toContain('Deliveries')
+    await lone.trigger('click')
     expect(list.emitted('read')).toEqual([[9]])
   })
 
