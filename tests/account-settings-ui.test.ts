@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, onMounted, reactive, ref, Suspense, watch, type Component } from 'vue'
 import ProfileSettings from '../app/components/ProfileSettings.vue'
 import SecuritySettings from '../app/components/SecuritySettings.vue'
@@ -106,5 +106,29 @@ it('shows the recorded administrative action', async () => {
   const { wrapper, request } = await render(AuditLogSettings)
   expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/admin/audit'])
   expect(wrapper.get('.admin-audit').text()).toContain('enabled grace@example.test')
+  wrapper.unmount()
+})
+
+it('saves the name when the field loses focus, without a Save button', async () => {
+  const { wrapper } = await render(ProfileSettings)
+  const save = vi.fn(async () => ({}))
+  vi.stubGlobal('$fetch', save)
+  expect(wrapper.findAll('button').map(button => button.text())).not.toContain('Save')
+  const name = wrapper.getComponent('input[autocomplete=name]') as VueWrapper
+  name.vm.$emit('update:modelValue', 'Ada King')
+  name.vm.$emit('blur')
+  await flushPromises()
+  expect(save).toHaveBeenCalledWith('/api/account', { method: 'PATCH', body: { name: 'Ada King' } })
+  expect(wrapper.text()).toContain('Saved')
+  wrapper.unmount()
+})
+
+it('opens sign-up as soon as the switch changes', async () => {
+  const { wrapper } = await render(AdminUsersSettings)
+  const save = vi.fn(async () => ({}))
+  vi.stubGlobal('$fetch', save)
+  wrapper.getComponent({ name: 'USwitch' }).vm.$emit('update:modelValue', true)
+  await flushPromises()
+  expect(save).toHaveBeenCalledWith('/api/admin/settings', { method: 'PUT', body: { signup: 'open' } })
   wrapper.unmount()
 })

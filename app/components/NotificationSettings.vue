@@ -13,7 +13,7 @@ onMounted(() => {
 
 <template>
   <div class="settings-stack">
-    <SettingsGroup form title="This browser">
+    <SettingsGroup form title="Notifications">
       <p class="muted">
         Get notified when unread mail arrives in your Inbox, even when Postroom is closed. Other folders stay
         quiet.
@@ -81,11 +81,9 @@ onMounted(() => {
         :description="state.error"
       />
       <p v-if="state.notice" role="status" class="muted">{{ state.notice }}</p>
-    </SettingsGroup>
-    <SettingsGroup title="While you’re away">
-      <p class="muted">
-        Mail keeps syncing on the server. Background tabs pause routine refreshes and catch up when you
-        return. Existing mail, read-state changes and reindexing don’t trigger alerts.
+      <p class="settings-note muted">
+        Mail keeps syncing on the server while you’re away. Background tabs pause routine refreshes and catch
+        up when you return. Existing mail, read-state changes and reindexing don’t trigger alerts.
       </p>
     </SettingsGroup>
   </div>

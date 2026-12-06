@@ -120,7 +120,7 @@ try {
   await fill(first, 'Name (optional)', 'Test passkey')
   await first.getByRole('button', { name: 'Add a passkey', exact: true }).click()
   await first.getByText('Passkey added', { exact: true }).waitFor()
-  await first.goto(`${base}/settings/sessions`)
+  await first.goto(`${base}/settings/security`)
   await first
     .getByRole('region', { name: 'This browser' })
     .getByRole('button', { name: 'Sign out', exact: true })

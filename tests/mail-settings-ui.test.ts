@@ -59,9 +59,13 @@ const Select = defineComponent({
   },
 })
 const Field = defineComponent({
-  props: ['label'],
+  props: ['label', 'error'],
   setup(props, { slots }) {
-    return () => h('div', { 'data-field': props.label }, slots.default?.())
+    return () =>
+      h('div', { 'data-field': props.label }, [
+        slots.default?.(),
+        props.error ? h('p', { class: 'field-error' }, props.error) : null,
+      ])
   },
 })
 async function choose(field: Pick<DOMWrapper<Element>, 'get'>, name: string) {
@@ -182,6 +186,7 @@ async function settings(folders: Partial<MailPreferences['folders']> = {}) {
         },
         stubs: {
           AppearanceSettings: true,
+          McpSettings: true,
           NotificationSettings: true,
           MailPrivacySettings: true,
           AISettings: true,
@@ -225,22 +230,25 @@ describe('Mail settings', () => {
     await app.section('Accounts')
     expect(wrapper!.get('.pane-scroll').element).toBe(previous)
     expect(previous.scrollTop).toBe(320)
-    await app.section('Notifications')
+    await app.section('Mail')
     expect(wrapper!.get('.pane-scroll').element).not.toBe(previous)
     expect(wrapper!.get('.pane-scroll').element.scrollTop).toBe(0)
     expect(app.request).not.toHaveBeenCalled()
     expect(app.errors).toEqual([])
   })
-  it('saves groupware defaults, intervals and the map setting, and clears defaults with valid select sentinels', async () => {
+  it('saves groupware defaults, intervals and the map setting as they change, and clears defaults with valid select sentinels', async () => {
     const app = await settings()
-    await app.section('Accounts')
+    await app.section('Calendar & contacts')
     const preferences = wrapper!.getComponent(GroupwarePreferences)
     const field = (label: string) => preferences.get('[data-field="' + label + '"]')
     await choose(field('Default calendar'), 'Work')
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
+      method: 'PUT',
+      body: { ...defaultGroupwarePreferences, defaultCalendarId: 2 },
+    })
     await choose(field('Default address book'), 'People')
     await choose(field('Default sync interval'), 'Every 15 minutes')
-    await preferences.get('form').trigger('submit')
-    await flushPromises()
+    expect(preferences.get('[role=status]').text()).toBe('Saved')
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
       method: 'PUT',
       body: { defaultCalendarId: 2, defaultAddressBookId: 3, syncIntervalMinutes: 15, showEventMaps: true },
@@ -249,8 +257,8 @@ describe('Mail settings', () => {
     await choose(field('Default address book'), 'No preferred address book')
     await choose(field('Default sync interval'), 'Manual refresh only')
     preferences.getComponent({ name: 'USwitch' }).vm.$emit('update:modelValue', false)
-    await preferences.get('form').trigger('submit')
     await flushPromises()
+    expect(app.request).toHaveBeenCalledTimes(7)
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
       method: 'PUT',
       body: {
@@ -267,7 +275,6 @@ describe('Mail settings', () => {
     for (let i = 0; i < 3; i++) {
       await app.section('Accounts')
       const accounts = wrapper!.getComponent(AccountsSettings)
-      expect(accounts.text()).toContain('Reading')
       const mail = accounts.get('li[data-account="1"]')
       const calendar = accounts.get('li[data-account="2"]')
       expect(mail.text()).toContain('Work mail')
@@ -303,7 +310,7 @@ describe('Mail settings', () => {
         .trigger('click')
       await accounts.get('[data-provider="icloud"]').trigger('click')
       expect(accounts.text()).toContain('app-specific password')
-      await app.section('Notifications')
+      await app.section('Mail')
     }
     expect(app.errors).toEqual([])
   })
@@ -374,10 +381,67 @@ describe('Mail settings', () => {
       method: 'PUT',
       body: expect.objectContaining({ folders: expect.objectContaining({ archive: 'Archive' }) }),
     })
-    await wrapper!.get('form.settings-stack').trigger('submit')
+    await app.section('Mail')
+    const mail = wrapper!.getComponent(MailSettings)
+    mail.getComponent({ name: 'USwitch' }).vm.$emit('update:modelValue', !defaultMailPreferences.mirrorLabels)
     await flushPromises()
-    const { folders: _folders, ...shared } = defaultMailPreferences
-    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', { method: 'PUT', body: shared })
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', {
+      method: 'PUT',
+      body: {
+        markReadDelay: defaultMailPreferences.markReadDelay,
+        mirrorLabels: !defaultMailPreferences.mirrorLabels,
+      },
+    })
+    expect(app.errors).toEqual([])
+  })
+
+  it('saves reading and composing on their own, the signature after a pause or on blur', async () => {
+    const app = await settings()
+    await app.section('Mail')
+    const mail = wrapper!.getComponent(MailSettings)
+    await choose(mail.get('[data-field="Undo send window"]'), '20 seconds')
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', {
+      method: 'PUT',
+      body: { sendDelay: 20, signature: defaultMailPreferences.signature },
+    })
+    const signature = mail.getComponent({ name: 'UTextarea' })
+    signature.vm.$emit('update:modelValue', 'Ada')
+    await flushPromises()
+    expect(app.request).toHaveBeenCalledTimes(1)
+    signature.vm.$emit('blur')
+    await flushPromises()
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', {
+      method: 'PUT',
+      body: { sendDelay: 20, signature: 'Ada' },
+    })
+    signature.vm.$emit('update:modelValue', 'x'.repeat(10_001))
+    signature.vm.$emit('blur')
+    await flushPromises()
+    expect(app.request).toHaveBeenCalledTimes(2)
+    expect(mail.get('[data-field="Signature"] .field-error').text()).toBe('Use at most 10,000 characters.')
+    expect(app.errors).toEqual([])
+  })
+
+  it('puts the mail controls back and offers a retry when a save fails', async () => {
+    const app = await settings()
+    app.request.mockRejectedValueOnce({ data: { message: 'Mail settings are busy.' } })
+    await app.section('Mail')
+    const mail = wrapper!.getComponent(MailSettings)
+    const toggle = mail.getComponent({ name: 'USwitch' })
+    toggle.vm.$emit('update:modelValue', !defaultMailPreferences.mirrorLabels)
+    await flushPromises()
+    expect(toggle.attributes('model-value')).toBe(String(defaultMailPreferences.mirrorLabels))
+    expect(mail.text()).toContain('Mail settings are busy.')
+    await mail
+      .findAll('button')
+      .find(button => button.text() === 'Retry')!
+      .trigger('click')
+    await flushPromises()
+    expect(app.request).toHaveBeenCalledTimes(2)
+    expect(app.request).toHaveBeenLastCalledWith('/api/settings/mail', {
+      method: 'PUT',
+      body: expect.objectContaining({ mirrorLabels: !defaultMailPreferences.mirrorLabels }),
+    })
     expect(app.errors).toEqual([])
   })
 })

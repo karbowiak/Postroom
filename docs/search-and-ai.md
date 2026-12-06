@@ -66,6 +66,8 @@ Postroom stores vectors with pgvector. Fewer than 5,000 candidate messages get a
 
 AI tagging suggests [tags](mail.md#tags-and-bundles) for new mail. Configure it in **Settings → AI tagging**.
 
+**Tagging** holds the switches for how tags are applied. They save when you change them. **Model** holds where the model runs and which model it is. Select **Test model** to check a choice, then **Save model**.
+
 - The model sees the tag names, the tag descriptions and the message text. It does not see attachments.
 - Postroom removes hidden padding and tracking parameters from the text before it sends the text.
 - **Message text** sets the maximum number of characters for each message.

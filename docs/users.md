@@ -39,7 +39,7 @@ This reference describes Postroom users, the ways to sign in, and what an admini
 | Token rotation     | One time each 24 hours of use, with a 60-second overlap |
 | Cookie             | `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS       |
 
-- **Settings → Sessions** lists each signed-in browser.
+- **Settings → Security → Signed-in browsers** lists each signed-in browser.
 - **Sign out** on a row ends that session. **Sign out everywhere else** ends all other sessions.
 - Sign-out removes the push subscription of that browser.
 - Sign-out does not revoke MCP credentials.
@@ -89,24 +89,42 @@ The audit log does not record sign-ins, password changes, or changes to two-step
 
 ### Settings pages
 
-| Group          | Page            | Path                      | Administrators only |
-| -------------- | --------------- | ------------------------- | ------------------- |
-| User           | Profile         | `/settings/profile`       | No                  |
-| User           | Security        | `/settings/security`      | No                  |
-| User           | Sessions        | `/settings/sessions`      | No                  |
-| Settings       | Accounts        | `/settings/accounts`      | No                  |
-| Settings       | Notifications   | `/settings/notifications` | No                  |
-| Settings       | Privacy         | `/settings/privacy`       | No                  |
-| Settings       | AI provider     | `/settings/ai-provider`   | No                  |
-| Settings       | AI tagging      | `/settings/ai`            | No                  |
-| Settings       | Semantic search | `/settings/search`        | No                  |
-| Settings       | Tags & bundles  | `/settings/tags`          | No                  |
-| Administration | System          | `/settings/system`        | Yes                 |
-| Administration | Users           | `/settings/users`         | Yes                 |
-| Administration | Audit log       | `/settings/audit`         | Yes                 |
-|                | About           | `/settings/about`         | No                  |
+| Group                     | Page                | Path                    | Administrators only |
+| ------------------------- | ------------------- | ----------------------- | ------------------- |
+| You                       | Profile             | `/settings/profile`     | No                  |
+| You                       | Appearance          | `/settings/appearance`  | No                  |
+| You                       | Security            | `/settings/security`    | No                  |
+| Mail, calendar & contacts | Accounts            | `/settings/accounts`    | No                  |
+| Mail, calendar & contacts | Mail                | `/settings/mail`        | No                  |
+| Mail, calendar & contacts | Calendar & contacts | `/settings/calendar`    | No                  |
+| Mail, calendar & contacts | Tags & bundles      | `/settings/tags`        | No                  |
+| AI & assistants           | AI provider         | `/settings/ai-provider` | No                  |
+| AI & assistants           | AI tagging          | `/settings/ai`          | No                  |
+| AI & assistants           | Semantic search     | `/settings/search`      | No                  |
+| AI & assistants           | MCP access          | `/settings/mcp`         | No                  |
+| Administration            | Users               | `/settings/users`       | Yes                 |
+| Administration            | Audit log           | `/settings/audit`       | Yes                 |
+| Administration            | System              | `/settings/system`      | Yes                 |
+|                           | About               | `/settings/about`       | No                  |
 
-Older paths redirect. For example, `/settings/mail` and `/settings/groupware` open **Accounts**.
+Older paths redirect to the page that holds the content:
+
+| Older path                                     | Opens               |
+| ---------------------------------------------- | ------------------- |
+| `/settings/sessions`                           | Security            |
+| `/settings/notifications`, `/settings/privacy` | Mail                |
+| `/settings/groupware`, `/settings/contacts`    | Calendar & contacts |
+| `/settings/connections`                        | Accounts            |
+| `/settings/tokens`                             | MCP access          |
+| `/settings/account`                            | Profile             |
+| `/settings/general`                            | System              |
+| `/settings/admin`                              | Users               |
+
+### Saving
+
+Simple preferences save when you change them: a switch, a choice or a list at once, a text field after a pause or when you leave it. The group title shows **Saving…**, then **Saved**. If a save fails, the control returns to the saved value and the title shows the error and **Retry**. A field with an invalid value shows the error next to it and does not save.
+
+These keep an explicit button: the sign-in email, the password, two-step sign-in, passkeys, sessions, account and server forms, the AI provider, the AI tagging model, semantic search, tags, the personal token, users and invites.
 
 ## Defaults
 

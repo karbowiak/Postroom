@@ -17,12 +17,11 @@ Use a personal token for a client on your own computer. Use OAuth for a remote c
 
 ### Connect a local client with a personal token
 
-1. Open the **MCP** page in Postroom.
-2. Find the card **Local clients**.
-3. Select only the write permissions that the client needs.
-4. Select **Create / replace token**.
-5. Select **Copy token**. Postroom shows the token one time.
-6. Add the endpoint and the token to the secret configuration of your client.
+1. Open the **MCP** page in Postroom and find the card **Local clients**, or open **Settings → MCP access → Personal token**.
+2. Select only the write permissions that the client needs.
+3. Select **Create / replace token**.
+4. Select **Copy token**. Postroom shows the token one time.
+5. Add the endpoint and the token to the secret configuration of your client.
 
 Many clients use an `mcpServers` file. For those clients, the entry looks like this:
 

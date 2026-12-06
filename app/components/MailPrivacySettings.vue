@@ -16,11 +16,7 @@ const remove = (address: string) =>
   )
 </script>
 <template>
-  <SettingsGroup
-    class="mail-privacy-settings setting-group-padded"
-    title-hidden
-    title="External email content"
-  >
+  <SettingsGroup class="mail-privacy-settings setting-group-padded" title="External content">
     <p class="muted">
       External content is blocked by default. Mail from these exact sender addresses loads it automatically
       when the receiving server verified the sender with DMARC, or with DKIM for the sender's domain. Email

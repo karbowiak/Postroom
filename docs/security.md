@@ -90,7 +90,7 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 - If a message navigates its own frame, Postroom removes the frame and shows the text version.
 - Remote images, styles and fonts stay blocked until you select **Allow once** or **Always allow**. After that, the frame loads them over HTTPS only.
 - **Always allow** applies to one exact sender address, and only to mail from a verified sender. See [Sender verification](#sender-verification).
-- Remove a grant in **Settings → Privacy**, or with **Block sender**.
+- Remove a grant in **Settings → Mail → External content**, or with **Block sender**.
 - After you allow remote content, the remote host can see your IP address.
 - The tooltip of a link shows its real destination. For an internationalized domain name, it shows the Unicode form and the punycode form.
 - A formatted message can be 12 MB at most. Postroom shows a larger one as text.

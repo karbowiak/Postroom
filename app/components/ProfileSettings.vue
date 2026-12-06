@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import SettingsGroup from './SettingsGroup.vue'
 import { useAccountQuery } from '../composables/useAccountQuery'
+import { useAutosave } from '~/composables/useAutosave'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import type { AccountProfile } from '~/types/api'
 
@@ -13,18 +14,19 @@ await profileQuery.refresh()
 const toast = useToast()
 const { busy, error, act } = useSettingsAction(refetch)
 
-// Profile
-const name = ref('')
-watch(profile, value => (name.value = value?.name || ''), { immediate: true })
-const saveName = () =>
-  act(
-    'name',
-    async () => {
-      await $fetch('/api/account', { method: 'PATCH', body: { name: name.value } })
-      toast.add({ title: 'Name saved' })
+// Profile: the name saves after a pause in typing, or when the field loses focus.
+const profileName = useAutosave(
+  computed(() => ({ name: profile.value?.name || '' })),
+  {
+    save: async value => {
+      await $fetch('/api/account', { method: 'PATCH', body: value })
+      await refetch()
     },
-    'Could not save your name.',
-  )
+    validate: value => ({ name: value.name.length > 120 ? 'Use at most 120 characters.' : '' }),
+    fallback: 'Could not save your name.',
+  },
+)
+const { draft: nameDraft, errors: nameErrors } = profileName
 
 // Email
 const emailChange = reactive({ open: false, email: '', password: '' })
@@ -48,7 +50,7 @@ const saveEmail = () =>
   <div class="settings-stack account-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <SettingsGroup class="setting-group-padded" form title="Profile">
+    <SettingsGroup class="setting-group-padded" form title="Profile" :autosave="profileName">
       <dl class="setting-facts">
         <dt>Email</dt>
         <dd>
@@ -91,14 +93,16 @@ const saveEmail = () =>
           <UButton variant="ghost" color="neutral" @click="emailChange.open = false">Cancel</UButton>
         </div>
       </form>
-      <form class="account-inline" @submit.prevent="saveName">
-        <UFormField label="Name" class="grow"
-          ><UInput v-model="name" maxlength="120" autocomplete="name" class="w-full"
-        /></UFormField>
-        <UButton type="submit" variant="soft" :loading="busy === 'name'" :disabled="name === profile?.name"
-          >Save</UButton
-        >
-      </form>
+      <UFormField label="Name" :error="nameErrors.name || undefined"
+        ><UInput
+          :model-value="nameDraft.name"
+          maxlength="120"
+          autocomplete="name"
+          class="w-full"
+          @update:model-value="value => profileName.edit({ name: String(value) })"
+          @blur="profileName.flush()"
+          @keydown.enter="profileName.flush()"
+      /></UFormField>
     </SettingsGroup>
   </div>
 </template>

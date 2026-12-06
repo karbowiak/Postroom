@@ -98,21 +98,28 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
               <div class="settings-body">
                 <div v-if="active.value === 'profile'" class="settings-stack">
                   <ProfileSettings />
-                  <AppearanceSettings />
                   <SystemSettings :status="status" />
                 </div>
-                <SecuritySettings v-else-if="active.value === 'security'" />
-                <SessionSettings v-else-if="active.value === 'sessions'" @sign-out="emit('signOut')" />
+                <AppearanceSettings v-else-if="active.value === 'appearance'" />
+                <div v-else-if="active.value === 'security'" class="settings-stack">
+                  <SecuritySettings />
+                  <SessionSettings @sign-out="emit('signOut')" />
+                </div>
                 <AccountsSettings v-else-if="active.value === 'accounts'" />
-                <NotificationSettings v-else-if="active.value === 'notifications'" />
-                <MailPrivacySettings v-else-if="active.value === 'privacy'" />
+                <div v-else-if="active.value === 'mail'" class="settings-stack">
+                  <MailSettings />
+                  <MailPrivacySettings />
+                  <NotificationSettings />
+                </div>
+                <GroupwarePreferences v-else-if="active.value === 'calendar'" />
+                <TagSettings v-else-if="active.value === 'tags'" />
                 <AIProviderSettings v-else-if="active.value === 'ai-provider'" />
                 <AISettings v-else-if="active.value === 'ai'" />
                 <EmbeddingSettings v-else-if="active.value === 'search'" />
-                <TagSettings v-else-if="active.value === 'tags'" />
-                <SystemSettings v-else-if="active.value === 'system'" scope="admin" :status="status" />
+                <McpSettings v-else-if="active.value === 'mcp'" />
                 <AdminUsersSettings v-else-if="active.value === 'users'" />
                 <AuditLogSettings v-else-if="active.value === 'audit'" />
+                <SystemSettings v-else-if="active.value === 'system'" scope="admin" :status="status" />
                 <AboutSettings v-else />
               </div>
             </template>

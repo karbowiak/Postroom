@@ -1,26 +1,17 @@
 <script setup lang="ts">
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { useAccountQuery } from '~/composables/useAccountQuery'
-import { useSettingsAction } from '~/composables/useSettingsAction'
-import SettingsGroup from './SettingsGroup.vue'
-import SettingsRow from './SettingsRow.vue'
+import McpAccessSetting from './McpAccessSetting.vue'
 
 const props = defineProps<{ url?: string; ready?: boolean }>()
 const copyText = useClipboardCopy()
 const accessQuery = useAccountQuery('mcp-access', request => request('/api/settings/mcp-access'))
-const { data: access, error: loadError } = accessQuery
+const { data: access } = accessQuery
 await accessQuery.refresh()
-const { busy, error, act } = useSettingsAction(accessQuery.refetch)
 const accessStatus = computed(() => {
   if (access.value?.enabled === false) return 'Access off'
   return props.ready && access.value?.enabled ? 'Ready' : 'Unavailable'
 })
-const saveAccess = (enabled: boolean) =>
-  act(
-    'mcp-access',
-    () => $fetch('/api/settings/mcp-access', { method: 'PATCH', body: { enabled } }),
-    'Could not change MCP access. Try again.',
-  )
 
 const toolGroups = [
   {
@@ -175,24 +166,7 @@ function copy() {
     </section>
 
     <div class="dashboard-grid">
-      <SettingsGroup class="card dashboard-wide mcp-access" title="MCP access" title-hidden>
-        <SettingsRow
-          title="MCP access"
-          description="Turn off access for all MCP clients. Existing tokens resume when you turn access back on."
-        >
-          <USwitch
-            aria-label="MCP access"
-            :model-value="access?.enabled"
-            :disabled="!access || !!busy"
-            @update:model-value="saveAccess"
-          />
-        </SettingsRow>
-        <UAlert
-          v-if="loadError || error"
-          color="error"
-          :description="error || 'MCP access could not be loaded.'"
-        />
-      </SettingsGroup>
+      <McpAccessSetting class="card dashboard-wide" />
 
       <section class="card" aria-labelledby="connect-steps">
         <h2 id="connect-steps" class="card-title"><UIcon name="i-lucide-list-checks" />Set up ChatGPT</h2>

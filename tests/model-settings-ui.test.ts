@@ -136,3 +136,19 @@ it('keeps the sender after a failed removal and refreshes the list on retry', as
   expect(wrapper.find('li').exists()).toBe(false)
   expect(wrapper.text()).toContain('No senders are always allowed.')
 })
+
+it('saves how tags are applied as it changes, keeping the saved model and an unsaved model edit apart', async () => {
+  const path = '/api/settings/ai'
+  const { wrapper, write } = await render(AISettings, path, ai)
+  await wrapper.get('input[type=url]').setValue('http://draft.test:11434')
+  write.mockImplementation(async (_url: string, { body }: { body: object }) => ({ settings: body }))
+  const enabled = wrapper.findAllComponents({ name: 'USwitch' })[0]!
+  enabled.vm.$emit('update:modelValue', false)
+  await flushPromises()
+  expect(write).toHaveBeenCalledExactlyOnceWith(path, {
+    method: 'PUT',
+    body: { ...ai.settings, enabled: false },
+  })
+  expect(wrapper.get<HTMLInputElement>('input[type=url]').element.value).toBe('http://draft.test:11434')
+  expect(wrapper.text()).toContain('Unsaved changes')
+})

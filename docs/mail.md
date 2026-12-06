@@ -158,7 +158,7 @@ A **tag** marks messages. A **bundle** is a tag that shows as a filter in the ma
 
 ### Notifications
 
-Postroom can send a browser notification for new mail. Turn it on for each browser in **Settings → Notifications**.
+Postroom can send a browser notification for new mail. Turn it on for each browser in **Settings → Mail → Notifications**.
 
 - No push provider account is necessary. Postroom creates its own keys.
 - Only new, unread Inbox mail causes a notification. A first import, an old message or a move does not.
@@ -188,13 +188,13 @@ Postroom can send a browser notification for new mail. Turn it on for each brows
 
 | Setting                      | Default         | Where                           |
 | ---------------------------- | --------------- | ------------------------------- |
-| Mark a message as read       | After 3 seconds | **Settings → Accounts**         |
-| Mirror tags as IMAP keywords | On              | **Settings → Accounts**         |
-| Undo send window             | 5 seconds       | **Settings → Accounts**         |
-| Signature                    | Empty           | **Settings → Accounts**         |
+| Mark a message as read       | After 3 seconds | **Settings → Mail → Reading**   |
+| Mirror tags as IMAP keywords | On              | **Settings → Mail → Reading**   |
+| Undo send window             | 5 seconds       | **Settings → Mail → Composing** |
+| Signature                    | Empty           | **Settings → Mail → Composing** |
 | SMTP port                    | 465, TLS        | **Edit** form of a mail service |
 | Full reconciliation          | Each 5 minutes  | Fixed                           |
-| Notifications                | Off             | **Settings → Notifications**    |
+| Notifications                | Off             | **Settings → Mail**             |
 
 ## Failure modes
 

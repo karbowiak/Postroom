@@ -56,7 +56,7 @@ The event card and the event dialog show the location of an event as a small map
 - The server makes one Nominatim request each second at most, for all users together. When 20 lookups already wait, the card shows **The map is not available right now.**
 - Each user has a cache of lookups in `app.event_places`, by location text. The cache also records a place with no match. Postroom never looks up the same text twice for one user. A failed request is not cached.
 - The browser loads the map from `https://www.openstreetmap.org`. OpenStreetMap sees the place and the address of the browser.
-- **Settings → Accounts → Defaults & synchronization → Show maps for event locations** turns maps off. When it is off, Postroom sends nothing to OpenStreetMap, not even the lookup, and the card shows the links only.
+- **Settings → Calendar & contacts → Show maps for event locations** turns maps off. When it is off, Postroom sends nothing to OpenStreetMap, not even the lookup, and the card shows the links only.
 
 ### Contacts
 
@@ -83,7 +83,7 @@ This move has no undo. The delete in step 3 is permanent on most servers.
 
 ### Default calendar and address book
 
-**Settings → Accounts → Defaults & synchronization** stores a default calendar, a default address book, a default sync interval and the [map setting](#event-location-maps).
+**Settings → Calendar & contacts** stores a default calendar, a default address book, a default sync interval and the [map setting](#event-location-maps).
 
 - A new item in the web interface starts in the book or writable calendar you are browsing. When several collections are visible, the dialog uses the default, then the first available destination.
 - An MCP tool that creates an item without a destination uses the default.

@@ -6,6 +6,7 @@ import SettingsRow from './SettingsRow.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { useAccountId, useAccountQuery } from '../composables/useAccountQuery'
 import { useNow } from '~/composables/useNow'
+import { useAutosave } from '~/composables/useAutosave'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { formatDateTime } from '~/utils/dates'
 import { relativeTime } from '~/utils/time'
@@ -171,13 +172,17 @@ function inviteState(invite: Invite) {
 }
 
 // Sign-up policy
-const signupOpen = computed(() => overview.value?.signup === 'open')
-const setSignup = (open: boolean) =>
-  act(
-    'signup',
-    () => $fetch('/api/admin/settings', { method: 'PUT', body: { signup: open ? 'open' : 'invite' } }),
-    'Could not change sign-up.',
-  )
+const signup = useAutosave(
+  computed(() => (overview.value ? { open: overview.value.signup === 'open' } : null)),
+  {
+    save: async ({ open }) => {
+      await $fetch('/api/admin/settings', { method: 'PUT', body: { signup: open ? 'open' : 'invite' } })
+      await overviewQuery.refetch()
+    },
+    fallback: 'Could not change sign-up.',
+  },
+)
+const { draft: signupDraft } = signup
 
 const tiles = computed(() => {
   const value = overview.value
@@ -199,7 +204,7 @@ const tiles = computed(() => {
     {
       label: 'Pending invites',
       value: value?.invites,
-      detail: signupOpen.value ? 'Sign-up is open' : 'Invite only',
+      detail: value?.signup === 'open' ? 'Sign-up is open' : 'Invite only',
       tone: 'amber',
       icon: 'i-lucide-mail-plus',
     },
@@ -321,16 +326,15 @@ const tiles = computed(() => {
       </form>
     </SettingsGroup>
 
-    <SettingsGroup class="setting-group-padded" title="Invites">
+    <SettingsGroup class="setting-group-padded" title="Invites" :autosave="signup">
       <SettingsRow
         title="Open sign-up"
         description="Anyone who can reach this Postroom may create an account. Otherwise, only invite links work."
       >
         <USwitch
-          :model-value="signupOpen"
-          :loading="busy === 'signup'"
+          :model-value="signupDraft.open"
           aria-label="Open sign-up"
-          @update:model-value="setSignup"
+          @update:model-value="value => signup.change({ open: value })"
         />
       </SettingsRow>
       <form class="settings-form admin-invite-form" @submit.prevent="createInvite">

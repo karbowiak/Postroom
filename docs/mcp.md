@@ -13,7 +13,7 @@ The live `tools/list` response is the authority. Each tool there has a descripti
 - A credential gives access to the data of one user only.
 - A browser session cannot call MCP tools.
 - A request with no credential gets status 401 and the address of the OAuth metadata.
-- **MCP access** starts on for every user. Turn it off on the **MCP** page to pause all personal and OAuth tokens for that user. Turn it back on to use existing tokens again within their original lifetimes.
+- **MCP access** starts on for every user. Turn it off on the **MCP** page or in **Settings → MCP access** to pause all personal and OAuth tokens for that user. Turn it back on to use existing tokens again within their original lifetimes.
 
 ### Views
 
