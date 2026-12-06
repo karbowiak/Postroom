@@ -149,17 +149,24 @@ The original stays in that Trash, so no step deletes mail. **Undo** moves the or
 A **tag** marks messages. A **bundle** groups messages with the same winning tag and date in the card inbox. The MCP tools call a tag a label.
 
 - Manage tag names, colors, descriptions, priority and grouping in **Settings → Tags & bundles**.
+- **Settings → Tags & bundles** lists the tags in priority order, highest first. Drag a row by its handle, or use **Move up** and **Move down**. Each move saves at once.
+- **Group in inbox** turns a tag's bundle on or off. A message with no grouped tag shows as its own row.
+- If a different window changed the order first, the list reloads and shows a notice. Make the move again.
 - Apply or remove tags with the tag button on a message or a selection.
+- The mail toolbar has **Filter by tag**, **Needs review** with its count, and the **Cards** and **Classic** switch. The switch shows in the Inbox only.
 - Cards group mail by day in the Europe/Copenhagen time zone. The classic list shows individual messages.
+- Drafts, Outbox, the other folders, search results and **Needs review** always use the classic list.
 - A message goes in the enabled bundle with the highest priority among its accepted tags. If priorities match, the smaller tag ID wins.
 - Each bundle appears at the position of its newest matching message. It includes a total, an unread count and a star when any member has a star.
 - A busy day can continue on a later page. The repeated day header keeps the counts for the full day.
-- Expand the bundle to see its messages. Expansion keeps the messages' read state.
+- Select a bundle header to expand its messages in place. Expansion keeps the messages' read state. A bundle with one message also opens that message directly.
+- The bundle menu has **View all with this tag**, which opens the tag filter, and **Archive N…**, which opens the same review as **Mark all done** for the bundle only. A swipe on a bundle never moves mail.
 - A tag filter shows individual messages with that accepted tag. It includes messages whose winning bundle uses another tag.
 - **Mark all done** previews an Inbox day or bundle for Archive. The preview gives counts for eligible mail, starred exclusions and missing Archive folders.
 - Confirm to archive the reviewed copies in batches of up to 100. Each mail account uses its own Archive folder.
 - New arrivals stay in the Inbox. The action skips messages that changed since review and reports failed or uncertain moves.
-- **Undo** applies to confirmed moves. It checks for newer changes before it moves a message back.
+- The review dialog shows progress, then the archived, changed, failed and unconfirmed counts. If a run stops, **Continue** archives the rest of the same review.
+- **Undo** in the notification applies to confirmed moves. It checks for newer changes before it moves a message back.
 - Postroom identifies a message by its Message-ID and content. Tags stay with a message after a move or a new sync.
 - With **Mirror tags as IMAP keywords** on, Postroom writes each accepted tag to the server as a keyword, such as `Postroom-Newsletters-2`.
 - Turning on mirroring queues the tags you already accepted.
@@ -180,20 +187,21 @@ Turn on notifications for each device in **Settings → Mail → Notifications**
 
 ### Keyboard shortcuts
 
-| Keys                     | Action                  |
-| ------------------------ | ----------------------- |
-| `Ctrl+K`, `Cmd+K` or `/` | Search                  |
-| `j` or `Shift+Down`      | Next message            |
-| `k` or `Shift+Up`        | Previous message        |
-| `Escape`                 | Close the open message  |
-| `Delete` or `Backspace`  | Move to Trash           |
-| `!`                      | Move to Junk            |
-| `g` then `i`             | Go to Inbox             |
-| `g` then `a`             | Go to All mail          |
-| `g` then `c`             | Go to Calendar          |
-| `g` then `p`             | Go to Contacts          |
-| `g` then `s`             | Go to Settings          |
-| `?`                      | Show keyboard shortcuts |
+| Keys                     | Action                                    |
+| ------------------------ | ----------------------------------------- |
+| `Ctrl+K`, `Cmd+K` or `/` | Search                                    |
+| `j` or `Shift+Down`      | Next message                              |
+| `k` or `Shift+Up`        | Previous message                          |
+| `Down`, `Up` in the list | Open the next or previous visible message |
+| `Escape`                 | Close the open message                    |
+| `Delete` or `Backspace`  | Move to Trash                             |
+| `!`                      | Move to Junk                              |
+| `g` then `i`             | Go to Inbox                               |
+| `g` then `a`             | Go to All mail                            |
+| `g` then `c`             | Go to Calendar                            |
+| `g` then `p`             | Go to Contacts                            |
+| `g` then `s`             | Go to Settings                            |
+| `?`                      | Show keyboard shortcuts                   |
 
 ## Defaults
 
