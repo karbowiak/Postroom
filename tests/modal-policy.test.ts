@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import PostroomModal from '../app/components/PostroomModal.vue'
 import ShortcutHelp from '../app/components/ShortcutHelp.vue'
+import AttachmentPreview from '../app/components/AttachmentPreview.vue'
 vi.mock('../app/composables/useModifierKey', () => ({ useModifierKey: () => ref('Ctrl') }))
 
 const Modal = defineComponent({
@@ -71,4 +72,19 @@ it('gives shortcut help help content and Escape behavior', async () => {
     .find(button => button.text() === 'Escape')!
     .trigger('click')
   expect(wrapper.emitted('update:open')).toEqual([[false]])
+})
+
+it('asks for the standard close button in dialogs without their own', () => {
+  // PostroomModal casts an absent close prop to false, which would hide the button.
+  const Captured = {
+    props: ['close'],
+    template: '<section :data-close="String(close)"><slot name="body" /></section>',
+  }
+  const global = { components: { PostroomModal }, stubs: { UModal: Captured, UKbd: true, UIcon: true } }
+  const help = mount(ShortcutHelp, { props: { open: true }, global })
+  const preview = mount(AttachmentPreview, { props: { open: true, file: null }, global })
+  const bare = mount(PostroomModal, { props: { open: true }, global })
+  expect(help.get('section').attributes('data-close')).toBe('true')
+  expect(preview.get('section').attributes('data-close')).toBe('true')
+  expect(bare.get('section').attributes('data-close')).toBe('false')
 })
