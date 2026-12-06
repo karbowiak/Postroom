@@ -18,7 +18,8 @@ import {
   mailAccountSummaries,
   makeDefaultMailAccount,
 } from '../server/lib/mail-account-settings'
-import { createDraft, moveDraftToAccount } from '../server/lib/mail-compose'
+import * as mail from '../server/lib/mail'
+import { createDraft, moveDraftToAccount, processOutbox } from '../server/lib/mail-compose'
 import { smtpCredentials } from '../server/lib/connections'
 import { mailFolder } from '../server/lib/mail-preferences'
 import { mailRoleGroups, roleMailboxIds } from '../server/lib/mail-collections'
@@ -116,6 +117,49 @@ describe('several mail accounts', () => {
       await expect(
         withMailAccount({ ...home, folders: { sent: 'Missing' } }, () => mailFolder('sent')),
       ).rejects.toMatchObject({ statusCode: 409 })
+    }))
+
+  it('reads and marks the original on its own connection when filing an alternate-sender reply', async () =>
+    asUser(async () => {
+      const answered: number[] = []
+      const fetched: number[] = []
+      const append = vi.fn(async () => true)
+      const open = vi.spyOn(mail, 'imapClient').mockImplementation(async () => {
+        const account = (await mailCredentials()).user === home.user ? home : work
+        return {
+          connect: async () => {},
+          logout: async () => {},
+          mailbox: { uidValidity: 7n },
+          getMailboxLock: async () => ({ release() {} }),
+          search: async () => [],
+          append,
+          fetchOne: async (_uid: number, query: { source?: boolean }) => {
+            if (query.source) fetched.push(account.id)
+            return {
+              flags: new Set<string>(),
+              source: Buffer.from(
+                'From: original@example.test\r\nMessage-ID: <original@example.test>\r\nSubject: Original\r\n\r\nText',
+              ),
+            }
+          },
+          messageFlagsAdd: async () => {
+            answered.push(account.id)
+            return true
+          },
+        } as unknown as ImapFlow
+      })
+      const sync = vi.spyOn(mail, 'syncMailbox').mockResolvedValue({ skipped: true })
+      try {
+        const draft = await createDraft('reply', messages[work.id], undefined, home.id)
+        await db().prepare("UPDATE mail_drafts SET state='sent-unfiled' WHERE id=?").run(draft.id)
+        await processOutbox()
+        expect(fetched).toEqual([work.id])
+        expect(append).toHaveBeenCalled()
+        expect(answered).toEqual([work.id])
+      } finally {
+        open.mockRestore()
+        sync.mockRestore()
+      }
     }))
 
   it('archives a mixed selection through each account, into each account’s own archive', async () =>

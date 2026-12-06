@@ -11,6 +11,7 @@ import {
   accountForMessage,
   currentMailAccount,
   getMailAccount,
+  inMessageScope,
   listMailAccounts,
   mailboxScope,
   withMailAccount,
@@ -223,26 +224,26 @@ export async function createDraft(
     (mailAccountId && (await getMailAccount(mailAccountId))) ||
     (messageId && (await accountForMessage(messageId))) ||
     (await currentMailAccount())
-  return owner
-    ? await withMailAccount(owner, async () => await insertDraft(id, mode, messageId, owner.id))
-    : await insertDraft(id, mode, messageId, null)
-}
-async function insertDraft(
-  id: string,
-  mode: 'new' | 'reply' | 'reply-all' | 'forward',
-  messageId: number | undefined,
-  mailAccountId: number | null,
-) {
-  const self = await mailAddress()
-  let fields: Partial<DraftInput> = {}
   let parsed: ParsedMail | undefined
   if (mode !== 'new') {
     if (!messageId) {
       throw createError({ statusCode: 400, message: 'Choose a message to reply to or forward.' })
     }
     parsed = await simpleParser(await mailSource(messageId), { skipTextToHtml: true, skipImageLinks: true })
-    fields = replyFields(parsed, mode, self)
   }
+  return owner
+    ? await withMailAccount(owner, async () => await insertDraft(id, mode, messageId, owner.id, parsed))
+    : await insertDraft(id, mode, messageId, null, parsed)
+}
+async function insertDraft(
+  id: string,
+  mode: 'new' | 'reply' | 'reply-all' | 'forward',
+  messageId: number | undefined,
+  mailAccountId: number | null,
+  parsed?: ParsedMail,
+) {
+  const self = await mailAddress()
+  const fields = parsed && mode !== 'new' ? replyFields(parsed, mode, self) : {}
   const signature = (await mailPreferences()).signature
   const input = draftSchema.parse({
     id,
@@ -587,7 +588,38 @@ async function discardDraftInScope(id: string) {
   return { discarded: true }
 }
 async function fileSent(id: string) {
-  return await inDraftScope(id, async () => await fileSentInScope(id))
+  const row = await draftRow(id)
+  await inDraftScope(id, async () => await fileSentInScope(id))
+  if (row.source_message_id && JSON.parse(row.data).inReplyTo) {
+    await markAnswered(row.source_message_id).catch(() => {
+      // The reply is filed. A moved or missing original does not require another submission.
+    })
+  }
+}
+async function markAnswered(messageId: number) {
+  await inMessageScope(messageId, async () => {
+    const client = await imapClient()
+    try {
+      await client.connect()
+      const source = await mailLocation(messageId)
+      await folderLease([source.path], async () => {
+        const lock = await client.getMailboxLock(source.path, { readOnly: false })
+        try {
+          verifyMailbox(client, source)
+          const remote = await client.fetchOne(source.uid, { flags: true }, { uid: true })
+          if (remote && (await client.messageFlagsAdd(source.uid, ['\\Answered'], { uid: true }))) {
+            await db()
+              .prepare('UPDATE messages SET flags=? WHERE id=?')
+              .run(JSON.stringify([...new Set([...(remote.flags || []), '\\Answered'])].sort()), source.id)
+          }
+        } finally {
+          lock.release()
+        }
+      })
+    } finally {
+      await client.logout().catch(() => client.close())
+    }
+  })
 }
 async function fileSentInScope(id: string) {
   const row = await draftRow(id)
@@ -628,28 +660,6 @@ async function fileSentInScope(id: string) {
     await db()
       .prepare("UPDATE mail_drafts SET state='sent',error=NULL,updated_at=? WHERE id=?")
       .run(Date.now(), id)
-    if (row.source_message_id && JSON.parse(row.data).inReplyTo) {
-      // Failure to update the original must never retry SMTP or obscure a saved Sent copy.
-      try {
-        const source = await mailLocation(row.source_message_id)
-        await folderLease([source.path], async () => {
-          const lock = await client.getMailboxLock(source.path, { readOnly: false })
-          try {
-            verifyMailbox(client, source)
-            const remote = await client.fetchOne(source.uid, { flags: true }, { uid: true })
-            if (remote && (await client.messageFlagsAdd(source.uid, ['\\Answered'], { uid: true }))) {
-              await db()
-                .prepare('UPDATE messages SET flags=? WHERE id=?')
-                .run(JSON.stringify([...new Set([...(remote.flags || []), '\\Answered'])].sort()), source.id)
-            }
-          } finally {
-            lock.release()
-          }
-        })
-      } catch {
-        /* The original may have been moved or removed in another client. */
-      }
-    }
   } finally {
     await client.logout().catch(() => client.close())
   }
