@@ -72,6 +72,8 @@ Postroom checks for stable releases on launch and every three hours. The update 
 
 The desktop CLI builds the shell and the server setup screen. It does not start a Nuxt server or build the web application. The local macOS app lands at `src-tauri/target/release/bundle/macos/Postroom.app`.
 
+On macOS, a `bun tauri dev` build stores the workspace’s cookies and site data in a separate named WebKit profile. WebKit keeps cookies on disk only for a bundled app, so without that profile each restart of the dev build signs you out. A built app uses the default profile and does not share sign-in with a dev build.
+
 ### Sign builds in GitHub Actions
 
 macOS builds use an ad-hoc signature until you configure Developer ID signing and notarization. Windows builds ship without an Authenticode signature until you supply a code-signing certificate.

@@ -122,6 +122,11 @@ fn build_workspace(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
         .traffic_light_position(tauri::LogicalPosition::new(18.0, 30.0));
     #[cfg(not(target_os = "macos"))]
     let builder = builder.decorations(false);
+    // WebKit writes cookies to disk only for a bundled app with a bundle identifier. The unbundled
+    // binary of `tauri dev` would keep the session cookie in memory and sign out at each restart,
+    // so it uses a named profile, which WebKit stores on disk.
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    let builder = builder.profile_identifier(*b"postroom-dev-ses");
     builder
         .on_navigation(move |url| url.origin() == origin)
         .on_new_window(move |url, _| {
