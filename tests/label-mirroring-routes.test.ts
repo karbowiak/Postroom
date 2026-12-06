@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { defineEventHandler, readBody, readRawBody } from 'h3'
+import { defineEventHandler, readBody } from 'h3'
 import { setRequestAccountResolver } from '../server/lib/account-context'
 import { defaultAccount, authDb } from '../server/lib/accounts'
 import { db } from '../server/lib/db'
@@ -31,7 +31,6 @@ function post(path: string, raw?: string) {
 beforeEach(async () => {
   vi.stubGlobal('defineEventHandler', defineEventHandler)
   vi.stubGlobal('readBody', readBody)
-  vi.stubGlobal('readRawBody', readRawBody)
   vi.stubGlobal('validateInput', validateInput)
   setRequestAccountResolver(() => ({ accountId: account.id, mcpScopes: ['mail.write'] }))
   await clearJob()
@@ -82,8 +81,18 @@ it('only defaults to embedding retry when the body is omitted', async () => {
   const { default: retry } = await import('../server/api/queue/retry.post')
   await enqueueWork('embed', [{ key: 'fixture' }])
   await db().prepare("UPDATE work_items SET state='failed' WHERE kind='embed'").run()
-  for (const raw of ['{', 'null', '{}', '{"kind":"invalid"}']) {
+  for (const raw of ['{', 'undefined', 'null', '{}', '{"kind":"invalid"}']) {
     await expect(retry(post('queue/retry', raw))).rejects.toMatchObject({ statusCode: 400 })
   }
   expect(await retry(post('queue/retry'))).toEqual({ retried: 1 })
+})
+
+it('reads a streamed queue retry body once and accepts a form with one work kind', async () => {
+  const { default: retry } = await import('../server/api/queue/retry.post')
+  const event = post('queue/retry')
+  Object.assign(event.node.req, { rawBody: new Response('{"kind":"classify"}').body })
+  expect(await retry(event)).toEqual({ retried: 0 })
+  const form = post('queue/retry', 'kind=notify')
+  form.node.req.headers['content-type'] = 'application/x-www-form-urlencoded'
+  expect(await retry(form)).toEqual({ retried: 0 })
 })
