@@ -1,0 +1,127 @@
+import { z } from 'zod'
+import { db } from './db'
+import { accountContext } from './account-context'
+import { groupwarePreferences } from './groupware-preferences'
+import {
+  classifyLocation,
+  placeQuery,
+  type EventPlaceResult,
+  type GeocodedPlace,
+} from '../../shared/event-location'
+import pkg from '../../package.json'
+
+/** OpenStreetMap Nominatim. Its usage policy: https://operations.osmfoundation.org/policies/nominatim/ */
+export const nominatimUrl = 'https://nominatim.openstreetmap.org/search'
+export const nominatimUserAgent = `Postroom/${pkg.version} (self-hosted calendar; event location maps)`
+const requestTimeoutMs = 10_000
+
+/**
+ * One request per interval for the whole server process. Callers past `maxWaiting` are turned away
+ * instead of queueing for minutes.
+ */
+export function createRateLimiter(
+  intervalMs: number,
+  maxWaiting: number,
+  clock = { now: () => Date.now(), sleep: (ms: number) => new Promise<void>(done => setTimeout(done, ms)) },
+) {
+  let nextSlot = 0
+  let waiting = 0
+  return async function slot() {
+    if (waiting >= maxWaiting) return false
+    const now = clock.now()
+    const at = Math.max(now, nextSlot)
+    nextSlot = at + intervalMs
+    waiting++
+    try {
+      if (at > now) await clock.sleep(at - now)
+    } finally {
+      waiting--
+    }
+    return true
+  }
+}
+const nominatimSlot = createRateLimiter(1000, 20)
+
+const resultSchema = z.array(
+  z.object({
+    lat: z.coerce.number().min(-90).max(90),
+    lon: z.coerce.number().min(-180).max(180),
+    boundingbox: z.tuple([z.coerce.number(), z.coerce.number(), z.coerce.number(), z.coerce.number()]),
+  }),
+)
+
+/** Ask Nominatim for one place. Only the location text leaves the server. Null means no match. */
+async function nominatim(query: string): Promise<GeocodedPlace | null> {
+  const url = `${nominatimUrl}?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1' })}`
+  const response = await fetch(url, {
+    headers: { 'User-Agent': nominatimUserAgent, Accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(requestTimeoutMs),
+  })
+  if (!response.ok) throw new Error(`Nominatim answered ${response.status}`)
+  const [first] = resultSchema.parse(await response.json())
+  return first ? { lat: first.lat, lon: first.lon, bbox: first.boundingbox } : null
+}
+
+type CachedRow = {
+  found: boolean
+  lat: number
+  lon: number
+  south: number
+  north: number
+  west: number
+  east: number
+}
+function cachedResult(row: CachedRow): EventPlaceResult {
+  return row.found
+    ? {
+        status: 'found',
+        place: { lat: row.lat, lon: row.lon, bbox: [row.south, row.north, row.west, row.east] },
+      }
+    : { status: 'missing' }
+}
+
+async function lookUp(query: string): Promise<EventPlaceResult> {
+  const row = await db()
+    .prepare('SELECT found,lat,lon,south,north,west,east FROM event_places WHERE query=?')
+    .get<CachedRow>(query)
+  if (row) return cachedResult(row)
+  if (!(await nominatimSlot())) return { status: 'unavailable' }
+  let place: GeocodedPlace | null
+  try {
+    place = await nominatim(query)
+  } catch {
+    // A failed request is not an answer: it is not cached, and the next view tries again.
+    return { status: 'unavailable' }
+  }
+  await db()
+    .prepare(
+      `INSERT INTO event_places(query,found,lat,lon,south,north,west,east,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,query) DO NOTHING`,
+    )
+    .run(
+      query,
+      !!place,
+      place?.lat ?? null,
+      place?.lon ?? null,
+      ...(place?.bbox ?? [null, null, null, null]),
+      Date.now(),
+    )
+  return place ? { status: 'found', place } : { status: 'missing' }
+}
+
+/** Concurrent views of one place share one lookup. */
+const inFlight = new Map<string, Promise<EventPlaceResult>>()
+
+/** The map position of an event location, from the cache or the geocoder. */
+export async function eventPlace(location: string): Promise<EventPlaceResult> {
+  if (classifyLocation(location) !== 'place') return { status: 'unsupported' }
+  if (!(await groupwarePreferences()).showEventMaps) return { status: 'disabled' }
+  const query = placeQuery(location)
+  const key = `${accountContext().accountId}\n${query}`
+  const pending = inFlight.get(key)
+  if (pending) return await pending
+  const work = lookUp(query).finally(() => inFlight.delete(key))
+  inFlight.set(key, work)
+  return await work
+}

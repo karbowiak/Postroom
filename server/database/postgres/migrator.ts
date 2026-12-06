@@ -14,6 +14,7 @@ import { connectedAccountsMigration } from './0011-connected-accounts'
 import { workItemsMigration } from './0012-work-items'
 import { senderVerdictMigration } from './0013-sender-verdict'
 import { serviceOwnershipMigration } from './0015-service-ownership'
+import { eventPlacesMigration } from './0017-event-places'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -39,6 +40,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   workItemsMigration,
   senderVerdictMigration,
   serviceOwnershipMigration,
+  eventPlacesMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

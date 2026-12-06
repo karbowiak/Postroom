@@ -75,7 +75,12 @@ beforeEach(
     }),
 )
 function defaults(minutes = 15) {
-  return { defaultCalendarId: work, defaultAddressBookId: people, syncIntervalMinutes: minutes }
+  return {
+    defaultCalendarId: work,
+    defaultAddressBookId: people,
+    syncIntervalMinutes: minutes,
+    showEventMaps: true,
+  }
 }
 async function run(startedAt: string, source = 'groupware') {
   await db()
@@ -102,6 +107,7 @@ describe('Groupware defaults', () => {
         defaultCalendarId: null,
         defaultAddressBookId: null,
         syncIntervalMinutes: 5,
+        showEventMaps: true,
       })
       await saveGroupwarePreferences(defaults())
       expect(await groupwarePreferences()).toEqual(defaults())
@@ -133,6 +139,7 @@ describe('Groupware defaults', () => {
         defaultCalendarId: null,
         defaultAddressBookId: null,
         syncIntervalMinutes: 15,
+        showEventMaps: true,
       })
     }))
   it('requires a destination when no default is configured and lets explicit choices override defaults', async () =>

@@ -47,6 +47,17 @@ To move an event to a different calendar, use one of these methods:
 
 A move of a repeating event moves the full series.
 
+### Event location maps
+
+The event card and the event dialog show the location of an event as a small map, with **Open in OpenStreetMap**, **Open in Google Maps** and **Open in Apple Maps**.
+
+- Postroom shows a map only for a location that looks like a place. A URL, a video meeting (Zoom, Teams, Meet, Webex and similar), a phone number, a room label on its own such as `Room 4`, or text longer than 200 characters gets no map and no links.
+- The server looks up the place with OpenStreetMap Nominatim. It sends the location text only, in lower case with spaces collapsed and without parts that name only a room, with the `User-Agent` `Postroom/<version>`.
+- The server makes one Nominatim request each second at most, for all users together. When 20 lookups already wait, the card shows **The map is not available right now.**
+- Each user has a cache of lookups in `app.event_places`, by location text. The cache also records a place with no match. Postroom never looks up the same text twice for one user. A failed request is not cached.
+- The browser loads the map from `https://www.openstreetmap.org`. OpenStreetMap sees the place and the address of the browser.
+- **Settings → Accounts → Defaults & synchronization → Show maps for event locations** turns maps off. When it is off, Postroom sends nothing to OpenStreetMap, not even the lookup, and the card shows the links only.
+
 ### Contacts
 
 ![Contact page with phone numbers, addresses and dates](screenshots/contacts-light.png)
@@ -72,7 +83,7 @@ This move has no undo. The delete in step 3 is permanent on most servers.
 
 ### Default calendar and address book
 
-**Settings → Accounts → Defaults & synchronization** stores a default calendar, a default address book and a default sync interval.
+**Settings → Accounts → Defaults & synchronization** stores a default calendar, a default address book, a default sync interval and the [map setting](#event-location-maps).
 
 - A new item in the web interface starts in the book or writable calendar you are browsing. When several collections are visible, the dialog uses the default, then the first available destination.
 - An MCP tool that creates an item without a destination uses the default.
@@ -100,6 +111,7 @@ These features are available through [MCP tools](mcp.md) only. The web interface
 | Default calendar           | None             |
 | Default address book       | None             |
 | Calendar view              | Month            |
+| Maps for event locations   | On               |
 
 ## Failure modes
 
@@ -111,11 +123,15 @@ These features are available through [MCP tools](mcp.md) only. The web interface
 | A run shows **Partial** in **Activity**                                                       | One calendar or address book failed. The others completed. Read the run detail. |
 | A calendar is not in the **Move to** list                                                     | The calendar is read-only. Shared and generated calendars are often read-only.  |
 | An edit fails after a change in a different client                                            | The item changed on the server. Open it again, then repeat the edit.            |
+| **OpenStreetMap has no match for this place.**                                                | Nominatim found no match. The result is cached. Use a map link instead.         |
+| **The map is not available right now.**                                                       | Nominatim failed or many lookups wait. Open the event again later.              |
 
 ## Known limits
 
 - Postroom shows tasks and journals through MCP tools only.
 - A calendar query covers 366 days at most.
+- The map shows the first Nominatim match. A short or ambiguous location can show the wrong place.
+- A cached place does not expire. To look up a place again, change the location text.
 
 ## Source
 
@@ -126,3 +142,5 @@ These features are available through [MCP tools](mcp.md) only. The web interface
 - Repeating events: [`server/lib/calendar-expansion.ts`](../server/lib/calendar-expansion.ts)
 - Contact writes: [`server/lib/contacts-write.ts`](../server/lib/contacts-write.ts)
 - Defaults: [`server/lib/groupware-preferences.ts`](../server/lib/groupware-preferences.ts)
+- Location rules and map links: [`shared/event-location.ts`](../shared/event-location.ts)
+- Place lookup, cache and rate limit: [`server/lib/event-places.ts`](../server/lib/event-places.ts)

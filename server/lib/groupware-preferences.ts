@@ -17,16 +17,19 @@ const storedSchema = z.object({
   defaultCalendarUrl: z.string().nullable(),
   defaultAddressBookUrl: z.string().nullable(),
   syncIntervalMinutes: interval,
+  showEventMaps: z.boolean().default(true),
 })
 const defaults: z.infer<typeof storedSchema> = {
   defaultCalendarUrl: null,
   defaultAddressBookUrl: null,
   syncIntervalMinutes: 5,
+  showEventMaps: true,
 }
 export const groupwarePreferencesSchema = z.object({
   defaultCalendarId: z.number().int().positive().nullable(),
   defaultAddressBookId: z.number().int().positive().nullable(),
   syncIntervalMinutes: interval,
+  showEventMaps: z.boolean().default(true),
 })
 async function stored() {
   const raw = await readSetting(key)
@@ -69,6 +72,7 @@ export async function groupwarePreferences(): Promise<GroupwarePreferences> {
     defaultCalendarId: calendar?.id ?? null,
     defaultAddressBookId: addressBook?.id ?? null,
     syncIntervalMinutes: value.syncIntervalMinutes,
+    showEventMaps: value.showEventMaps,
   }
 }
 export async function groupwarePreferenceSettings() {
@@ -98,12 +102,13 @@ async function destination(id: number | null, kind: DavKind) {
   }
   return row.url
 }
-export async function saveGroupwarePreferences(input: GroupwarePreferences) {
+export async function saveGroupwarePreferences(input: z.input<typeof groupwarePreferencesSchema>) {
   const value = groupwarePreferencesSchema.parse(input)
   await writeSetting(key, {
     defaultCalendarUrl: await destination(value.defaultCalendarId, 'calendar'),
     defaultAddressBookUrl: await destination(value.defaultAddressBookId, 'contacts'),
     syncIntervalMinutes: value.syncIntervalMinutes,
+    showEventMaps: value.showEventMaps,
   })
   await publishEvent('settings', { section: 'groupware' })
   return await groupwarePreferenceSettings()

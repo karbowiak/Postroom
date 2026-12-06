@@ -231,7 +231,7 @@ describe('Mail settings', () => {
     expect(app.request).not.toHaveBeenCalled()
     expect(app.errors).toEqual([])
   })
-  it('saves groupware defaults and intervals, and clears defaults with valid select sentinels', async () => {
+  it('saves groupware defaults, intervals and the map setting, and clears defaults with valid select sentinels', async () => {
     const app = await settings()
     await app.section('Accounts')
     const preferences = wrapper!.getComponent(GroupwarePreferences)
@@ -243,16 +243,22 @@ describe('Mail settings', () => {
     await flushPromises()
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
       method: 'PUT',
-      body: { defaultCalendarId: 2, defaultAddressBookId: 3, syncIntervalMinutes: 15 },
+      body: { defaultCalendarId: 2, defaultAddressBookId: 3, syncIntervalMinutes: 15, showEventMaps: true },
     })
     await choose(field('Default calendar'), 'No preferred calendar')
     await choose(field('Default address book'), 'No preferred address book')
     await choose(field('Default sync interval'), 'Manual refresh only')
+    preferences.getComponent({ name: 'USwitch' }).vm.$emit('update:modelValue', false)
     await preferences.get('form').trigger('submit')
     await flushPromises()
     expect(app.request).toHaveBeenLastCalledWith('/api/settings/groupware/preferences', {
       method: 'PUT',
-      body: { defaultCalendarId: null, defaultAddressBookId: null, syncIntervalMinutes: 0 },
+      body: {
+        defaultCalendarId: null,
+        defaultAddressBookId: null,
+        syncIntervalMinutes: 0,
+        showEventMaps: false,
+      },
     })
     expect(app.errors).toEqual([])
   })

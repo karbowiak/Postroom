@@ -47,7 +47,8 @@ export default defineNitroPlugin(nitro => {
         `connect-src 'self' ${socketOrigin}`,
         "worker-src 'self'",
         "manifest-src 'self'",
-        "frame-src 'self'",
+        // Event location maps embed one OpenStreetMap page. See app/components/CalendarEventMap.vue.
+        "frame-src 'self' https://www.openstreetmap.org",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'self'",

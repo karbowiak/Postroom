@@ -91,6 +91,11 @@ const save = () =>
         help="Accounts set to the default interval sync on this schedule, even when your browser is closed. Each account can choose its own."
         ><USelect v-model="form.syncIntervalMinutes" :items="groupwareSyncIntervals" class="w-full"
       /></UFormField>
+      <USwitch
+        v-model="form.showEventMaps"
+        label="Show maps for event locations"
+        description="Sends each event address to OpenStreetMap to show it on a map. When off, events show only links to map services."
+      />
       <p class="settings-note muted">
         Defaults also apply to MCP creates when no destination is specified. If no default is set, the AI must
         choose a destination explicitly.

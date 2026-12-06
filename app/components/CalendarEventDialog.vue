@@ -334,14 +334,12 @@ async function destroy(occurrence: boolean) {
             <dt>Time zone</dt>
             <dd>{{ event?.floating ? 'Floating' : DISPLAY_ZONE }}</dd>
           </dl>
-          <a
-            v-if="form.location"
+          <CalendarEventMap
+            v-if="event?.location"
+            :key="event.location"
             class="cal-dialog-map"
-            :href="`https://www.openstreetmap.org/search?query=${encodeURIComponent(form.location)}`"
-            target="_blank"
-            rel="noopener noreferrer"
-            ><UIcon name="i-lucide-map" />Open location in map</a
-          >
+            :location="event.location"
+          />
           <p v-if="!editable" class="cal-dialog-note">
             <UIcon name="i-lucide-lock" />This calendar is read only.
           </p>
@@ -539,12 +537,12 @@ async function destroy(occurrence: boolean) {
 }
 
 .cal-dialog-map {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
   margin-top: 14px;
-  font-size: 13px;
-  color: var(--accent);
+}
+
+/* The details column is narrow: a taller map keeps the street visible under the attribution. */
+.cal-dialog-map .event-map-frame {
+  aspect-ratio: 1;
 }
 
 .cal-dialog-note {

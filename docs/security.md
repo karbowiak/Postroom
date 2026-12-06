@@ -46,7 +46,7 @@ See [PostgreSQL](database.md#data-and-user-isolation).
 - The permissions policy allows passkey registration, passkey sign-in and clipboard writes from the app. It disables camera, microphone and location access.
 - With an HTTPS `PUBLIC_URL`, Postroom sends `Strict-Transport-Security: max-age=31536000` for the app hostname.
 - Signed-in pages have `Cache-Control: private, no-store`. API, OAuth and MCP responses use `no-store`, except for resources with their own cache policy.
-- App pages send a `Content-Security-Policy-Report-Only` header. Each response gives Nuxt scripts a new random nonce. The policy permits frames only from the app origin.
+- App pages send a `Content-Security-Policy-Report-Only` header. Each response gives Nuxt scripts a new random nonce. The policy permits frames only from the app origin and from `https://www.openstreetmap.org`, for [event location maps](groupware.md#event-location-maps).
 - `POST /api/csp-report` logs only the directive and resource category. It discards URLs, script samples and message text.
 - Pages tell search engines not to index them.
 
@@ -78,6 +78,7 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 - Postroom checks each resolved address when the socket connects. A changed DNS answer cannot redirect the connection.
 - IMAP, SMTP and DAV require a verified certificate and TLS 1.2 or later.
 - A public DAV server must use HTTPS. DAV requests do not follow a redirect to a different host.
+- The place lookup for event maps goes to the fixed host `nominatim.openstreetmap.org`. It sends the location text only and does not follow a redirect. The **Show maps for event locations** setting turns it off.
 
 ### HTML mail
 

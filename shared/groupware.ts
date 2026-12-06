@@ -2,6 +2,8 @@ export type GroupwarePreferences = {
   defaultCalendarId: number | null
   defaultAddressBookId: number | null
   syncIntervalMinutes: number
+  /** Look up event locations with OpenStreetMap and show them on a map. */
+  showEventMaps: boolean
 }
 export const groupwareSyncIntervals = [
   { label: 'Every minute', value: 1 },
@@ -17,6 +19,7 @@ export const defaultGroupwarePreferences: GroupwarePreferences = {
   defaultCalendarId: null,
   defaultAddressBookId: null,
   syncIntervalMinutes: 5,
+  showEventMaps: true,
 }
 export function groupwareScheduleLabel(minutes: number) {
   return groupwareSyncIntervals.find(item => item.value === minutes)?.label || `Every ${minutes} minutes`

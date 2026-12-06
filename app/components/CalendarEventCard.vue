@@ -10,9 +10,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ expand: []; close: []; delete: [occurrence: boolean] }>()
 const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event.calendar))
-const mapLink = computed(
-  () => `https://www.openstreetmap.org/search?query=${encodeURIComponent(props.event.location)}`,
-)
 </script>
 
 <template>
@@ -45,12 +42,7 @@ const mapLink = computed(
       </dd>
       <template v-if="event.location">
         <dt><UIcon name="i-lucide-map-pin" /></dt>
-        <dd>
-          {{ event.location }}
-          <a :href="mapLink" target="_blank" rel="noopener noreferrer" aria-label="Open in map"
-            ><UIcon name="i-lucide-arrow-up-right"
-          /></a>
-        </dd>
+        <dd>{{ event.location }}</dd>
       </template>
       <dt><span class="cal-dot" /></dt>
       <dd>
@@ -58,6 +50,12 @@ const mapLink = computed(
         <span v-if="event.recurring" class="cal-card-badge"><UIcon name="i-lucide-repeat" />Repeats</span>
       </dd>
     </dl>
+    <CalendarEventMap
+      v-if="event.location"
+      :key="event.location"
+      class="cal-card-map"
+      :location="event.location"
+    />
     <p v-if="event.description" class="cal-card-description">{{ event.description }}</p>
     <footer v-if="editable" class="cal-card-actions">
       <EventDeleteConfirm
@@ -129,6 +127,10 @@ const mapLink = computed(
 
 .cal-card-facts a {
   color: var(--accent);
+}
+
+.cal-card-map {
+  padding: 0 16px 12px;
 }
 
 .cal-card-badge {
