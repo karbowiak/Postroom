@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useNative } from '../composables/useNative'
+
 type Destination = { id: string; label: string; icon: string; to: string }
 const props = defineProps<{
   active: string

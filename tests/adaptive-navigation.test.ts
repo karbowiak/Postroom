@@ -16,6 +16,12 @@ import {
 import WorkspaceNavigation from '../app/components/WorkspaceNavigation.vue'
 import MailFolderRail from '../app/components/MailFolderRail.vue'
 
+const native = vi.hoisted(() => ({
+  canChangeServerFromWorkspace: true,
+  changeServer: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('../app/composables/useNative', () => ({ useNative: () => native }))
+
 // Keep the real accessible dialog and router behavior in this shell integration test.
 const Slideover = defineComponent({
   props: ['open', 'title', 'description'],
@@ -61,6 +67,7 @@ afterEach(() => {
 describe('Adaptive workspace navigation', () => {
   it('keeps app links and closes the folder drawer even when choosing the current folder', async () => {
     for (const [name, value] of Object.entries({ ref, watch, useRoute })) vi.stubGlobal(name, value)
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/:path(.*)*', component: { template: '<div />' } }],
@@ -94,6 +101,16 @@ describe('Adaptive workspace navigation', () => {
     await flushPromises()
     await router.push('/calendar')
     await flushPromises()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await wrapper.get('.navigation-menu-trigger').trigger('click')
+    await flushPromises()
+    const changeServer = [...document.querySelectorAll('button')].find(
+      button => button.textContent === 'Change server',
+    )
+    expect(changeServer).toBeDefined()
+    changeServer!.click()
+    await flushPromises()
+    expect(native.changeServer).toHaveBeenCalledTimes(1)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     await wrapper.setProps({ backLabel: 'Back to message list' })
     await wrapper.get('.mobile-reader-back').trigger('click')
