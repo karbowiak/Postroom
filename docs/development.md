@@ -74,11 +74,10 @@ These scripts test a running development server. Each one creates a disposable u
 
 These commands use your real accounts and print counts only:
 
-| Command           | Checks                                                            |
-| ----------------- | ----------------------------------------------------------------- |
-| `bun run inspect` | The IMAP and DAV connections of the default user                  |
-| `bun run smoke`   | Sign-in, pages, MCP tools, search and OAuth on the running server |
-| `bun run profile` | View timings from the local index                                 |
+| Command           | Checks                                           |
+| ----------------- | ------------------------------------------------ |
+| `bun run inspect` | The IMAP and DAV connections of the default user |
+| `bun run profile` | View timings from the local index                |
 
 ### Database tools
 
