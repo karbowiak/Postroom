@@ -47,6 +47,7 @@ export function useNative() {
     toggleMaximize: async () => (await desktopWindow()).toggleMaximize(),
     close: async () => (await desktopWindow()).close(),
     isMaximized: async () => (await desktopWindow()).isMaximized(),
+    isFullscreen: async () => (await desktopWindow()).isFullscreen(),
     startResizing: async (edge: ResizeEdge) => (await desktopWindow()).startResizing(edge),
   }
 

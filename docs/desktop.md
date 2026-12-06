@@ -41,7 +41,7 @@ By default, the alert says new mail arrived. Turn on **Show sender and message p
 
 The workspace header is the window’s title bar. Drag the window by any empty part of the header. Double-click an empty part to maximize the window, or to restore it.
 
-- On macOS, the traffic lights sit at the left end of the header.
+- On macOS, the traffic lights sit at the left end of the header. In full screen, macOS hides them and the header uses that space.
 - On Windows, **Minimize**, **Maximize** and **Close** sit at the right end of the header. Snap layouts open with Windows key+Z, not from a hover over **Maximize**.
 - On Linux, the same three buttons sit at the right end of the header in the GNOME style. Drag an edge or a corner of the window to resize it.
 

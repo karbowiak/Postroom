@@ -155,6 +155,10 @@ fn workspace_permissions() -> Vec<&'static str> {
         "core:window:allow-close",
         "core:window:allow-is-maximized",
     ];
+    // macOS hides the traffic lights in full screen, and the header drops their space.
+    if TITLE_BAR == "macos" {
+        permissions.push("core:window:allow-is-fullscreen");
+    }
     // Linux window managers leave resizing of an undecorated window to the page.
     if TITLE_BAR == "linux" {
         permissions.push("core:window:allow-start-resize-dragging");

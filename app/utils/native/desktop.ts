@@ -131,6 +131,7 @@ export const desktopWindow = {
   toggleMaximize: () => invoke<null>('plugin:window|toggle_maximize', {}),
   close: () => invoke<null>('plugin:window|close', {}),
   isMaximized: () => invoke<boolean>('plugin:window|is_maximized', {}),
+  isFullscreen: () => invoke<boolean>('plugin:window|is_fullscreen', {}),
   startResizing: (edge: ResizeEdge) => invoke<null>('plugin:window|start_resize_dragging', { value: edge }),
 }
 

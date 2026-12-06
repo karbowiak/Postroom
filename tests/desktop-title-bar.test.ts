@@ -26,6 +26,7 @@ function shell(titleBar: TitleBar, maximized = false) {
         toggleMaximize: vi.fn().mockResolvedValue(null),
         close: vi.fn().mockResolvedValue(null),
         isMaximized: vi.fn().mockResolvedValue(maximized),
+        isFullscreen: vi.fn().mockResolvedValue(false),
         startResizing: vi.fn().mockResolvedValue(null),
       }
     : null
@@ -68,6 +69,38 @@ describe('Desktop title bar', () => {
     expect(wrapper.find('button').exists()).toBe(false)
     expect(wrapper.attributes('data-tauri-drag-region')).toBe('deep')
     expect(wrapper.classes()).toContain('floating')
+    wrapper.unmount()
+  })
+
+  it('drops the traffic-light inset while the macOS window is full screen', async () => {
+    shell('macos')
+    const wrapper = await titleBar()
+    const controls = native.windowControls!
+    const root = document.documentElement
+    expect(root.hasAttribute('data-full-screen')).toBe(false)
+    controls.isFullscreen!.mockResolvedValue(true)
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(root.hasAttribute('data-full-screen')).toBe(true)
+    // The exit animation's last resize still reports full screen; the trailing check sees the end.
+    vi.useFakeTimers()
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(root.hasAttribute('data-full-screen')).toBe(true)
+    controls.isFullscreen!.mockResolvedValue(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(root.hasAttribute('data-full-screen')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('leaves the full-screen state alone outside macOS', async () => {
+    shell('windows')
+    const wrapper = await titleBar()
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(native.windowControls!.isFullscreen).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

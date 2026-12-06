@@ -20,12 +20,27 @@ const resizeEdges = [
 async function refresh() {
   if (!windowControls) return
   maximized.value = await windowControls.isMaximized().catch(() => maximized.value)
+  // Full screen hides the traffic lights, so the header drops the room it keeps for them.
+  if (titleBar === 'macos') {
+    const fullScreen = await windowControls.isFullscreen().catch(() => null)
+    if (fullScreen !== null) document.documentElement.toggleAttribute('data-full-screen', fullScreen)
+  }
+}
+// macOS reports full screen until its exit animation ends, after the last resize event.
+let settle: ReturnType<typeof setTimeout> | undefined
+function resized() {
+  void refresh()
+  clearTimeout(settle)
+  settle = setTimeout(refresh, 1000)
 }
 onMounted(() => {
   void refresh()
-  window.addEventListener('resize', refresh)
+  window.addEventListener('resize', resized)
 })
-onBeforeUnmount(() => window.removeEventListener('resize', refresh))
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', resized)
+  clearTimeout(settle)
+})
 
 function toggleMaximize() {
   void windowControls
@@ -107,8 +122,8 @@ const maximizeLabel = computed(() => (maximized.value ? 'Restore' : 'Maximize'))
   display: contents;
 }
 
-/* Room for the traffic lights, which the shell centres in the 56 px bar, 18 px in. */
-:root[data-title-bar='macos'] .topbar {
+/* Room for the traffic lights, which the shell centres in the 56 px bar, 18 px in. Full screen hides them. */
+:root[data-title-bar='macos']:not([data-full-screen]) .topbar {
   padding-left: 86px;
 }
 
