@@ -298,7 +298,7 @@ async function destroy(occurrence: boolean) {
               v-model="form.calendarId"
               :items="calendarChoices"
               aria-label="Calendar"
-              class="w-64"
+              class="w-full max-w-64"
             />
             <span v-else class="cal-dialog-calendar"><span class="cal-dot" />{{ event?.calendar }}</span>
           </div>
@@ -358,7 +358,9 @@ async function destroy(occurrence: boolean) {
   container-type: inline-size;
 }
 
+/* The header wraps its actions to a second row on phones; it must not shrink under them. */
 .cal-dialog-header {
+  flex-shrink: 0;
   background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
 }
 
