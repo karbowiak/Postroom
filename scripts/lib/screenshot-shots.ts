@@ -366,6 +366,54 @@ export const shots: Shot[] = [
       await page.waitForTimeout(900)
     },
   },
+  { page: 'mail-drafts', run: async ({ open }) => await open('/mail/drafts') },
+  { page: 'mail-outbox', run: async ({ open }) => await open('/mail/outbox') },
+  { page: 'mail-missing', run: async ({ open }) => await open('/mail/999999999') },
+  {
+    page: 'mail-search-empty',
+    run: async ({ page, open }) => {
+      await open('/mail/inbox?q=zebra+quartz+nothing')
+      await page.waitForTimeout(1500)
+    },
+  },
+  {
+    page: 'contacts-empty',
+    run: async ({ page, open }) => {
+      await open('/contacts')
+      await page.getByRole('textbox', { name: 'Filter contacts', exact: true }).fill('Zebulon')
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    page: 'contact-new',
+    run: async ({ page, open }) => {
+      await open('/contacts')
+      await page.getByRole('button', { name: 'New', exact: true }).first().click()
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
+      await page.waitForTimeout(600)
+    },
+  },
+  { page: 'files-empty', run: async ({ open }) => await open('/files?q=zebra') },
+  {
+    // The fixture has metadata only, so the preview shows its failure state.
+    page: 'files-preview',
+    run: async ({ page, open }) => {
+      await open('/files')
+      await page.locator('button.file-name').filter({ hasText: 'pad-diagram.png' }).click()
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
+      await page.waitForTimeout(1500)
+    },
+  },
+  {
+    page: 'shortcuts',
+    applicable: viewport => (viewport === 'phone' ? 'Phones have no keyboard shortcuts' : null),
+    run: async ({ page, open }) => {
+      await open('/mail/inbox')
+      await page.keyboard.press('Shift+?')
+      await page.getByRole('dialog').waitFor({ state: 'visible' })
+      await page.waitForTimeout(400)
+    },
+  },
   {
     page: 'compose',
     run: async ({ page, open }) => {
