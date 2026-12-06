@@ -339,6 +339,10 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          VERSION: ${{ needs.version.outputs.name }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           temp="$RUNNER_TEMP"
           if [[ "$PLATFORM" == windows ]]; then temp="$(cygpath -u "$temp")"; fi
@@ -358,6 +362,16 @@ jobs:
           fi
           config=()
           if [[ "$PLATFORM" == windows ]]; then config=(--config "$temp/windows-signing.json"); fi
+          if [[ "$PRERELEASE" == false ]]; then
+            if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]] || ! bun -e 'const config = await Bun.file("src-tauri/tauri.conf.json").json(); if (!config.plugins?.updater?.pubkey?.trim()) process.exit(1)'; then
+              echo 'Stable desktop releases require TAURI_SIGNING_PRIVATE_KEY and plugins.updater.pubkey in tauri.conf.json.' >&2
+              exit 1
+            fi
+            config+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+            if [[ "$PLATFORM" == macos ]]; then BUNDLES=dmg,app; fi
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
           export APPIMAGE_EXTRACT_AND_RUN=1
           bun tauri build --ci --target "$TARGET" --bundles "$BUNDLES" "${config[@]}"
           git diff --exit-code -- src-tauri/Cargo.lock
@@ -373,6 +387,19 @@ jobs:
               cp "$bundle"/deb/*.deb "$output/postroom-linux-x64.deb"
               ;;
           esac
+          if [[ "$PRERELEASE" == false ]]; then
+            case "$PLATFORM" in
+              macos)
+                cp "$bundle"/macos/*.app.tar.gz "$output/postroom-macos-universal.app.tar.gz"
+                cp "$bundle"/macos/*.app.tar.gz.sig "$output/postroom-macos-universal.app.tar.gz.sig"
+                ;;
+              windows) cp "$bundle"/nsis/*.exe.sig "$output/postroom-windows-x64.exe.sig" ;;
+              linux)
+                cp "$bundle"/appimage/*.AppImage.sig "$output/postroom-linux-x64.AppImage.sig"
+                bun tauri signer sign --app-version "$VERSION" "$output/postroom-linux-x64.deb"
+                ;;
+            esac
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: postroom-desktop-${{ matrix.platform }}
@@ -462,6 +489,25 @@ jobs:
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
         working-directory: ${{ runner.temp }}/release
         run: |
+          assets=(postroom-android.apk postroom-macos-universal.dmg postroom-windows-x64.exe postroom-linux-x64.AppImage postroom-linux-x64.deb)
+          if [[ "$PRERELEASE" == false ]]; then
+            macos=postroom-macos-universal.app.tar.gz
+            windows=postroom-windows-x64.exe
+            linux=postroom-linux-x64.AppImage
+            deb=postroom-linux-x64.deb
+            downloads="$GITHUB_SERVER_URL/$GH_REPO/releases/download/$GITHUB_REF_NAME"
+            for bundle in "$macos" "$windows" "$linux" "$deb"; do test -s "$bundle" && test -s "$bundle.sig"; done
+            jq -n --arg version "$VERSION" --rawfile notes notes.md --arg downloads "$downloads" \
+              --arg macos "$macos" --arg windows "$windows" --arg linux "$linux" --arg deb "$deb" \
+              --rawfile macosSig "$macos.sig" --rawfile windowsSig "$windows.sig" --rawfile linuxSig "$linux.sig" --rawfile debSig "$deb.sig" '
+              def platform($file; $signature): {url: ($downloads + "/" + $file), signature: ($signature | gsub("[\\r\\n]+$"; ""))};
+              {version: $version, notes: $notes, pub_date: (now | todate), platforms: {
+                "darwin-aarch64": platform($macos; $macosSig), "darwin-x86_64": platform($macos; $macosSig),
+                "windows-x86_64": platform($windows; $windowsSig),
+                "linux-x86_64": platform($linux; $linuxSig), "linux-x86_64-deb": platform($deb; $debSig)
+              }}' > latest.json
+            assets+=("$macos" "$macos.sig" "$windows.sig" "$linux.sig" "$deb.sig" latest.json)
+          fi
           docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs"
           {
             printf '\n### Install\n\n'
@@ -472,7 +518,6 @@ jobs:
             printf '\nOn desktop, download the installer for your platform and follow the [desktop setup](%s/desktop.md).\n\n' "$docs"
             cat signing-macos.md signing-windows.md
           } >> notes.md
-          assets=(postroom-android.apk postroom-macos-universal.dmg postroom-windows-x64.exe postroom-linux-x64.AppImage postroom-linux-x64.deb)
           for asset in "${assets[@]}"; do test -s "$asset"; done
           flags=(--title "Postroom $VERSION" --notes-file notes.md "--prerelease=$PRERELEASE")
           if [[ "$PRERELEASE" == true ]]; then flags+=(--latest=false); fi

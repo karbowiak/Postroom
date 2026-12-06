@@ -46,6 +46,10 @@ By default, the alert says new mail arrived. Turn on **Show sender and message p
 
 On macOS, the tray shows the Inbox unread count. Depending on the desktop, the count also appears in the Dock, taskbar or tray tooltip.
 
+### Install an update
+
+Postroom checks for stable releases on launch and every three hours. The update window shows the version and its changelog notes. Select **Install and restart** to verify and install the new release. Select **Later** to continue using the current version.
+
 ### Build locally
 
 1. Install Rust and [Tauri’s system prerequisites](https://v2.tauri.app/start/prerequisites/).
@@ -77,6 +81,16 @@ macOS builds use an ad-hoc signature until you configure Developer ID signing an
 | `WINDOWS_CERTIFICATE_PASSWORD` | Password for the `.pfx` file                        |
 
 The workflow imports the Windows certificate into the runner’s current-user certificate store and timestamps the installer signature. A certificate held by an external signing service needs a different signing step. Set the complete group of secrets for a platform or leave the group empty. Use matching certificates for later builds. See [CI and container releases](ci.md#desktop-installers).
+
+### Sign updater artifacts
+
+1. Run `bun tauri signer generate -w <path-outside-this-checkout>` to create an updater key pair.
+2. Set `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key file.
+3. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to the password for that key.
+4. Set `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` to the contents of the `.pub` file.
+5. Commit the public key and keep a backup of the private key.
+
+The updater signature is separate from the macOS and Windows installer signatures. An ad-hoc-signed macOS app can install signed updater artifacts. Notarization affects Gatekeeper checks and does not replace the updater signing key.
 
 ## Verification
 

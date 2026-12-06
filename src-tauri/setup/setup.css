@@ -115,3 +115,35 @@ button:disabled {
 #status[data-error] {
   color: var(--error);
 }
+
+.update {
+  max-inline-size: 480px;
+}
+
+.update pre {
+  max-block-size: 230px;
+  padding: 12px;
+  overflow: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.update-actions button {
+  margin-block-start: 0;
+}
+
+.update-actions .secondary {
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--border);
+}

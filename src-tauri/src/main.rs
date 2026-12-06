@@ -2,6 +2,7 @@
 
 mod alerts;
 mod server;
+mod update;
 
 use serde_json::json;
 use std::{
@@ -39,30 +40,35 @@ fn open_setup(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(SETUP) {
         return show(&window);
     }
-    let dev_origin = app.config().build.dev_url.as_ref().and_then(|url| {
-        (url.scheme() == "http"
-            && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
-        .then(|| url.origin())
-    });
     WebviewWindowBuilder::new(app, SETUP, WebviewUrl::App("index.html".into()))
         .title("Postroom · Server")
         .inner_size(520.0, 455.0)
         .min_inner_size(370.0, 375.0)
         .center()
-        .on_navigation(move |url| {
-            let bundled = matches!(
-                (url.scheme(), url.host_str()),
-                ("tauri", Some("localhost")) | ("http", Some("tauri.localhost"))
-            );
-            (bundled
-                || dev_origin
-                    .as_ref()
-                    .is_some_and(|origin| *origin == url.origin()))
-                && matches!(url.path(), "/" | "/index.html")
-        })
+        .on_navigation(bundled_navigation(app, "index.html"))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
     Ok(())
+}
+
+fn bundled_navigation(app: &AppHandle, filename: &str) -> impl Fn(&Url) -> bool + Send + 'static {
+    let path = format!("/{filename}");
+    let dev_origin = app.config().build.dev_url.as_ref().and_then(|url| {
+        (url.scheme() == "http"
+            && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
+        .then(|| url.origin())
+    });
+    move |url| {
+        let bundled = matches!(
+            (url.scheme(), url.host_str()),
+            ("tauri", Some("localhost")) | ("http", Some("tauri.localhost"))
+        );
+        (bundled
+            || dev_origin
+                .as_ref()
+                .is_some_and(|origin| *origin == url.origin()))
+            && (url.path() == path || (url.path() == "/" && path == "/index.html"))
+    }
 }
 
 fn open_in_browser(url: &Url) -> Result<(), String> {
@@ -217,6 +223,7 @@ fn main() {
             show_current(app)
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--background"]),
@@ -224,6 +231,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             server::saved_server,
             server::connect_server,
+            update::pending_update,
+            update::install_update,
+            update::dismiss_update,
             alerts::desktop_permission,
             alerts::show_notification,
             open_external,
@@ -231,7 +241,9 @@ fn main() {
         ])
         .setup(|app| {
             app.manage(server::Workspace::default());
+            app.manage(update::Pending::default());
             start_notification_clock(app.handle().clone());
+            update::start(app.handle());
             alerts::install(app.handle())?;
             tray(app.handle())?;
             if let Some(url) = server::read_server(app.handle()) {
@@ -249,7 +261,8 @@ fn main() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label().starts_with("workspace-")
-                    || server::workspace_window(window.app_handle()).is_none()
+                    || (window.label() == SETUP
+                        && server::workspace_window(window.app_handle()).is_none())
                 {
                     api.prevent_close();
                     let _ = window.hide();

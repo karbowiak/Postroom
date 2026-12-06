@@ -58,6 +58,8 @@ The **CI** workflow tests and builds the Tauri shell on macOS, Windows, and Linu
 
 The release notes report the macOS and Windows signature status. Set the platform’s [desktop signing secrets](desktop.md#sign-builds-in-github-actions) to sign later releases.
 
+Stable tags require the [Tauri updater signing secrets and public key](desktop.md#sign-updater-artifacts). The workflow adds the update artifacts, signatures, and a `latest.json` manifest with the release changelog. Pre-release tags publish installers without an update manifest.
+
 ### Dependency updates
 
 Dependabot checks these sources each Monday:

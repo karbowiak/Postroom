@@ -2,6 +2,9 @@ fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "saved_server",
         "connect_server",
+        "pending_update",
+        "install_update",
+        "dismiss_update",
         "desktop_permission",
         "show_notification",
         "open_external",
