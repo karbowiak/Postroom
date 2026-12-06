@@ -225,15 +225,19 @@ function kindIcon(kind: MailFileKind) {
               type="date"
               aria-label="Received on or after"
               title="On or after"
+              :ui="{ base: 'ps-16' }"
               @update:model-value="value => update({ after: String(value || '') })"
-            />
+              ><template #leading><span class="files-date-label">After</span></template></UInput
+            >
             <UInput
               :model-value="filters.before"
               type="date"
               aria-label="Received on or before"
               title="On or before"
+              :ui="{ base: 'ps-16' }"
               @update:model-value="value => update({ before: String(value || '') })"
-            />
+              ><template #leading><span class="files-date-label">Before</span></template></UInput
+            >
             <USelect v-model="sortChoice" :items="sortItems" aria-label="Sort" />
           </div>
           <UAlert v-if="files.error.value" color="error" variant="soft" description="Could not load files." />
@@ -325,7 +329,7 @@ function kindIcon(kind: MailFileKind) {
           </ul>
         </div>
         <ListPager
-          v-if="page?.total"
+          v-if="page?.total && (filters.offset || page.total > mailFilePageSize)"
           :offset="filters.offset"
           :page-size="mailFilePageSize"
           :total="page.total"
@@ -378,9 +382,11 @@ function kindIcon(kind: MailFileKind) {
   padding: 10px;
 }
 
+/* Rows share the list's columns, so dates and sizes line up when a file has no preview button. */
 .files-list {
   display: grid;
-  gap: 2px;
+  grid-template-columns: 34px minmax(0, 1fr) 90px 70px auto;
+  gap: 2px 12px;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -388,8 +394,8 @@ function kindIcon(kind: MailFileKind) {
 
 .file-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 90px 70px auto;
-  gap: 12px;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: center;
   padding: 8px 10px;
 }
@@ -462,9 +468,15 @@ function kindIcon(kind: MailFileKind) {
   white-space: nowrap;
 }
 
+.files-date-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .file-actions {
   display: flex;
   gap: 2px;
+  justify-content: flex-end;
 }
 
 .file-meta > .file-narrow {
@@ -472,9 +484,12 @@ function kindIcon(kind: MailFileKind) {
 }
 
 @container files (width < 640px) {
-  .file-row {
+  .files-list {
     grid-template-columns: 34px minmax(0, 1fr) auto;
-    gap: 10px;
+    column-gap: 10px;
+  }
+
+  .file-row {
     padding: 8px 6px;
   }
 
