@@ -24,9 +24,11 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return result.structuredContent as Record<string, unknown>
 }
 const readScopes = ['mail.read', 'calendar.read', 'contacts.read']
+const chatGptOrigin = 'https://chatgpt.com'
 await withVerificationContext(verificationBaseUrl(), async context => {
   const account = await context.createAccount('mcp', { password: 'fixture' })
   const connect = async (scopes: string[]) => await context.connectMcp(account, scopes)
+  await verifyMcpAuthentication(context.base)
   const nextcloud = await withAccount(account.id, () =>
     createGroupwareAccount({ ...service, kind: 'nextcloud' }),
   )
@@ -109,8 +111,10 @@ await withVerificationContext(verificationBaseUrl(), async context => {
     return { message, event, contact, source, calendar, book }
   })
   // Exercise the configured toolkit route with ChatGPT's web origin.
-  const reader = await context.connectMcp(account, readScopes, 'https://chatgpt.com')
+  const reader = await context.connectMcp(account, readScopes, { origin: chatGptOrigin })
   const catalog = await reader.listTools()
+  const rootReader = await context.connectMcp(account, readScopes, { origin: chatGptOrigin, path: '/' })
+  assert.deepEqual(await rootReader.listTools(), catalog)
   assert.ok(
     catalog.tools.length >= 63,
     `Nuxt discovered ${catalog.tools.length}/63 tools; names: ${catalog.tools.map(tool => tool.name).join(', ')}`,
@@ -227,6 +231,51 @@ await withVerificationContext(verificationBaseUrl(), async context => {
     }),
   )
 })
+
+async function verifyMcpAuthentication(base: string) {
+  const body = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'Postroom verification', version: '1' },
+    },
+  })
+  for (const path of ['/', '/mcp']) {
+    for (const authorization of [undefined, 'Bearer invalid']) {
+      const response = await fetch(base + path, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json, text/event-stream',
+          'Content-Type': 'application/json',
+          Origin: chatGptOrigin,
+          ...(authorization && { Authorization: authorization }),
+        },
+        body,
+        redirect: 'manual',
+      })
+      assert.equal(response.status, 401, path)
+      const challenge = response.headers.get('www-authenticate') || ''
+      assert.match(challenge, /^Bearer .*resource_metadata=/)
+      assert.equal(challenge.includes('error="invalid_token"'), Boolean(authorization))
+      assert.equal(response.headers.get('access-control-allow-origin'), chatGptOrigin)
+    }
+  }
+  const browser = { headers: { Accept: 'text/html' }, redirect: 'manual' } as const
+  const homepage = await fetch(base + '/', browser)
+  const form = await fetch(base + '/', {
+    ...browser,
+    method: 'POST',
+    body: new URLSearchParams({ fixture: 'browser form' }),
+  })
+  for (const response of [homepage, form]) {
+    assert.equal(response.status, 302)
+    assert.equal(response.headers.get('location'), '/login?next=/')
+    assert.match(response.headers.get('content-type') || '', /^text\/html/)
+  }
+}
 
 async function verifyViews(reader: Client, tools: Awaited<ReturnType<Client['listTools']>>['tools']) {
   const views: Record<string, McpView> = {

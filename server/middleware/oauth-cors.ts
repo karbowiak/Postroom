@@ -4,7 +4,7 @@ import { mcpHttpError } from '../lib/mcp-http'
 import { noteMcpHttpError, noteOAuthDiscoveryOrigin } from '../lib/mcp-http-log'
 import { chatGptOrigin, claudeOrigin } from '../lib/oauth-clients'
 
-function mcpCors(event: H3Event) {
+export function mcpCors(event: H3Event) {
   setHeader(event, 'Cache-Control', 'no-store')
   appendHeader(event, 'Vary', 'Origin')
   const origin = getHeader(event, 'origin')
@@ -16,7 +16,8 @@ function mcpCors(event: H3Event) {
   setHeader(event, 'Access-Control-Allow-Origin', origin)
   setHeader(event, 'Access-Control-Expose-Headers', 'WWW-Authenticate, Mcp-Session-Id')
   if (event.method !== 'OPTIONS') return
-  setHeader(event, 'Access-Control-Allow-Methods', 'GET, POST, DELETE')
+  const methods = event.path.split('?')[0] === '/' ? 'POST' : 'GET, POST, DELETE'
+  setHeader(event, 'Access-Control-Allow-Methods', methods)
   setHeader(
     event,
     'Access-Control-Allow-Headers',
@@ -28,6 +29,16 @@ function mcpCors(event: H3Event) {
 export default defineEventHandler(event => {
   const path = event.path.split('?')[0]!
   if (path === '/mcp' || path === '/mcp/') return mcpCors(event)
+  if (
+    path === '/' &&
+    event.method === 'OPTIONS' &&
+    getHeader(event, 'access-control-request-method') === 'POST' &&
+    /(?:^|,\s*)(?:authorization|content-type|mcp-protocol-version)(?:\s*,|$)/i.test(
+      getHeader(event, 'access-control-request-headers') || '',
+    )
+  ) {
+    return mcpCors(event)
+  }
   // Apply CORS to discovery probes even when the requested issuer path does not exist.
   const discovery =
     /^\/\.well-known\/(?:oauth-authorization-server|oauth-protected-resource|openid-configuration)(?:\/mcp)?$/.test(

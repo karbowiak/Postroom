@@ -14,6 +14,7 @@ type RequestOptions = {
   redirect?: RequestRedirect
   timeoutMs?: number
 }
+type McpConnectionOptions = { origin?: string; path?: '/mcp' | '/' }
 export type VerificationContext = {
   base: string
   /** A disposable user, removed when the run ends. With no mailbox password it has no mail account. */
@@ -22,7 +23,7 @@ export type VerificationContext = {
   issueSession(account: Account, ttlMs: number): Promise<{ token: string; cookie: string }>
   request(path: string, options?: RequestOptions): Promise<Response>
   /** An MCP client with a new token; without scopes the token has the legacy default scopes. */
-  connectMcp(account: Account, scopes?: string[], origin?: string): Promise<Client>
+  connectMcp(account: Account, scopes?: string[], options?: McpConnectionOptions): Promise<Client>
   /** Runs cleanup when the run ends, after the cleanups registered later. */
   defer(cleanup: () => unknown): void
 }
@@ -95,7 +96,7 @@ export async function withVerificationContext<T>(
       return { token, cookie: `imapmcp_session=${token}` }
     },
     request: async (path, options) => await verificationRequest(base, path, options),
-    async connectMcp(account, scopes, origin) {
+    async connectMcp(account, scopes, { origin, path = '/mcp' } = {}) {
       const token = randomUUID()
       const hash = digest(token)
       await (scopes
@@ -108,7 +109,7 @@ export async function withVerificationContext<T>(
       const client = new Client({ name: 'Postroom verification', version: '1' })
       defer(async () => await client.close())
       await client.connect(
-        new StreamableHTTPClientTransport(new URL(base + '/mcp'), {
+        new StreamableHTTPClientTransport(new URL(base + path), {
           requestInit: { headers: { Authorization: `Bearer ${token}`, ...(origin && { Origin: origin }) } },
         }),
       )

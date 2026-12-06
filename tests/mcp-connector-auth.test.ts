@@ -10,6 +10,7 @@ import {
   validateAuthorization,
 } from '../server/lib/oauth'
 import { mcpAccessOff } from '../server/lib/mcp-access'
+import { isMcpRootPost } from '../server/lib/mcp-http'
 import cors from '../server/middleware/oauth-cors'
 import mcp from '../server/mcp'
 import { validateInput } from '../server/utils/validation'
@@ -282,6 +283,34 @@ it('allows MCP requests without an Origin header', async () => {
   const event = request('/mcp', 'POST')
   expect(await cors(event)).toBeUndefined()
   expect(responseHeader(event, 'Access-Control-Allow-Origin')).toBe('')
+})
+
+it.each([
+  ['/', 'POST', { 'content-type': 'application/json; charset=utf-8' }, true],
+  ['/?probe=1', 'POST', { accept: 'application/json, text/event-stream' }, true],
+  ['/', 'POST', { authorization: 'bearer fixture' }, true],
+  ['/', 'POST', { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html' }, false],
+  ['/', 'POST', { 'content-type': 'multipart/form-data; boundary=fixture' }, false],
+  ['/', 'POST', { accept: 'text/html' }, false],
+  ['/', 'GET', { authorization: 'Bearer fixture' }, false],
+  ['/mcp', 'POST', { 'content-type': 'application/json' }, false],
+] as const)(
+  'recognizes MCP requests at %s with method %s and headers %j',
+  (path, method, headers, expected) => {
+    expect(isMcpRootPost(request(path, method, headers))).toBe(expected)
+  },
+)
+
+it('permits a ChatGPT preflight for an MCP POST at the origin', async () => {
+  const event = request('/', 'OPTIONS', {
+    origin: origins[0]!,
+    'access-control-request-method': 'POST',
+    'access-control-request-headers': 'authorization, content-type',
+  })
+  await cors(event)
+  expect(event.node.res.statusCode).toBe(204)
+  expect(responseHeader(event, 'Access-Control-Allow-Origin')).toBe(origins[0])
+  expect(responseHeader(event, 'Access-Control-Allow-Methods')).toBe('POST')
 })
 
 it.each(['https://chatgpt.com.example.test', 'https://chat.openai.com', 'https://chatgpt.com/', 'null', ''])(

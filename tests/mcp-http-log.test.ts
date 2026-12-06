@@ -74,3 +74,23 @@ it('omits unrecognized path segments and response text from OAuth error logs', a
     reason: 'invalid_grant',
   })
 })
+
+it('logs MCP POSTs at the protected origin without logging normal website traffic', () => {
+  const log = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+  for (const request of [
+    new Request('http://localhost/'),
+    new Request('http://localhost/', { method: 'POST', body: new URLSearchParams({ fixture: 'form' }) }),
+    new Request('http://localhost/?state=fixture-secret', {
+      method: 'POST',
+      headers: { authorization: 'Bearer fixture-secret', 'content-type': 'application/json' },
+    }),
+  ]) {
+    const event = requestEvent(request)
+    startMcpHttpLog(event)
+    event.node.res.emit('finish')
+  }
+  expect(log).toHaveBeenCalledOnce()
+  const [, line] = log.mock.calls[0]!
+  expect(line).not.toContain('fixture-secret')
+  expect(JSON.parse(line)).toMatchObject({ method: 'POST', path: '/' })
+})

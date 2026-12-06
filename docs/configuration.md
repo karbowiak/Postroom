@@ -27,7 +27,7 @@ The Firebase service account must belong to the APK’s Firebase project. Mount 
 
 Exclude query strings from reverse proxy access logs. Mail frame URLs contain short-lived, single-use tickets.
 
-The `[mcp-http]` lines cover `/mcp`, `/oauth/*` and `/.well-known/*`. Each line includes the method, path, status and duration. The log includes the verified OAuth client ID and recognized MCP method when available. Error responses include a reason.
+The `[mcp-http]` lines cover `/mcp`, MCP POSTs at `/`, `/oauth/*` and `/.well-known/*`. Each line includes the method, path, status and duration. The log includes the verified OAuth client ID and recognized MCP method when available. Error responses include a reason.
 
 OAuth entries can include the grant type, revoked token kind, discovery origin category, and requested or granted scope names. Request and response contents stay out of these logs.
 

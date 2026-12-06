@@ -1,5 +1,6 @@
 import { STATUS_CODES } from 'node:http'
 import { getHeader, readBody, type H3Event } from 'h3'
+import { isMcpRootPost } from './mcp-http'
 import { supportedScopes } from './mcp-scopes'
 
 const requestPaths = new Set([
@@ -72,7 +73,7 @@ function logPath(url: string) {
 }
 
 export function startMcpHttpLog(event: H3Event) {
-  const path = logPath(event.path)
+  const path = isMcpRootPost(event) ? '/' : logPath(event.path)
   const response = event.node?.res
   if (!path || !response) return
   const start = performance.now()
