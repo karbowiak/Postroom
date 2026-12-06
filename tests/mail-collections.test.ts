@@ -69,16 +69,21 @@ afterAll(async () => {
   }
 })
 describe('Standard mailbox collections', () => {
-  it('resolves selections in one query, preserving duplicates and rejecting missing or foreign mail', async () =>
+  it('resolves selections in batches, preserving duplicates and rejecting missing or foreign mail', async () =>
     own(async () => {
       const first = await add('INBOX', 1, 'First')
       const second = await add('INBOX', 2, 'Second')
+      const selection = [first, second]
+      for (let uid = 3; uid <= 16; uid++) selection.push(await add('INBOX', uid, 'Selection ' + uid))
       const prepare = vi.spyOn(db(), 'prepare')
       try {
         const identities = await mailIdentities([second, first, second])
         expect(identities[0]).toBe(identities[2])
         expect(identities[0]).not.toBe(identities[1])
-        expect(prepare).toHaveBeenCalledTimes(1)
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(2)
+        prepare.mockClear()
+        expect(await mailIdentities(selection)).toHaveLength(selection.length)
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(2)
         await expect(mailIdentities([first, Number.MAX_SAFE_INTEGER])).rejects.toMatchObject({
           statusCode: 404,
         })
@@ -90,9 +95,9 @@ describe('Standard mailbox collections', () => {
       }
     }))
 
-  it('loads selected draft attachments in one query and keeps each draft and attachment order separate', async () =>
+  it('loads selected draft attachments in batches and keeps each draft and attachment order separate', async () =>
     own(async () => {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 12; i++) {
         const draft = await createDraft()
         const first = await addDraftAttachment(draft.id, `first-${i}.txt`, 'text/plain', Buffer.from('first'))
         const second = await addDraftAttachment(
@@ -117,7 +122,7 @@ describe('Standard mailbox collections', () => {
       const prepare = vi.spyOn(db(), 'prepare')
       try {
         const page = await mailQueue('drafts')
-        expect(page.messages).toHaveLength(4)
+        expect(page.messages).toHaveLength(12)
         for (const row of page.messages) {
           expect(row.attachments.map(file => file.filename)).toEqual([
             expect.stringMatching(/^second-/),
@@ -125,9 +130,7 @@ describe('Standard mailbox collections', () => {
           ])
           expect(row.attachments[0]!.filename.slice(7)).toBe(row.attachments[1]!.filename.slice(6))
         }
-        expect(
-          prepare.mock.calls.filter(([sql]) => sql.includes('FROM mail_draft_attachments')),
-        ).toHaveLength(1)
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(6)
       } finally {
         prepare.mockRestore()
       }

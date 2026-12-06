@@ -39,28 +39,31 @@ const ics = (summary: string) =>
     'END:VCALENDAR',
   ].join('\r\n')
 describe('DAV parse cache', () => {
-  it('loads a cold directory in a batch and looks up one card without reading the directory', async () => {
-    const book = await collection('contacts')
-    for (let i = 0; i < 12; i++) {
-      await object(book, `https://example.test/c/${i}`, vcard(`Person ${i}`), 'e1', '2026-01-01T00:00:00Z')
-    }
-    const id = (await db().prepare('SELECT min(id) AS id FROM dav_objects').one<{ id: number }>()).id
-    const prepare = vi.spyOn(db(), 'prepare')
-    try {
-      expect((await contactCard(id))?.name).toBe('Person 0')
-      expect(prepare).toHaveBeenCalledTimes(1)
-      expect(davParseStats.parses).toBe(0)
-      prepare.mockClear()
-      expect((await listContacts()).total).toBe(12)
-      expect(prepare).toHaveBeenCalledTimes(2)
-      expect(davParseStats.parses).toBe(12)
-      prepare.mockClear()
-      expect((await listContacts()).total).toBe(12)
-      expect(prepare).toHaveBeenCalledTimes(1)
-    } finally {
-      prepare.mockRestore()
-    }
-  })
+  it.each([2, 24])(
+    'batches a directory of %i cards and looks up one without parsing the directory',
+    async size => {
+      const book = await collection('contacts')
+      for (let i = 0; i < size; i++) {
+        await object(book, `https://example.test/c/${i}`, vcard(`Person ${i}`), 'e1', '2026-01-01T00:00:00Z')
+      }
+      const id = (await db().prepare('SELECT min(id) AS id FROM dav_objects').one<{ id: number }>()).id
+      const prepare = vi.spyOn(db(), 'prepare')
+      try {
+        expect((await contactCard(id))?.name).toBe('Person 0')
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(2)
+        expect(davParseStats.parses).toBe(0)
+        prepare.mockClear()
+        expect((await listContacts()).total).toBe(size)
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(3)
+        expect(davParseStats.parses).toBe(size)
+        prepare.mockClear()
+        expect((await listContacts()).total).toBe(size)
+        expect(prepare.mock.calls.length).toBeLessThanOrEqual(2)
+      } finally {
+        prepare.mockRestore()
+      }
+    },
+  )
   it('returns identical contacts from cache and re-parses a changed object only', async () => {
     const book = await collection('contacts')
     await object(book, 'https://example.test/c/1', vcard('Ada Lovelace'), 'e1', '2026-01-01T00:00:00Z')
