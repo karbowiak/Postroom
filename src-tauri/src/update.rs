@@ -34,18 +34,19 @@ fn show_update(app: &AppHandle, update: Update) -> tauri::Result<()> {
         .expect("lock pending desktop update")
         .replace(update);
     let handle = app.clone();
+    let allow_bundled_page = super::bundled_navigation(app, "update.html");
     WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("update.html".into()))
         .title("Postroom · Update")
         .inner_size(580.0, 490.0)
         .min_inner_size(390.0, 375.0)
         .center()
-        .on_navigation(super::bundled_navigation(app, "update.html"))
-        .on_new_window(move |url, _| {
+        .on_navigation(move |url| {
             if url.as_str() == RELEASES_PAGE {
                 let _ = super::open_in_browser(&handle, &url);
             }
-            NewWindowResponse::Deny
+            allow_bundled_page(url)
         })
+        .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
     Ok(())
 }

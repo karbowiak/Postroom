@@ -27,6 +27,9 @@ it('shows changelog text and starts installation only after confirmation', async
   )
   expect(document.querySelector('#notes')?.textContent).toBe('Fixed\n- <img src=x> text')
   expect(document.querySelector('#notes img')).toBeNull()
+  expect(document.querySelector('section[aria-label="Release notes"] a')?.getAttribute('href')).toBe(
+    'https://github.com/karbowiak/Postroom/releases',
+  )
   expect(invoke).toHaveBeenCalledExactlyOnceWith('pending_update', undefined)
   document.querySelector<HTMLButtonElement>('#install')!.click()
   await vi.waitFor(() => expect(invoke).toHaveBeenLastCalledWith('install_update', { version: '1.2.3' }))
