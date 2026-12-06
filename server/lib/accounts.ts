@@ -1,6 +1,5 @@
 import { createHash, createHmac } from 'node:crypto'
 import { createError } from 'h3'
-import { config } from './config'
 import { accountContext, withAccount } from './account-context'
 import { registryDatabase, setDefaultAccount } from './postgres'
 import { rememberSecret } from './secret-redaction'
@@ -45,43 +44,7 @@ export function authDb() {
   return registryDatabase
 }
 export async function initializeAccounts() {
-  for (const [name, value] of [
-    ['mail', JSON.stringify({ host: config.IMAP_HOST, port: config.IMAP_PORT })],
-    ['nextcloud', config.NEXTCLOUD_URL],
-    [
-      'ollama_origins',
-      JSON.stringify(
-        (
-          process.env.POSTROOM_OLLAMA_ORIGINS ||
-          'http://127.0.0.1:11434,http://localhost:11434,http://[::1]:11434'
-        ).split(','),
-      ),
-    ],
-  ]) {
-    await authDb()
-      .prepare('INSERT INTO instance_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING')
-      .run(name, value)
-  }
   setDefaultAccount((await listAccounts())[0]?.id)
-}
-export async function instanceConnections() {
-  const rows = (await authDb()
-    .prepare('SELECT key,value FROM instance_settings WHERE key IN (?,?,?)')
-    .all('mail', 'nextcloud', 'ollama_origins')) as {
-    key: string
-    value: string
-  }[]
-  const values = Object.fromEntries(rows.map(row => [row.key, row.value]))
-  return {
-    mail: JSON.parse(values.mail || '{}') as {
-      host: string
-      port: number
-    },
-    nextcloudUrl: values.nextcloud || '',
-    ollamaOrigins: process.env.POSTROOM_OLLAMA_ORIGINS
-      ? process.env.POSTROOM_OLLAMA_ORIGINS.split(',').map(origin => new URL(origin.trim()).origin)
-      : (JSON.parse(values.ollama_origins || '[]') as string[]),
-  }
 }
 /** Active accounts; disabled ones get no background work, live mail or sessions. */
 export async function listAccounts(): Promise<Account[]> {

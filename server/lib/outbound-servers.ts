@@ -7,9 +7,11 @@ import { config } from './config'
 import { publicAddress } from './mail-render/external'
 import { serverHost } from './server-identity'
 function privateServers() {
-  const configured = [config.IMAP_HOST, ...(config.POSTROOM_PRIVATE_SERVERS || '').split(',')]
-  if (config.NEXTCLOUD_URL) configured.push(new URL(config.NEXTCLOUD_URL).hostname)
-  return new Set(configured.filter(Boolean).map(host => serverHost(host)))
+  return new Set(
+    config.POSTROOM_PRIVATE_SERVERS.split(',')
+      .filter(Boolean)
+      .map(host => serverHost(host)),
+  )
 }
 export function assertServerHost(host: string, allowed = privateServers()) {
   const normalized = serverHost(host)

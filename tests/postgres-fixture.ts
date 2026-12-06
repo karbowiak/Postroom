@@ -18,9 +18,6 @@ try {
   await sql.unsafe(
     'TRUNCATE auth.accounts,auth.instance_settings,auth.oauth_clients,auth.login_attempts RESTART IDENTITY CASCADE',
   )
-  await sql`INSERT INTO auth.instance_settings(key,value) VALUES
-  ('mail','{"host":"mail.example.test","port":993}'),('nextcloud',''),
-  ('ollama_origins','["http://127.0.0.1:11434","http://localhost:11434","http://[::1]:11434"]')`
   const { createTestAccount } = await import('./helpers/accounts')
   const account = await createTestAccount({
     host: 'mail.example.test',

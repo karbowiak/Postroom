@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { config } from './config'
 import { accountDatabase } from './postgres'
 import { redactionSecrets } from './secret-redaction'
 import { startPolling } from './polling'
@@ -47,12 +46,7 @@ export async function withLease<T>(
 }
 export function safeError(error: unknown) {
   let message = error instanceof Error ? error.message : 'Unknown error'
-  for (const secret of [
-    config.IMAP_PASSWORD,
-    config.NEXTCLOUD_PASSWORD,
-    config.MCP_API_TOKEN,
-    ...redactionSecrets(),
-  ]) {
+  for (const secret of redactionSecrets()) {
     if (secret) message = message.replaceAll(secret, '[redacted]')
   }
   return message.slice(0, 500)
