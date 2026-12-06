@@ -70,7 +70,7 @@ export async function captureShot(
   const context = await browser.newContext({
     viewport: size,
     colorScheme: scheme,
-    hasTouch: ['phone', 'narrow', 'foldable', 'tablet'].includes(viewport),
+    hasTouch: ['phone', 'narrow', 'landscape', 'foldable', 'tablet'].includes(viewport),
   })
   await context.addCookies([{ name: 'imapmcp_session', value: token, url: base }])
   const page = await context.newPage()
