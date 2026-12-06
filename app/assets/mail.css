@@ -299,6 +299,23 @@
   outline-offset: -1px;
 }
 
+/* A phone-width list keeps the first tag's name; the others become colour dots before "+N". */
+@container (width < 420px) {
+  .message-list-tag + .message-list-tag:not(.tag-neutral) {
+    flex: 0 0 8px;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    margin-block: auto;
+    background: var(--tag-ink);
+    border-radius: 50%;
+  }
+
+  .message-list-tag + .message-list-tag:not(.tag-neutral) > * {
+    display: none;
+  }
+}
+
 .message-list-received {
   flex-shrink: 0;
   text-align: right;
