@@ -55,7 +55,7 @@ const emit = defineEmits<{
         </li>
       </ol>
       <div v-else class="pane-empty cal-agenda-empty">
-        <UIcon name="i-lucide-coffee" />
+        <UIcon mode="svg" name="i-lucide-coffee" />
         <h2>{{ pending ? 'Loading…' : 'Nothing scheduled' }}</h2>
       </div>
     </section>
@@ -87,7 +87,7 @@ const emit = defineEmits<{
         </section>
       </div>
       <div v-else class="pane-empty cal-agenda-empty">
-        <UIcon name="i-lucide-sun" />
+        <UIcon mode="svg" name="i-lucide-sun" />
         <h2>{{ upcomingPending ? 'Loading…' : 'A quiet two weeks' }}</h2>
       </div>
     </section>

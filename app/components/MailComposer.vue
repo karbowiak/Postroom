@@ -422,7 +422,7 @@ onBeforeUnmount(() => {
   >
     <template #title
       ><span id="compose-heading" class="composer-heading" tabindex="-1"
-        ><UIcon name="i-lucide-square-pen" /><span>New message</span
+        ><UIcon mode="svg" name="i-lucide-square-pen" /><span>New message</span
         ><span
           class="composer-heading-status"
           :data-state="creating || saving ? 'saving' : saved ? 'saved' : 'dirty'"

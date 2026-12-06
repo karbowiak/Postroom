@@ -190,7 +190,7 @@ async function destroy(occurrence: boolean) {
   >
     <template #title>
       <span class="cal-dialog-heading" :style="{ '--cal-h': calendarHueValue }">
-        <UIcon :name="isNew ? 'i-lucide-calendar-plus' : 'i-lucide-calendar-days'" />
+        <UIcon mode="svg" :name="isNew ? 'i-lucide-calendar-plus' : 'i-lucide-calendar-days'" />
         {{ isNew ? 'New event' : editable ? 'Edit event' : 'Event' }}
       </span>
     </template>

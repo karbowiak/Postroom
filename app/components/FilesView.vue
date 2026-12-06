@@ -244,7 +244,7 @@ function kindIcon(kind: MailFileKind) {
             <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
           </div>
           <div v-else-if="!page?.files.length" class="pane-empty">
-            <UIcon :name="filtered ? 'i-lucide-search-x' : 'i-lucide-paperclip'" />
+            <UIcon mode="svg" :name="filtered ? 'i-lucide-search-x' : 'i-lucide-paperclip'" />
             <h2>{{ filtered ? 'No files match these filters' : 'No files yet' }}</h2>
             <p>
               {{

@@ -337,7 +337,7 @@ watch(
                 <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
               </div>
               <div v-else-if="!filtered.length" class="pane-empty">
-                <UIcon :name="filter ? 'i-lucide-search-x' : 'i-lucide-contact-round'" />
+                <UIcon mode="svg" :name="filter ? 'i-lucide-search-x' : 'i-lucide-contact-round'" />
                 <h2>{{ filter ? `No one matches “${filter}”` : 'No contacts yet' }}</h2>
                 <p>
                   {{

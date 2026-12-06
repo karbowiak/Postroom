@@ -292,7 +292,7 @@ async function submit() {
   >
     <template #title>
       <span class="cal-dialog-heading contact-editor-heading">
-        <UIcon :name="isNew ? 'i-lucide-user-plus' : 'i-lucide-user-pen'" />
+        <UIcon mode="svg" :name="isNew ? 'i-lucide-user-plus' : 'i-lucide-user-pen'" />
         {{ isNew ? 'New contact' : 'Edit contact' }}
       </span>
     </template>

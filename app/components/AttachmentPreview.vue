@@ -52,7 +52,7 @@ watch(preview, () => {
         @error="failed = true"
       />
       <div v-else class="pane-empty">
-        <UIcon name="i-lucide-file-x" />
+        <UIcon mode="svg" name="i-lucide-file-x" />
         <h2>No preview</h2>
         <p>{{ failed ? 'This image could not be shown.' : 'This file type cannot be previewed.' }}</p>
       </div>
@@ -94,6 +94,10 @@ watch(preview, () => {
   min-height: 0;
   padding: 0;
   background: var(--ui-bg-muted);
+}
+
+.attachment-preview-body > .pane-empty {
+  flex: 1;
 }
 
 .attachment-preview-frame {

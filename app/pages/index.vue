@@ -683,7 +683,7 @@ const folderNav = computed(() => ({
               />
             </UContextMenu>
             <div v-else-if="!loading && !loadError" class="pane-empty">
-              <UIcon name="i-lucide-inbox" />
+              <UIcon mode="svg" name="i-lucide-inbox" />
               <h2>{{ search ? 'No matches found' : 'No messages' }}</h2>
               <p class="muted">
                 {{ search ? 'Try fewer words or another search mode.' : 'Try another folder or filter.' }}
@@ -760,7 +760,7 @@ const folderNav = computed(() => ({
 
             <UAlert v-else-if="readerError" color="error" :description="readerError" />
             <div v-else class="pane-empty">
-              <UIcon name="i-lucide-mail-open" />
+              <UIcon mode="svg" name="i-lucide-mail-open" />
               <h2>{{ loading ? 'Loading message…' : 'Select a message' }}</h2>
               <p class="muted">Choose a message from the list to read it here.</p>
             </div>

@@ -212,7 +212,7 @@ function runTone(run: SyncRun) {
             >{{ showAllRuns ? 'Show fewer' : `Show ${runGroups.length - ACTIVITY_PREVIEW} more` }}</UButton
           >
           <div v-if="!runGroups.length" class="pane-empty">
-            <UIcon name="i-lucide-history" />
+            <UIcon mode="svg" name="i-lucide-history" />
             <h2>No runs yet</h2>
             <p>Use Sync now above to start the first run.</p>
           </div>

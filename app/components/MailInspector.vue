@@ -120,7 +120,9 @@ function attachmentIcon(type: string) {
     description="Original source and the sanitized view. Source is shown as text."
     :ui="{ content: 'mail-inspect-panel', header: 'mail-inspect-header', body: 'mail-inspect-body' }"
     ><template #title
-      ><span class="mail-inspect-heading"><UIcon name="i-lucide-code-xml" />Inspect message</span></template
+      ><span class="mail-inspect-heading"
+        ><UIcon mode="svg" name="i-lucide-code-xml" />Inspect message</span
+      ></template
     >
     <template #body>
       <div class="mail-inspect-tools">

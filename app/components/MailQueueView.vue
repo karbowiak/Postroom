@@ -154,7 +154,7 @@ defineExpose({ refresh })
         @read="read"
       />
       <div v-else class="pane-empty">
-        <UIcon :name="queue === 'drafts' ? 'i-lucide-file-pen' : 'i-lucide-send-horizontal'" />
+        <UIcon mode="svg" :name="queue === 'drafts' ? 'i-lucide-file-pen' : 'i-lucide-send-horizontal'" />
         <h2>
           {{
             list.asyncStatus.value === 'loading'
@@ -248,7 +248,7 @@ defineExpose({ refresh })
         </div>
       </article>
       <div v-else-if="!preview.error.value" class="pane-empty">
-        <UIcon name="i-lucide-mail-open" />
+        <UIcon mode="svg" name="i-lucide-mail-open" />
         <h2>{{ selected ? 'Loading message…' : 'Select a message' }}</h2>
         <p>
           {{

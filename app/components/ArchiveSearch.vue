@@ -418,13 +418,13 @@ function highlight(text: string) {
           </template>
 
           <div v-else-if="error" class="spotlight-empty" role="alert">
-            <UIcon name="i-lucide-circle-alert" />
+            <UIcon mode="svg" name="i-lucide-circle-alert" />
             <p>{{ error }}</p>
             <UButton variant="soft" @click="run">Try again</UButton>
           </div>
 
           <div v-else class="spotlight-empty">
-            <UIcon name="i-lucide-search-x" />
+            <UIcon mode="svg" name="i-lucide-search-x" />
             <p>No matches for “{{ query.trim() }}”</p>
             <span v-if="searchesMail && mode === 'keyword'">
               Keyword search needs the exact words.
