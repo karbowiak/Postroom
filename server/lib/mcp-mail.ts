@@ -3,28 +3,21 @@ import { createError } from 'h3'
 import { db, withLease } from './db'
 import { mailSource } from './mail-source'
 import { addDraftAttachment, getDraft, draftRow, discardDraft } from './mail-compose'
-import { listTags, bundleCounts, selectionTags, tagSchema, saveTag } from './tags'
+import { listTags, selectionTags, tagSchema, saveTag } from './tags'
 import { keywordStatus } from './mail-keywords'
-import { roleMailboxIds } from './mail-collections'
+import { collectionBundleCounts } from './mail-collections'
 import { publishEvent } from './events'
-export const mailCollectionNames = ['sent', 'junk', 'trash', 'archive', 'drafts', 'outbox'] as const
+import type { MailRole } from '../../shared/mail-folders'
 export async function mailLabels(input: {
   folder?: string
-  collection?: (typeof mailCollectionNames)[number]
+  collection?: MailRole
   messageIds?: number[]
   /** One mail account's folder or special mailbox; without it, all accounts. */
   mailAccountId?: number
 }) {
   return {
     tags: await listTags(),
-    counts: await bundleCounts(
-      input.collection
-        ? {
-            mailboxIds: await roleMailboxIds(input.collection, input.mailAccountId),
-            excludeDraftCopies: input.collection === 'drafts' || input.collection === 'outbox',
-          }
-        : { folder: input.folder, mailAccountId: input.mailAccountId },
-    ),
+    counts: await collectionBundleCounts(input),
     selection: input.messageIds ? await selectionTags(input.messageIds) : undefined,
     mirroring: await keywordStatus(),
   }

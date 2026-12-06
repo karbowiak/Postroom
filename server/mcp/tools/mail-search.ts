@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { defineMcpTool } from '@nuxtjs/mcp-toolkit/server'
 import { searchMail } from '../../lib/search'
 import { roleMailboxIds } from '../../lib/mail-collections'
-import { mailCollectionNames } from '../../lib/mcp-mail'
+import { mailCollectionNames } from '../../../shared/mail-folders'
 import { mailAccountId } from '../../lib/mcp-schemas'
 
 const scope = 'mail.read'

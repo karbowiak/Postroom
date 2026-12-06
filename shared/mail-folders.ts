@@ -1,4 +1,8 @@
-export const mailRoles = ['drafts', 'outbox', 'sent', 'junk', 'trash', 'archive'] as const
+const queueRoles = ['drafts', 'outbox'] as const
+const folderRoles = ['sent', 'junk', 'trash', 'archive'] as const
+export const mailRoles = [...queueRoles, ...folderRoles] as const
+// The published MCP schemas list folder roles first. The sidebar lists the queues first.
+export const mailCollectionNames = [...folderRoles, ...queueRoles] as const
 export type MailRole = (typeof mailRoles)[number]
 export type MailCollection = Exclude<MailRole, 'drafts' | 'outbox'>
 export const mailRoleLabels: Record<MailRole, string> = {

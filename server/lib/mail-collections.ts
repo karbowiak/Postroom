@@ -1,3 +1,4 @@
+import { bundleCounts } from './tags'
 import { db } from './db'
 import { listMailAccounts } from './mail-accounts'
 import {
@@ -62,4 +63,18 @@ export async function mailRoleGroups(boxes?: AccountMailbox[], mailAccountId?: n
 /** The mailboxes behind a special mailbox, across accounts or within one. */
 export async function roleMailboxIds(role: MailRole, mailAccountId?: number) {
   return (await mailRoleGroups(undefined, mailAccountId)).find(group => group.role === role)!.ids
+}
+
+export async function collectionBundleCounts(input: {
+  collection?: MailRole
+  folder?: string
+  mailAccountId?: number
+}) {
+  if (!input.collection) {
+    return await bundleCounts({ folder: input.folder, mailAccountId: input.mailAccountId })
+  }
+  return await bundleCounts({
+    mailboxIds: await roleMailboxIds(input.collection, input.mailAccountId),
+    excludeDraftCopies: input.collection === 'drafts' || input.collection === 'outbox',
+  })
 }
