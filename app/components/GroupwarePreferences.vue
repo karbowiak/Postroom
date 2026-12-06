@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { useQuery, useQueryCache } from '@pinia/colada'
 import {
@@ -53,8 +54,11 @@ const save = () =>
   )
 </script>
 <template>
-  <section class="setting-group settings-form" aria-labelledby="groupware-defaults-heading">
-    <h3 id="groupware-defaults-heading" class="setting-group-title">Defaults & synchronization</h3>
+  <SettingsGroup
+    :class="{ 'setting-group-padded': query.data.value && !query.error.value }"
+    form
+    title="Defaults & synchronization"
+  >
     <UAlert
       v-if="query.error.value"
       color="error"
@@ -96,5 +100,5 @@ const save = () =>
       <div><UButton type="submit" :loading="!!busy">Save preferences</UButton></div>
     </form>
     <p v-else class="muted" role="status">Loading preferences…</p>
-  </section>
+  </SettingsGroup>
 </template>

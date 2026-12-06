@@ -1511,7 +1511,7 @@ h1 {
   border-radius: var(--radius-card);
 }
 
-.setting-group:has(> section, > form) {
+.setting-group-padded {
   padding: 18px;
 }
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import {
   accentColors,
   defaultAppearance,
@@ -115,13 +117,11 @@ function reset() {
 
 <template>
   <div class="settings-stack">
-    <section class="setting-group" aria-labelledby="appearance-scheme">
-      <h3 id="appearance-scheme" class="setting-group-title">Colour scheme</h3>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Mode</strong>
-          <span>Follow your system, or keep one mode. Each mode remembers its own scheme.</span>
-        </div>
+    <SettingsGroup title="Colour scheme">
+      <SettingsRow
+        title="Mode"
+        description="Follow your system, or keep one mode. Each mode remembers its own scheme."
+      >
         <div class="segmented" role="group" aria-label="Colour mode">
           <button
             v-for="mode in modes"
@@ -133,8 +133,8 @@ function reset() {
             <UIcon :name="mode.icon" />{{ mode.label }}
           </button>
         </div>
-      </div>
-      <div class="setting-row setting-row-stacked">
+      </SettingsRow>
+      <SettingsRow stacked>
         <div class="scheme-grid" role="radiogroup" aria-label="Colour scheme">
           <button
             v-for="family in families"
@@ -179,8 +179,8 @@ function reset() {
             </span>
           </button>
         </div>
-      </div>
-      <div class="setting-row scheme-variants">
+      </SettingsRow>
+      <SettingsRow class="scheme-variants">
         <UFormField label="Dark scheme">
           <USelect
             :model-value="appearance.schemeDark"
@@ -206,18 +206,15 @@ function reset() {
         >
           {{ familyName(activeScheme) }} palette <UIcon name="i-lucide-arrow-up-right" />
         </a>
-      </div>
-    </section>
+      </SettingsRow>
+    </SettingsGroup>
 
-    <section class="setting-group" aria-labelledby="appearance-accent">
-      <h3 id="appearance-accent" class="setting-group-title">Accent</h3>
-      <div class="setting-row setting-row-stacked">
-        <div class="setting-copy">
-          <strong>Accent colour</strong>
-          <span>
-            Selection, unread markers, today and primary buttons. Any colour is tuned to stay readable.
-          </span>
-        </div>
+    <SettingsGroup title="Accent">
+      <SettingsRow
+        stacked
+        title="Accent colour"
+        description="Selection, unread markers, today and primary buttons. Any colour is tuned to stay readable."
+      >
         <div class="accent-swatches" role="radiogroup" aria-label="Accent colour">
           <button
             :class="['accent-swatch', 'scheme', { active: appearance.accent === 'scheme' }]"
@@ -259,12 +256,8 @@ function reset() {
             />
           </label>
         </div>
-      </div>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Background glow</strong>
-          <span>A wash of the accent colour behind the interface.</span>
-        </div>
+      </SettingsRow>
+      <SettingsRow title="Background glow" description="A wash of the accent colour behind the interface.">
         <div class="range-control">
           <USlider
             :model-value="appearance.glow"
@@ -276,16 +269,11 @@ function reset() {
           />
           <span class="range-value">{{ appearance.glow ? `${appearance.glow}%` : 'Off' }}</span>
         </div>
-      </div>
-    </section>
+      </SettingsRow>
+    </SettingsGroup>
 
-    <section class="setting-group" aria-labelledby="appearance-text">
-      <h3 id="appearance-text" class="setting-group-title">Text and layout</h3>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Interface size</strong>
-          <span>Scales navigation, lists and controls together.</span>
-        </div>
+    <SettingsGroup title="Text and layout">
+      <SettingsRow title="Interface size" description="Scales navigation, lists and controls together.">
         <div class="segmented" role="group" aria-label="Interface size">
           <button
             v-for="scale in scales"
@@ -297,12 +285,8 @@ function reset() {
             {{ scale.label }}
           </button>
         </div>
-      </div>
-      <div class="setting-row setting-row-stacked">
-        <div class="setting-copy">
-          <strong>Typeface</strong>
-          <span>The font for menus, lists and headings.</span>
-        </div>
+      </SettingsRow>
+      <SettingsRow stacked title="Typeface" description="The font for menus, lists and headings.">
         <div class="font-grid" role="radiogroup" aria-label="Typeface">
           <button
             v-for="[value, font] in interfaceFontOptions"
@@ -319,12 +303,12 @@ function reset() {
             <span class="font-note">{{ font.note }}</span>
           </button>
         </div>
-      </div>
-      <div class="setting-row setting-row-stacked">
-        <div class="setting-copy">
-          <strong>Reading text</strong>
-          <span>Font and size for plain-text messages, notes and event descriptions.</span>
-        </div>
+      </SettingsRow>
+      <SettingsRow
+        stacked
+        title="Reading text"
+        description="Font and size for plain-text messages, notes and event descriptions."
+      >
         <div class="font-grid reading" role="radiogroup" aria-label="Reading font">
           <button
             v-for="[value, font] in readingFontOptions"
@@ -354,12 +338,8 @@ function reset() {
           />
           <span class="range-value">{{ appearance.readingSize }}px</span>
         </div>
-      </div>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Density</strong>
-          <span>Compact fits more messages, people and days on screen.</span>
-        </div>
+      </SettingsRow>
+      <SettingsRow title="Density" description="Compact fits more messages, people and days on screen.">
         <div class="segmented" role="group" aria-label="Density">
           <button
             v-for="density in densities"
@@ -371,16 +351,14 @@ function reset() {
             {{ density.label }}
           </button>
         </div>
-      </div>
-    </section>
+      </SettingsRow>
+    </SettingsGroup>
 
-    <section class="setting-group" aria-labelledby="appearance-surfaces">
-      <h3 id="appearance-surfaces" class="setting-group-title">Surfaces and motion</h3>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Depth</strong>
-          <span>Elevated cards float with soft shadows and frosted bars; flat keeps crisp edges.</span>
-        </div>
+    <SettingsGroup title="Surfaces and motion">
+      <SettingsRow
+        title="Depth"
+        description="Elevated cards float with soft shadows and frosted bars; flat keeps crisp edges."
+      >
         <div class="segmented" role="group" aria-label="Depth">
           <button
             v-for="depth in depths"
@@ -392,12 +370,8 @@ function reset() {
             {{ depth.label }}
           </button>
         </div>
-      </div>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Corners</strong>
-          <span>Roundness of cards, rows and controls.</span>
-        </div>
+      </SettingsRow>
+      <SettingsRow title="Corners" description="Roundness of cards, rows and controls.">
         <div class="segmented" role="group" aria-label="Corners">
           <button
             v-for="corner in corners"
@@ -409,19 +383,15 @@ function reset() {
             <span :class="['corner-glyph', `corner-${corner.value}`]" aria-hidden="true" />{{ corner.label }}
           </button>
         </div>
-      </div>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Reduce motion</strong>
-          <span>Turns off pulses, fades and slide transitions.</span>
-        </div>
+      </SettingsRow>
+      <SettingsRow title="Reduce motion" description="Turns off pulses, fades and slide transitions.">
         <USwitch
           :model-value="appearance.motion === 'reduced'"
           aria-label="Reduce motion"
           @update:model-value="update({ motion: $event ? 'reduced' : 'full' })"
         />
-      </div>
-    </section>
+      </SettingsRow>
+    </SettingsGroup>
 
     <div class="settings-footer">
       <span class="muted" role="status">

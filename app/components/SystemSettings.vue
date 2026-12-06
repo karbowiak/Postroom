@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
 import type { SystemInfo } from '../utils/system-info'
@@ -109,8 +110,7 @@ const storage = computed(() => {
         </div>
       </div>
 
-      <section v-if="usage" class="setting-group" aria-labelledby="system-users">
-        <h3 id="system-users" class="setting-group-title">Usage by user</h3>
+      <SettingsGroup v-if="usage" title="Usage by user">
         <div class="usage-table-wrap">
           <table class="usage-table">
             <thead>
@@ -139,7 +139,7 @@ const storage = computed(() => {
         <p class="settings-note muted">
           Storage is estimated per user; the database also holds shared indexes.
         </p>
-      </section>
+      </SettingsGroup>
     </template>
     <template v-if="info">
       <div v-if="!admin" class="system-tiles">
@@ -169,8 +169,7 @@ const storage = computed(() => {
         </div>
       </div>
 
-      <section v-if="!admin" class="setting-group" aria-labelledby="system-storage">
-        <h3 id="system-storage" class="setting-group-title">Storage</h3>
+      <SettingsGroup v-if="!admin" title="Storage">
         <div class="storage-bar" aria-hidden="true">
           <span
             v-for="part in storage"
@@ -186,15 +185,15 @@ const storage = computed(() => {
           </div>
         </dl>
         <p class="settings-note muted">Estimated account usage.</p>
-      </section>
+      </SettingsGroup>
 
-      <section v-if="admin" class="setting-group" aria-labelledby="system-postgres">
-        <h3 id="system-postgres" class="setting-group-title">
+      <SettingsGroup v-if="admin" heading-id="system-postgres" title="PostgreSQL">
+        <template #title>
           PostgreSQL <span class="muted">{{ info.postgres.version }}</span>
-        </h3>
+        </template>
         <div class="system-grid postgres-grid">
           <div>
-            <h4>Connection</h4>
+            <h3>Connection</h3>
             <dl class="setting-facts">
               <dt>Driver</dt>
               <dd>{{ info.postgres.driver }}</dd>
@@ -207,7 +206,7 @@ const storage = computed(() => {
             </dl>
           </div>
           <div>
-            <h4>Your database activity</h4>
+            <h3>Your database activity</h3>
             <dl class="setting-facts">
               <dt>Completed calls</dt>
               <dd>{{ number(info.postgres.activity.calls) }}</dd>
@@ -247,11 +246,10 @@ const storage = computed(() => {
             </dd>
           </dl>
         </details>
-      </section>
+      </SettingsGroup>
 
       <div v-if="!admin" class="system-grid">
-        <section class="setting-group" aria-labelledby="system-index">
-          <h3 id="system-index" class="setting-group-title">Index &amp; AI</h3>
+        <SettingsGroup title="Index &amp; AI">
           <dl class="setting-facts">
             <dt>Database</dt>
             <dd>PostgreSQL {{ info?.engines.postgres || '' }} · Full-text search</dd>
@@ -281,10 +279,9 @@ const storage = computed(() => {
             <dd>{{ number(info?.counts.aiRequests) }} <span class="muted">in the last 30 days</span></dd>
           </dl>
           <UAlert v-if="status?.embeddings?.error" color="error" :description="status.embeddings.error" />
-        </section>
+        </SettingsGroup>
 
-        <section class="setting-group" aria-labelledby="system-groupware">
-          <h3 id="system-groupware" class="setting-group-title">Calendars &amp; contacts</h3>
+        <SettingsGroup title="Calendars &amp; contacts">
           <dl class="setting-facts">
             <dt>Calendars</dt>
             <dd>
@@ -297,13 +294,12 @@ const storage = computed(() => {
               <span class="muted">· {{ number(info?.counts.contacts) }} contacts</span>
             </dd>
           </dl>
-        </section>
+        </SettingsGroup>
       </div>
 
       <QueueHealth v-if="admin" :groupware-schedule="status?.schedules?.groupware" />
 
-      <section v-if="admin" class="setting-group" aria-labelledby="system-runtime">
-        <h3 id="system-runtime" class="setting-group-title">Server</h3>
+      <SettingsGroup v-if="admin" title="Server">
         <dl class="setting-facts">
           <dt>Runtime</dt>
           <dd>
@@ -326,7 +322,7 @@ const storage = computed(() => {
             >
           </dd>
         </dl>
-      </section>
+      </SettingsGroup>
     </template>
   </div>
 </template>
@@ -474,7 +470,7 @@ const storage = computed(() => {
   margin-block: 12px;
 }
 
-.postgres-grid h4 {
+.postgres-grid h3 {
   margin-bottom: 4px;
   font-size: 13px;
   font-weight: 600;

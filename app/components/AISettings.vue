@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { type ProviderModel, readableCharacters } from '../../shared/ai-providers'
 import { useAccountQuery } from '../composables/useAccountQuery'
@@ -143,16 +144,17 @@ const retryFailed = () =>
 </script>
 
 <template>
-  <section class="ai-settings" aria-labelledby="ai-heading">
-    <div class="settings-section-heading">
-      <div>
-        <h2 id="ai-heading" class="sr-only">Mail classification</h2>
-        <p class="muted">Suggest tags with a model in local Ollama or through your AI provider.</p>
-      </div>
+  <SettingsGroup
+    class="ai-settings setting-group-padded"
+    title-hidden
+    title="Mail classification"
+    description="Suggest tags with a model in local Ollama or through your AI provider."
+  >
+    <template #actions>
       <UBadge :color="data?.settings.enabled ? 'primary' : 'neutral'" variant="subtle">{{
         data?.settings.enabled ? 'Enabled' : 'Paused'
       }}</UBadge>
-    </div>
+    </template>
     <UAlert
       v-if="loadError"
       color="error"
@@ -370,7 +372,7 @@ const retryFailed = () =>
         {{ job.state }}: {{ job.error }}
       </p>
     </div>
-  </section>
+  </SettingsGroup>
 </template>
 
 <style scoped>

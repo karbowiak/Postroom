@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import type { ProviderModel } from '../../shared/ai-providers'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 const toast = useToast()
@@ -72,16 +73,12 @@ const save = () =>
   )
 </script>
 <template>
-  <section aria-labelledby="embedding-heading">
-    <div class="settings-section-heading">
-      <div>
-        <h2 id="embedding-heading" class="sr-only">Semantic search</h2>
-        <p class="muted">
-          Generate embeddings through local Ollama or your AI provider. These use a separate model from
-          classification.
-        </p>
-      </div>
-    </div>
+  <SettingsGroup
+    class="setting-group-padded"
+    title-hidden
+    title="Semantic search"
+    description="Generate embeddings through local Ollama or your AI provider. These use a separate model from classification."
+  >
     <UAlert
       v-if="loadError"
       color="error"
@@ -200,7 +197,7 @@ const save = () =>
         >
       </div>
     </form>
-  </section>
+  </SettingsGroup>
 </template>
 
 <style scoped>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import type { AuthSession } from '~/types/api'
 const { data: session } = useNuxtData<AuthSession>('auth-session')
 const { state, initialize, enable, disable, save, test } = useNotifications(
@@ -11,8 +13,7 @@ onMounted(() => {
 
 <template>
   <div class="settings-stack">
-    <section class="setting-group settings-form" aria-labelledby="notifications-browser">
-      <h2 id="notifications-browser" class="setting-group-title">This browser</h2>
+    <SettingsGroup form title="This browser">
       <p class="muted">
         Get notified when unread mail arrives in your Inbox, even when Postroom is closed. Other folders stay
         quiet.
@@ -26,28 +27,27 @@ onMounted(() => {
         />
       </template>
       <template v-else>
-        <div class="setting-row">
-          <div class="setting-copy">
-            <strong>{{
-              !state.ready
-                ? 'Checking this browser…'
-                : state.enabled && state.permission === 'granted'
-                  ? 'Notifications enabled'
-                  : 'Notifications off'
-            }}</strong>
-            <span>{{
-              state.permission === 'denied'
-                ? 'Blocked in your browser’s site settings. Allow notifications there to enable them.'
-                : 'Applies to this browser. Signing out disables its notifications.'
-            }}</span>
-          </div>
+        <SettingsRow
+          :title="
+            !state.ready
+              ? 'Checking this browser…'
+              : state.enabled && state.permission === 'granted'
+                ? 'Notifications enabled'
+                : 'Notifications off'
+          "
+          :description="
+            state.permission === 'denied'
+              ? 'Blocked in your browser’s site settings. Allow notifications there to enable them.'
+              : 'Applies to this browser. Signing out disables its notifications.'
+          "
+        >
           <UButton v-if="state.enabled" variant="soft" color="neutral" :loading="state.busy" @click="disable"
             >Disable notifications</UButton
           >
           <UButton v-else :loading="state.busy" :disabled="!state.ready" icon="i-lucide-bell" @click="enable"
             >Enable notifications</UButton
           >
-        </div>
+        </SettingsRow>
         <USwitch
           :model-value="state.preview"
           :disabled="!state.enabled || state.busy"
@@ -81,13 +81,12 @@ onMounted(() => {
         :description="state.error"
       />
       <p v-if="state.notice" role="status" class="muted">{{ state.notice }}</p>
-    </section>
-    <section class="setting-group" aria-labelledby="notifications-background">
-      <h2 id="notifications-background" class="setting-group-title">While you’re away</h2>
+    </SettingsGroup>
+    <SettingsGroup title="While you’re away">
       <p class="muted">
         Mail keeps syncing on the server. Background tabs pause routine refreshes and catch up when you
         return. Existing mail, read-state changes and reindexing don’t trigger alerts.
       </p>
-    </section>
+    </SettingsGroup>
   </div>
 </template>

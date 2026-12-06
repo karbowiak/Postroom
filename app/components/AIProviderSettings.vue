@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { aiPresets } from '../../shared/ai-providers'
 import { useAccountQuery } from '../composables/useAccountQuery'
@@ -88,19 +89,17 @@ const purposes: Record<string, string> = {
 
 <template>
   <div class="settings-stack">
-    <section class="setting-group" aria-labelledby="ai-provider-heading">
-      <div class="settings-section-heading">
-        <div>
-          <h2 id="ai-provider-heading" class="sr-only">AI provider</h2>
-          <p class="muted">
-            An OpenAI-compatible endpoint such as Requesty or OpenRouter. Tagging and semantic search can each
-            use it instead of local Ollama. The key is stored encrypted with your account.
-          </p>
-        </div>
+    <SettingsGroup
+      class="setting-group-padded"
+      title-hidden
+      title="AI provider"
+      description="An OpenAI-compatible endpoint such as Requesty or OpenRouter. Tagging and semantic search can each use it instead of local Ollama. The key is stored encrypted with your account."
+    >
+      <template #actions>
         <UBadge :color="connection?.configured ? 'primary' : 'neutral'" variant="subtle">{{
           connection?.configured ? connection.host : 'Not connected'
         }}</UBadge>
-      </div>
+      </template>
       <form class="settings-form" @submit.prevent="save">
         <div class="settings-form-grid">
           <UFormField label="Provider"
@@ -141,10 +140,9 @@ const purposes: Record<string, string> = {
           <span class="settings-note muted">The key is checked by listing the provider's models.</span>
         </div>
       </form>
-    </section>
+    </SettingsGroup>
 
-    <section class="setting-group" aria-labelledby="ai-usage-heading">
-      <h3 id="ai-usage-heading" class="setting-group-title">Requests</h3>
+    <SettingsGroup title="Requests">
       <div class="ai-usage-totals">
         <div
           v-for="[label, totals] in [
@@ -234,7 +232,7 @@ const purposes: Record<string, string> = {
           </tbody>
         </table>
       </div>
-    </section>
+    </SettingsGroup>
   </div>
 </template>
 

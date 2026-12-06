@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { jobDuration, jobLook, jobLooks, relativeTime } from '~/utils/background-jobs'
 import { useAccountQueue } from '../composables/useAccountQueue'
 
@@ -23,8 +24,7 @@ const tiles = computed(() => [
 </script>
 
 <template>
-  <section class="setting-group queue-health" aria-labelledby="system-queue">
-    <h3 id="system-queue" class="setting-group-title">Background work</h3>
+  <SettingsGroup heading-id="system-queue" class="queue-health" title="Background work">
     <p class="settings-note muted">
       A scheduler checks once a minute what is due for your account and queues it; workers run the queue.
     </p>
@@ -83,7 +83,7 @@ const tiles = computed(() => [
         </span>
       </div>
     </div>
-  </section>
+  </SettingsGroup>
 </template>
 
 <style scoped>

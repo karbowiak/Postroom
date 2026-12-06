@@ -109,15 +109,11 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
                 />
                 <AccountsSettings v-else-if="active.value === 'accounts'" />
                 <NotificationSettings v-else-if="active.value === 'notifications'" />
-                <div v-else-if="active.value === 'privacy'" class="setting-group">
-                  <MailPrivacySettings />
-                </div>
+                <MailPrivacySettings v-else-if="active.value === 'privacy'" />
                 <AIProviderSettings v-else-if="active.value === 'ai-provider'" />
-                <div v-else-if="active.value === 'ai'" class="setting-group"><AISettings /></div>
-                <div v-else-if="active.value === 'search'" class="setting-group"><EmbeddingSettings /></div>
-                <div v-else-if="active.value === 'tags'" class="setting-group">
-                  <TagSettings @changed="emit('tagsChanged')" />
-                </div>
+                <AISettings v-else-if="active.value === 'ai'" />
+                <EmbeddingSettings v-else-if="active.value === 'search'" />
+                <TagSettings v-else-if="active.value === 'tags'" @changed="emit('tagsChanged')" />
                 <SystemSettings v-else-if="active.value === 'system'" scope="admin" :status="status" />
                 <AdminSettings v-else-if="active.value === 'users'" part="users" />
                 <AdminSettings v-else-if="active.value === 'audit'" part="audit" />

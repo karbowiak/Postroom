@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
 const { data, error: loadError } = await useFetch('/api/settings/mail')
@@ -27,8 +28,7 @@ const save = () =>
     description="Mail settings could not be loaded. Refresh before editing."
   />
   <form v-else class="settings-stack" @submit.prevent="save">
-    <section class="setting-group settings-form">
-      <h3 class="setting-group-title">Reading</h3>
+    <SettingsGroup form title="Reading">
       <UFormField
         label="Mark a message as read"
         help="Only while its content is open in the active browser tab. Marking it unread keeps it unread until you reopen it."
@@ -51,9 +51,8 @@ const save = () =>
         label="Mirror tags as IMAP keywords"
         description="Accepted tags appear in other mail clients. Changes to known Postroom keywords sync back here; AI suggestions stay local."
       />
-    </section>
-    <section class="setting-group settings-form">
-      <h3 class="setting-group-title">Sending</h3>
+    </SettingsGroup>
+    <SettingsGroup form title="Sending">
       <UFormField label="Undo send window" help="Mail stays in the Outbox until this delay expires."
         ><USelect
           v-model="form.sendDelay"
@@ -72,7 +71,7 @@ const save = () =>
           class="w-full"
           placeholder="Your signature"
       /></UFormField>
-    </section>
+    </SettingsGroup>
     <UAlert v-if="error" color="error" :description="error" />
     <p v-if="notice" role="status" class="muted">{{ notice }}</p>
     <div><UButton type="submit" :loading="!!busy">Save mail settings</UButton></div>

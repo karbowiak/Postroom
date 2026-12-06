@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import {
   connectedProviders,
   providerChoices,
@@ -191,8 +192,7 @@ const isOpen = (kind: string, id?: number) =>
       color="error"
       description="Accounts could not be loaded. Refresh before editing."
     />
-    <section v-else class="setting-group" aria-labelledby="accounts-list">
-      <h3 id="accounts-list" class="setting-group-title">Accounts</h3>
+    <SettingsGroup v-else title="Accounts">
       <p v-if="!accounts.length" class="settings-note muted">
         Connect your mail, calendars and contacts. Each account shows what it covers.
       </p>
@@ -477,7 +477,7 @@ const isOpen = (kind: string, id?: number) =>
       <p class="settings-note muted account-footnote">
         Passwords are encrypted for your account. Removing an account only removes what Postroom stored.
       </p>
-    </section>
+    </SettingsGroup>
 
     <MailSettings />
     <GroupwarePreferences v-if="accounts.some(account => account.groupware.length)" />

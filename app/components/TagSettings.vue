@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
 import { requestErrorMessage as message } from '~/utils/request-error'
 import { useSettingsAction } from '~/composables/useSettingsAction'
 import { type TagColor, type TagPreset, tagColors, tagLibrary } from '../../shared/tag-library'
@@ -88,17 +89,15 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
 </script>
 
 <template>
-  <section class="tag-settings" aria-labelledby="tag-heading">
-    <div class="settings-section-heading">
-      <div>
-        <h2 id="tag-heading" class="sr-only">Tags &amp; bundles</h2>
-        <p class="muted">
-          Tag descriptions guide the classifier, so say what belongs and what does not. Bundles appear as
-          shortcuts above the message list.
-        </p>
-      </div>
+  <SettingsGroup
+    class="tag-settings setting-group-padded"
+    title-hidden
+    title="Tags &amp; bundles"
+    description="Tag descriptions guide the classifier, so say what belongs and what does not. Bundles appear as shortcuts above the message list."
+  >
+    <template #actions>
       <UButton icon="i-lucide-plus" variant="soft" @click="edit()">New tag</UButton>
-    </div>
+    </template>
 
     <ul class="tag-rows">
       <li v-for="tag in data?.tags" :key="tag.id" class="tag-row">
@@ -221,7 +220,7 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
       >
       <p v-if="!data?.serverKeywords.length" class="muted">No custom keywords in the current index.</p>
     </div>
-  </section>
+  </SettingsGroup>
 </template>
 
 <style scoped>

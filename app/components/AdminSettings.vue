@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useNow } from '~/composables/useNow'
@@ -249,8 +251,11 @@ const tiles = computed(() => {
       </div>
     </div>
 
-    <section v-if="part === 'users'" class="setting-group" aria-labelledby="admin-users">
-      <h3 id="admin-users" class="setting-group-title">Users</h3>
+    <SettingsGroup
+      v-if="part === 'users'"
+      :class="{ 'setting-group-padded': resetting || deleting }"
+      title="Users"
+    >
       <p class="settings-note muted">
         Administrators manage accounts and invites. They cannot read anyone else's mail, calendars or
         contacts.
@@ -344,25 +349,20 @@ const tiles = computed(() => {
           <UButton variant="ghost" color="neutral" @click="deleting = null">Cancel</UButton>
         </div>
       </form>
-    </section>
+    </SettingsGroup>
 
-    <section v-if="part === 'users'" class="setting-group" aria-labelledby="admin-invites">
-      <h3 id="admin-invites" class="setting-group-title">Invites</h3>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>Open sign-up</strong>
-          <span
-            >Anyone who can reach this Postroom may create an account. Otherwise, only invite links
-            work.</span
-          >
-        </div>
+    <SettingsGroup v-if="part === 'users'" class="setting-group-padded" title="Invites">
+      <SettingsRow
+        title="Open sign-up"
+        description="Anyone who can reach this Postroom may create an account. Otherwise, only invite links work."
+      >
         <USwitch
           :model-value="signupOpen"
           :loading="busy === 'signup'"
           aria-label="Open sign-up"
           @update:model-value="setSignup"
         />
-      </div>
+      </SettingsRow>
       <form class="settings-form admin-invite-form" @submit.prevent="createInvite">
         <div class="admin-invite-grid">
           <UFormField label="Email (optional)" help="Locks the invite to this address."
@@ -445,10 +445,9 @@ const tiles = computed(() => {
           >
         </li>
       </ul>
-    </section>
+    </SettingsGroup>
 
-    <section v-if="part === 'audit'" class="setting-group" aria-labelledby="admin-audit">
-      <h3 id="admin-audit" class="setting-group-title">Audit log</h3>
+    <SettingsGroup v-if="part === 'audit'" title="Audit log">
       <p class="settings-note muted">Changes to users, invites and sign-up, newest first.</p>
       <ol v-if="audit?.length" class="admin-audit">
         <li v-for="entry in showAllAudit ? audit : audit.slice(0, 8)" :key="entry.id">
@@ -473,7 +472,7 @@ const tiles = computed(() => {
         @click="showAllAudit = !showAllAudit"
         >{{ showAllAudit ? 'Show fewer' : `Show all ${audit!.length}` }}</UButton
       >
-    </section>
+    </SettingsGroup>
   </div>
 </template>
 

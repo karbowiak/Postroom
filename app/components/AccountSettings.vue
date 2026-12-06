@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import {
   browserSupportsWebAuthn,
   startRegistration,
@@ -249,8 +251,7 @@ const removePasskey = (id: string) =>
   <div class="settings-stack account-settings">
     <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-    <section v-if="part === 'profile'" class="setting-group settings-form" aria-labelledby="account-profile">
-      <h3 id="account-profile" class="setting-group-title">Profile</h3>
+    <SettingsGroup v-if="part === 'profile'" class="setting-group-padded" form title="Profile">
       <dl class="setting-facts">
         <dt>Email</dt>
         <dd>
@@ -301,14 +302,9 @@ const removePasskey = (id: string) =>
           >Save</UButton
         >
       </form>
-    </section>
+    </SettingsGroup>
 
-    <section
-      v-if="part === 'security'"
-      class="setting-group settings-form"
-      aria-labelledby="account-password"
-    >
-      <h3 id="account-password" class="setting-group-title">Password</h3>
+    <SettingsGroup v-if="part === 'security'" class="setting-group-padded" form title="Password">
       <UAlert
         v-if="profile && !profile.hasPassword"
         color="warning"
@@ -357,10 +353,13 @@ const removePasskey = (id: string) =>
           >
         </div>
       </form>
-    </section>
+    </SettingsGroup>
 
-    <section v-if="part === 'security'" class="setting-group" aria-labelledby="account-totp">
-      <h3 id="account-totp" class="setting-group-title">Two-step sign-in</h3>
+    <SettingsGroup
+      v-if="part === 'security'"
+      :class="{ 'setting-group-padded': confirm.open }"
+      title="Two-step sign-in"
+    >
       <div v-if="recoveryCodes.length" class="recovery-codes">
         <UAlert
           color="warning"
@@ -406,9 +405,8 @@ const removePasskey = (id: string) =>
           </form>
         </div>
       </template>
-      <div v-else class="setting-row">
-        <div class="setting-copy">
-          <strong>Authenticator app</strong>
+      <SettingsRow v-else title="Authenticator app">
+        <template #description>
           <span v-if="profile?.totp.enabled"
             >On since {{ formatDateTime(new Date(profile.totp.enabledAt!).toISOString()) }} ·
             {{ profile.totp.recoveryCodesLeft }} recovery codes left</span
@@ -417,7 +415,7 @@ const removePasskey = (id: string) =>
             >After your password, ask for a code from your phone. Passkeys skip this step.</span
           >
           <span v-else>Set a password first.</span>
-        </div>
+        </template>
         <div v-if="profile?.totp.enabled" class="settings-actions">
           <UButton variant="soft" color="neutral" @click="confirm.open = 'codes'">New recovery codes</UButton>
           <UButton variant="soft" color="error" @click="confirm.open = 'disable'">Turn off</UButton>
@@ -430,7 +428,7 @@ const removePasskey = (id: string) =>
           @click="beginTotp"
           >Set up</UButton
         >
-      </div>
+      </SettingsRow>
       <form v-if="confirm.open" class="settings-form account-confirm" @submit.prevent="confirmed">
         <p class="settings-note">
           {{
@@ -462,10 +460,9 @@ const removePasskey = (id: string) =>
           <UButton variant="ghost" color="neutral" @click="confirm.open = ''">Cancel</UButton>
         </div>
       </form>
-    </section>
+    </SettingsGroup>
 
-    <section v-if="part === 'security'" class="setting-group" aria-labelledby="account-passkeys">
-      <h3 id="account-passkeys" class="setting-group-title">Passkeys</h3>
+    <SettingsGroup v-if="part === 'security'" class="setting-group-padded" title="Passkeys">
       <p class="settings-note muted">
         Sign in with Face ID, Touch ID, Windows Hello or a security key, without typing a password or a code.
       </p>
@@ -522,10 +519,9 @@ const removePasskey = (id: string) =>
         >
       </form>
       <p v-if="!passkeysSupported" class="settings-note muted">This browser does not support passkeys.</p>
-    </section>
+    </SettingsGroup>
 
-    <section v-if="part === 'sessions'" class="setting-group" aria-labelledby="account-sessions">
-      <h3 id="account-sessions" class="setting-group-title">Signed-in browsers</h3>
+    <SettingsGroup v-if="part === 'sessions'" title="Signed-in browsers">
       <ul class="session-list">
         <li v-for="item in sessions" :key="item.id">
           <UIcon :name="describeUserAgent(item.userAgent).icon" />
@@ -566,19 +562,14 @@ const removePasskey = (id: string) =>
         @click="endOthers"
         >Sign out everywhere else</UButton
       >
-    </section>
-    <section v-if="part === 'sessions'" class="setting-group" aria-labelledby="account-this-browser">
-      <h3 id="account-this-browser" class="setting-group-title">This browser</h3>
-      <div class="setting-row">
-        <div class="setting-copy">
-          <strong>{{ profile?.email }}</strong>
-          <span>Signed in to Postroom on this browser.</span>
-        </div>
+    </SettingsGroup>
+    <SettingsGroup v-if="part === 'sessions'" title="This browser">
+      <SettingsRow :title="profile?.email" description="Signed in to Postroom on this browser.">
         <UButton variant="soft" color="neutral" icon="i-lucide-log-out" @click="emit('signOut')"
           >Sign out</UButton
         >
-      </div>
-    </section>
+      </SettingsRow>
+    </SettingsGroup>
   </div>
 </template>
 
