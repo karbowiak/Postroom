@@ -808,6 +808,13 @@
     min-height: 44px;
   }
 
+  /* Text fields are as tall as the buttons beside them. */
+  .adaptive-shell input[data-slot='base'],
+  .cal-dialog-panel input[data-slot='base'],
+  .contact-editor-panel input[data-slot='base'] {
+    min-height: 44px;
+  }
+
   /* An icon-only button gets the full 44 px square, not just the height. */
   .adaptive-shell button:has(> [data-slot='leadingIcon']:only-child):not(.mail-action),
   .adaptive-shell a[data-slot='base']:has(> [data-slot='leadingIcon']:only-child),
