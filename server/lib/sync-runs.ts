@@ -27,7 +27,9 @@ export async function finishSyncRun(
   error: string | null,
 ) {
   await db()
-    .prepare('UPDATE sync_runs SET status=?,finished_at=?,processed=?,detail=NULL,error=? WHERE id=?')
+    .prepare(
+      "UPDATE sync_runs SET status=?,finished_at=?,processed=?,detail=CASE WHEN source='groupware' THEN detail ELSE NULL END,error=? WHERE id=?",
+    )
     .run(state, new Date().toISOString(), processed, error, id)
   await publishEvent('sync', { source, state, processed })
 }

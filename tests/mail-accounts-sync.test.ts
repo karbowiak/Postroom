@@ -9,6 +9,8 @@ import { syncMail } from '../server/lib/mail'
 const servers = vi.hoisted(() => ({
   folders: {} as Record<string, string[]>,
   broken: new Set<string>(),
+  selectable: new Set<string>(),
+  statusFailures: new Set<string>(),
   logins: [] as string[],
 }))
 vi.mock('imapflow', () => ({
@@ -27,8 +29,17 @@ vi.mock('imapflow', () => ({
         path,
         name: path,
         delimiter: '/',
-        flags: new Set(['\\Noselect']),
+        flags: new Set(servers.selectable.has(path) ? [] : ['\\Noselect']),
       }))
+    }
+    usable = true
+    mailbox = { uidValidity: 1n, exists: 0 }
+    async status(path: string) {
+      if (servers.statusFailures.has(path)) throw new Error('Folder unavailable')
+      return { messages: 0 }
+    }
+    async getMailboxLock() {
+      return { release() {} }
     }
     async logout() {}
     close() {}
@@ -86,5 +97,18 @@ describe('syncing several mail accounts', () => {
       )
       expect(servers.logins).toContain(second!.user)
       servers.broken.clear()
+    }))
+  it('records individual folder failures and retries the job only when all folders fail', async () =>
+    asUser(async () => {
+      const [service] = await listMailAccounts()
+      servers.folders[service!.user] = ['Good', 'Bad']
+      servers.selectable = new Set(['Good', 'Bad'])
+      servers.statusFailures = new Set(['Bad'])
+      expect(await accountJobs['mail:sync'].run({})).toMatchObject({ failures: 1 })
+      expect(
+        await db().prepare("SELECT status,processed,error FROM sync_runs WHERE status='partial'").get(),
+      ).toMatchObject({ status: 'partial', processed: 0, error: 'Bad: Folder unavailable' })
+      servers.statusFailures.add('Good')
+      await expect(accountJobs['mail:sync'].run({})).rejects.toThrow(/Good: Folder unavailable/)
     }))
 })

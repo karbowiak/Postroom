@@ -256,42 +256,36 @@ export async function syncMailbox(client: ImapFlow, path: string) {
  * Synchronizes mail accounts: the scoped one (a live folder change, an explicit account), or all of
  * them. Each account syncs under its own lease with its own connection.
  */
-type MailSyncResult = {
-  processed?: number
-  failures?: number
-  skipped?: boolean
-  error?: string
-  configured?: false
-}
-export async function syncMail(onlyFolders?: string[], job = false): Promise<MailSyncResult> {
+type ServiceOutcome = { accountId: number; result: Awaited<ReturnType<typeof syncAccountMail>> }
+export async function syncMailServices(onlyFolders?: string[]) {
   const scoped = scopedMailAccount()
   const accounts = scoped ? [scoped] : await listMailAccounts()
-  if (!accounts.length) return { configured: false }
-  const results: { accountId: number; outcome: MailSyncResult }[] = []
+  const results: ServiceOutcome[] = []
   for (const account of accounts) {
-    const outcome = await withMailAccount(account, () => syncAccountMail(account, onlyFolders))
-    results.push({ accountId: account.id, outcome })
+    const result = await withMailAccount(account, () => syncAccountMail(account, onlyFolders))
+    results.push({ accountId: account.id, result })
   }
-  const errors = results.flatMap(({ accountId, outcome }) =>
-    outcome.error ? [`Mail service ${accountId}: ${outcome.error}`] : [],
-  )
-  if (job && errors.length) throw new Error(errors.join('; '))
-  if (results.length === 1) return results[0]!.outcome
+  return results
+}
+export function summarizeMailSync(results: ServiceOutcome[]) {
+  if (!results.length) return { configured: false }
+  if (results.length === 1) return results[0]!.result
   return {
-    processed: results.reduce((sum, { outcome }) => sum + (outcome.processed || 0), 0),
-    failures: results.reduce((sum, { outcome }) => sum + (outcome.failures || Number(!!outcome.error)), 0),
-    skipped: results.some(({ outcome }) => outcome.skipped),
+    processed: results.reduce((sum, { result }) => sum + ('processed' in result ? result.processed : 0), 0),
+    failures: results.reduce(
+      (sum, { result }) =>
+        sum + ('error' in result && result.error ? 1 : 'failures' in result ? result.failures || 0 : 0),
+      0,
+    ),
+    skipped: results.some(({ result }) => 'skipped' in result && result.skipped),
   }
 }
-async function reconcileFolders(
-  client: ImapFlow,
-  accountId: number,
-  all: Awaited<ReturnType<ImapFlow['list']>>,
-  onlyFolders?: string[],
-) {
+export async function syncMail(onlyFolders?: string[]) {
+  return summarizeMailSync(await syncMailServices(onlyFolders))
+}
+async function reconcileFolders(accountId: number, all: Awaited<ReturnType<ImapFlow['list']>>) {
   for (const folder of all) {
     const selectable = !folder.flags.has('\\Noselect')
-    const remote = !onlyFolders && selectable ? await client.status(folder.path, { messages: true }) : false
     await db()
       .prepare(
         `INSERT INTO mailboxes(mail_account_id,path,name,delimiter,selectable,special_use,remote_count) VALUES(?,?,?,?,?,?,?)
@@ -304,13 +298,8 @@ async function reconcileFolders(
         folder.delimiter || '/',
         Number(selectable),
         folder.specialUse || null,
-        remote ? remote.messages || 0 : 0,
+        0,
       )
-    if (remote) {
-      await db()
-        .prepare('UPDATE mailboxes SET remote_count=? WHERE path=? AND mail_account_id=?')
-        .run(remote.messages || 0, folder.path, accountId)
-    }
   }
   const paths = new Set(all.map(folder => folder.path))
   for (const row of (await db()
@@ -321,6 +310,12 @@ async function reconcileFolders(
   }[]) {
     if (!paths.has(row.path)) await db().prepare('DELETE FROM mailboxes WHERE id=?').run(row.id)
   }
+}
+async function refreshFolderCount(client: ImapFlow, accountId: number, path: string) {
+  const remote = await client.status(path, { messages: true })
+  await db()
+    .prepare('UPDATE mailboxes SET remote_count=? WHERE mail_account_id=? AND path=?')
+    .run(remote.messages || 0, accountId, path)
 }
 async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
   const runId = randomUUID()
@@ -336,7 +331,7 @@ async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
         client = await imapClient()
         await client.connect()
         const all = await client.list()
-        await reconcileFolders(client, account.id, all, onlyFolders)
+        await reconcileFolders(account.id, all)
         const folders = all
           .filter(
             folder => !folder.flags.has('\\Noselect') && (!onlyFolders || onlyFolders.includes(folder.path)),
@@ -345,6 +340,7 @@ async function syncAccountMail(account: MailAccount, onlyFolders?: string[]) {
         for (const folder of folders) {
           await db().prepare('UPDATE sync_runs SET detail=? WHERE id=?').run(folder.path, runId)
           try {
+            if (!onlyFolders) await refreshFolderCount(client, account.id, folder.path)
             const result = await syncMailbox(client, folder.path)
             if ('skipped' in result) skipped = true
             else processed += result.processed

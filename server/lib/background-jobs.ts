@@ -4,7 +4,7 @@ import { currentAccount, listAccounts } from './accounts'
 import { workDue } from './work-items'
 import { db, safeError } from './db'
 import { accountJobKey, defineJob, enqueue, isPending, lastFinished, RetryLater } from './job-queue'
-import { syncMail } from './mail'
+import { syncMailServices, summarizeMailSync } from './mail'
 import { inMailAccountScope, listMailAccounts } from './mail-accounts'
 import { syncDav } from './dav'
 import { listGroupwareAccounts, syncDue } from './groupware-accounts'
@@ -35,9 +35,17 @@ const ready = async (sql: string, ...params: (string | number)[]) =>
     .prepare(`SELECT 1 AS found FROM ${sql} LIMIT 1`)
     .get(...params))
 
+async function runMailSync(folders?: string[]) {
+  const services = await syncMailServices(folders)
+  const errors = services.flatMap(({ accountId, result }) =>
+    'error' in result && result.error ? [`Mail service ${accountId}: ${result.error}`] : [],
+  )
+  if (errors.length) throw new Error(errors.join('; '))
+  return summarizeMailSync(services)
+}
 const jobs = {
   'mail:sync': {
-    run: async () => await syncMail(undefined, true),
+    run: async () => await runMailSync(),
     due: async () => {
       if (!(await listMailAccounts()).length) return false
       const last = await lastFinished(accountJobKey('mail:sync', accountId()))
@@ -114,7 +122,7 @@ for (const [name, job] of Object.entries(accountJobs) as [AccountJobName, Accoun
 defineJob<{ folders: string[]; mailAccountId?: number }>('mail:folders', {
   maxAttempts: 5,
   run: async ({ folders, mailAccountId }) => {
-    const result = await inMailAccountScope(mailAccountId, async () => await syncMail(folders, true))
+    const result = await inMailAccountScope(mailAccountId, async () => await runMailSync(folders))
     if (result && typeof result === 'object' && 'skipped' in result && result.skipped) {
       throw new RetryLater(2_000)
     }
