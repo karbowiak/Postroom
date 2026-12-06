@@ -491,6 +491,11 @@
     display: none;
   }
 
+  /* Without a mailbox the header holds only the hidden title. */
+  .adaptive-shell .mail-list-pane .pane-header:not(:has(.pane-subline, [data-slot='root'])) {
+    display: none;
+  }
+
   .adaptive-shell .mail-list-pane .pane-title {
     grid-area: 1 / 3;
   }

@@ -114,7 +114,15 @@ const drawerOnly = (viewport: string) =>
 
 export const shots: Shot[] = [
   { page: 'mail', run: async ({ open, mailId }) => await open(`/mail/${mailId}`) },
-  { page: 'mail-list', run: async ({ page, open }) => await openInbox(page, open) },
+  {
+    page: 'mail-list',
+    run: async ({ page, open, mailId }) => {
+      await openInbox(page, open)
+      // A fresh user (--mail-accounts=0) has no mailbox, so no list tools or counts.
+      const tools = page.getByRole('button', { name: 'Filter by tag' }).or(page.getByText(/^\d+ messages/))
+      if (!mailId && (await tools.count())) throw new Error('Mail list tools show without a mailbox')
+    },
+  },
   { page: 'inbox-cards', run: async ({ page, open }) => await openInbox(page, open) },
   {
     page: 'inbox-bundle',

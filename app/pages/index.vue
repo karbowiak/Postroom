@@ -489,7 +489,7 @@ const folderNav = computed(() => ({
           />
         </template>
         <UButton
-          v-else-if="view === 'mail'"
+          v-else-if="view === 'mail' && mailConnected"
           icon="i-lucide-square-pen"
           aria-label="Compose message"
           :loading="composeBusy"
@@ -531,7 +531,8 @@ const folderNav = computed(() => ({
     <ShortcutHelp v-model:open="helpOpen" />
 
     <AccountNotices :view="view" />
-    <div v-if="view === 'mail'" :class="['page-toolbar', { 'files-toolbar': filesOpen }]">
+    <!-- Without a mailbox there is nothing to filter, refresh or send from. -->
+    <div v-if="view === 'mail' && mailConnected" :class="['page-toolbar', { 'files-toolbar': filesOpen }]">
       <span v-if="selected.length" class="toolbar-label">{{ selected.length }} selected</span>
       <UButton v-if="selected.length === 1" variant="ghost" color="neutral" @click="read(selected[0]!)"
         >Read message</UButton
@@ -652,6 +653,7 @@ const folderNav = computed(() => ({
               <div class="pane-title">
                 <h1>{{ collectionTitle }}</h1>
                 <UButton
+                  v-if="mailConnected"
                   icon="i-lucide-refresh-cw"
                   variant="ghost"
                   color="neutral"
@@ -661,7 +663,7 @@ const folderNav = computed(() => ({
                   @click="load()"
                 />
               </div>
-              <div class="pane-subline">
+              <div v-if="mailConnected" class="pane-subline">
                 <span v-if="cardPage" role="status"
                   >{{
                     loading
@@ -681,12 +683,13 @@ const folderNav = computed(() => ({
                 >
               </div>
               <USelect
+                v-if="mailConnected"
                 v-model="folderChoice"
                 :items="folderOptions"
                 aria-label="Mail folder"
                 class="mobile-only"
               />
-              <div class="list-filter-row">
+              <div v-if="mailConnected" class="list-filter-row">
                 <div class="list-select">
                   <UCheckbox
                     :model-value="selected.length && !allSelected ? 'indeterminate' : allSelected"
