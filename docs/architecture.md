@@ -48,7 +48,6 @@ flowchart LR
 | `server/database/postgres/` | Numbered migrations                                                   |
 | `scripts/`                  | Checks, database commands, screenshots and verification scripts       |
 | `tests/`                    | Vitest suites for the server and the interface                        |
-| `packages/reka-drawer/`     | A local adapter that replaces the retired `vaul-vue` drawer           |
 
 ### Request flow
 

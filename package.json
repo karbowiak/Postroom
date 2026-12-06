@@ -11,8 +11,7 @@
     "esbuild"
   ],
   "overrides": {
-    "tar": "^8.1.3",
-    "vaul-vue": "file:./packages/reka-drawer"
+    "tar": "^8.1.3"
   },
   "scripts": {
     "dev": "bun --bun nuxt dev --host 127.0.0.1 --port 3010",
