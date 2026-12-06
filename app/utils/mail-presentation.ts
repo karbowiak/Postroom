@@ -35,6 +35,14 @@ export function mailPreview(value = '') {
     .trim()
 }
 
+/**
+ * Server keywords worth naming in the preview line. Keywords that start with `$` ($NotJunk, $Forwarded,
+ * $hasnoattachment, …) are set by mail servers and clients, not by people.
+ */
+export function previewKeywords(keywords: readonly string[]) {
+  return keywords.filter(keyword => !keyword.startsWith('$'))
+}
+
 function daySerial(parts: NonNullable<ReturnType<typeof zonedParts>>) {
   return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / 86400_000
 }

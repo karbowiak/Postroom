@@ -5,6 +5,7 @@ import {
   mailListDate,
   mailHeaderDate,
   mailBodySegments,
+  previewKeywords,
 } from '../app/utils/mail-presentation'
 
 describe('Mail presentation', () => {
@@ -49,5 +50,13 @@ describe('Mail presentation', () => {
     expect(mailBodySegments('Hello' + ' \u200c'.repeat(100) + '\r\n\r\n \r\n\r\n  Code')).toEqual([
       { type: 'text', text: 'Hello\n\n  Code' },
     ])
+  })
+
+  it('names only keywords people set in the preview line', () => {
+    expect(previewKeywords(['$hasnoattachment', '$NotJunk', 'Invoices', '$Forwarded', 'urgent'])).toEqual([
+      'Invoices',
+      'urgent',
+    ])
+    expect(previewKeywords(['$Junk'])).toEqual([])
   })
 })

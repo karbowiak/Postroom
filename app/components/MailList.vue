@@ -4,7 +4,13 @@ import { startMailDrag } from '~/utils/mail-drag'
 import { mailQueueState } from '../../shared/mail-queue'
 import type { MailQueueItem } from '../../shared/mail-queue'
 import { fileAttachments, type MailSummary } from '../../shared/mail'
-import { mailSender, mailPreview, mailListDate, mailHeaderDate } from '~/utils/mail-presentation'
+import {
+  mailSender,
+  mailPreview,
+  mailListDate,
+  mailHeaderDate,
+  previewKeywords,
+} from '~/utils/mail-presentation'
 import { useNativeMailSwipe, type SwipeMailAction } from '~/composables/useNativeMailSwipe'
 const props = withDefaults(
   defineProps<{
@@ -225,10 +231,10 @@ async function navigate(event: KeyboardEvent, index: number) {
             class="preview-account"
             >{{ accountLabels[row.mailAccountId] }} · </span
           ><span
-            v-if="row.serverKeywords.length"
+            v-if="previewKeywords(row.serverKeywords).length"
             class="preview-keyword"
-            :title="`Server keywords: ${row.serverKeywords.join(', ')}`"
-            >{{ row.serverKeywords[0] }} · </span
+            :title="`Server keywords: ${previewKeywords(row.serverKeywords).join(', ')}`"
+            >{{ previewKeywords(row.serverKeywords)[0] }} · </span
           >{{ mailPreview(row.snippet) || 'No preview available' }}</span
         >
       </button>
