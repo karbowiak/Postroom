@@ -14,7 +14,11 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   repository:
@@ -40,33 +44,96 @@ jobs:
           GIT_CONFIG_VALUE_0: /github/workspace
 
   quality:
-    name: Code quality
+    name: Format and lint
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       QUALITY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
-      SYNC_ON_START: 'false'
-      POSTROOM_BACKGROUND_TASKS: 'false'
-      POSTROOM_POSTGRES_PASSWORD: ci-admin-disposable
-      POSTROOM_DATABASE_PASSWORD: ci-app-disposable
-      DATABASE_URL: postgresql://postroom_app:ci-app-disposable@127.0.0.1:55432/postroom
-      DATABASE_ADMIN_URL: postgresql://postroom:ci-admin-disposable@127.0.0.1:55432/postroom
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: bun
         with:
           bun-version-file: package.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.bun-version }}-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
-      - run: docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml up -d --wait postgres
-      - run: bun run check
-      - name: Database logs on failure
-        if: failure()
-        run: docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml logs postgres
-      - if: always()
-        run: docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml down --volumes
+      - run: bun run check:baseline
+      - run: bun run format:check
+      - run: bun run lint
+
+  types:
+    name: Types (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: app
+            command: bun --bun nuxt typecheck
+          - target: scripts and tests
+            command: bun run tsc --project tsconfig.scripts.json && bun run vue-tsc --project tsconfig.tests.json --noEmit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: bun
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.bun-version }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      - run: ${{ matrix.command }}
+
+  tests:
+    name: Tests (${{ matrix.shard }}/6)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18-trixie
+        env:
+          POSTGRES_USER: postroom
+          POSTGRES_PASSWORD: ci-admin-disposable
+          POSTGRES_DB: postroom
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postroom -d postroom"
+          --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      POSTROOM_DATABASE_PASSWORD: ci-app-disposable
+      POSTROOM_BACKGROUND_TASKS: 'false'
+      SYNC_ON_START: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: bun
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.bun-version }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      - run: bun run test --shard=${{ matrix.shard }}/6
+        env:
+          POSTROOM_TEST_ADMIN_URL: postgresql://postroom:ci-admin-disposable@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postroom
 
   audit:
     name: Dependency audit
@@ -83,6 +150,7 @@ jobs:
 
   container:
     name: Container (${{ matrix.arch }})
+    if: github.ref_type == 'tag' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -102,136 +170,173 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+      - name: Install OCI image tooling
+        run: sudo apt-get install -y --no-install-recommends skopeo
       - name: Build the native image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: .docker/Dockerfile
           platforms: linux/${{ matrix.arch }}
-          load: true
-          tags: postroom:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=oci,dest=${{ runner.temp }}/postroom-${{ matrix.arch }}.tar
           cache-from: type=gha,scope=postroom-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=postroom-${{ matrix.arch }}
-          provenance: false
+          provenance: mode=max
+          sbom: true
+      - name: Load the platform image for testing
+        run: skopeo copy "oci-archive:$RUNNER_TEMP/postroom-${{ matrix.arch }}.tar" docker-daemon:postroom:ci
       - name: Start a disposable database
         run: docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml up -d --wait postgres
       - name: Test the production container
         run: bash scripts/smoke-container.sh postroom:ci postroom-ci_default
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          name: postroom-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/postroom-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
       - if: always()
         run: docker compose -p postroom-ci -f docker-compose.yml -f .docker/compose.ci.yml down --volumes
 
-  publish:
-    name: Publish (${{ matrix.arch }})
-    needs: [repository, quality, audit, container]
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+  version:
+    name: Validate release version and notes
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      name: ${{ steps.version.outputs.version }}
+      android-code: ${{ steps.version.outputs.android-version-code }}
+      image-tags: ${{ steps.version.outputs.image-tags }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Image name
-        id: image
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: meta
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          images: ${{ steps.image.outputs.name }}
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish the tested platform by digest
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: .docker/Dockerfile
-          platforms: linux/${{ matrix.arch }}
-          labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=postroom-${{ matrix.arch }}
-          provenance: mode=max
-          sbom: true
-      - name: Export the platform digest
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+          bun-version-file: package.json
+      - name: Read changelog and derive release metadata
+        id: version
+        run: bun scripts/release.ts "${GITHUB_REF_NAME#v}" --github-output "$GITHUB_OUTPUT" --notes "$RUNNER_TEMP/notes.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digests-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
           if-no-files-found: error
-          retention-days: 1
+          overwrite: true
+          retention-days: 7
+
+  apk:
+    needs: version
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.version.outputs.name }}
+      version-code: ${{ needs.version.outputs.android-code }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
 
   manifest:
     name: Publish multi-platform image
-    needs: [publish]
+    needs: [repository, quality, types, tests, audit, version, container, apk]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
-      contents: read
       packages: write
+    outputs:
+      image: ${{ steps.image.outputs.name }}
     steps:
       - name: Image name
         id: image
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-*
+          path: ${{ runner.temp }}/images
+          pattern: postroom-image-*
           merge-multiple: true
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: meta
-        with:
-          images: ${{ steps.image.outputs.name }}
-          tags: |
-            type=ref,event=branch
-            type=sha,format=long
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Assemble and verify the multi-platform image
-        working-directory: ${{ runner.temp }}/digests
+          password: ${{ github.token }}
+      - name: Install OCI image tooling
+        run: sudo apt-get install -y --no-install-recommends skopeo
+      - name: Push the tested images by digest and assemble the manifest
         env:
           IMAGE: ${{ steps.image.outputs.name }}
-          TAGS: ${{ steps.meta.outputs.json }}
+          TAGS: ${{ needs.version.outputs.image-tags }}
+          VERSION: ${{ needs.version.outputs.name }}
         run: |
-          args=()
-          while IFS= read -r tag; do args+=(--tag "$tag"); done < <(jq -r '.tags[]' <<< "$TAGS")
           images=()
-          for digest in *; do images+=("$IMAGE@sha256:$digest"); done
+          for arch in amd64 arm64; do
+            source="oci-archive:$RUNNER_TEMP/images/postroom-$arch.tar"
+            manifest="$RUNNER_TEMP/manifest-$arch.json"
+            skopeo inspect --raw "$source" > "$manifest"
+            digest=$(skopeo manifest-digest "$manifest")
+            skopeo copy --all --preserve-digests "$source" "docker://$IMAGE@$digest"
+            images+=("$IMAGE@$digest")
+          done
+          read -r -a tags <<< "$TAGS"
+          args=()
+          for tag in "${tags[@]}"; do args+=(--tag "$IMAGE:$tag"); done
           docker buildx imagetools create "${args[@]}" "${images[@]}"
-          tag=$(jq -r '.tags[0]' <<< "$TAGS")
-          docker buildx imagetools inspect "$tag"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
           {
             echo '### Published container images'
-            jq -r '.tags[] | "- `" + . + "`"' <<< "$TAGS"
+            printf -- "- \`%s\`\n" "${tags[@]/#/$IMAGE:}"
             echo 'Platforms: linux/amd64, linux/arm64. SBOM and build provenance are attached.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish GitHub release
+    needs: [version, manifest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: postroom-android
+          path: ${{ runner.temp }}/release
+      - name: Publish the release and APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          IMAGE: ${{ needs.manifest.outputs.image }}
+          VERSION: ${{ needs.version.outputs.name }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs"
+          {
+            printf '\n### Install\n\n'
+            printf '1. Follow the [Docker Compose setup](%s/deploy.md).\n' "$docs"
+            printf "2. Set \`POSTROOM_IMAGE=%s:%s\` in \`.env\`.\n" "$IMAGE" "$VERSION"
+            printf "3. Run \`docker compose pull postroom\` and \`docker compose up -d --no-build\`.\n\n"
+            printf "On Android, download \`postroom-android.apk\` below and follow the [Android setup](%s/android.md).\n" "$docs"
+          } >> notes.md
+          flags=(--title "Postroom $VERSION" --notes-file notes.md "--prerelease=$PRERELEASE")
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--latest=false); fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" postroom-android.apk --clobber
+            gh release edit "$GITHUB_REF_NAME" "${flags[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" postroom-android.apk --verify-tag "${flags[@]}"
+          fi

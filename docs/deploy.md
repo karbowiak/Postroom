@@ -60,7 +60,7 @@ The published image is private at this time. Before you pull it, run `docker log
 - **Sign-in returns `Request origin is not allowed`.** The browser address does not match `POSTROOM_PUBLIC_URL`. Make them the same origin.
 - **Sign-in returns `Too many attempts` for all users.** The proxy address is shared. Set `TRUST_PROXY=true`.
 - **The app cannot write `.data/` on Linux.** Make the directory writable by user ID 1000.
-- **You must go back to an earlier image.** Pin `POSTROOM_IMAGE` to a `sha-<commit>` tag. Then restore the matching [backup](backup.md) if a migration ran.
+- **You must go back to an earlier image.** Set `POSTROOM_IMAGE` to the earlier version tag or registry digest. Restore the matching [backup](backup.md) if a migration ran.
 
 `docker compose down` stops both containers. The data stays in `.data/`.
 

@@ -13,7 +13,7 @@ Use the Android app to sign in to a self-hosted Postroom server and receive Inbo
 
 ### Install and sign in
 
-1. Download `postroom-android.apk` from the release for your server version or the **Android APK** workflow artifact.
+1. Download `postroom-android.apk` from the GitHub Release for your server version.
 2. Open the APK on your phone.
 3. If prompted, allow installs from the app that opened the APK.
 4. Open Postroom.
@@ -57,7 +57,7 @@ The APK uses the Firebase project in its `google-services.json`. Its server key 
 
 ### Sign builds in GitHub Actions
 
-Set all four repository secrets to use a release keystore.
+Set all four repository secrets before you push a version tag.
 
 | Secret                      | Value                        |
 | --------------------------- | ---------------------------- |
@@ -66,7 +66,7 @@ Set all four repository secrets to use a release keystore.
 | `ANDROID_KEY_ALIAS`         | Signing key alias            |
 | `ANDROID_KEY_PASSWORD`      | Signing key password         |
 
-Use the same signing key for upgrades. With the signing secrets unset, Actions signs with the runner’s debug key. Each fresh runner may use a different debug key. See [CI and container releases](ci.md#android-apk).
+Use the same signing key for upgrades. Local builds can use the debug key. See [CI and container releases](ci.md#android-apk).
 
 ## Verification
 

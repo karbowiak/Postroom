@@ -52,7 +52,9 @@ You need [Bun](https://bun.sh) 1.4.4 or later and Docker with Docker Compose.
 
 `docker compose up -d --build` builds the production image and starts it with PostgreSQL. The app listens on <http://localhost:3011>.
 
-CI publishes images for `linux/amd64` and `linux/arm64` to `ghcr.io/karbowiak/postroom`. See [Deploy with Docker Compose](docs/deploy.md) and [image tags](docs/ci.md#images).
+Version tags publish images for `linux/amd64` and `linux/arm64` to `ghcr.io/karbowiak/postroom`. See [Deploy with Docker Compose](docs/deploy.md) and [image tags](docs/ci.md#images).
+
+Download the signed APK for your server version from [GitHub Releases](https://github.com/karbowiak/postroom/releases). See [Install Postroom on Android](docs/android.md).
 
 Before you move or update an installation, [back up the database and the encryption key together](docs/backup.md).
 

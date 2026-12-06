@@ -25,15 +25,31 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 
 ### Quality gates
 
-| Gate   | Runs                                                                                     |
-| ------ | ---------------------------------------------------------------------------------------- |
-| Commit | Whitespace, Prettier, ESLint, Stylelint and the budgets, on the staged content only      |
-| Push   | Install, format, lint, types and tests, on a clean copy of each commit that you push     |
-| GitHub | The same checks, a dependency audit, a secret scan and container tests. See [CI](ci.md). |
+| Gate   | Runs                                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------ |
+| Commit | Whitespace, Prettier, ESLint, Stylelint and the budgets, on the staged content only                    |
+| Push   | Install, format, lint, types and tests, on a clean copy of each commit that you push                   |
+| GitHub | Checks for each push to `main` and pull request. Version tags also build and publish. See [CI](ci.md). |
 
 - `bun install` installs the hooks from `.githooks/`. Run `bun run hooks:install` to repair them.
 - The hooks check and do not change files. Run `bun run fix`, review the result, then stage it.
 - `bun run check:staged` and `bun run check:push` run the hook checks by hand.
+
+### Release a version
+
+Prepare each release from `main`. Finish the tag’s run before you start the next release.
+
+1. Set the [Android signing secrets](android.md#sign-builds-in-github-actions) before the first release.
+2. Record user-visible changes under **Unreleased** in [`CHANGELOG.md`](../CHANGELOG.md).
+3. Run `bun scripts/release.ts 0.2.0` with the next version. For a pre-release, use a version such as `0.2.0-rc.1`.
+4. Review the dated changelog entry and `package.json`. Android uses the same version name.
+5. Commit both files and push `main`.
+6. Wait for the **CI** run on `main` to pass.
+7. Tag the release commit and push the tag with the commands that the script prints.
+
+For `0.1.0`, the changelog and package version are ready. Start at the `main` checks before tagging that commit.
+
+After the tag run succeeds, check the GitHub Release for the APK and the **Publish multi-platform image** summary for the image tags. See [CI and container releases](ci.md#release-a-version).
 
 ### Code rules
 

@@ -1,66 +1,56 @@
 # CI and container releases
 
-This reference describes the GitHub Actions workflow of Postroom, the container images that it publishes, and dependency updates.
+This reference describes Postroom’s GitHub Actions checks, container images, Android APKs, and releases.
 
 ## Contract
 
 ### Workflow
 
-The workflow is [`.github/workflows/quality.yml`](../.github/workflows/quality.yml). Its name in GitHub is **CI**.
+The **CI** workflow is [`.github/workflows/quality.yml`](../.github/workflows/quality.yml).
 
-It runs on each pull request, each push to `main`, each version tag, a manual start, and one time each week.
+| Trigger                               | Checks | Build and smoke-test both images | Build APK and publish release |
+| ------------------------------------- | ------ | -------------------------------- | ----------------------------- |
+| Pull request or push to `main`        | Yes    |                                  |                               |
+| Weekly schedule or manual run         | Yes    | Yes                              |                               |
+| Push a version tag matching `v[0-9]*` | Yes    | Yes                              | Yes                           |
 
-| Job                          | Checks                                                                |
-| ---------------------------- | --------------------------------------------------------------------- |
-| Workflow and secret checks   | Validates the workflow files. Scans the full Git history for secrets. |
-| Code quality                 | Runs `bun run check` with a disposable PostgreSQL database.           |
-| Dependency audit             | Runs `bun audit --audit-level=high`.                                  |
-| Container (amd64)            | Builds the image on a native AMD64 runner and tests it.               |
-| Container (arm64)            | Builds the image on a native ARM64 runner and tests it.               |
-| Publish (amd64 and arm64)    | Pushes each platform image by digest.                                 |
-| Publish multi-platform image | Joins both digests under the release tags.                            |
+The workflow runs actionlint, Gitleaks, the dependency audit, the lint baseline, Prettier, ESLint, Stylelint, TypeScript, and Vitest in parallel jobs. Each of the six Vitest shards starts its own disposable PostgreSQL service. The format and lint job saves Bun’s package cache for later runs. The other jobs can restore it.
 
-- The container test starts the image with a disposable database. It checks database startup, the sign-in page, and that mail and MCP need authentication.
-- The publish jobs run only after all four check jobs pass.
-- The publish jobs run only for a push to `main` or a version tag. A pull request never publishes.
-- A failed platform stops the release tags.
-- Each platform image has a software bill of materials (SBOM) and a build provenance attestation.
-- Each action is pinned to a commit SHA.
-- Only the publish jobs can write packages. They use the `GITHUB_TOKEN` of the workflow.
-- Application credentials are not CI secrets and are not image inputs.
+The container smoke test checks database startup, the sign-in page, and authentication for mail and MCP. Each tested platform image includes a software bill of materials (SBOM) and a build provenance attestation.
+
+The publish job waits for all checks, both container builds and smoke tests, the signed APK, and the changelog validation. It pushes each tested image by digest and creates the multi-platform manifest. The GitHub Release job runs after the manifest publishes.
+
+Actions use pinned commit SHAs. The publish job has package write access. The release job has release write access through `GITHUB_TOKEN`.
 
 ### Images
 
 Images are published to `ghcr.io/karbowiak/postroom` for `linux/amd64` and `linux/arm64`.
 
-| Tag                     | Follows                               |
-| ----------------------- | ------------------------------------- |
-| `latest`                | The newest successful build of `main` |
-| `main`                  | The newest successful build of `main` |
-| `sha-<full-commit-sha>` | One source commit                     |
-| `1.2.3`, `1.2` and `1`  | The Git tag `v1.2.3`                  |
+| Git tag       | Image tags                    |
+| ------------- | ----------------------------- |
+| `v1.2.3`      | `1.2.3`, `1.2`, `1`, `latest` |
+| `v0.2.3`      | `0.2.3`, `0.2`, `latest`      |
+| `v1.2.3-rc.1` | `1.2.3-rc.1`                  |
 
-- A `v0.x` tag does not publish the tag `0`.
-- A deployment that must not change needs a registry digest, not a tag.
-- The package is private at this time. Run `docker login ghcr.io` with a token that has package read access.
+The workflow has retired the `main` and `sha-<full-commit-sha>` image tags. Any existing copies remain at their last published build. Pin a registry digest to keep a deployment on the exact image.
+
+The package is private at this time. Run `docker login ghcr.io` with a token that has package read access.
 
 To run a published image, see [Deploy with Docker Compose](deploy.md).
 
 ### Release a version
 
-1. Make sure that the **CI** run for `main` is green.
-2. Create the tag, for example `git tag v0.2.0`.
-3. Push the tag with `git push origin v0.2.0`.
-4. Wait for the **CI** run of the tag.
-5. Check the summary of the job **Publish multi-platform image**. It lists the published tags.
+Follow the [release procedure](development.md#release-a-version) to prepare and push the tag. The tag must match `package.json` and the first version section under **Unreleased** in [`CHANGELOG.md`](../CHANGELOG.md).
+
+After CI succeeds, the GitHub Release **Postroom X.Y.Z** contains that version’s changelog, installation steps, the versioned image reference, and `postroom-android.apk`. For a tag with a pre-release suffix, GitHub marks the release as a pre-release and CI publishes only the exact image tag.
 
 ### Android APK
 
-The [Android APK workflow](../.github/workflows/android.yml) runs on pushes to `main` and on version tags. It builds and verifies a signed APK with JDK 21 and Android SDK 37.
+The [Android APK workflow](../.github/workflows/android.yml) builds and verifies the signed APK with JDK 21 and Android SDK 37. The **CI** workflow calls it for version tags.
 
-Every successful run uploads a `postroom-android` artifact. On a version tag, the release job attaches `postroom-android.apk` to the GitHub release. Only that job can write release assets.
+The APK version name is the tag without the `v`. Its version code is 10,000 plus the position of that tag in the changelog, counted from the oldest release. Keep all earlier release sections so that upgrades, including upgrades from a pre-release, get a higher code.
 
-The workflow builds with UnifiedPush. Set `ANDROID_GOOGLE_SERVICES_JSON` to include Firebase Cloud Messaging as a second route. With the signing secrets unset, the workflow uses the runner’s debug key. See [Install Postroom on Android](android.md#sign-builds-in-github-actions) for the keystore secrets.
+The workflow builds with UnifiedPush. Set `ANDROID_GOOGLE_SERVICES_JSON` to include Firebase Cloud Messaging as a second route. Set all four [Android signing secrets](android.md#sign-builds-in-github-actions) before you push the first release tag.
 
 ### Dependency updates
 
@@ -101,13 +91,15 @@ The script removes only its own app container.
 
 ## Failure modes
 
-| Failed job                 | Usual cause and action                                                                  |
-| -------------------------- | --------------------------------------------------------------------------------------- |
-| Dependency audit           | A new advisory. Update the package, or add an override. Run `bun run audit` to confirm. |
-| Code quality               | A check fails. Run `bun run check` locally.                                             |
-| Workflow and secret checks | A secret is in Git history, or a workflow file is invalid.                              |
-| Container                  | The build or the startup fails. Read the container log in the job output.               |
-| Publish jobs are skipped   | A check job failed, or the run is a pull request.                                       |
+| Failed job                   | Usual cause and action                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| Dependency audit             | A new advisory. Update the package, or add an override. Run `bun run audit` to confirm.         |
+| Format, lint, types or tests | A check fails. Run `bun run check` locally.                                                     |
+| Workflow and secret checks   | A secret is in Git history, or a workflow file is invalid.                                      |
+| Container                    | The build or the startup fails. Read the container log in the job output.                       |
+| Release version and notes    | The tag, package version, or changelog entry differs. Check the tagged files.                   |
+| Signed APK                   | A signing secret is missing, or Gradle or signature verification failed. Check the APK job log. |
+| Publish jobs are skipped     | A required check or build failed, or the run has no version tag push.                           |
 
 Two known keyboard shortcut strings match the secret scanner. `.gitleaksignore` lists them. No directory is excluded from the scan.
 
