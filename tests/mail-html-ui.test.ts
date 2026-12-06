@@ -7,6 +7,9 @@ import MailHtmlView from '../app/components/MailHtmlView.vue'
 import MailMessageHeader from '../app/components/MailMessageHeader.vue'
 import { mailKeyboardBridge } from '../server/lib/mail-render/keyboard'
 
+const native = vi.hoisted(() => ({ openMailLinksInSystemBrowser: false, openExternal: vi.fn() }))
+vi.mock('../app/composables/useNative', () => ({ useNative: () => native }))
+
 const Button = defineComponent({
   props: ['loading', 'disabled'],
   setup(props, { attrs, slots }) {
@@ -81,6 +84,8 @@ async function click(label: string) {
 // Serve the synthetic frame within happy-dom, including a real frame window and load event.
 const settings = (window as unknown as TestWindow).happyDOM.settings
 beforeEach(() => {
+  native.openMailLinksInSystemBrowser = false
+  native.openExternal.mockReset().mockResolvedValue(undefined)
   settings.enableIframePageLoading = true
   settings.fetch.interceptor = {
     beforeAsyncRequest: async ({ window }) =>
@@ -163,6 +168,54 @@ describe('HTML mail consent and browser isolation', () => {
     await click('Show text version')
     send()
     expect(view.emitted('shortcut')).toHaveLength(3)
+  })
+  it.each([false, true])('validates frame link messages before opening on native=%s', async nativeShell => {
+    native.openMailLinksInSystemBrowser = nativeShell
+    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue(result()))
+    const view = reader().findComponent(MailHtmlView)
+    await flushPromises()
+    const frame = view.get('iframe').element
+    expect(frame.src.endsWith('#postroom-native-links')).toBe(nativeShell)
+    const payload = { type: 'postroom:mail-link', token: 'a'.repeat(32), href: 'https://example.test/next' }
+    function send(data: unknown = payload, init: MessageEventInit = {}) {
+      window.dispatchEvent(
+        new MessageEvent('message', { origin: 'null', source: frame.contentWindow, data, ...init }),
+      )
+    }
+    send(payload, { source: window })
+    send(payload, { origin: window.location.origin })
+    send({ ...payload, token: 'stale' })
+    send({ ...payload, extra: true })
+    for (const href of [
+      'javascript:alert(1)',
+      'file:///tmp/file',
+      'tel:+111111',
+      '//example.test',
+      'https://a:b@example.test',
+      'https://example.test/line\nbreak',
+    ]) {
+      send({ ...payload, href })
+    }
+    expect(native.openExternal).not.toHaveBeenCalled()
+    expect(view.emitted('composeLink')).toBeUndefined()
+    send()
+    if (nativeShell) expect(native.openExternal).toHaveBeenCalledExactlyOnceWith(payload.href)
+    else expect(native.openExternal).not.toHaveBeenCalled()
+    send({
+      ...payload,
+      href: 'mailto:dest%40example.test?cc=copy+tag%40example.test&bcc=blind%40example.test&subject=Hello%0D%0AWorld&body=One%0D%0ATwo&from=ignored',
+    })
+    expect(view.emitted('composeLink')).toEqual([
+      [
+        {
+          to: 'dest@example.test',
+          cc: 'copy+tag@example.test',
+          bcc: 'blind@example.test',
+          subject: 'Hello  World',
+          text: 'One\nTwo',
+        },
+      ],
+    ])
   })
   it('rejects queued shortcuts after a new render and removes its listener on unmount', async () => {
     vi.stubGlobal(

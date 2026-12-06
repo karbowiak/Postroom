@@ -182,7 +182,9 @@ class PostroomNativePlugin : Plugin() {
     @PluginMethod
     fun openExternal(call: PluginCall) {
         val url = Uri.parse(call.getString("url") ?: "")
-        if (url.scheme !in listOf("https", "http", "mailto", "tel") || url.userInfo != null) {
+        val webLink = url.scheme == "https" || url.scheme == "http"
+        if (url.scheme !in listOf("https", "http", "mailto", "tel") || url.userInfo != null ||
+            (webLink && url.host.isNullOrBlank())) {
             call.reject("This link type cannot be opened in the browser.")
             return
         }

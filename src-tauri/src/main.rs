@@ -16,6 +16,7 @@ use tauri::{
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_opener::OpenerExt;
 
 const SETUP: &str = "setup";
 #[cfg(target_os = "macos")]
@@ -77,14 +78,16 @@ fn bundled_navigation(app: &AppHandle, filename: &str) -> impl Fn(&Url) -> bool 
     }
 }
 
-fn open_in_browser(url: &Url) -> Result<(), String> {
+fn open_in_browser(app: &AppHandle, url: &Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https" | "mailto" | "tel")
         || !url.username().is_empty()
         || url.password().is_some()
     {
         return Err("This link type cannot be opened in the browser.".into());
     }
-    open::that_detached(url.as_str()).map_err(|error| error.to_string())
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|error| error.to_string())
 }
 
 fn build_workspace(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
@@ -100,9 +103,7 @@ fn build_workspace(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
         })
         .to_string(),
     )?;
-    let popup_origin = origin.clone();
     let handle = app.clone();
-    let popup_window = label.clone();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("Postroom")
         .inner_size(1200.0, 800.0)
@@ -130,13 +131,7 @@ fn build_workspace(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     builder
         .on_navigation(move |url| url.origin() == origin)
         .on_new_window(move |url, _| {
-            if url.origin() == popup_origin {
-                if let Some(window) = handle.get_webview_window(&popup_window) {
-                    let _ = window.navigate(url);
-                }
-            } else {
-                let _ = open_in_browser(&url);
-            }
+            let _ = open_in_browser(&handle, &url);
             NewWindowResponse::Deny
         })
         .build()
@@ -224,7 +219,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 #[tauri::command]
 fn open_external(window: WebviewWindow, url: Url) -> Result<(), String> {
     server::workspace_origin(&window)?;
-    open_in_browser(&url)
+    open_in_browser(window.app_handle(), &url)
 }
 
 #[tauri::command]
@@ -274,6 +269,11 @@ fn main() {
             show_current(app)
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,

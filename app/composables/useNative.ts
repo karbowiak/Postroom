@@ -9,6 +9,7 @@ import type { DeliverySettings, LocalNotification, Preferences, PushRoute } from
 import type { ResizeEdge } from '../utils/native/desktop'
 import type { AndroidRelease, UpdateProgress } from '../utils/native/update-release'
 import { webNotifications } from '../utils/native/web'
+import { nativeBrowserLink } from '../utils/native/external-links'
 
 export function useNativeUpdateRequest() {
   return useState('native-update-request', () => 0)
@@ -25,21 +26,36 @@ export function useNative() {
 
   async function openExternal(href: string) {
     if (typeof window === 'undefined') return
-    const url = new URL(href, window.location.href)
-    if (!['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol)) return
+    let url: URL
+    try {
+      url = new URL(href, window.location.href)
+    } catch {
+      return
+    }
+    if (url.username || url.password || !['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol)) return
     if (platform === 'desktop') {
       return (await import('../utils/native/desktop')).desktopShell.openExternal(url)
     }
     if (platform === 'android') {
-      try {
-        return await (await import('../utils/native/android')).androidShell.openExternal(url)
-      } catch {
-        // Existing APKs handle external navigation in the webview client.
-        window.location.assign(url)
-        return
-      }
+      return (await import('../utils/native/android')).androidShell.openExternal(url)
     }
     window.open(url.href, '_blank', 'noopener,noreferrer')
+  }
+
+  function listenForExternalLinks(onError: () => void) {
+    if (platform === 'web') return
+    function activate(event: MouseEvent) {
+      const url = nativeBrowserLink(event)
+      if (!url) return
+      event.preventDefault()
+      void openExternal(url).catch(onError)
+    }
+    document.addEventListener('click', activate)
+    document.addEventListener('auxclick', activate)
+    return () => {
+      document.removeEventListener('click', activate)
+      document.removeEventListener('auxclick', activate)
+    }
   }
 
   const desktopWindow = async () => (await import('../utils/native/desktop')).desktopWindow
@@ -98,6 +114,8 @@ export function useNative() {
       }
     },
     openExternal,
+    listenForExternalLinks,
+    openMailLinksInSystemBrowser: platform !== 'web',
     async setUnreadCount(count: number) {
       const unread = Math.max(0, Math.min(0xffffffff, Math.trunc(count))) || 0
       if (platform === 'desktop') {

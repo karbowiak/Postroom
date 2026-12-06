@@ -2,6 +2,7 @@
 import { nextTick } from 'vue'
 import type { MailDraft } from '~/types/api'
 import { requestErrorMessage } from '~/utils/request-error'
+import type { MailtoDraft } from '../../shared/mail-links'
 type SendingAccount = { id: number; label: string; email: string }
 const props = defineProps<{
   draftId: string | null
@@ -356,7 +357,11 @@ async function ensureCreated() {
   })()
   return creationPromise
 }
-async function create(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new', messageId?: number) {
+async function create(
+  mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new',
+  messageId?: number,
+  link?: MailtoDraft,
+) {
   generation++
   clearTimeout(timer)
   activeId.value = null
@@ -379,6 +384,12 @@ async function create(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new', m
     text: props.signature ? `\n\n-- \n${props.signature}` : '',
     attachmentIds: [],
   })
+  if (mode === 'new' && link) {
+    version++
+    Object.assign(form, { ...link, text: link.text + form.text })
+    showCc.value = !!link.cc
+    showBcc.value = !!link.bcc
+  }
   applying = false
   loading.value = mode !== 'new'
   open.value = true
@@ -391,6 +402,7 @@ async function create(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new', m
     )
     throw e
   }
+  if (link) await save()
 }
 defineExpose({ create })
 onMounted(() => window.addEventListener('beforeunload', beforeUnload))

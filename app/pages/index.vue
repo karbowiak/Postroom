@@ -4,6 +4,7 @@ import { useMailMenus } from '~/composables/useMailMenus'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
+import type { MailtoDraft } from '../../shared/mail-links'
 import { mailActionFeedback } from '~/utils/mail-action-feedback'
 import { useCalendarHues } from '../composables/useCalendarHues'
 import type { FolderDialogMode } from '~/components/FolderDialog.vue'
@@ -132,7 +133,11 @@ const selectionBusy = computed(() => selected.value.some(id => pendingActionIds.
 const composeBusy = ref(false)
 const composerOpen = ref(false)
 const composerComponent = useTemplateRef<{
-  create: (mode: 'new' | 'reply' | 'reply-all' | 'forward', messageId?: number) => Promise<void>
+  create: (
+    mode: 'new' | 'reply' | 'reply-all' | 'forward',
+    messageId?: number,
+    draft?: MailtoDraft,
+  ) => Promise<void>
 }>('composerComponent')
 const draftId = ref<string | null>(null)
 const draftRefresh = ref(0)
@@ -313,17 +318,20 @@ async function folderEdited(path: string | null) {
   }
 }
 
-async function compose(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new') {
+async function compose(mode: 'new' | 'reply' | 'reply-all' | 'forward' = 'new', draft?: MailtoDraft) {
   composeBusy.value = true
   try {
     draftId.value = null
-    await composerComponent.value?.create(mode, mode === 'new' ? undefined : readerMessage.value?.id)
+    await composerComponent.value?.create(mode, mode === 'new' ? undefined : readerMessage.value?.id, draft)
     draftRefresh.value++
   } catch (e) {
     toast.add({ title: requestErrorMessage(e, 'Could not create a draft.'), color: 'error' })
   } finally {
     composeBusy.value = false
   }
+}
+function composeLink(draft: MailtoDraft) {
+  if (!composerOpen.value && !composeBusy.value) void compose('new', draft)
 }
 function openDraft(id: string) {
   draftId.value = id
@@ -645,6 +653,7 @@ const folderNav = computed(() => ({
           :refresh-key="draftRefresh"
           :tag-id="tagFilter"
           @edit="openDraft"
+          @compose-link="composeLink"
           ><template #navigation
             ><USelect
               v-model="folderChoice"
@@ -890,6 +899,7 @@ const folderNav = computed(() => ({
                   :message-id="message.id"
                   :text="message.text"
                   @shortcut="onMailShortcut"
+                  @compose-link="composeLink"
                   @ready="renderedId = $event"
                 />
               </div>

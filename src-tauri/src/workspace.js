@@ -14,9 +14,9 @@ if (window === window.top) {
     }).observe(document, { childList: true })
   }
   function openLink(event) {
-    if (!event.isTrusted || event.defaultPrevented) return
+    if (!event.isTrusted || event.defaultPrevented || (event.button !== 0 && event.button !== 1)) return
     const anchor = event.target instanceof Element && event.target.closest('a[href]')
-    if (!anchor) return
+    if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute('download')) return
     const url = new URL(anchor.href)
     if (url.origin === location.origin || !['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol)) {
       return

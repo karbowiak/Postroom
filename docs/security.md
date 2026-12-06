@@ -97,7 +97,8 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 - The server removes scripts and unsafe markup before the browser receives the message.
 - The reader loads the approved document from `GET /api/mail/<id>/frame` with a one-time ticket. It expires after 60 seconds and belongs to the current user, session and message. Only the server process that issued it can redeem it.
 - The response header enforces the sandbox even when someone opens the document in its own tab.
-- A content security policy permits only one fixed Postroom script. That script handles keyboard shortcuts and text contrast.
+- A content security policy permits only one fixed Postroom script. That script handles keyboard shortcuts, text contrast, and link activation.
+- Only a trusted click can ask the workspace to open a link. The workspace checks the frame window, its opaque origin, the current render token, and the URL scheme.
 - If a message navigates its own frame, Postroom removes the frame and shows the text version.
 - Remote images, styles and fonts stay blocked until you select **Allow once** or **Always allow**. After that, the frame loads them over HTTPS only.
 - **Always allow** applies to one exact sender address, and only to mail from a verified sender. See [Sender verification](#sender-verification).

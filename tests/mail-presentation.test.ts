@@ -52,6 +52,19 @@ describe('Mail presentation', () => {
     ])
   })
 
+  it('finds mailto links in the text version of a message', () => {
+    expect(mailBodySegments('Write to mailto:room@example.test?subject=Hello.')).toEqual([
+      { type: 'text', text: 'Write to ' },
+      {
+        type: 'link',
+        text: 'mailto:room@example.test?subject=Hello',
+        href: 'mailto:room@example.test?subject=Hello',
+        image: false,
+      },
+      { type: 'text', text: '.' },
+    ])
+  })
+
   it('names only keywords people set in the preview line', () => {
     expect(previewKeywords(['$hasnoattachment', '$NotJunk', 'Invoices', '$Forwarded', 'urgent'])).toEqual([
       'Invoices',

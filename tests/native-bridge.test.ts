@@ -99,6 +99,69 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Native platform', () => {
+  it('opens a browser link in a new tab without an opener or referrer on the web', async () => {
+    const open = vi.fn()
+    vi.stubGlobal('open', open)
+    const { useNative } = await import('../app/composables/useNative')
+    const native = useNative()
+    expect(native.listenForExternalLinks(vi.fn())).toBeUndefined()
+    await native.openExternal('https://example.test/path')
+    await native.openExternal('javascript:void(0)')
+    await native.openExternal('https://alice:secret@example.test')
+    expect(open).toHaveBeenCalledExactlyOnceWith('https://example.test/path', '_blank', 'noopener,noreferrer')
+  })
+
+  it('hands map, release, or same-origin attachment links to the desktop opener', async () => {
+    desktop()
+    invoke.mockResolvedValue(undefined)
+    const { useNative } = await import('../app/composables/useNative')
+    const native = useNative()
+    const links = [
+      '/api/mail/12/attachments/0?preview=1',
+      'https://www.openstreetmap.org/',
+      'https://github.com/karbowiak/Postroom/releases',
+    ]
+    for (const link of links) await native.openExternal(link)
+    expect(invoke.mock.calls).toEqual(
+      links.map(link => ['open_external', { url: new URL(link, location.href).href }]),
+    )
+  })
+
+  it('handles only trusted new-tab links in the workspace', async () => {
+    const { nativeBrowserLink } = await import('../app/utils/native/external-links')
+    const anchor = document.createElement('a')
+    const child = document.createElement('span')
+    anchor.append(child)
+    anchor.href = 'https://example.test/attachment'
+    anchor.target = '_blank'
+    function activate(isTrusted = true, prevented = false) {
+      const event = new MouseEvent('click', { cancelable: true })
+      Object.defineProperties(event, { isTrusted: { value: isTrusted }, target: { value: child } })
+      if (prevented) event.preventDefault()
+      return nativeBrowserLink(event)
+    }
+    expect(activate()).toBe(anchor.href)
+    expect(activate(false)).toBeNull()
+    expect(activate(true, true)).toBeNull()
+    anchor.download = 'file.pdf'
+    expect(activate()).toBeNull()
+    anchor.removeAttribute('download')
+    anchor.target = '_self'
+    expect(activate()).toBeNull()
+  })
+
+  it('uses the Android browser intent and leaves the workspace address in place if opening fails', async () => {
+    android()
+    const { useNative } = await import('../app/composables/useNative')
+    const native = useNative()
+    const current = location.href
+    openExternal.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('No browser available'))
+    await native.openExternal('https://example.test/link')
+    await expect(native.openExternal('https://example.test/link')).rejects.toThrow('No browser available')
+    expect(openExternal).toHaveBeenCalledTimes(2)
+    expect(openExternal).toHaveBeenLastCalledWith({ url: 'https://example.test/link' })
+    expect(location.href).toBe(current)
+  })
   it('detects the injected shell without importing a plugin and caches the result in the document', async () => {
     const { detectNativePlatform, nativePlatform } = await import('../app/utils/native/platform')
     expect(detectNativePlatform()).toBe('web')

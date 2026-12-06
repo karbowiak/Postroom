@@ -199,8 +199,6 @@ export const androidShell = {
     await Haptics.impact({ style: ImpactStyle.Light })
   },
   async openExternal(url: URL) {
-    if (Capacitor.isPluginAvailable('PostroomNative')) {
-      await PostroomNative.openExternal({ url: url.href })
-    }
+    await PostroomNative.openExternal({ url: url.href })
   },
 }

@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { mailBodySegments } from '~/utils/mail-presentation'
+import { mailLinkUrl, mailtoDraft, type MailtoDraft } from '../../shared/mail-links'
 const props = defineProps<{ text: string }>()
+const emit = defineEmits<{ composeLink: [draft: MailtoDraft] }>()
 const original = ref(false)
 const segments = computed(() => mailBodySegments(props.text))
+function followLink(event: MouseEvent, href: string) {
+  if (!href.startsWith('mailto:')) return
+  event.preventDefault()
+  const url = mailLinkUrl(href)
+  const draft = url && mailtoDraft(url)
+  if (draft) emit('composeLink', draft)
+}
 </script>
 <template>
   <div class="mail-message-body">
@@ -15,6 +24,7 @@ const segments = computed(() => mailBodySegments(props.text))
           :title="segment.href"
           target="_blank"
           rel="noopener noreferrer"
+          @click="followLink($event, segment.href)"
           ><UIcon v-if="segment.image" name="i-lucide-image" />{{ segment.text }}</a
         ><template v-else>{{ segment.text }}</template></template
       >

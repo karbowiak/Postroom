@@ -1,3 +1,5 @@
+import { nativeMailLinksFragment } from '../../../shared/mail-links'
+
 // Fixed, self-contained code: no email content is interpolated into this script.
 // The renderer hashes these exact bytes and adds the script only after sanitization.
 export const mailKeyboardBridge = `(() => {
@@ -10,6 +12,19 @@ export const mailKeyboardBridge = `(() => {
   script.removeAttribute('data-postroom-origin');
   if (!token || !origin) return;
   const send = window.parent.postMessage.bind(window.parent);
+  const nativeLinks = location.hash === ${JSON.stringify(nativeMailLinksFragment)};
+  function followLink(event) {
+    if (!event.isTrusted || event.defaultPrevented || (event.button !== 0 && event.button !== 1)) return;
+    const anchor = event.target instanceof Element && event.target.closest('a[href]');
+    if (!anchor) return;
+    const url = new URL(anchor.href);
+    if (!nativeLinks && url.protocol !== 'mailto:') return;
+    event.preventDefault();
+    if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return;
+    send({ type: 'postroom:mail-link', token, href: url.href }, origin);
+  }
+  window.addEventListener('click', followLink);
+  window.addEventListener('auxclick', followLink);
   window.addEventListener('keydown', event => {
     if (!event.isTrusted || event.defaultPrevented || event.isComposing || event.repeat ||
         event.ctrlKey || event.metaKey || event.altKey) return;

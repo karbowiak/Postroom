@@ -73,7 +73,7 @@ export function mailBodySegments(value: string): MailBodySegment[] {
     .replace(/\n{3,}/g, '\n\n')
   const segments: MailBodySegment[] = []
   let offset = 0
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"[\]]+/g)) {
+  for (const match of text.matchAll(/(?:https?:\/\/|mailto:)[^\s<>"[\]]+/gi)) {
     const start = match.index!
     const raw = match[0].replace(/[.,;)]+$/, '')
     let url: URL

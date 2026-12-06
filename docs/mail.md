@@ -92,9 +92,10 @@ The footer shows the listener state, the indexed message count and the semantic 
 - **Allow once** loads remote content for the open message. **Always allow** saves a grant for the exact sender address.
 - A saved grant applies only when the message carries a matching report from the server Postroom learned for that mail account. The report must verify the sender. Until enough incoming mail identifies a server, use **Allow once**. See [Sender verification](security.md#sender-verification).
 - **Show text version** shows the plain text of a message.
+- Links in a message open in your browser. An email address link opens a draft in Postroom.
 - The inspector shows headers, the HTML source, the MIME structure and an `.eml` download.
 - The inspector also shows the authentication results that the receiving server reported, and whether the sender is verified.
-- Select a PDF or image attachment to preview it in a dialog. The dialog also opens the file in a new tab. PDFs use the PDF viewer of the browser.
+- Select a PDF or image attachment to preview it in a dialog. **Open in new tab** uses the system browser on Android and desktop. Sign in to Postroom in that browser to view the attachment.
 - Other attachments download. The preview supports PNG, JPEG, GIF, WebP and AVIF images. SVG files always download.
 - Inline images show in the message body and get no attachment button.
 

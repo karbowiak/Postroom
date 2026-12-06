@@ -1,9 +1,21 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { mailShortcutKey, type MailShortcutKey } from '../../shared/mail-shortcuts'
+import {
+  mailFrameLink,
+  mailtoDraft,
+  nativeMailLinksFragment,
+  type MailtoDraft,
+} from '../../shared/mail-links'
 import { requestErrorMessage } from '~/utils/request-error'
+import { useNative } from '../composables/useNative'
 const props = defineProps<{ messageId: number; text: string }>()
-const emit = defineEmits<{ shortcut: [key: MailShortcutKey]; ready: [id: number] }>()
+const emit = defineEmits<{
+  shortcut: [key: MailShortcutKey]
+  ready: [id: number]
+  composeLink: [draft: MailtoDraft]
+}>()
+const native = useNative()
 type RenderResult = {
   frameUrl: string | null
   shortcutToken: string | null
@@ -20,9 +32,14 @@ const rendered = ref<RenderResult | null>(null)
 const pending = ref(true)
 const busy = ref(false)
 const error = ref('')
+const linkError = ref('')
 const textView = ref(false)
 const navigated = ref(false)
 const frame = ref<HTMLIFrameElement | null>(null)
+const frameSource = computed(() => {
+  const url = rendered.value?.frameUrl ?? undefined
+  return url && native.openMailLinksInSystemBrowser ? url + nativeMailLinksFragment : url
+})
 // One mail document loads once. A second load of the same frame and document means the
 // message navigated its own frame; the page there has no Postroom policy, so it must go.
 let loaded: { frame: EventTarget | null; document: string } | null = null
@@ -37,18 +54,33 @@ function onFrameLoad(event: Event) {
 }
 function onFrameMessage(event: MessageEvent) {
   const token = rendered.value?.shortcutToken
+  const frameWindow = frame.value?.contentWindow
   // Opaque origins all serialize as "null"; source and the current render token
-  // identify this frame. Focus also excludes queued messages after leaving it.
+  // identify this frame. Shortcuts also require the frame to have focus.
   if (
     !token ||
-    !frame.value?.contentWindow ||
-    document.activeElement !== frame.value ||
-    event.source !== frame.value.contentWindow ||
+    !frameWindow ||
+    textView.value ||
+    navigated.value ||
+    event.source !== frameWindow ||
     event.origin !== 'null'
   ) {
     return
   }
-  const key = mailShortcutKey(event.data, token)
+  const link = mailFrameLink(event, frameWindow, token)
+  if (link) {
+    const draft = mailtoDraft(link)
+    if (draft) {
+      emit('composeLink', draft)
+    } else if (native.openMailLinksInSystemBrowser && link.protocol !== 'mailto:') {
+      linkError.value = ''
+      void native.openExternal(link.href).catch(() => {
+        linkError.value = 'Could not open this link in your browser.'
+      })
+    }
+    return
+  }
+  const key = document.activeElement === frame.value ? mailShortcutKey(event.data, token) : null
   if (key) emit('shortcut', key)
 }
 let stopped = false
@@ -58,6 +90,7 @@ let controller: AbortController | undefined
 async function load(external: 'default' | 'once' = 'default') {
   const current = ++generation
   error.value = ''
+  linkError.value = ''
   controller?.abort()
   controller = new AbortController()
   try {
@@ -227,12 +260,13 @@ onBeforeUnmount(() => {
         ><UButton variant="soft" color="neutral" @click="load()">Retry</UButton></template
       ></UAlert
     >
-    <!-- CSP permits only our hash-pinned keyboard and readability bridge. The frame keeps its
+    <UAlert v-if="linkError" color="warning" :description="linkError" />
+    <!-- CSP permits only our hash-pinned frame bridge. The frame keeps its
          opaque origin; email scripts and access to Postroom's DOM stay blocked. -->
     <iframe
       v-if="rendered?.frameUrl && !textView && !navigated"
       ref="frame"
-      :src="rendered.frameUrl"
+      :src="frameSource"
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       referrerpolicy="no-referrer"
       credentialless
@@ -245,7 +279,7 @@ onBeforeUnmount(() => {
         This message tried to open another page inside the reader. Showing the text version.
       </p>
       <p v-else-if="rendered?.fallback" class="mail-render-note" role="status">{{ rendered.fallback }}</p>
-      <MailMessageBody :text="text" />
+      <MailMessageBody :text="text" @compose-link="emit('composeLink', $event)" />
     </template>
   </section>
 </template>

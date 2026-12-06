@@ -3,8 +3,9 @@ import { useAccountQuery } from '~/composables/useAccountQuery'
 import { requestErrorMessage } from '~/utils/request-error'
 import { mailQueuePath, mailBundlePath, parseWorkspacePath } from '~/utils/workspace-routes'
 import { mailQueueState, type MailQueue, type MailQueuePage } from '../../shared/mail-queue'
+import type { MailtoDraft } from '../../shared/mail-links'
 const props = defineProps<{ queue: MailQueue; refreshKey: number; tagId?: number }>()
-const emit = defineEmits<{ edit: [id: string] }>()
+const emit = defineEmits<{ edit: [id: string]; composeLink: [draft: MailtoDraft] }>()
 const route = useRoute()
 const panes = useTemplateRef<HTMLElement>('panes')
 useViewportSegments(panes)
@@ -240,11 +241,16 @@ defineExpose({ refresh })
               <small class="muted">{{ Math.ceil(file.size / 1024) }} KB</small></span
             >
           </div>
-          <MailMessageBody v-if="local" :text="message.text" /><MailHtmlView
+          <MailMessageBody
+            v-if="local"
+            :text="message.text"
+            @compose-link="emit('composeLink', $event)"
+          /><MailHtmlView
             v-else-if="remote"
             :key="message.id"
             :message-id="remote.id"
             :text="message.text"
+            @compose-link="emit('composeLink', $event)"
           />
         </div>
       </article>

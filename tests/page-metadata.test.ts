@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.stubGlobal('useRoute', useRoute)
   vi.stubGlobal('useSeoMeta', useSeoMeta)
   vi.stubGlobal('usePageMetadata', usePageMetadata)
+  vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
 })
 afterEach(() => {
   wrapper?.unmount()
