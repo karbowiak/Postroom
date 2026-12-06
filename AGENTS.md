@@ -131,7 +131,8 @@ These rules protect real mail and real accounts. They have no exceptions.
 - The MCP tools say `label`. The interface says `tag`. Both mean the same thing.
 - The mail sidebar shows the name of the mail service, not the name of the account card.
 - A new user gets AI tagging and semantic search turned on, with local Ollama. With no Ollama, that work fails until the user changes the settings.
-- CI publishes a container image and a GitHub Release with a signed APK only on version tag pushes, after all checks and builds pass.
+- Pushes to `main`, pull requests, manual runs, and the weekly schedule run CI checks only.
+- Only a version tag push builds container images, an Android APK, and desktop installers. CI publishes the images and GitHub Release after all checks and builds pass.
 
 ## Where to find more
 

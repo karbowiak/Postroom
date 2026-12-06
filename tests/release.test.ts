@@ -33,10 +33,9 @@ function release(...args: string[]) {
 
 const ciOutput = ['--github-output', 'output']
 
-function metadata(runNumber: string, version?: string) {
+function metadata(runNumber: string, version: string) {
   fixture('output', '')
-  const tag = version ? [version, '--notes', 'notes.md'] : []
-  const result = release(...ciOutput, '--run-number', runNumber, ...tag)
+  const result = release(version, ...ciOutput, '--run-number', runNumber, '--notes', 'notes.md')
   expect(result.stderr.toString()).toBe('')
   expect(result.exitCode).toBe(0)
   return read('output')
@@ -79,6 +78,7 @@ describe('tag validation', () => {
     const stable = metadata('33', '1.0.0')
     expect(stable).toContain('image-tags=1.0.0 1.0 1 latest\nprerelease=false\n')
     expect(stable).toContain('android-version-code=10033\n')
+    expect(metadata('33', '1.0.0')).toBe(stable)
   })
 
   it('fails a tag with missing notes or a different package version', () => {
@@ -87,30 +87,19 @@ describe('tag validation', () => {
     fixture('package.json', '{"version": "0.2.0"}')
     expect(release('0.1.0', ...args).stderr.toString()).toContain('package.json must match the 0.1.0 tag')
   })
-})
 
-describe('preview builds', () => {
-  it('creates pre-release metadata without a changelog, notes, or image tags', () => {
-    rmSync(join(directory, 'CHANGELOG.md'))
-    expect(metadata('32')).toBe(
-      'version=0.1.0-build.32\nandroid-version-code=10032\nimage-tags=\nprerelease=true\n',
-    )
-    expect(read('package.json')).toContain('"version": "0.1.0"')
-    expect(() => read('notes.md')).toThrow('ENOENT')
-  })
-
-  it('appends a build number to an existing pre-release and preserves the code on retries', () => {
-    fixture('package.json', '{"version": "0.2.0-rc.1"}')
-    const current = metadata('32')
-    expect(current).toContain('version=0.2.0-rc.1.build.32\n')
-    expect(metadata('32')).toBe(current)
-    expect(metadata('33')).toContain('android-version-code=10033\n')
+  it('requires a tagged version and a notes path for CI metadata', () => {
+    const args = [...ciOutput, '--run-number', '32']
+    expect(release(...args).exitCode).toBe(1)
+    expect(release('0.1.0', ...args).exitCode).toBe(1)
+    expect(() => read('output')).toThrow('ENOENT')
   })
 
   it('rejects invalid Android build numbers before writing CI metadata', () => {
     for (const number of ['0', '01', '-1', '2100000000']) {
-      expect(release(...ciOutput, '--run-number', number).exitCode).toBe(1)
+      expect(release('0.1.0', ...ciOutput, '--run-number', number, '--notes', 'notes.md').exitCode).toBe(1)
     }
     expect(() => read('output')).toThrow('ENOENT')
+    expect(() => read('notes.md')).toThrow('ENOENT')
   })
 })

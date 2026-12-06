@@ -11,7 +11,7 @@ The **CI** workflow is [`.github/workflows/quality.yml`](../.github/workflows/qu
 | Trigger                               | Checks | Build and smoke-test both images | Build installers | Publish images and release |
 | ------------------------------------- | ------ | -------------------------------- | ---------------- | -------------------------- |
 | Pull request or push to `main`        | Yes    |                                  |                  |                            |
-| Weekly schedule or manual run         | Yes    | Yes                              | Yes              |                            |
+| Weekly schedule or manual run         | Yes    |                                  |                  |                            |
 | Push a version tag matching `v[0-9]*` | Yes    | Yes                              | Yes              | Yes                        |
 
 The workflow runs actionlint, Gitleaks, the dependency audit, the lint baseline, Prettier, ESLint, Stylelint, TypeScript, and Vitest in parallel jobs. Each of the six Vitest shards starts its own disposable PostgreSQL service. The format and lint job saves Bun’s package cache for later runs. The other jobs can restore it.
@@ -38,17 +38,13 @@ The package is private at this time. Run `docker login ghcr.io` with a token tha
 
 To run a published image, see [Deploy with Docker Compose](deploy.md).
 
-### Test installers before release
+### Run checks manually
 
-Start a manual build from `main` with GitHub CLI.
+Run the same checks as a push to `main` with GitHub CLI.
 
 ```sh
 gh workflow run quality.yml --ref main
 ```
-
-Manual and weekly runs build the APK and desktop installers as pre-releases. For example, CI builds package version `0.1.2` as `0.1.2-build.42` on run 42. For a package version that already has a pre-release suffix, CI appends `.build.42`.
-
-Download `postroom-android` and the `postroom-desktop-*` bundles from the run’s **Artifacts** section. GitHub keeps these artifacts for seven days. These runs skip image publishing, the GitHub Release, and desktop updater artifacts, including `latest.json`.
 
 ### Release a version
 
@@ -58,15 +54,15 @@ After CI succeeds, the GitHub Release **Postroom X.Y.Z** contains that version�
 
 ### Android APK
 
-The [Android APK workflow](../.github/workflows/android.yml) builds and verifies the signed APK with JDK 21 and Android SDK 37. The **CI** workflow calls it for version tags, manual runs, and the weekly schedule.
+The [Android APK workflow](../.github/workflows/android.yml) builds and verifies the signed APK with JDK 21 and Android SDK 37. The **CI** workflow calls it when you push a version tag.
 
-The APK version name is the tag without the `v` on tag runs and the generated pre-release version on manual and weekly runs. The version code is 10,000 plus the CI run number for both builds and releases. Re-running a job keeps the code. A later tagged build can upgrade an earlier preview.
+The APK version name is the tag without the `v`. The version code is 10,000 plus the CI run number. Each new tagged run gets a higher code. Re-running a job keeps the code.
 
 The workflow builds with UnifiedPush. Set `ANDROID_GOOGLE_SERVICES_JSON` to include Firebase Cloud Messaging as a second route. Installer builds require all four [Android signing secrets](android.md#sign-builds-in-github-actions).
 
 ### Desktop installers
 
-The **CI** workflow tests and builds the Tauri shell on macOS, Windows, and Linux for version tags, manual runs, and the weekly schedule. The macOS disk image contains both Apple silicon and Intel builds. Windows gets an x64 installer. Linux gets x64 AppImage and Debian packages.
+The **CI** workflow tests and builds the Tauri shell on macOS, Windows, and Linux when you push a version tag. The macOS disk image contains both Apple silicon and Intel builds. Windows gets an x64 installer. Linux gets x64 AppImage and Debian packages.
 
 The release notes report the macOS and Windows signature status. Set the platform’s [desktop signing secrets](desktop.md#sign-builds-in-github-actions) to sign later releases.
 
@@ -101,13 +97,13 @@ The script removes only its own app container.
 
 ## Defaults
 
-| Item                                           | Default                             |
-| ---------------------------------------------- | ----------------------------------- |
-| Bun version in CI and in the image             | From `package.json`                 |
-| Runner for AMD64                               | `ubuntu-24.04`                      |
-| Runner for ARM64                               | `ubuntu-24.04-arm`                  |
-| Weekly run                                     | Monday, 07:29 UTC                   |
-| Concurrent runs of the same kind on one branch | The newer run cancels the older run |
+| Item                               | Default                             |
+| ---------------------------------- | ----------------------------------- |
+| Bun version in CI and in the image | From `package.json`                 |
+| Runner for AMD64                   | `ubuntu-24.04`                      |
+| Runner for ARM64                   | `ubuntu-24.04-arm`                  |
+| Weekly run                         | Monday, 07:29 UTC                   |
+| Concurrent runs for one branch     | The newer run cancels the older run |
 
 ## Failure modes
 
@@ -117,7 +113,7 @@ The script removes only its own app container.
 | Format, lint, types or tests | A check fails. Run `bun run check` locally.                                                     |
 | Workflow and secret checks   | A secret is in Git history, or a workflow file is invalid.                                      |
 | Container                    | The build or the startup fails. Read the container log in the job output.                       |
-| Build version                | The package version or tag metadata is invalid. Check the version job log.                      |
+| Release version and notes    | The package version or tag metadata is invalid. Check the version job log.                      |
 | Signed APK                   | A signing secret is missing, or Gradle or signature verification failed. Check the APK job log. |
 | Publish jobs are skipped     | A required check or build failed, or the run has no version tag push.                           |
 

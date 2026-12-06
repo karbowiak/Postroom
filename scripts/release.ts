@@ -44,30 +44,12 @@ function releaseMetadata(version: string, changelog: string, packageVersion: str
 }
 
 function ciVersionCode(runNumber: string) {
-  // Keep the existing release floor and let a later tag upgrade an installed preview.
+  // Keep the previous release codes below the run-number sequence.
   const code = 10_000 + Number(runNumber)
   if (!/^[1-9]\d*$/.test(runNumber) || code > 2_100_000_000) {
     throw new Error('Use a positive Actions run number within the Android version code range.')
   }
   return code
-}
-
-async function writeCiMetadata(
-  path: string,
-  version: string,
-  code: number,
-  { imageTags, prerelease }: { imageTags: string[]; prerelease: boolean },
-) {
-  await appendFile(
-    path,
-    [
-      `version=${version}`,
-      `android-version-code=${code}`,
-      `image-tags=${imageTags.join(' ')}`,
-      `prerelease=${prerelease}`,
-      '',
-    ].join('\n'),
-  )
 }
 
 async function prepareRelease(
@@ -110,16 +92,14 @@ async function main() {
   })
   const [version] = positionals
   const { 'github-output': output, 'run-number': runNumber, notes } = values
-  if (
-    positionals.length > 1 ||
-    Boolean(output) !== Boolean(runNumber) ||
-    Boolean(notes) !== Boolean(output && version) ||
-    (!version && !output)
-  ) {
+  const isCi = output !== undefined || runNumber !== undefined || notes !== undefined
+  if (positionals.length !== 1 || (isCi && (!output || !runNumber || !notes))) {
     throw new Error(
-      'Use a version to prepare release files, or pass --github-output and --run-number for CI. Pass a version and --notes only for a tagged CI run.',
+      'Usage: bun scripts/release.ts X.Y.Z [--github-output PATH --run-number NUMBER --notes PATH]',
     )
   }
+  parseVersion(version)
+  const changelog = await readFile(changelogFile, 'utf8')
   const packageJson = await readFile(packageFile, 'utf8')
   const manifest: unknown = JSON.parse(packageJson)
   if (
@@ -131,22 +111,23 @@ async function main() {
     throw new Error('package.json must contain a version string.')
   }
   const packageVersion = manifest.version
-  if (output && runNumber) {
+  if (output && runNumber && notes) {
     const code = ciVersionCode(runNumber)
-    if (version && notes) {
-      const release = releaseMetadata(version, await readFile(changelogFile, 'utf8'), packageVersion)
-      await writeFile(notes, `${release.notes}\n`)
-      await writeCiMetadata(output, version, code, release)
-    } else {
-      const separator = parseVersion(packageVersion).prerelease ? '.' : '-'
-      const buildVersion = `${packageVersion}${separator}build.${runNumber}`
-      parseVersion(buildVersion)
-      await writeCiMetadata(output, buildVersion, code, { imageTags: [], prerelease: true })
-    }
+    const release = releaseMetadata(version, changelog, packageVersion)
+    await writeFile(notes, `${release.notes}\n`)
+    await appendFile(
+      output,
+      [
+        `version=${version}`,
+        `android-version-code=${code}`,
+        `image-tags=${release.imageTags.join(' ')}`,
+        `prerelease=${release.prerelease}`,
+        '',
+      ].join('\n'),
+    )
     return
   }
-  parseVersion(version)
-  await prepareRelease(version, await readFile(changelogFile, 'utf8'), packageJson, packageVersion)
+  await prepareRelease(version, changelog, packageJson, packageVersion)
 }
 
 if (import.meta.main) {
