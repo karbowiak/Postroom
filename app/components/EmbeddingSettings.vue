@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ProviderModel } from '../../shared/ai-providers'
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 const toast = useToast()
 const { data, error: loadError } = await useFetch('/api/settings/embeddings')
 const { data: connection } = await useFetch<{ configured: boolean; host: string }>(
@@ -20,8 +20,7 @@ const draft = ref({
   }),
 })
 const original = ref(JSON.stringify(draft.value))
-const busy = ref(false)
-const error = ref('')
+const { busy, error, act } = useSettingsAction()
 const changed = computed(() => JSON.stringify(draft.value) !== original.value)
 const needsRebuild = computed(() => {
   const prior = JSON.parse(original.value) as typeof draft.value
@@ -52,31 +51,25 @@ const rebuildCost = computed(() =>
   remote.value && info.value?.inputPrice != null ? (corpus.value.tokens * info.value.inputPrice) / 1e6 : null,
 )
 const remoteModels = ['openai/text-embedding-3-small', 'openai/text-embedding-3-large']
-async function save() {
-  busy.value = true
-  error.value = ''
-  try {
-    const result = await $fetch('/api/settings/embeddings', {
-      method: 'PUT',
-      body: { settings: draft.value, rebuild: needsRebuild.value },
-    })
-    draft.value = { ...result.settings }
-    original.value = JSON.stringify(draft.value)
-    toast.add({
-      title: result.rebuilt
-        ? `Vector index reset · ${result.queued.toLocaleString('en-GB')} chunks queued`
-        : 'Embedding settings saved',
-    })
-    await refreshNuxtData()
-  } catch (e) {
-    error.value = requestErrorMessage(
-      e,
-      'Could not verify the embedding model. Check the provider and try again.',
-    )
-  } finally {
-    busy.value = false
-  }
-}
+const save = () =>
+  act(
+    'save',
+    async () => {
+      const result = await $fetch('/api/settings/embeddings', {
+        method: 'PUT',
+        body: { settings: draft.value, rebuild: needsRebuild.value },
+      })
+      draft.value = { ...result.settings }
+      original.value = JSON.stringify(draft.value)
+      toast.add({
+        title: result.rebuilt
+          ? `Vector index reset · ${result.queued.toLocaleString('en-GB')} chunks queued`
+          : 'Embedding settings saved',
+      })
+      await refreshNuxtData()
+    },
+    'Could not verify the embedding model. Check the provider and try again.',
+  )
 </script>
 <template>
   <section aria-labelledby="embedding-heading">
@@ -199,7 +192,7 @@ async function save() {
         <UButton
           type="submit"
           :color="needsRebuild ? 'error' : 'primary'"
-          :loading="busy"
+          :loading="!!busy"
           :disabled="!changed || (needsRebuild && !confirmed)"
           >{{ needsRebuild ? 'Delete embeddings & rebuild' : 'Save embedding settings' }}</UButton><span
           class="settings-note muted"

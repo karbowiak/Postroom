@@ -39,4 +39,32 @@ describe('Settings mutations', () => {
     expect(refresh).toHaveBeenCalledOnce()
     expect(state.error.value).toBe('')
   })
+  it('shows the notice that the work returns, and works without a refresh', async () => {
+    const state = useSettingsAction()
+    await state.act('save', async () => 'Saved.', 'Save failed.')
+    expect(state.notice.value).toBe('Saved.')
+    await state.act(
+      'save',
+      async () => {
+        throw new Error('network')
+      },
+      'Save failed.',
+    )
+    expect(state.notice.value).toBe('')
+    expect(state.error.value).toBe('Save failed.')
+  })
+  it('sends failures to onError instead of the inline error', async () => {
+    const onError = vi.fn()
+    const state = useSettingsAction(undefined, { onError })
+    await state.act(
+      'remove',
+      async () => {
+        throw { data: { message: 'Not allowed.' } }
+      },
+      'Remove failed.',
+    )
+    expect(onError).toHaveBeenCalledWith('Not allowed.')
+    expect(state.error.value).toBe('')
+    expect(state.busy.value).toBe('')
+  })
 })

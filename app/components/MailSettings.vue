@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { defaultMailPreferences, type MailPreferences } from '../../shared/mail'
 const { data, error: loadError } = await useFetch('/api/settings/mail')
 const form = ref<MailPreferences>({
@@ -7,24 +7,18 @@ const form = ref<MailPreferences>({
   ...data.value,
   folders: { ...(data.value?.folders || defaultMailPreferences.folders) },
 })
-const busy = ref(false)
-const error = ref('')
-const notice = ref('')
-async function save() {
-  busy.value = true
-  error.value = ''
-  notice.value = ''
-  try {
-    // Special folders are chosen per mailbox, under each account; they are not sent from here.
-    const { folders: _folders, ...preferences } = form.value
-    form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: preferences })
-    notice.value = 'Mail settings saved.'
-  } catch (e) {
-    error.value = requestErrorMessage(e, 'Could not save mail settings.')
-  } finally {
-    busy.value = false
-  }
-}
+const { busy, error, notice, act } = useSettingsAction()
+const save = () =>
+  act(
+    'save',
+    async () => {
+      // Special folders are chosen per mailbox, under each account; they are not sent from here.
+      const { folders: _folders, ...preferences } = form.value
+      form.value = await $fetch<MailPreferences>('/api/settings/mail', { method: 'PUT', body: preferences })
+      return 'Mail settings saved.'
+    },
+    'Could not save mail settings.',
+  )
 </script>
 <template>
   <UAlert
@@ -81,6 +75,6 @@ async function save() {
     </section>
     <UAlert v-if="error" color="error" :description="error" />
     <p v-if="notice" role="status" class="muted">{{ notice }}</p>
-    <div><UButton type="submit" :loading="busy">Save mail settings</UButton></div>
+    <div><UButton type="submit" :loading="!!busy">Save mail settings</UButton></div>
   </form>
 </template>

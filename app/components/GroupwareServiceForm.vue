@@ -5,7 +5,7 @@ import {
   type GroupwareAccountKind,
 } from '../../shared/groupware'
 import type { GroupwareServiceSummary } from '../../shared/connected-accounts'
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 
 /** Adds calendars or contacts (Nextcloud, CalDAV, CardDAV) to an account, or edits them. */
 const props = defineProps<{
@@ -22,9 +22,7 @@ const draft = reactive({
   password: '',
   syncMinutes: props.account?.syncMinutes ?? null,
 })
-const busy = ref('')
-const error = ref('')
-const notice = ref('')
+const { busy, error, notice, act } = useSettingsAction()
 const intervals = [
   { label: 'Default interval', value: -1 },
   ...groupwareSyncIntervals.map(item => ({ label: item.label, value: item.value })),
@@ -42,26 +40,15 @@ const body = () => ({
   syncMinutes: draft.syncMinutes,
   connectedAccountId: props.connectedAccountId,
 })
-async function run(name: string, work: () => Promise<void>, fallback: string) {
-  busy.value = name
-  error.value = notice.value = ''
-  try {
-    await work()
-  } catch (caught) {
-    error.value = requestErrorMessage(caught, fallback)
-  } finally {
-    busy.value = ''
-  }
-}
 const test = () =>
-  run(
+  act(
     'test',
     async () => {
       const result = await $fetch<{ calendars: number; addressBooks: number }>(
         '/api/settings/groupware/accounts/test',
         { method: 'POST', body: { ...body(), id: props.account?.id } },
       )
-      notice.value = [
+      return [
         props.kind !== 'carddav' && `${result.calendars} calendars`,
         props.kind !== 'caldav' && `${result.addressBooks} address books`,
       ]
@@ -72,7 +59,7 @@ const test = () =>
     'Connection failed. Check the server address, username and app password.',
   )
 const save = () =>
-  run(
+  act(
     'save',
     async () => {
       await $fetch(

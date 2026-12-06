@@ -1,19 +1,15 @@
 <script setup lang="ts">
+import { useSettingsAction } from '~/composables/useSettingsAction'
 const { data, refresh, error: loadError } = await useFetch('/api/settings/mail-rendering')
-const busy = ref('')
-const error = ref('')
-async function remove(address: string) {
-  busy.value = address
-  error.value = ''
-  try {
-    await $fetch('/api/settings/mail-rendering', { method: 'DELETE', body: { address } })
-    await refresh()
-  } catch {
-    error.value = 'Could not remove this sender. Try again.'
-  } finally {
-    busy.value = ''
-  }
-}
+const { busy, error, act } = useSettingsAction(refresh)
+const remove = (address: string) =>
+  act(
+    address,
+    async () => {
+      await $fetch('/api/settings/mail-rendering', { method: 'DELETE', body: { address } })
+    },
+    'Could not remove this sender. Try again.',
+  )
 </script>
 <template>
   <section class="mail-privacy-settings" aria-labelledby="mail-privacy-heading">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { type ProviderModel, readableCharacters } from '../../shared/ai-providers'
 import { useAccountQuery } from '../composables/useAccountQuery'
 const toast = useToast()
@@ -40,10 +40,7 @@ const draft = ref({
 })
 const saved = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== saved.value)
-const busy = ref(false)
-const testing = ref(false)
-const queuing = ref(false)
-const error = ref('')
+const { busy, error, act } = useSettingsAction()
 const testResult = ref('')
 const runtime = ref<{ version: string; context: number; allocatedMiB: number; gpuMiB: number } | null>(null)
 const batch = ref(25)
@@ -92,67 +89,57 @@ const estimate = computed(() => {
   const perMessage = (input * info.value.inputPrice + output * (info.value.outputPrice ?? 0)) / 1e6
   return { perThousand: perMessage * 1000, input: Math.round(input) }
 })
-async function save() {
-  busy.value = true
-  error.value = ''
-  try {
-    const result = await $fetch('/api/settings/ai', { method: 'PUT', body: draft.value })
-    draft.value = { ...result.settings }
-    saved.value = JSON.stringify(draft.value)
-    testResult.value = ''
-    toast.add({ title: 'AI settings saved' })
-    await refresh()
-  } catch (e) {
-    error.value = requestErrorMessage(e, 'Could not save AI settings. Try again.')
-  } finally {
-    busy.value = false
-  }
-}
-async function test() {
-  testing.value = true
-  error.value = ''
-  testResult.value = ''
-  runtime.value = null
-  try {
-    const result = await $fetch('/api/settings/ai/test', { method: 'POST', body: draft.value })
-    if (!result.ok) {
-      error.value = result.error || 'Connection test failed.'
-    } else {
-      testResult.value = `Connected. A synthetic order confirmation returned ${result.result!.tags.length} tag suggestion${result.result!.tags.length === 1 ? '' : 's'}.`
-      runtime.value = result.runtime
-    }
-  } catch (e) {
-    error.value = requestErrorMessage(e, 'The test failed. Check the provider and selected model.')
-  } finally {
-    testing.value = false
-  }
-}
-async function queue() {
-  queuing.value = true
-  error.value = ''
-  try {
-    const result = await $fetch('/api/ai/queue', { method: 'POST', body: { recent: batch.value } })
-    toast.add({ title: `${result.queued} messages queued for classification` })
-    await refresh()
-  } catch (e) {
-    error.value = requestErrorMessage(e, 'Could not queue messages. Try again.')
-  } finally {
-    queuing.value = false
-  }
-}
-async function retryFailed() {
-  queuing.value = true
-  error.value = ''
-  try {
-    const result = await $fetch('/api/ai/retry', { method: 'POST' })
-    toast.add({ title: `${result.retried} classification jobs queued again` })
-    await refresh()
-  } catch (e) {
-    error.value = requestErrorMessage(e, 'Could not retry classification.')
-  } finally {
-    queuing.value = false
-  }
-}
+const save = () =>
+  act(
+    'save',
+    async () => {
+      const result = await $fetch('/api/settings/ai', { method: 'PUT', body: draft.value })
+      draft.value = { ...result.settings }
+      saved.value = JSON.stringify(draft.value)
+      testResult.value = ''
+      toast.add({ title: 'AI settings saved' })
+      await refresh()
+    },
+    'Could not save AI settings. Try again.',
+  )
+const test = () =>
+  act(
+    'test',
+    async () => {
+      testResult.value = ''
+      runtime.value = null
+      const result = await $fetch('/api/settings/ai/test', { method: 'POST', body: draft.value })
+      // A failed test is a normal answer, not an exception.
+      if (!result.ok) {
+        error.value = result.error || 'Connection test failed.'
+      } else {
+        testResult.value = `Connected. A synthetic order confirmation returned ${result.result!.tags.length} tag suggestion${result.result!.tags.length === 1 ? '' : 's'}.`
+        runtime.value = result.runtime
+      }
+    },
+    'The test failed. Check the provider and selected model.',
+  )
+// Queueing and retrying share one name, so both buttons show progress for either.
+const queue = () =>
+  act(
+    'queue',
+    async () => {
+      const result = await $fetch('/api/ai/queue', { method: 'POST', body: { recent: batch.value } })
+      toast.add({ title: `${result.queued} messages queued for classification` })
+      await refresh()
+    },
+    'Could not queue messages. Try again.',
+  )
+const retryFailed = () =>
+  act(
+    'queue',
+    async () => {
+      const result = await $fetch('/api/ai/retry', { method: 'POST' })
+      toast.add({ title: `${result.retried} classification jobs queued again` })
+      await refresh()
+    },
+    'Could not retry classification.',
+  )
 </script>
 
 <template>
@@ -335,8 +322,9 @@ async function retryFailed() {
         {{ runtime.gpuMiB.toLocaleString('en-GB') }} MiB on GPU
       </p>
       <div class="settings-actions">
-        <UButton type="submit" :loading="busy" :disabled="!dirty">Save AI settings</UButton
-        ><UButton variant="outline" color="neutral" :loading="testing" @click="test">Test model</UButton
+        <UButton type="submit" :loading="busy === 'save'" :disabled="!dirty">Save AI settings</UButton
+        ><UButton variant="outline" color="neutral" :loading="busy === 'test'" @click="test"
+          >Test model</UButton
         ><span v-if="dirty" class="muted" role="status">Unsaved changes</span>
       </div>
     </form>
@@ -361,7 +349,7 @@ async function retryFailed() {
         /><UButton
           variant="soft"
           :disabled="dirty || !data?.settings.enabled"
-          :loading="queuing"
+          :loading="busy === 'queue'"
           @click="queue"
           >Queue archive batch</UButton
         >
@@ -374,7 +362,7 @@ async function retryFailed() {
         v-if="data?.queue.failed"
         variant="soft"
         :disabled="dirty || !data.settings.enabled"
-        :loading="queuing"
+        :loading="busy === 'queue'"
         @click="retryFailed"
         >Retry failed jobs</UButton
       >

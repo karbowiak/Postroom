@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { aiPresets } from '../../shared/ai-providers'
 import { useAccountQuery } from '../composables/useAccountQuery'
 import { useLiveSubscription } from '../composables/useLiveSubscription'
@@ -44,36 +44,30 @@ const sameHost = computed(() => {
     return false
   }
 })
-const busy = ref(false)
-const error = ref('')
+const { busy, error, act } = useSettingsAction(refreshConnection)
 
-async function save() {
-  busy.value = true
-  error.value = ''
-  try {
-    const result = await $fetch<Connection & { models: number }>('/api/settings/ai/connection', {
-      method: 'PUT',
-      body: { baseUrl: draft.baseUrl, apiKey: draft.apiKey || undefined },
-    })
-    draft.apiKey = ''
-    toast.add({ title: `Connected to ${result.host} · ${result.models.toLocaleString('en-GB')} models` })
-    await refreshConnection()
-  } catch (e: unknown) {
-    error.value = requestErrorMessage(e, 'Could not connect. Check the key.')
-  } finally {
-    busy.value = false
-  }
-}
-async function disconnect() {
-  busy.value = true
-  try {
-    await $fetch('/api/settings/ai/connection', { method: 'DELETE' })
-    toast.add({ title: 'AI provider disconnected' })
-    await refreshConnection()
-  } finally {
-    busy.value = false
-  }
-}
+const save = () =>
+  act(
+    'save',
+    async () => {
+      const result = await $fetch<Connection & { models: number }>('/api/settings/ai/connection', {
+        method: 'PUT',
+        body: { baseUrl: draft.baseUrl, apiKey: draft.apiKey || undefined },
+      })
+      draft.apiKey = ''
+      toast.add({ title: `Connected to ${result.host} · ${result.models.toLocaleString('en-GB')} models` })
+    },
+    'Could not connect. Check the key.',
+  )
+const disconnect = () =>
+  act(
+    'disconnect',
+    async () => {
+      await $fetch('/api/settings/ai/connection', { method: 'DELETE' })
+      toast.add({ title: 'AI provider disconnected' })
+    },
+    'Could not disconnect the AI provider. Try again.',
+  )
 
 const number = (value: number) => value.toLocaleString('en-GB')
 function money(value: number | null) {
@@ -133,14 +127,14 @@ const purposes: Record<string, string> = {
         </div>
         <UAlert v-if="error" color="error" variant="soft" :description="error" />
         <div class="settings-actions">
-          <UButton type="submit" :loading="busy">{{
+          <UButton type="submit" :loading="!!busy">{{
             connection?.configured ? 'Save & test' : 'Connect'
           }}</UButton>
           <UButton
             v-if="connection?.configured"
             variant="ghost"
             color="neutral"
-            :disabled="busy"
+            :disabled="!!busy"
             @click="disconnect"
             >Disconnect</UButton
           >

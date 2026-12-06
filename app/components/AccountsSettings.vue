@@ -8,7 +8,7 @@ import {
   type MailServiceSummary,
 } from '../../shared/connected-accounts'
 import type { GroupwareAccountKind } from '../../shared/groupware'
-import { requestErrorMessage } from '~/utils/request-error'
+import { useSettingsAction } from '~/composables/useSettingsAction'
 import { relativeTime } from '~/utils/background-jobs'
 
 const {
@@ -61,7 +61,9 @@ type Open =
   | null
 const open = ref<Open>(null)
 const removing = ref<number | null>(null)
-const busy = ref('')
+const { busy, act } = useSettingsAction(undefined, {
+  onError: message => toast.add({ title: message, color: 'error' }),
+})
 const boxesOf = (mailAccountId: number) =>
   (status.value?.mail.mailboxes || []).filter(box => box.mail_account_id === mailAccountId)
 
@@ -72,61 +74,53 @@ async function saved(message: string) {
 }
 /** With several mailboxes, one is the default for new mail. */
 const mailboxCount = computed(() => accounts.value.reduce((sum, account) => sum + account.mail.length, 0))
-async function makeDefault(service: MailServiceSummary) {
-  busy.value = `default:${service.id}`
-  try {
-    await $fetch(`/api/settings/mail/accounts/${service.id}/default`, { method: 'POST' })
-    await Promise.all([refresh(), refreshStatus()])
-  } catch (caught) {
-    toast.add({ title: requestErrorMessage(caught, 'Could not change the default.'), color: 'error' })
-  } finally {
-    busy.value = ''
-  }
-}
+const makeDefault = (service: MailServiceSummary) =>
+  act(
+    `default:${service.id}`,
+    async () => {
+      await $fetch(`/api/settings/mail/accounts/${service.id}/default`, { method: 'POST' })
+      await Promise.all([refresh(), refreshStatus()])
+    },
+    'Could not change the default.',
+  )
 /** The account whose name is being edited, with the draft name. */
 const renaming = reactive({ id: 0, label: '' })
 function startRename(account: ConnectedAccountView) {
   Object.assign(renaming, { id: account.id, label: account.label })
 }
-async function rename() {
-  busy.value = `rename:${renaming.id}`
-  try {
-    await $fetch(`/api/settings/accounts/${renaming.id}`, {
-      method: 'PATCH',
-      body: { label: renaming.label },
-    })
-    renaming.id = 0
-    await refresh()
-  } catch (caught) {
-    toast.add({ title: requestErrorMessage(caught, 'Could not rename this account.'), color: 'error' })
-  } finally {
-    busy.value = ''
-  }
-}
-async function remove(account: ConnectedAccountView) {
-  busy.value = `remove:${account.id}`
-  try {
-    await $fetch(`/api/settings/accounts/${account.id}`, { method: 'DELETE' })
-    toast.add({ title: `${account.label} removed` })
-    removing.value = null
-    await Promise.all([refresh(), refreshStatus()])
-  } catch (caught) {
-    toast.add({ title: requestErrorMessage(caught, 'Could not remove this account.'), color: 'error' })
-  } finally {
-    busy.value = ''
-  }
-}
-async function syncNow(service: GroupwareServiceSummary) {
-  busy.value = `sync:${service.id}`
-  try {
-    await $fetch(`/api/settings/groupware/accounts/${service.id}/sync`, { method: 'POST' })
-    toast.add({ title: `Synchronizing ${service.label}` })
-  } catch (caught) {
-    toast.add({ title: requestErrorMessage(caught, 'Could not start a sync.'), color: 'error' })
-  } finally {
-    busy.value = ''
-  }
-}
+const rename = () =>
+  act(
+    `rename:${renaming.id}`,
+    async () => {
+      await $fetch(`/api/settings/accounts/${renaming.id}`, {
+        method: 'PATCH',
+        body: { label: renaming.label },
+      })
+      renaming.id = 0
+      await refresh()
+    },
+    'Could not rename this account.',
+  )
+const remove = (account: ConnectedAccountView) =>
+  act(
+    `remove:${account.id}`,
+    async () => {
+      await $fetch(`/api/settings/accounts/${account.id}`, { method: 'DELETE' })
+      toast.add({ title: `${account.label} removed` })
+      removing.value = null
+      await Promise.all([refresh(), refreshStatus()])
+    },
+    'Could not remove this account.',
+  )
+const syncNow = (service: GroupwareServiceSummary) =>
+  act(
+    `sync:${service.id}`,
+    async () => {
+      await $fetch(`/api/settings/groupware/accounts/${service.id}/sync`, { method: 'POST' })
+      toast.add({ title: `Synchronizing ${service.label}` })
+    },
+    'Could not start a sync.',
+  )
 function provides(service: GroupwareServiceSummary) {
   return [
     service.kind !== 'carddav' &&
@@ -162,21 +156,19 @@ function dropService(origin: DragEvent, account: ConnectedAccountView) {
   const service = JSON.parse(origin.dataTransfer?.getData(serviceDrag) || 'null') as ServiceRef | null
   if (service && service.from !== account.id) void moveService(service, account)
 }
-async function moveService(service: ServiceRef, account: ConnectedAccountView) {
-  busy.value = `move:${service.kind}:${service.id}`
-  try {
-    await $fetch(`/api/settings/accounts/${account.id}/services`, {
-      method: 'POST',
-      body: { kind: service.kind, id: service.id },
-    })
-    await refresh()
-    toast.add({ title: `Moved to ${account.label}`, icon: 'i-lucide-folder-input' })
-  } catch (caught) {
-    toast.add({ title: requestErrorMessage(caught, 'Could not move this service.'), color: 'error' })
-  } finally {
-    busy.value = ''
-  }
-}
+const moveService = (service: ServiceRef, account: ConnectedAccountView) =>
+  act(
+    `move:${service.kind}:${service.id}`,
+    async () => {
+      await $fetch(`/api/settings/accounts/${account.id}/services`, {
+        method: 'POST',
+        body: { kind: service.kind, id: service.id },
+      })
+      await refresh()
+      toast.add({ title: `Moved to ${account.label}`, icon: 'i-lucide-folder-input' })
+    },
+    'Could not move this service.',
+  )
 const moveItems = (service: ServiceRef) =>
   accounts.value
     .filter(account => account.id !== service.from)
