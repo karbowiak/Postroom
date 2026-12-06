@@ -1,8 +1,12 @@
 import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 
-const changelogFile = 'CHANGELOG.md'
-const packageFile = 'package.json'
+const releaseFiles = {
+  server: { changelog: 'CHANGELOG.md', manifest: 'package.json', prefix: 'v' },
+  app: { changelog: 'CHANGELOG-apps.md', manifest: 'src-tauri/tauri.conf.json', prefix: 'app-v' },
+} as const
+type ReleaseKind = keyof typeof releaseFiles
+const bridgeVersion = '0.1.5'
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 
 function parseVersion(version: string) {
@@ -22,20 +26,21 @@ function changelogSections(changelog: string) {
   }))
 }
 
-function releaseMetadata(version: string, changelog: string, packageVersion: string) {
+function releaseMetadata(kind: ReleaseKind, version: string, changelog: string, manifestVersion: string) {
   const { major, minor, prerelease } = parseVersion(version)
   const [unreleased, ...releases] = changelogSections(changelog)
   const current = releases[0]
   if (unreleased?.version !== 'Unreleased' || current?.version !== version || !current.notes) {
     throw new Error(`Missing a populated ${version} release section immediately below Unreleased.`)
   }
-  if (packageVersion !== version) throw new Error(`package.json must match the ${version} tag.`)
+  const { manifest, prefix, changelog: changelogFile } = releaseFiles[kind]
+  if (manifestVersion !== version) throw new Error(`${manifest} must match the ${prefix}${version} tag.`)
   if (new Set(releases.map(release => release.version)).size !== releases.length) {
-    throw new Error('CHANGELOG.md contains duplicate release versions.')
+    throw new Error(`${changelogFile} contains duplicate release versions.`)
   }
 
-  const imageTags = [version]
-  if (!prerelease) {
+  const imageTags = kind === 'server' ? [version] : []
+  if (kind === 'server' && !prerelease) {
     imageTags.push(`${major}.${minor}`)
     if (major !== '0') imageTags.push(major)
     imageTags.push('latest')
@@ -53,10 +58,11 @@ function ciVersionCode(runNumber: string) {
 }
 
 async function prepareRelease(
+  kind: ReleaseKind,
   version: string,
   changelog: string,
-  packageJson: string,
-  packageVersion: string,
+  manifest: string,
+  manifestVersion: string,
 ) {
   const [unreleased, ...releases] = changelogSections(changelog)
   if (unreleased?.version !== 'Unreleased' || !unreleased.notes) {
@@ -64,21 +70,42 @@ async function prepareRelease(
   }
   if (
     releases.some(release => release.version === version) ||
-    Bun.semver.order(version, packageVersion) <= 0
+    Bun.semver.order(version, manifestVersion) <= 0
   ) {
-    throw new Error(`Choose a version newer than ${packageVersion}.`)
+    throw new Error(`Choose a version newer than ${manifestVersion}.`)
   }
+  if (
+    kind === 'app' &&
+    Bun.semver.order(manifestVersion, bridgeVersion) < 0 &&
+    Bun.semver.order(version, bridgeVersion) > 0
+  ) {
+    throw new Error(`Prepare app-v${bridgeVersion} before preparing a later app version.`)
+  }
+  const { changelog: changelogFile, manifest: manifestFile, prefix } = releaseFiles[kind]
   const date = new Date().toISOString().slice(0, 10)
   const nextChangelog = changelog.replace(/^## \[Unreleased\][ \t]*$/m, `$&\n\n## [${version}] - ${date}`)
-  const nextPackage = packageJson.replace(/^ {2}"version": "[^"]+",$/m, `  "version": "${version}",`)
-  if (nextPackage === packageJson) throw new Error('Could not update the version in package.json.')
-  releaseMetadata(version, nextChangelog, version)
+  const nextManifest = manifest.replace(/^ {2}"version": "[^"]+",$/m, `  "version": "${version}",`)
+  if (nextManifest === manifest) throw new Error(`Could not update the version in ${manifestFile}.`)
+  releaseMetadata(kind, version, nextChangelog, version)
   await writeFile(changelogFile, nextChangelog)
-  await writeFile(packageFile, nextPackage)
+  await writeFile(manifestFile, nextManifest)
   console.log(
-    `Commit ${changelogFile} and ${packageFile}, then wait for CI on main.\n\n` +
-      `git tag v${version}\ngit push origin v${version}`,
+    `Commit ${changelogFile} and ${manifestFile}, then wait for CI on main.\n\n` +
+      `git tag ${prefix}${version}\ngit push origin ${prefix}${version}`,
   )
+}
+
+function manifestVersion(content: string, path: string) {
+  const manifest: unknown = JSON.parse(content)
+  if (
+    !manifest ||
+    typeof manifest !== 'object' ||
+    !('version' in manifest) ||
+    typeof manifest.version !== 'string'
+  ) {
+    throw new Error(`${path} must contain a version string.`)
+  }
+  return manifest.version
 }
 
 async function main() {
@@ -90,44 +117,36 @@ async function main() {
       'run-number': { type: 'string' },
     },
   })
-  const [version] = positionals
+  const [kind, version] = positionals
   const { 'github-output': output, 'run-number': runNumber, notes } = values
   const isCi = output !== undefined || runNumber !== undefined || notes !== undefined
-  if (positionals.length !== 1 || (isCi && (!output || !runNumber || !notes))) {
+  if (
+    positionals.length !== 2 ||
+    (kind !== 'server' && kind !== 'app') ||
+    (isCi && (!output || !notes || (kind === 'app' ? !runNumber : runNumber !== undefined)))
+  ) {
     throw new Error(
-      'Usage: bun scripts/release.ts X.Y.Z [--github-output PATH --run-number NUMBER --notes PATH]',
+      'Usage: bun scripts/release.ts <server|app> X.Y.Z [--github-output PATH --notes PATH (app: --run-number NUMBER)]',
     )
   }
   parseVersion(version)
-  const changelog = await readFile(changelogFile, 'utf8')
-  const packageJson = await readFile(packageFile, 'utf8')
-  const manifest: unknown = JSON.parse(packageJson)
-  if (
-    !manifest ||
-    typeof manifest !== 'object' ||
-    !('version' in manifest) ||
-    typeof manifest.version !== 'string'
-  ) {
-    throw new Error('package.json must contain a version string.')
+  if (kind === 'server' && version === bridgeVersion) {
+    throw new Error(`v${bridgeVersion} is reserved for the installed-app update bridge.`)
   }
-  const packageVersion = manifest.version
-  if (output && runNumber && notes) {
-    const code = ciVersionCode(runNumber)
-    const release = releaseMetadata(version, changelog, packageVersion)
+  const files = releaseFiles[kind]
+  const changelog = await readFile(files.changelog, 'utf8')
+  const manifest = await readFile(files.manifest, 'utf8')
+  const currentVersion = manifestVersion(manifest, files.manifest)
+  if (output && notes) {
+    const release = releaseMetadata(kind, version, changelog, currentVersion)
+    const build = runNumber
+      ? `android-version-code=${ciVersionCode(runNumber)}`
+      : `image-tags=${release.imageTags.join(' ')}`
     await writeFile(notes, `${release.notes}\n`)
-    await appendFile(
-      output,
-      [
-        `version=${version}`,
-        `android-version-code=${code}`,
-        `image-tags=${release.imageTags.join(' ')}`,
-        `prerelease=${release.prerelease}`,
-        '',
-      ].join('\n'),
-    )
+    await appendFile(output, [`version=${version}`, build, `prerelease=${release.prerelease}`, ''].join('\n'))
     return
   }
-  await prepareRelease(version, changelog, packageJson, packageVersion)
+  await prepareRelease(kind, version, changelog, manifest, currentVersion)
 }
 
 if (import.meta.main) {

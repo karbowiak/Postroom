@@ -4,7 +4,7 @@ Use the desktop app to sign in to a self-hosted Postroom server and receive Inbo
 
 ## Prerequisites
 
-- A Postroom server with an HTTPS address and a trusted certificate. Use the same release as the desktop app.
+- A Postroom server with an HTTPS address and a trusted certificate.
 - macOS 14 or later, Windows with Microsoft Edge WebView2, or a Linux desktop with WebKitGTK 4.1.
 - A Linux desktop with app indicator support if you use the tray.
 
@@ -12,7 +12,7 @@ Use the desktop app to sign in to a self-hosted Postroom server and receive Inbo
 
 ### Install and choose a server
 
-1. Download the installer for your platform from the GitHub Release.
+1. Download the installer for your platform from the [current app release](https://github.com/karbowiak/Postroom/releases/tag/app-latest).
 2. On macOS, open the universal `.dmg` and move Postroom to Applications.
 3. On Windows, run `postroom-windows-x64.exe`.
 4. On Linux, install the `.deb` or mark the `.AppImage` executable and run it.
@@ -47,7 +47,7 @@ The workspace header is the window’s title bar. Drag the window by any empty p
 
 **Close** hides the window to the tray, like the system close button. The sign-in page has the same drag area and buttons at the top of the window. The server setup window keeps the system title bar.
 
-The integrated title bar needs a Postroom server of the same release. A server from before the integrated title bar shows no window buttons on Windows and Linux.
+The integrated title bar needs Postroom server 0.1.3 or later. An older server shows no window buttons on Windows and Linux.
 
 ### Use the tray
 
@@ -60,7 +60,7 @@ On macOS, the tray shows the Inbox unread count. Depending on the desktop, the c
 
 ### Install an update
 
-Postroom checks for stable releases on launch and every three hours. The update window shows the version and its changelog notes. Select **Install and restart** to verify and install the new release. Select **Later** to continue using the current version.
+Postroom checks for stable app releases on launch and every three hours. The update window shows the app version and notes from the app changelog. Select **Install and restart** to verify and install the new release. Select **Later** to continue using the current version.
 
 ### Build locally
 

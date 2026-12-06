@@ -7,6 +7,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('uses the fixed app manifest and requires signed version metadata', () => {
+  const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'))
+  expect(config.plugins.updater).toMatchObject({
+    endpoints: ['https://github.com/karbowiak/Postroom/releases/download/app-latest/latest.json'],
+    requireSignedVersion: true,
+  })
+})
+
 it('shows changelog text and starts installation only after confirmation', async () => {
   const page = readFileSync('src-tauri/setup/update.html', 'utf8')
   document.body.innerHTML = page.match(/<body>([\s\S]*)<\/body>/)?.[1] || ''

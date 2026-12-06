@@ -8,17 +8,20 @@ This reference describes Postroom’s GitHub Actions checks, container images, A
 
 The **CI** workflow is [`.github/workflows/quality.yml`](../.github/workflows/quality.yml).
 
-| Trigger                               | Checks | Build and smoke-test both images | Build installers | Publish images and release |
-| ------------------------------------- | ------ | -------------------------------- | ---------------- | -------------------------- |
-| Pull request or push to `main`        | Yes    |                                  |                  |                            |
-| Weekly schedule or manual run         | Yes    |                                  |                  |                            |
-| Push a version tag matching `v[0-9]*` | Yes    | Yes                              | Yes              | Yes                        |
+| Trigger                        | Checks | Build and smoke-test images | Build installers | Publish                            |
+| ------------------------------ | ------ | --------------------------- | ---------------- | ---------------------------------- |
+| Pull request or push to `main` | Yes    |                             |                  |                                    |
+| Weekly schedule or manual run  | Yes    |                             |                  |                                    |
+| Push a `vX.Y.Z` server tag     | Yes    | Yes                         |                  | Images and server GitHub Release   |
+| Push an `app-vX.Y.Z` app tag   | Yes    |                             | Yes              | App GitHub Release and update feed |
 
 The workflow runs actionlint, Gitleaks, the dependency audit, the lint baseline, Prettier, ESLint, Stylelint, TypeScript, and Vitest in parallel jobs. Each of the six Vitest shards starts its own disposable PostgreSQL service. The format and lint job saves Bun’s package cache for later runs. The other jobs can restore it.
 
 The container smoke test checks database startup, the sign-in page, and authentication for mail and MCP. Each tested platform image includes a software bill of materials (SBOM) and a build provenance attestation.
 
-The publish job waits for all checks, both container builds and smoke tests, the signed APK, all desktop builds, and changelog validation. It pushes each tested image by digest and creates the multi-platform manifest. The GitHub Release job runs after the manifest publishes.
+Server publication waits for all checks, version validation, and both container builds and smoke tests. It pushes each tested image by digest and creates the multi-platform manifest. The server GitHub Release job runs after the manifest publishes.
+
+App publication waits for all checks, version validation, the signed APK, and the three desktop builds.
 
 Actions use pinned commit SHAs. The publish job has package write access. The release job has release write access through `GITHUB_TOKEN`.
 
@@ -48,25 +51,35 @@ gh workflow run quality.yml --ref main
 
 ### Release a version
 
-Follow the [release procedure](development.md#release-a-version) to prepare and push the tag. The tag must match `package.json` and the first version section under **Unreleased** in [`CHANGELOG.md`](../CHANGELOG.md).
+Follow the [release procedure](development.md#release-a-version) to prepare and push the tag. The server tag must match `package.json` and the first version under **Unreleased** in [`CHANGELOG.md`](../CHANGELOG.md). The app tag must match `src-tauri/tauri.conf.json` and the first version under **Unreleased** in [`CHANGELOG-apps.md`](../CHANGELOG-apps.md).
 
-After CI succeeds, the GitHub Release **Postroom X.Y.Z** contains that version’s changelog, installation steps, versioned image reference, Android APK, and desktop installers. For a tag with a pre-release suffix, GitHub marks the release as a pre-release and CI publishes only the exact image tag.
+**Postroom Server X.Y.Z** contains the server changelog, installation steps, and the versioned image reference. **Postroom Apps X.Y.Z** contains the app changelog and installers. A pre-release server tag publishes only the exact image tag. A pre-release app tag publishes installers and leaves the stable update feed on its current version.
+
+### App updates and the compatibility release
+
+Android and desktop 0.1.5 and later read `latest.json` from the fixed [`app-latest` release](https://github.com/karbowiak/Postroom/releases/tag/app-latest). Stable app releases update that manifest with app notes and links to the versioned downloads. Server releases and app pre-releases leave it alone. Keep the `app-latest` release editable so the workflow can replace its manifest.
+
+The 0.1.2–0.1.4 apps use GitHub’s Latest endpoints. Those Android shells accept only tags that start with `v`. The `app-v0.1.5` workflow also publishes `v0.1.5` as GitHub Latest. It uses the same signed APK and desktop manifest as `app-v0.1.5`. The old apps upgrade in place to 0.1.5 and then use the fixed feed.
+
+The workflow reserves `v0.1.5` for that bridge. The first server tag is `v0.1.6`. Keep the bridge GitHub Latest while any 0.1.2–0.1.4 installations still need in-app upgrades. Once those installations are retired or updated, remove the bridge publication step and prerequisite before retiring the compatibility release. Keep the fixed feed.
+
+The Android update dialog comes from the connected server. Use server 0.1.6 or later to show app-channel updates in that dialog. Older servers can still show the legacy 0.1.5 bridge to older Android apps.
 
 ### Android APK
 
-The [Android APK workflow](../.github/workflows/android.yml) builds and verifies the signed APK with JDK 21 and Android SDK 37. The **CI** workflow calls it when you push a version tag.
+The [Android APK workflow](../.github/workflows/android.yml) builds and verifies the signed APK with JDK 21 and Android SDK 37. The **CI** workflow calls it when you push an app tag.
 
-The APK version name is the tag without the `v`. The version code is 10,000 plus the CI run number. Each new tagged run gets a higher code. Re-running a job keeps the code.
+The APK version name is the tag without `app-v`. The version code is 10,000 plus the run number of the existing **CI** workflow. Each new tagged run gets a higher code. Re-running a job keeps the code.
 
 The workflow builds with UnifiedPush. Set `ANDROID_GOOGLE_SERVICES_JSON` to include Firebase Cloud Messaging as a second route. Installer builds require all four [Android signing secrets](android.md#sign-builds-in-github-actions).
 
 ### Desktop installers
 
-The **CI** workflow tests and builds the Tauri shell on macOS, Windows, and Linux when you push a version tag. The macOS disk image contains both Apple silicon and Intel builds. Windows gets an x64 installer. Linux gets x64 AppImage and Debian packages.
+The **CI** workflow tests and builds the Tauri shell on macOS, Windows, and Linux when you push an app tag. The macOS disk image contains both Apple silicon and Intel builds. Windows gets an x64 installer. Linux gets x64 AppImage and Debian packages.
 
 The release notes report the macOS and Windows signature status. Set the platform’s [desktop signing secrets](desktop.md#sign-builds-in-github-actions) to sign later releases.
 
-Stable tags require the [Tauri updater signing secrets and public key](desktop.md#sign-updater-artifacts). The workflow adds the update artifacts, signatures, and a `latest.json` manifest with the release changelog. Pre-release tags publish installers without an update manifest.
+Stable app tags require the [Tauri updater signing secrets and public key](desktop.md#sign-updater-artifacts). The workflow adds the update artifacts, signatures, and a `latest.json` manifest with the app changelog. Pre-release tags publish installers without an update manifest.
 
 ### Dependency updates
 

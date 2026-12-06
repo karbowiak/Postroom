@@ -39,17 +39,24 @@ Do not run `bun run build` in a checkout while `bun run dev` runs there. Both wr
 
 Prepare each release from `main`. Finish the tag’s run before you start the next release.
 
-1. Set the [Android signing secrets](android.md#sign-builds-in-github-actions) before the first release.
-2. Record user-visible changes under **Unreleased** in [`CHANGELOG.md`](../CHANGELOG.md).
-3. Run `bun scripts/release.ts 0.2.0` with the next version. For a pre-release, use a version such as `0.2.0-rc.1`.
-4. Review the dated changelog entry and `package.json`. Android uses the same version name.
-5. Commit both files and push `main`.
-6. Wait for the **CI** run on `main` to pass.
-7. Tag the release commit and push the tag with the commands that the script prints.
+| Release | Preparation command                   | Version file                | Notes                                       |
+| ------- | ------------------------------------- | --------------------------- | ------------------------------------------- |
+| Server  | `bun scripts/release.ts server 0.1.6` | `package.json`              | [`CHANGELOG.md`](../CHANGELOG.md)           |
+| App     | `bun scripts/release.ts app 0.1.5`    | `src-tauri/tauri.conf.json` | [`CHANGELOG-apps.md`](../CHANGELOG-apps.md) |
 
-For `0.1.0`, the changelog and package version are ready. Start at the `main` checks before tagging that commit.
+1. For an app release, set the [Android](android.md#sign-builds-in-github-actions) and [desktop updater](desktop.md#sign-updater-artifacts) signing secrets.
+2. Record user-visible changes under **Unreleased** in the release’s changelog.
+3. Run the preparation command with the next version. For a pre-release, use a suffix such as `-rc.1`.
+4. Review the dated changelog entry and the version file.
+5. Commit both files.
+6. Push `main`.
+7. Wait for the **CI** run on `main` to pass.
+8. Run the tag command that the script prints while `HEAD` is on the release commit.
+9. Run the tag push command that the script prints.
 
-After the tag run succeeds, check the GitHub Release for the APK and the **Publish multi-platform image** summary for the image tags. See [CI and container releases](ci.md#release-a-version).
+Use `0.1.6` for the first split server release. The app workflow uses `v0.1.5` for the compatibility release when you publish `app-v0.1.5`.
+
+After the tag run succeeds, check the GitHub Release. For a server release, check the **Publish multi-platform image** summary. For a stable app release, check the [app update feed](ci.md#app-updates-and-the-compatibility-release).
 
 ### Code rules
 

@@ -33,7 +33,6 @@ class PostroomUpdatesPlugin : Plugin() {
     private companion object {
         val checkLock = Any()
         val installing = AtomicBoolean()
-        val latest = URI.create("https://api.github.com/repos/karbowiak/Postroom/releases/latest")
         val redirectCodes = setOf(301, 302, 303, 307, 308)
         const val maxReleaseBytes = 256L * 1024
         const val maxApkBytes = 200L * 1024 * 1024
@@ -76,9 +75,8 @@ class PostroomUpdatesPlugin : Plugin() {
     }
 
     private fun fetchRelease(now: Long) {
-        val request = connection(latest)
+        val request = releaseAsset(AndroidUpdatePolicy.MANIFEST)
         try {
-            request.setRequestProperty("Accept", "application/vnd.github+json")
             when (request.responseCode) {
                 200 -> {
                     val body = ByteArrayOutputStream()
@@ -103,7 +101,7 @@ class PostroomUpdatesPlugin : Plugin() {
     fun skip(call: PluginCall) {
         val version = call.getString("version")
         try {
-            AndroidUpdatePolicy.download("v" + version)
+            AndroidUpdatePolicy.version("app-v" + version)
             cache.edit().putString("skipped", version).apply()
             call.resolve()
         } catch (_: IllegalArgumentException) {
@@ -128,7 +126,7 @@ class PostroomUpdatesPlugin : Plugin() {
                 file = apk
                 download(url, apk)
                 notifyListeners("updateProgress", JSObject().put("stage", "verifying"))
-                verify(apk, tag.removePrefix("v"), call.getInt("versionCode")?.toLong())
+                verify(apk, AndroidUpdatePolicy.version(tag), call.getInt("versionCode")?.toLong())
                 bridge.executeOnMainThread { offerInstall(call, apk) }
             } catch (_: Exception) {
                 file?.delete()
@@ -149,23 +147,26 @@ class PostroomUpdatesPlugin : Plugin() {
         }
     }
 
-    private fun download(url: URI, apk: File) {
+    private fun releaseAsset(url: URI): HttpsURLConnection {
         val first = connection(url)
-        val asset = try {
-            if (first.responseCode in redirectCodes) {
-                AndroidUpdatePolicy.redirect(url, first.getHeaderField("Location"))
-            } else {
-                copyApk(first, apk)
-                return
-            }
-        } finally {
-            first.disconnect()
-        }
-        val redirected = connection(asset)
+        var keepFirst = false
         try {
-            copyApk(redirected, apk)
+            if (first.responseCode in redirectCodes) {
+                return connection(AndroidUpdatePolicy.redirect(url, first.getHeaderField("Location")))
+            }
+            keepFirst = true
+            return first
         } finally {
-            redirected.disconnect()
+            if (!keepFirst) first.disconnect()
+        }
+    }
+
+    private fun download(url: URI, apk: File) {
+        val request = releaseAsset(url)
+        try {
+            copyApk(request, apk)
+        } finally {
+            request.disconnect()
         }
     }
 

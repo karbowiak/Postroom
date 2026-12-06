@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v[0-9]*']
+    tags: ['v[0-9]*', '!v0.1.5', 'app-v[0-9]*']
   workflow_dispatch:
   schedule:
     - cron: '29 7 * * 1'
@@ -150,7 +150,8 @@ jobs:
 
   container:
     name: Container (${{ matrix.arch }})
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: version
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -225,8 +226,11 @@ jobs:
       - name: Read changelog and derive release metadata
         id: version
         run: |
-          bun scripts/release.ts "${GITHUB_REF_NAME#v}" --github-output "$GITHUB_OUTPUT" \
-            --run-number "$GITHUB_RUN_NUMBER" --notes "$RUNNER_TEMP/notes.md"
+          args=(--github-output "$GITHUB_OUTPUT" --notes "$RUNNER_TEMP/notes.md")
+          case "$GITHUB_REF_NAME" in
+            app-v*) bun scripts/release.ts app "${GITHUB_REF_NAME#app-v}" "${args[@]}" --run-number "$GITHUB_RUN_NUMBER" ;;
+            v*) bun scripts/release.ts server "${GITHUB_REF_NAME#v}" "${args[@]}" ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
@@ -236,6 +240,7 @@ jobs:
           retention-days: 7
 
   apk:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'app-v')
     needs: version
     uses: ./.github/workflows/android.yml
     with:
@@ -250,6 +255,7 @@ jobs:
 
   desktop:
     name: Build Postroom desktop (${{ matrix.platform }})
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'app-v')
     needs: version
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
@@ -412,8 +418,8 @@ jobs:
 
   manifest:
     name: Publish multi-platform image
-    needs: [repository, quality, types, tests, audit, version, container, apk, desktop]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [repository, quality, types, tests, audit, version, container]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -463,14 +469,52 @@ jobs:
             echo 'Platforms: linux/amd64, linux/arm64. SBOM and build provenance are attached.'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  release:
-    name: Publish GitHub release
+  server-release:
+    name: Publish server release
     needs: [version, manifest]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release
+      - name: Publish release and image reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          IMAGE: ${{ needs.manifest.outputs.image }}
+          VERSION: ${{ needs.version.outputs.name }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs"
+          {
+            printf '\n### Install\n\n'
+            printf '1. Follow the [Docker Compose setup](%s/deploy.md).\n' "$docs"
+            printf "2. Set \`POSTROOM_IMAGE=%s:%s\` in \`.env\`.\n" "$IMAGE" "$VERSION"
+            printf "3. Run \`docker compose pull postroom\` and \`docker compose up -d --no-build\`.\n"
+          } >> notes.md
+          flags=(--title "Postroom Server $VERSION" --notes-file notes.md "--prerelease=$PRERELEASE" --latest=false)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "${flags[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}"
+          fi
+
+  app-release:
+    name: Publish app release and updates
+    needs: [repository, quality, types, tests, audit, version, apk, desktop]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'app-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: app-release
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -489,12 +533,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          IMAGE: ${{ needs.manifest.outputs.image }}
           VERSION: ${{ needs.version.outputs.name }}
           ANDROID_VERSION_CODE: ${{ needs.version.outputs.android-code }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
         working-directory: ${{ runner.temp }}/release
         run: |
+          if [[ "$PRERELEASE" == false && "$VERSION" != 0.1.5 ]]; then
+            if [[ "$(gh release view v0.1.5 --json isDraft --jq .isDraft || true)" != false ]]; then
+              echo 'Publish the stable app-v0.1.5 update bridge before later stable app releases.' >&2
+              exit 1
+            fi
+          fi
           assets=("postroom-android.apk#versionCode=$ANDROID_VERSION_CODE" postroom-macos-universal.dmg postroom-windows-x64.exe postroom-linux-x64.AppImage postroom-linux-x64.deb)
           if [[ "$PRERELEASE" == false ]]; then
             macos=postroom-macos-universal.app.tar.gz
@@ -505,31 +554,88 @@ jobs:
             for bundle in "$macos" "$windows" "$linux" "$deb"; do test -s "$bundle" && test -s "$bundle.sig"; done
             jq -n --arg version "$VERSION" --rawfile notes notes.md --arg downloads "$downloads" \
               --arg macos "$macos" --arg windows "$windows" --arg linux "$linux" --arg deb "$deb" \
+              --arg tag "$GITHUB_REF_NAME" --arg code "$ANDROID_VERSION_CODE" \
               --rawfile macosSig "$macos.sig" --rawfile windowsSig "$windows.sig" --rawfile linuxSig "$linux.sig" --rawfile debSig "$deb.sig" '
               def platform($file; $signature): {url: ($downloads + "/" + $file), signature: ($signature | gsub("[\\r\\n]+$"; ""))};
               {version: $version, notes: $notes, pub_date: (now | todate), platforms: {
                 "darwin-aarch64": platform($macos; $macosSig), "darwin-x86_64": platform($macos; $macosSig),
                 "windows-x86_64": platform($windows; $windowsSig),
                 "linux-x86_64": platform($linux; $linuxSig), "linux-x86_64-deb": platform($deb; $debSig)
-              }}' > latest.json
+              }, tag_name: $tag, draft: false, prerelease: false, body: $notes, assets: [{
+                name: "postroom-android.apk", state: "uploaded", label: ("versionCode=" + $code),
+                browser_download_url: ($downloads + "/postroom-android.apk")
+              }]}' > latest.json
             assets+=("$macos" "$macos.sig" "$windows.sig" "$linux.sig" "$deb.sig" latest.json)
           fi
           docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs"
           {
             printf '\n### Install\n\n'
-            printf '1. Follow the [Docker Compose setup](%s/deploy.md).\n' "$docs"
-            printf "2. Set \`POSTROOM_IMAGE=%s:%s\` in \`.env\`.\n" "$IMAGE" "$VERSION"
-            printf "3. Run \`docker compose pull postroom\` and \`docker compose up -d --no-build\`.\n\n"
             printf "On Android, download \`postroom-android.apk\` below and follow the [Android setup](%s/android.md).\n" "$docs"
             printf '\nOn desktop, download the installer for your platform and follow the [desktop setup](%s/desktop.md).\n\n' "$docs"
             cat signing-macos.md signing-windows.md
           } >> notes.md
           for asset in "${assets[@]}"; do test -s "${asset%%#*}"; done
-          flags=(--title "Postroom $VERSION" --notes-file notes.md "--prerelease=$PRERELEASE")
-          if [[ "$PRERELEASE" == true ]]; then flags+=(--latest=false); fi
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          flags=(--title "Postroom Apps $VERSION" --notes-file notes.md "--prerelease=$PRERELEASE" --latest=false)
+          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft || true)
+          if [[ "$state" == true ]]; then
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
-            gh release edit "$GITHUB_REF_NAME" "${flags[@]}"
-          else
+            gh release edit "$GITHUB_REF_NAME" --draft=false "${flags[@]}"
+          elif [[ "$state" != false ]]; then
             gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag "${flags[@]}"
+          fi
+      - name: Update the stable app manifest
+        if: needs.version.outputs.prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.name }}
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern latest.json --clobber
+          channel=$(gh release view app-latest --json isDraft,assets || true)
+          if [[ -n "$channel" ]] && jq -e 'any(.assets[]; .name == "latest.json")' <<< "$channel" >/dev/null; then
+            gh release download app-latest --pattern latest.json --output - > previous.json
+            current=$(jq -er .version previous.json)
+            newest=$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n 1)
+            if [[ "$newest" != "$VERSION" ]]; then exit 0; fi
+            if [[ "$current" != "$VERSION" ]] && ! jq -es '
+              def code: .assets[0].label | sub("^versionCode="; "") | tonumber;
+              (.[0] | code) > (.[1] | code)
+            ' latest.json previous.json >/dev/null; then
+              echo 'The Android version code must increase when publishing a newer app update.' >&2
+              exit 1
+            fi
+          fi
+
+          flags=(--title 'Postroom app updates' --latest=false
+            --notes "[Download Postroom Apps $VERSION]($GITHUB_SERVER_URL/$GH_REPO/releases/tag/$GITHUB_REF_NAME).")
+          if [[ -z "$channel" ]]; then
+            gh release create app-latest latest.json --target "$GITHUB_SHA" "${flags[@]}"
+          else
+            if [[ "${current:-}" != "$VERSION" ]]; then
+              gh release upload app-latest latest.json --clobber
+            fi
+            gh release edit app-latest --draft=false "${flags[@]}"
+          fi
+      - name: Publish the update bridge for installed 0.1.2–0.1.4 apps
+        if: needs.version.outputs.name == '0.1.5'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          bridge=v0.1.5
+          state=$(gh release view "$bridge" --json isDraft --jq .isDraft || true)
+          if [[ "$state" == false ]]; then exit 0; fi
+
+          gh release download "$GITHUB_REF_NAME" --pattern latest.json --pattern postroom-android.apk --clobber
+          label=$(jq -er '.assets[0].label' latest.json)
+          printf '\n[View all app installers](%s/%s/releases/tag/%s).\n' "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_REF_NAME" >> notes.md
+          assets=("postroom-android.apk#$label" latest.json)
+          flags=(--title 'Postroom Apps 0.1.5 compatibility update' --notes-file notes.md --latest)
+          if [[ "$state" == true ]]; then
+            gh release upload "$bridge" "${assets[@]}" --clobber
+            gh release edit "$bridge" --draft=false "${flags[@]}"
+          else
+            gh release create "$bridge" "${assets[@]}" --target "$GITHUB_SHA" "${flags[@]}"
           fi

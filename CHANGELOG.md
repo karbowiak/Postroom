@@ -1,8 +1,14 @@
 # Changelog
 
-This changelog records user-visible changes to Postroom. It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+This changelog records user-visible changes to the Postroom server and web workspace. See the [app changelog](CHANGELOG-apps.md) for native changes after 0.1.4.
+
+Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). Entries through 0.1.4 cover the combined releases.
 
 ## [Unreleased]
+
+### Fixed
+
+- Open email address links in the Postroom composer on Android and desktop.
 
 ## [0.1.4] - 2026-12-06
 

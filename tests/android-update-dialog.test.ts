@@ -124,7 +124,7 @@ it('offers the releases page when an explicit check fails', async () => {
     await flushPromises()
     expect(toast.mock.calls[0]?.[0].title).toBe('Could not check for updates')
     toast.mock.calls[0]?.[0].actions[0].onClick()
-    expect(openExternal).toHaveBeenCalledWith('https://github.com/karbowiak/Postroom/releases/latest')
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/karbowiak/Postroom/releases/tag/app-latest')
   } finally {
     wrapper.unmount()
   }

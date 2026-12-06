@@ -94,6 +94,7 @@ The same workspace on a small screen.
 | [Development](development.md)             | Reference | Commands, quality gates, tests, verification scripts   |
 | [CI and container releases](ci.md)        | Reference | The workflow, image tags, releases, dependency updates |
 | [Changelog](../CHANGELOG.md)              | Reference | User-visible changes by version                        |
+| [App changelog](../CHANGELOG-apps.md)     | Reference | Android and desktop changes by version                 |
 | [Synthetic demo and screenshots](demo.md) | Procedure | Capture the interface with fictional data              |
 | [Documentation style](STYLE.md)           | Reference | The writing rules for these documents                  |
 | [Agent guide](../AGENTS.md)               | Reference | Rules and facts for coding agents in this repository   |

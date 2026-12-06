@@ -132,7 +132,8 @@ These rules protect real mail and real accounts. They have no exceptions.
 - The mail sidebar shows the name of the mail service, not the name of the account card.
 - A new user gets AI tagging and semantic search turned on, with local Ollama. With no Ollama, that work fails until the user changes the settings.
 - Pushes to `main`, pull requests, manual runs, and the weekly schedule run CI checks only.
-- Only a version tag push builds container images, an Android APK, and desktop installers. CI publishes the images and GitHub Release after all checks and builds pass.
+- A `vX.Y.Z` tag push builds container images. An `app-vX.Y.Z` tag push builds the Android APK and desktop installers. Each release waits for its checks and builds.
+- GitHub Latest keeps the `v0.1.5` compatibility release for old apps. Current apps use the manifest on `app-latest`. Prepare releases with `bun scripts/release.ts <server|app> X.Y.Z`.
 
 ## Where to find more
 

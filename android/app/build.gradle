@@ -2,7 +2,7 @@ apply plugin: 'com.android.application'
 
 def firebaseEnabled = file('google-services.json').exists()
 def releaseKeystore = providers.environmentVariable('ANDROID_KEYSTORE_PATH').orNull
-def postroomVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version
+def postroomVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../src-tauri/tauri.conf.json')).version
 
 android {
     namespace = 'io.github.karbowiak.postroom'

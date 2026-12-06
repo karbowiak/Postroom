@@ -13,7 +13,7 @@ Use the Android app to sign in to a self-hosted Postroom server and receive Inbo
 
 ### Install and sign in
 
-1. Download `postroom-android.apk` from the GitHub Release for your server version.
+1. Download `postroom-android.apk` from the [current app release](https://github.com/karbowiak/Postroom/releases/tag/app-latest).
 2. Open the APK on your phone.
 3. If prompted, allow installs from the app that opened the APK.
 4. Open Postroom.
@@ -25,7 +25,7 @@ The app checks the Postroom web manifest before saving the address. On Android 1
 
 ### Update Postroom
 
-Postroom checks GitHub for stable releases when the workspace opens. It reuses the result for at least three hours, including for manual checks.
+Postroom checks GitHub for stable app releases when the workspace opens. It reuses the result for at least three hours, including for manual checks. Server 0.1.6 or later can show updates from the app feed in the workspace.
 
 1. Open the navigation menu and tap **Check for updates**.
 2. Read the release notes when Postroom offers a new version.
@@ -72,7 +72,7 @@ The APK uses the Firebase project in its `google-services.json`. Its server key 
 
 ### Sign builds in GitHub Actions
 
-Set all four repository secrets before you push a version tag.
+Set all four repository secrets before you push an app tag.
 
 | Secret                      | Value                        |
 | --------------------------- | ---------------------------- |

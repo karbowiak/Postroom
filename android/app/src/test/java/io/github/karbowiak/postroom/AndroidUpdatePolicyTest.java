@@ -12,15 +12,26 @@ public final class AndroidUpdatePolicyTest {
 
     private static void validRedirectsAndReleaseUrls() {
         URI release = AndroidUpdatePolicy.download("v1.2.3");
+        URI app = AndroidUpdatePolicy.download("app-v1.2.3");
         require(release.toString().equals(
             "https://github.com/karbowiak/Postroom/releases/download/v1.2.3/postroom-android.apk"));
+        require(app.toString().equals(
+            "https://github.com/karbowiak/Postroom/releases/download/app-v1.2.3/postroom-android.apk"));
+        require(AndroidUpdatePolicy.MANIFEST.toString().equals(
+            "https://github.com/karbowiak/Postroom/releases/download/app-latest/latest.json"));
+        require(AndroidUpdatePolicy.version("v1.2.3").equals("1.2.3"));
+        require(AndroidUpdatePolicy.version("app-v1.2.3").equals("1.2.3"));
         for (String location : new String[] {
             "https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/asset?sig=example",
             "https://release-assets.githubusercontent.com/github-production-release-asset/1440859970/7ed95415-4c26-4de5-ab78-5d4c96ae57a2?sig=example"
         }) {
             require(AndroidUpdatePolicy.redirect(release, location).toString().equals(location));
+            require(AndroidUpdatePolicy.redirect(app, location).toString().equals(location));
+            require(AndroidUpdatePolicy.redirect(AndroidUpdatePolicy.MANIFEST, location).toString().equals(location));
         }
         rejected(() -> AndroidUpdatePolicy.download("v1.2.3-rc.1"));
+        rejected(() -> AndroidUpdatePolicy.download("app-v1.2.3-rc.1"));
+        rejected(() -> AndroidUpdatePolicy.download("app-latest"));
         rejected(() -> AndroidUpdatePolicy.download("v1.2.3/../../other"));
     }
 

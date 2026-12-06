@@ -6,8 +6,9 @@ import java.util.regex.Pattern;
 
 final class AndroidUpdatePolicy {
     private static final String RELEASE_DOWNLOAD = "https://github.com/karbowiak/Postroom/releases/download/";
+    static final URI MANIFEST = URI.create(RELEASE_DOWNLOAD + "app-latest/latest.json");
     private static final String APK = "/postroom-android.apk";
-    private static final Pattern TAG = Pattern.compile("v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
+    private static final Pattern TAG = Pattern.compile("(?:app-)?v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
     private static final Pattern APK_URL =
         Pattern.compile(Pattern.quote(RELEASE_DOWNLOAD) + TAG.pattern() + Pattern.quote(APK));
     private static final Pattern ASSET_PATH =
@@ -15,15 +16,20 @@ final class AndroidUpdatePolicy {
     private static final long CHECK_INTERVAL = TimeUnit.HOURS.toMillis(3);
 
     static URI download(String tag) {
-        if (tag == null || tag.length() > 129 || !TAG.matcher(tag).matches()) {
+        version(tag);
+        return URI.create(RELEASE_DOWNLOAD + tag + APK);
+    }
+
+    static String version(String tag) {
+        if (tag == null || tag.length() > (tag.startsWith("app-") ? 133 : 129) || !TAG.matcher(tag).matches()) {
             throw new IllegalArgumentException("Invalid Android release tag.");
         }
-        return URI.create(RELEASE_DOWNLOAD + tag + APK);
+        return tag.substring(tag.indexOf('v') + 1);
     }
 
     static URI redirect(URI origin, String location) {
         // A single redirect from the exact Postroom asset URL can move to GitHub's asset service.
-        if (!APK_URL.matcher(origin.toString()).matches() || location == null) {
+        if ((!MANIFEST.equals(origin) && !APK_URL.matcher(origin.toString()).matches()) || location == null) {
             throw new IllegalArgumentException("Unexpected release asset redirect.");
         }
         URI target = origin.resolve(location);

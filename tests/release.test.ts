@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,14 +6,21 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const releaseScript = fileURLToPath(new URL('../scripts/release.ts', import.meta.url))
 const released = '## [0.1.0] - 2026-12-06\n\n### Added\n\n- First release.\n'
+const appVersionFile = 'src-tauri/tauri.conf.json'
 let directory: string
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'postroom-release-test-'))
+  mkdirSync(join(directory, 'src-tauri'))
   fixture('package.json', '{\n  "name": "postroom",\n  "version": "0.1.0",\n  "private": true\n}\n')
+  fixture(appVersionFile, '{\n  "version": "0.1.4",\n  "productName": "Postroom"\n}\n')
   fixture(
     'CHANGELOG.md',
     `# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- Restore mail search.\n\n${released}`,
+  )
+  fixture(
+    'CHANGELOG-apps.md',
+    '# App changelog\n\n## [Unreleased]\n\n- Update the tray.\n\n## [0.1.4]\n\n- Last combined release.\n',
   )
 })
 
@@ -31,75 +38,126 @@ function release(...args: string[]) {
   return Bun.spawnSync([process.execPath, releaseScript, ...args], { cwd: directory })
 }
 
-const ciOutput = ['--github-output', 'output']
+const ciOutput = ['--github-output', 'output', '--notes', 'notes.md']
 
-function metadata(runNumber: string, version: string) {
+function metadata(kind: 'app' | 'server', version: string, ...args: string[]) {
   fixture('output', '')
-  const result = release(version, ...ciOutput, '--run-number', runNumber, '--notes', 'notes.md')
+  const result = release(kind, version, ...ciOutput, ...args)
   expect(result.stderr.toString()).toBe('')
   expect(result.exitCode).toBe(0)
   return read('output')
 }
 
 describe('release preparation', () => {
-  it('moves Unreleased notes and changes the version without invoking Git', () => {
-    const result = release('0.2.0')
+  it('moves only the server notes and version and prints the server tag commands', () => {
+    const appNotes = read('CHANGELOG-apps.md')
+    const result = release('server', '0.2.0')
     expect(result.stderr.toString()).toBe('')
     expect(result.exitCode).toBe(0)
     expect(result.stdout.toString()).toContain('git tag v0.2.0\ngit push origin v0.2.0')
     expect(read('package.json')).toContain('"version": "0.2.0"')
     expect(read('CHANGELOG.md')).toMatch(/## \[Unreleased\]\n\n## \[0\.2\.0\] - \d{4}-\d{2}-\d{2}/)
-    expect(metadata('30', '0.2.0')).toContain('image-tags=0.2.0 0.2 latest\n')
+    expect(read('CHANGELOG-apps.md')).toBe(appNotes)
+    expect(read(appVersionFile)).toContain('"version": "0.1.4"')
+    expect(metadata('server', '0.2.0')).toBe('version=0.2.0\nimage-tags=0.2.0 0.2 latest\nprerelease=false\n')
     expect(read('notes.md')).toBe('### Fixed\n\n- Restore mail search.\n')
+  })
+
+  it('moves only the app notes and version and prints the app tag commands', () => {
+    const serverNotes = read('CHANGELOG.md')
+    const result = release('app', '0.1.5')
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout.toString()).toContain('git tag app-v0.1.5\ngit push origin app-v0.1.5')
+    expect(read(appVersionFile)).toContain('"version": "0.1.5"')
+    expect(read('CHANGELOG-apps.md')).toMatch(/## \[Unreleased\]\n\n## \[0\.1\.5\] - \d{4}-\d{2}-\d{2}/)
+    expect(read('CHANGELOG.md')).toBe(serverNotes)
+    expect(read('package.json')).toContain('"version": "0.1.0"')
+    const args = ['--run-number', '45']
+    expect(metadata('app', '0.1.5', ...args)).toBe(
+      'version=0.1.5\nandroid-version-code=10045\nprerelease=false\n',
+    )
+    expect(read('notes.md')).toBe('- Update the tray.\n')
+    expect(metadata('app', '0.1.5', ...args)).toContain('android-version-code=10045\n')
   })
 
   it('refuses an older or malformed version without writing release files', () => {
     const changelog = read('CHANGELOG.md')
     for (const version of ['0.0.9', '0.2.0-rc.01', '0.2.0+build']) {
-      expect(release(version).exitCode).toBe(1)
+      expect(release('server', version).exitCode).toBe(1)
     }
     expect(read('CHANGELOG.md')).toBe(changelog)
     expect(read('package.json')).toContain('"version": "0.1.0"')
   })
+
+  it('reserves the bridge tag and requires app preparation to start with the bridge', () => {
+    expect(release('server', '0.1.5').stderr.toString()).toContain('v0.1.5 is reserved')
+    expect(release('server', '0.1.5', ...ciOutput).stderr.toString()).toContain('v0.1.5 is reserved')
+    expect(release('app', '0.1.6').stderr.toString()).toContain('Prepare app-v0.1.5')
+  })
 })
 
 describe('tag validation', () => {
-  it('uses increasing Android codes and confines candidates to their exact tags', () => {
-    expect(release('1.0.0-beta').exitCode).toBe(0)
-    const beta = metadata('31', '1.0.0-beta')
-    expect(beta).toContain('image-tags=1.0.0-beta\nprerelease=true\n')
-    expect(beta).toContain('android-version-code=10031\n')
+  it('confines server candidates to their exact image tags', () => {
+    expect(release('server', '1.0.0-beta').exitCode).toBe(0)
+    expect(metadata('server', '1.0.0-beta')).toContain('image-tags=1.0.0-beta\nprerelease=true\n')
 
     fixture(
       'CHANGELOG.md',
       read('CHANGELOG.md').replace('## [Unreleased]', '## [Unreleased]\n\n- Final notes.'),
     )
-    expect(release('1.0.0').exitCode).toBe(0)
-    const stable = metadata('33', '1.0.0')
-    expect(stable).toContain('image-tags=1.0.0 1.0 1 latest\nprerelease=false\n')
-    expect(stable).toContain('android-version-code=10033\n')
-    expect(metadata('33', '1.0.0')).toBe(stable)
+    expect(release('server', '1.0.0').exitCode).toBe(0)
+    expect(metadata('server', '1.0.0')).toContain('image-tags=1.0.0 1.0 1 latest\nprerelease=false\n')
   })
 
-  it('fails a tag with missing notes or a different package version', () => {
-    const args = [...ciOutput, '--run-number', '30', '--notes', 'notes.md']
-    expect(release('0.2.0', ...args).stderr.toString()).toContain('Missing a populated 0.2.0 release section')
-    fixture('package.json', '{"version": "0.2.0"}')
-    expect(release('0.1.0', ...args).stderr.toString()).toContain('package.json must match the 0.1.0 tag')
+  it('uses increasing Android codes from the existing workflow for app candidates and stable tags', () => {
+    expect(release('app', '0.1.5-beta').exitCode).toBe(0)
+    const beta = metadata('app', '0.1.5-beta', '--run-number', '45')
+    expect(beta).toContain('android-version-code=10045\nprerelease=true\n')
+    fixture(
+      'CHANGELOG-apps.md',
+      read('CHANGELOG-apps.md').replace('## [Unreleased]', '## [Unreleased]\n\n- Final notes.'),
+    )
+    expect(release('app', '0.1.5').exitCode).toBe(0)
+    expect(metadata('app', '0.1.5', '--run-number', '47')).toContain(
+      'android-version-code=10047\nprerelease=false\n',
+    )
   })
 
-  it('requires a tagged version and a notes path for CI metadata', () => {
-    const args = [...ciOutput, '--run-number', '32']
-    expect(release(...args).exitCode).toBe(1)
-    expect(release('0.1.0', ...args).exitCode).toBe(1)
+  it.each([
+    ['server', '0.1.0', 'package.json', 'v', []],
+    ['app', '0.1.4', appVersionFile, 'app-v', ['--run-number', '45']],
+  ])(
+    'fails a %s tag with missing notes or a mismatched version file',
+    (kind, version, manifest, prefix, args) => {
+      expect(release(kind, '0.2.0', ...ciOutput, ...args).stderr.toString()).toContain(
+        'Missing a populated 0.2.0 release section',
+      )
+      fixture(manifest, '{"version": "0.2.0"}')
+      expect(release(kind, version, ...ciOutput, ...args).stderr.toString()).toContain(
+        `${manifest} must match the ${prefix}${version} tag`,
+      )
+    },
+  )
+
+  it('requires a mode, version, and notes path and accepts a run number only for apps', () => {
+    expect(release('0.1.0', ...ciOutput).exitCode).toBe(1)
+    expect(release('server', '0.1.0', '--github-output', 'output').exitCode).toBe(1)
+    expect(release('server', '0.1.0', ...ciOutput, '--run-number', '45').exitCode).toBe(1)
+    expect(release('app', '0.1.4', ...ciOutput).exitCode).toBe(1)
     expect(() => read('output')).toThrow('ENOENT')
   })
 
   it('rejects invalid Android build numbers before writing CI metadata', () => {
-    for (const number of ['0', '01', '-1', '2100000000']) {
-      expect(release('0.1.0', ...ciOutput, '--run-number', number, '--notes', 'notes.md').exitCode).toBe(1)
+    for (const number of ['0', '01', '-1', '2099990001']) {
+      expect(release('app', '0.1.4', ...ciOutput, `--run-number=${number}`).stderr.toString()).toContain(
+        'Use a positive Actions run number within the Android version code range.',
+      )
     }
     expect(() => read('output')).toThrow('ENOENT')
     expect(() => read('notes.md')).toThrow('ENOENT')
+    expect(metadata('app', '0.1.4', '--run-number', '2099990000')).toContain(
+      'android-version-code=2100000000\n',
+    )
   })
 })
