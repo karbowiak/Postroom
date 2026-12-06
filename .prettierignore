@@ -4,3 +4,5 @@
 node_modules/
 bun.lock
 .impeccable/
+server/assets/mcp-views/*.html
+android/app/src/main/assets/
