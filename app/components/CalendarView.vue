@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { createDragType } from '~/utils/drag'
+import { useDropTarget } from '~/composables/useDropTarget'
 import { useAccountQuery } from '~/composables/useAccountQuery'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import {
@@ -297,23 +299,25 @@ function moveChoices(event: CalendarEvent) {
   return sectionMenuItems(collectionSections(targets), 'i-lucide-calendar', item => void move(event, item))
 }
 // ── Dragging events onto a calendar in the sidebar moves them there ─────
-const eventDrag = 'application/x-postroom-event'
-const dropTarget = ref<number | null>(null)
-function dragEvent(origin: DragEvent, event: CalendarEvent) {
-  if (!origin.dataTransfer) return
-  origin.dataTransfer.setData(eventDrag, event.id)
-  origin.dataTransfer.effectAllowed = 'move'
-}
-function dragOver(origin: DragEvent, calendar: { id: number; writable: boolean }) {
-  if (!calendar.writable || !origin.dataTransfer?.types.includes(eventDrag)) return
-  origin.preventDefault()
-  dropTarget.value = calendar.id
-}
+const eventDrag = createDragType('application/x-postroom-event', value =>
+  typeof value === 'string' ? value : null,
+)
+const {
+  target: dropTarget,
+  over: overDrop,
+  leave: leaveDrop,
+  drop,
+} = useDropTarget<number, string>(eventDrag)
+const dragEvent = (origin: DragEvent, event: CalendarEvent) => eventDrag.start(origin, event.id)
 function dropEvent(origin: DragEvent, calendar: { id: number; name: string; writable: boolean }) {
-  dropTarget.value = null
-  const event = knownEvents.value.get(origin.dataTransfer?.getData(eventDrag) || '')
-  if (!event || !calendar.writable || event.calendarId === calendar.id || !writable(event)) return
-  void move(event, calendar)
+  drop(
+    origin,
+    id => {
+      const event = knownEvents.value.get(id)
+      if (event && event.calendarId !== calendar.id && writable(event)) void move(event, calendar)
+    },
+    calendar.writable,
+  )
 }
 function eventItems(event: CalendarEvent) {
   const editable = writable(event)
@@ -482,9 +486,9 @@ useHotkeys(
           :aria-pressed="!hidden.includes(calendar.id)"
           :title="hidden.includes(calendar.id) ? `Show ${calendar.name}` : `Hide ${calendar.name}`"
           @click="toggleCalendar(calendar.id)"
-          @dragover="dragOver($event, calendar)"
-          @dragleave="dropTarget = null"
-          @drop.prevent="dropEvent($event, calendar)"
+          @dragover="overDrop($event, calendar.id, calendar.writable)"
+          @dragleave="leaveDrop"
+          @drop="dropEvent($event, calendar)"
         >
           <span class="cal-swatch" aria-hidden="true" />
           <span class="side-nav-name">{{ calendar.name }}</span>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { folderTree, type FolderNode, type FolderSource } from '~/utils/folders'
-import { droppedMail, isMailDrag } from '~/utils/mail-drag'
+import { mailDrag } from '~/utils/mail-drag'
+import { useDropTarget } from '~/composables/useDropTarget'
 import { mailRoles, resolveMailRoles, type MailRole, type MailRoleGroup } from '../../shared/mail-folders'
 type AccountBox = FolderSource & { mail_account_id?: number | null }
 type MailAccountSection = { id: number; label: string; collections: MailRoleGroup[] }
@@ -46,17 +47,15 @@ const shownRoles = computed(() =>
 )
 /** Standard mailboxes that accept dropped mail; Sent, Drafts and Outbox do not. */
 const dropRoles: MailRole[] = ['junk', 'trash', 'archive']
-const dropRole = ref<MailRole | null>(null)
-function roleDragOver(event: DragEvent, role: MailRole) {
-  if (!isMailDrag(event) || !dropRoles.includes(role)) return
-  event.preventDefault()
-  event.dataTransfer!.dropEffect = 'move'
-  dropRole.value = role
-}
+const { target: dropRole, over, leave, drop: acceptDrop } = useDropTarget<MailRole, number[]>(mailDrag)
 function roleDrop(event: DragEvent, role: MailRole) {
-  dropRole.value = null
-  const ids = droppedMail(event)
-  if (ids.length && dropRoles.includes(role)) emit('drop', { role, mailAccountId: props.section }, ids)
+  acceptDrop(
+    event,
+    ids => {
+      if (ids.length) emit('drop', { role, mailAccountId: props.section }, ids)
+    },
+    dropRoles.includes(role),
+  )
 }
 const expanded = ref<Record<string, boolean>>({})
 const tree = computed(() => folderTree(props.boxes))
@@ -187,9 +186,9 @@ const dropFolder = (path: string, ids: number[]) => emit('drop', { path, mailAcc
             :data-folder-role="role"
             :aria-current="active(group) ? 'page' : undefined"
             :title="group.paths.join(', ') || group.label"
-            @dragover="sections.length ? undefined : roleDragOver($event, role)"
-            @dragleave="dropRole = null"
-            @drop.prevent="sections.length ? undefined : roleDrop($event, role)"
+            @dragover="sections.length ? undefined : over($event, role, dropRoles.includes(role))"
+            @dragleave="leave"
+            @drop="sections.length ? undefined : roleDrop($event, role)"
             @click="choose(role)"
           >
             <UIcon :name="looks[role].icon" /><span class="side-nav-name">{{ group.label }}</span

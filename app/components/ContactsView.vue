@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { createDragType } from '~/utils/drag'
+import { useDropTarget } from '~/composables/useDropTarget'
 import { useAccountQuery } from '~/composables/useAccountQuery'
 import PersonAvatar from './PersonAvatar.vue'
 import { mailSearch } from '~/utils/contact-format'
@@ -132,22 +134,21 @@ async function moveTo(contact: Contact, target: { id: number; name: string }) {
   if (moved && active.value?.id === contact.id) void router.replace(`/contacts/${moved.id}`)
 }
 // ── Dragging people onto an address book in the sidebar moves them there ─
-const contactDrag = 'application/x-postroom-contact'
-const dropTarget = ref<number | null>(null)
-function dragContact(origin: DragEvent, contact: Contact) {
-  if (!origin.dataTransfer) return
-  origin.dataTransfer.setData(contactDrag, String(contact.id))
-  origin.dataTransfer.effectAllowed = 'move'
-}
-function dragOver(origin: DragEvent, target: { id: number }) {
-  if (!origin.dataTransfer?.types.includes(contactDrag)) return
-  origin.preventDefault()
-  dropTarget.value = target.id
-}
+const contactDrag = createDragType('application/x-postroom-contact', value =>
+  typeof value === 'number' && Number.isInteger(value) ? value : null,
+)
+const {
+  target: dropTarget,
+  over: overDrop,
+  leave: leaveDrop,
+  drop,
+} = useDropTarget<number, number>(contactDrag)
+const dragContact = (origin: DragEvent, contact: Contact) => contactDrag.start(origin, contact.id)
 function dropContact(origin: DragEvent, target: { id: number; name: string }) {
-  dropTarget.value = null
-  const contact = all.value.find(item => item.id === Number(origin.dataTransfer?.getData(contactDrag)))
-  if (contact && contact.addressBookId !== target.id) void moveTo(contact, target)
+  drop(origin, id => {
+    const contact = all.value.find(item => item.id === id)
+    if (contact && contact.addressBookId !== target.id) void moveTo(contact, target)
+  })
 }
 const editorOpen = ref(false)
 const editing = ref<number | null>(null)
@@ -275,9 +276,9 @@ watch(
           ]"
           :aria-current="book === item.id ? 'page' : undefined"
           @click="book = book === item.id ? null : item.id"
-          @dragover="dragOver($event, item)"
-          @dragleave="dropTarget = null"
-          @drop.prevent="dropContact($event, item)"
+          @dragover="overDrop($event, item.id)"
+          @dragleave="leaveDrop"
+          @drop="dropContact($event, item)"
         >
           <UIcon name="i-lucide-book-user" />
           <span class="side-nav-name">{{ item.name }}</span>
