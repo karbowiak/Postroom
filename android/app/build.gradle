@@ -1,0 +1,63 @@
+apply plugin: 'com.android.application'
+
+def firebaseEnabled = file('google-services.json').exists()
+def releaseKeystore = providers.environmentVariable('ANDROID_KEYSTORE_PATH').orNull
+
+android {
+    namespace = 'io.github.karbowiak.postroom'
+    compileSdk = rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId = 'io.github.karbowiak.postroom'
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionCode = (providers.environmentVariable('ANDROID_VERSION_CODE').orNull ?: '1').toInteger()
+        versionName = providers.environmentVariable('ANDROID_VERSION_NAME').orNull ?: '0.1.0'
+    }
+
+    flavorDimensions += 'distribution'
+    productFlavors {
+        if (firebaseEnabled) {
+            fcm { dimension = 'distribution' }
+        } else {
+            standalone { dimension = 'distribution' }
+        }
+    }
+
+    signingConfigs {
+        if (releaseKeystore) {
+            release {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable('ANDROID_KEYSTORE_PASSWORD').get()
+                keyAlias = providers.environmentVariable('ANDROID_KEY_ALIAS').get()
+                keyPassword = providers.environmentVariable('ANDROID_KEY_PASSWORD').get()
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = releaseKeystore ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+    implementation "androidx.activity:activity:${rootProject.ext.androidxActivityVersion}"
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.core:core:${rootProject.ext.androidxCoreVersion}"
+    implementation "androidx.webkit:webkit:${rootProject.ext.androidxWebkitVersion}"
+    implementation 'org.unifiedpush.android:connector:3.3.6'
+    if (firebaseEnabled) {
+        implementation 'com.google.firebase:firebase-messaging:25.0.1'
+    }
+}
+
+apply from: 'capacitor.build.gradle'
+
+if (firebaseEnabled) {
+    apply plugin: 'com.google.gms.google-services'
+}

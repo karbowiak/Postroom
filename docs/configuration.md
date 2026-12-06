@@ -8,18 +8,21 @@ Postroom reads `.env` from the working directory and validates the values at sta
 
 ### Server
 
-| Variable           | Default                 | Purpose                                                                        |
-| ------------------ | ----------------------- | ------------------------------------------------------------------------------ |
-| `PUBLIC_URL`       | `http://localhost:3010` | The exact origin that browsers use. Must be HTTPS, or HTTP on a loopback host. |
-| `HOST`             | Set in `.env.example`   | Listen address of a production build. The container image uses `0.0.0.0`.      |
-| `PORT`             | `3010`                  | Listen port of a production build.                                             |
-| `TRUST_PROXY`      | `false`                 | `true` makes rate limits use the `X-Forwarded-For` header.                     |
-| `DATA_DIR`         | `.data`                 | Directory for the encryption key file.                                         |
-| `WEB_PUSH_SUBJECT` | Empty                   | Contact for push services: a `mailto:` address or an HTTPS URL.                |
+| Variable                            | Default                 | Purpose                                                                                        |
+| ----------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL`                        | `http://localhost:3010` | The exact origin that browsers use. Must be HTTPS, or HTTP on a loopback host.                 |
+| `HOST`                              | Set in `.env.example`   | Listen address of a production build. The container image uses `0.0.0.0`.                      |
+| `PORT`                              | `3010`                  | Listen port of a production build.                                                             |
+| `TRUST_PROXY`                       | `false`                 | `true` makes rate limits use the `X-Forwarded-For` header.                                     |
+| `DATA_DIR`                          | `.data`                 | Directory for the encryption key file.                                                         |
+| `WEB_PUSH_SUBJECT`                  | Empty                   | Contact for push services: a `mailto:` address or an HTTPS URL.                                |
+| `POSTROOM_FCM_SERVICE_ACCOUNT_FILE` | Empty                   | Path to a Firebase service account JSON key. An empty value disables Firebase Cloud Messaging. |
 
 `PUBLIC_URL` also sets the passkey domain, the OAuth issuer, and the address in invite and reset links. Use an origin with no path.
 
 Postroom derives the allowed live WebSocket origin from `PUBLIC_URL`. An HTTPS origin also enables HTTP Strict Transport Security for this hostname.
+
+The Firebase service account must belong to the APK’s Firebase project. Mount the key file read-only for a container and set the variable to its path inside the container. See [Configure Firebase for your own APK](android.md#configure-firebase-for-your-own-apk).
 
 Exclude query strings from reverse proxy access logs. Mail frame URLs contain short-lived, single-use tickets.
 
@@ -97,7 +100,7 @@ Compose reads these variables from `.env`:
 | `POSTROOM_POSTGRES_PASSWORD` | None, required          | PostgreSQL administrator password.       |
 | `POSTROOM_DATABASE_PASSWORD` | None, required          | Password of the app role `postroom_app`. |
 
-Compose passes this fixed list to the app container: `DATABASE_POOL_SIZE`, `SYNC_ON_START`, `TRUST_PROXY`, `POSTROOM_MASTER_KEY`, `POSTROOM_RETIRED_MASTER_KEYS`, `POSTROOM_PRIVATE_SERVERS`, `POSTROOM_OLLAMA_ORIGINS`, `POSTROOM_AI_ORIGINS`, `POSTROOM_QUEUE_CONCURRENCY`, `POSTROOM_BACKGROUND_TASKS` and `WEB_PUSH_SUBJECT`. Each one has the default that this page states. It builds `PUBLIC_URL` and `DATABASE_URL` from the table above.
+Compose passes this fixed list to the app container: `DATABASE_POOL_SIZE`, `SYNC_ON_START`, `TRUST_PROXY`, `POSTROOM_MASTER_KEY`, `POSTROOM_RETIRED_MASTER_KEYS`, `POSTROOM_PRIVATE_SERVERS`, `POSTROOM_OLLAMA_ORIGINS`, `POSTROOM_AI_ORIGINS`, `POSTROOM_QUEUE_CONCURRENCY`, `POSTROOM_BACKGROUND_TASKS`, `WEB_PUSH_SUBJECT` and `POSTROOM_FCM_SERVICE_ACCOUNT_FILE`. Each one has the default that this page states. It builds `PUBLIC_URL` and `DATABASE_URL` from the table above.
 
 Compose does not pass other variables. To use one, add it to the `environment` list of the `postroom` service in `docker-compose.yml`.
 

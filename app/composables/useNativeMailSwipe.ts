@@ -1,0 +1,62 @@
+import { shallowRef } from 'vue'
+import { useNativeBridge } from './useNativeBridge'
+
+export type SwipeMailAction = 'archive' | 'trash' | 'read' | 'junk'
+const swipeActions = {
+  archive: { label: 'Archive', icon: 'i-lucide-archive' },
+  trash: { label: 'Trash', icon: 'i-lucide-trash-2' },
+  read: { label: 'Mark as read', icon: 'i-lucide-mail-open' },
+  junk: { label: 'Junk', icon: 'i-lucide-shield-alert' },
+} satisfies Record<SwipeMailAction, { label: string; icon: string }>
+
+export function mailSwipeAction(offset: number): SwipeMailAction {
+  if (offset < 0) return offset <= -152 ? 'trash' : 'archive'
+  return offset >= 152 ? 'junk' : 'read'
+}
+
+export function useNativeMailSwipe(act: (action: SwipeMailAction, id: number) => void) {
+  const native = useNativeBridge()
+  let start: { x: number; y: number; pointer: number; id: number } | undefined
+  let suppressedClick: number | undefined
+  const hint = shallowRef<{ id: number; action: SwipeMailAction; armed: boolean; right: boolean }>()
+  function begin(event: PointerEvent, id: number) {
+    suppressedClick = undefined
+    if (!native.android || event.pointerType !== 'touch' || !event.isPrimary) return
+    start = { x: event.clientX, y: event.clientY, pointer: event.pointerId, id }
+  }
+  function cancel() {
+    start = undefined
+    hint.value = undefined
+  }
+  function move(event: PointerEvent) {
+    if (!start || start.pointer !== event.pointerId) return
+    const offset = event.clientX - start.x
+    const distance = Math.abs(offset)
+    if (!hint.value && Math.abs(event.clientY - start.y) > Math.max(12, distance)) {
+      cancel()
+      return
+    }
+    const action = mailSwipeAction(offset)
+    const armed = distance >= 72
+    if (armed && (!hint.value?.armed || hint.value.action !== action)) native.lightImpact()
+    hint.value = distance > 16 ? { id: start.id, action, armed, right: offset > 0 } : undefined
+  }
+  function finish(event: PointerEvent) {
+    if (!start || start.pointer !== event.pointerId) return
+    move(event)
+    const target = hint.value
+    cancel()
+    if (!target) return
+    suppressedClick = target.id
+    if (!target.armed) return
+    native.lightImpact()
+    act(target.action, target.id)
+  }
+  function suppressClick(event: MouseEvent, id: number) {
+    if (event.detail === 0 || suppressedClick !== id) return false
+    suppressedClick = undefined
+    event.preventDefault()
+    return true
+  }
+  return { android: native.android, hint, swipeActions, begin, move, finish, cancel, suppressClick }
+}

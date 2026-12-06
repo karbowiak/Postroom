@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, onMounted } from 'vue'
 import { startMailDrag } from '~/utils/mail-drag'
 import { mailQueueState } from '../../shared/mail-queue'
 import type { MailQueueItem } from '../../shared/mail-queue'
 import { fileAttachments, type MailSummary } from '../../shared/mail'
 import { mailSender, mailPreview, mailListDate, mailHeaderDate } from '~/utils/mail-presentation'
+import { useNativeMailSwipe, type SwipeMailAction } from '~/composables/useNativeMailSwipe'
 const props = withDefaults(
   defineProps<{
     rows: (MailSummary | MailQueueItem)[]
@@ -12,6 +13,7 @@ const props = withDefaults(
     current?: number | string
     referenceTime: number
     selectable?: boolean
+    nativeSwipe?: boolean
     /** Names of the mail accounts, when a unified list mixes several. */
     accountLabels?: Record<number, string>
   }>(),
@@ -23,7 +25,14 @@ const emit = defineEmits<{
   select: [ids: number[]]
   /** Messages a right-click applies to: the selection if the row is in it, else just that row. */
   context: [ids: number[]]
+  swipe: [action: SwipeMailAction, id: number]
 }>()
+const swipe = useNativeMailSwipe((action, id) => emit('swipe', action, id))
+const { hint, swipeActions } = swipe
+const swipeEnabled = ref(false)
+onMounted(() => {
+  swipeEnabled.value = !!props.nativeSwipe && swipe.android
+})
 const list = ref<HTMLUListElement>()
 /** Where Shift+click ranges start: the last row clicked with a modifier or checkbox. */
 const anchor = ref<number | null>(null)
@@ -45,6 +54,7 @@ function toggled(id: number) {
 }
 /** Plain click opens; Cmd/Ctrl+click toggles; Shift+click selects a range from the anchor. */
 function rowClick(event: MouseEvent, row: { id: number | string }, index: number) {
+  if (swipeEnabled.value && swipe.suppressClick(event, Number(row.id))) return
   if (props.selectable && (event.metaKey || event.ctrlKey)) {
     emit('select', toggled(Number(row.id)))
     anchor.value = index
@@ -115,6 +125,7 @@ async function navigate(event: KeyboardEvent, index: number) {
           active: current === row.id || selected.includes(row.id),
           unread: !row.flags.includes('\\Seen'),
           dragging: dragging.includes(Number(row.id)),
+          'native-swipe-row': swipeEnabled,
         },
       ]"
       :draggable="selectable"
@@ -139,6 +150,10 @@ async function navigate(event: KeyboardEvent, index: number) {
         :aria-current="current === row.id ? 'true' : undefined"
         @click="rowClick($event, row, index)"
         @keydown="navigate($event, index)"
+        @pointerdown="swipeEnabled && swipe.begin($event, Number(row.id))"
+        @pointermove="swipeEnabled && swipe.move($event)"
+        @pointerup="swipeEnabled && swipe.finish($event)"
+        @pointercancel="swipeEnabled && swipe.cancel()"
       >
         <span class="message-list-heading"
           ><strong :title="mailSender(row.sender).name">{{ mailSender(row.sender).name }}</strong
@@ -217,6 +232,44 @@ async function navigate(event: KeyboardEvent, index: number) {
           >{{ mailPreview(row.snippet) || 'No preview available' }}</span
         >
       </button>
+      <span
+        v-if="hint?.id === row.id"
+        :class="['native-swipe-hint', { 'is-armed': hint.armed, 'is-right': hint.right }]"
+        aria-hidden="true"
+      >
+        <UIcon :name="swipeActions[hint.action].icon" />{{ swipeActions[hint.action].label }}
+      </span>
     </li>
   </ul>
 </template>
+
+<style scoped>
+@layer postroom {
+  .native-swipe-row {
+    position: relative;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .native-swipe-hint {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding-inline: 1rem;
+    color: var(--ui-text);
+    pointer-events: none;
+    background: var(--ui-bg-elevated);
+  }
+
+  .native-swipe-hint.is-right {
+    inset-inline: 0 auto;
+  }
+
+  .native-swipe-hint.is-armed {
+    color: var(--ui-text-highlighted);
+    background: var(--active);
+  }
+}
+</style>

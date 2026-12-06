@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Postroom</string>
+    <string name="server_settings">Change server</string>
+    <string name="server_address">Server address</string>
+    <string name="server_hint">https://mail.example.com</string>
+    <string name="server_intro">Enter the HTTPS address of your Postroom server.</string>
+    <string name="server_connect">Connect</string>
+    <string name="server_checking">Checking server…</string>
+    <string name="server_invalid">Enter a complete HTTPS address without a path, query or credentials.</string>
+    <string name="server_unavailable">Postroom could not connect. Check the address and its HTTPS certificate, then try again.</string>
+    <string name="server_unknown">This address did not return a Postroom manifest. Enter the server’s direct address.</string>
+    <string name="server_no_webview">Update Android System WebView or Chrome, then open Postroom again.</string>
+    <string name="server_local_network">If your server is on your local network, allow local network access and try again.</string>
+    <string name="server_allow_local_network">Allow local network access</string>
+    <string name="mail_channel">New Inbox mail</string>
+</resources>

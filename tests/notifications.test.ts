@@ -1,5 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createECDH, randomBytes, randomUUID } from 'node:crypto'
+import { createECDH, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as webpush from 'web-push'
 import type { ImapFlow } from 'imapflow'
 import { authDb, digest } from '../server/lib/accounts'
 import { createTestAccount, testMailAccountId } from './helpers/accounts'
@@ -316,6 +320,106 @@ describe('Web Push delivery', () => {
             'session',
           ),
       ).rejects.toThrow('Invalid browser')
+    }))
+  it('keeps public UnifiedPush endpoints separate from browser push and encrypts the same mail payload', async () =>
+    await asAccount(async () => {
+      const encrypted = { ...subscription(), endpoint: 'https://push.example.test/upPostroom' }
+      expect(pushSubscriptionSchema.safeParse({ subscription: encrypted }).success).toBe(false)
+      for (const endpoint of [
+        'https://127.0.0.1/up',
+        'https://[::1]/up',
+        'http://push.example.test/up',
+        'https://push.example.test:3000/up',
+        'https://push.example.test/up#token',
+      ]) {
+        expect(
+          pushSubscriptionSchema.safeParse({
+            transport: 'unifiedpush',
+            subscription: { ...encrypted, endpoint },
+          }).success,
+        ).toBe(false)
+      }
+      const saved = await savePushSubscription(
+        { transport: 'unifiedpush', subscription: encrypted, replaceId: device },
+        'push-session',
+      )
+      expect(saved).toMatchObject({ enabled: true, transport: 'unifiedpush' })
+      expect((await pushSettings(device)).transport).toBe('web')
+      const messageId = await add(12)
+      await pending()
+      const send = vi.fn(
+        async (sub: webpush.PushSubscription, payload: string, options: webpush.RequestOptions) => ({
+          sub,
+          payload,
+          request: webpush.generateRequestDetails(sub, payload, options),
+        }),
+      )
+      await processNotifications(send)
+      const push = await Promise.all(send.mock.results.map(result => result.value))
+      const unified = push.find(row => row?.sub.endpoint === encrypted.endpoint)
+      expect(unified?.request.headers).toMatchObject({
+        'Content-Encoding': 'aes128gcm',
+        'X-UnifiedPush': '1',
+      })
+      expect(Buffer.isBuffer(unified?.request.body)).toBe(true)
+      expect(JSON.parse(unified?.payload || '{}')).toMatchObject({
+        url: `/mail/${messageId}`,
+        title: 'Postroom',
+        body: 'New mail in your Inbox.',
+      })
+      await expect(
+        other.run(() =>
+          savePushSubscription({ transport: 'unifiedpush', subscription: encrypted }, 'other-session'),
+        ),
+      ).rejects.toThrow('another account')
+    }))
+  it('refuses FCM without credentials, replaces an Android route and removes an unregistered token', async () =>
+    await asAccount(async () => {
+      const token = 'device:synthetic-fcm-token'
+      const input = { transport: 'fcm' as const, subscription: { token } }
+      vi.stubEnv('POSTROOM_FCM_SERVICE_ACCOUNT_FILE', '')
+      await expect(savePushSubscription(input, 'push-session')).rejects.toThrow('has not enabled Firebase')
+      const directory = await mkdtemp(join(tmpdir(), 'postroom-fcm-'))
+      try {
+        const path = join(directory, 'synthetic.json')
+        const keys = generateKeyPairSync('rsa', { modulusLength: 2048 })
+        await writeFile(
+          path,
+          JSON.stringify({
+            type: 'service_account',
+            project_id: 'postroom-test',
+            client_email: 'postroom@example.test',
+            private_key: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+          }),
+          { mode: 0o600 },
+        )
+        vi.stubEnv('POSTROOM_FCM_SERVICE_ACCOUNT_FILE', path)
+        const unified = await savePushSubscription(
+          {
+            transport: 'unifiedpush',
+            subscription: { ...subscription(), endpoint: 'https://push.example.test/old' },
+          },
+          'push-session',
+        )
+        const saved = await savePushSubscription({ ...input, replaceId: unified.id }, 'push-session')
+        expect(saved).toMatchObject({ enabled: true, transport: 'fcm', fcmAvailable: true })
+        expect((await pushSettings(unified.id)).enabled).toBe(false)
+        await removePushSubscription(device)
+        const messageId = await add(11)
+        await pending()
+        const web = vi.fn()
+        const fcm = vi.fn().mockRejectedValue({ statusCode: 410 })
+        await processNotifications(web, fcm)
+        expect(web).not.toHaveBeenCalled()
+        expect(fcm).toHaveBeenCalledWith(
+          token,
+          expect.objectContaining({ url: `/mail/${messageId}`, body: 'New mail in your Inbox.' }),
+        )
+        expect((await pushSettings(saved.id)).enabled).toBe(false)
+      } finally {
+        vi.unstubAllEnvs()
+        await rm(directory, { force: true, recursive: true })
+      }
     }))
   it('sends once with private previews by default, and retries transient failures durably', async () =>
     await asAccount(async () => {

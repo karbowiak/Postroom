@@ -677,9 +677,11 @@ const folderNav = computed(() => ({
                 :current="readerMessage?.id"
                 :reference-time="mailClock"
                 :account-labels="unifiedAccountLabels"
+                native-swipe
                 @read="read(Number($event))"
                 @select="selected = $event"
                 @context="setContextMessages"
+                @swipe="(action, id) => mailAction(action, undefined, [id]).catch(() => {})"
               />
             </UContextMenu>
             <div v-else-if="!loading && !loadError" class="pane-empty">

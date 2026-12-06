@@ -18,6 +18,7 @@ import { mcpAccessMigration } from './0016-mcp-access'
 import { eventPlacesMigration } from './0017-event-places'
 import { inlineAttachmentsMigration } from './0018-inline-attachments'
 import { fileAttachmentsMigration } from './0019-file-attachments'
+import { nativePushMigration } from './0020-native-push'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -47,6 +48,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   eventPlacesMigration,
   inlineAttachmentsMigration,
   fileAttachmentsMigration,
+  nativePushMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

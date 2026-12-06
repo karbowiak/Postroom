@@ -1,3 +1,4 @@
+import { useNativeBridge } from '../composables/useNativeBridge'
 export async function notificationSubscriptionId(endpoint: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -27,6 +28,8 @@ export function configureNotificationWorker(
   })
 }
 export async function clearNotificationDevice() {
+  const native = useNativeBridge()
+  if (native.android) return await native.clearPush()
   if (!('serviceWorker' in navigator)) return
   const registration = await navigator.serviceWorker.getRegistration('/')
   if (!registration) return

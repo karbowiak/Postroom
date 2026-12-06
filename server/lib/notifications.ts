@@ -1,12 +1,22 @@
 import { randomUUID } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { Agent } from 'node:https'
+import type { LookupFunction } from 'node:net'
 import * as webpush from 'web-push'
 import { createError } from 'h3'
 import { authDb, currentAccount, forTaskAccounts } from './accounts'
 import { db, withLease, safeError } from './db'
 import { startPolling } from './polling'
 import { claimWork, failWork, finishWork } from './work-items'
-import { subscriptions, vapidDetails, type StoredPushSubscription } from './push-subscriptions'
+import {
+  subscriptions,
+  vapidDetails,
+  validUnifiedPushEndpoint,
+  type StoredPushSubscription,
+} from './push-subscriptions'
 import { notificationDeviceActive } from './live-socket'
+import { publicAddress } from './mail-render/external'
+import { fcmSender } from './fcm-push'
 type Payload = {
   id: string
   accountId: string
@@ -14,12 +24,28 @@ type Payload = {
   body: string
   url: string
   expiresAt: number
+  deviceId?: string
 }
 export type PushSender = (
   subscription: webpush.PushSubscription,
   payload: string,
   options: webpush.RequestOptions,
 ) => Promise<unknown>
+type FcmSender = (token: string, payload: Payload) => Promise<unknown>
+const sendFcm: FcmSender = async (token, payload) => (await fcmSender())(token, payload)
+const lookupPublic: LookupFunction = (host, options, callback) => {
+  void lookup(host, { all: true })
+    .then(addresses => {
+      if (!addresses.length || addresses.some(row => !publicAddress(row.address))) {
+        throw createError({ statusCode: 400, message: 'UnifiedPush requires a public push service.' })
+      }
+      if (options.all) callback(null, addresses)
+      else callback(null, addresses[0]!.address, addresses[0]!.family)
+    })
+    .catch(error => callback(error as NodeJS.ErrnoException, '', 0))
+}
+// Validate the addresses returned to the actual TLS connection. HTTPS requests do not follow redirects.
+const unifiedPushAgent = new Agent({ lookup: lookupPublic })
 let stopPolling: (() => Promise<void>) | undefined
 async function options(expiresAt: number): Promise<webpush.RequestOptions> {
   const { subject, publicKey, privateKey } = await vapidDetails()
@@ -30,8 +56,24 @@ async function options(expiresAt: number): Promise<webpush.RequestOptions> {
     timeout: 10000,
   }
 }
-async function deliver(sub: StoredPushSubscription, payload: Payload, send: PushSender) {
-  await send(JSON.parse(sub.subscription), JSON.stringify(payload), await options(payload.expiresAt))
+async function sendPayload(sub: StoredPushSubscription, payload: Payload, send: PushSender, fcm: FcmSender) {
+  if (sub.transport === 'fcm') {
+    const subscription = JSON.parse(sub.subscription) as { token: string }
+    await fcm(subscription.token, { ...payload, deviceId: sub.id })
+    return
+  }
+  const subscription = JSON.parse(sub.subscription) as webpush.PushSubscription
+  const deliveryOptions = await options(payload.expiresAt)
+  if (sub.transport === 'unifiedpush') {
+    if (!validUnifiedPushEndpoint(subscription.endpoint)) throw createError({ statusCode: 400 })
+    // ntfy uses this header to deliver encrypted binary data directly to its distributor.
+    Object.assign(deliveryOptions, { agent: unifiedPushAgent, headers: { 'X-UnifiedPush': '1' } })
+    payload = { ...payload, deviceId: sub.id }
+  }
+  await send(subscription, JSON.stringify(payload), deliveryOptions)
+}
+async function deliver(sub: StoredPushSubscription, payload: Payload, send: PushSender, fcm: FcmSender) {
+  await sendPayload(sub, payload, send, fcm)
   await authDb()
     .prepare('UPDATE push_subscriptions SET last_delivered_at=?,last_error=NULL WHERE id=? AND account_id=?')
     .run(Date.now(), sub.id, sub.account_id)
@@ -50,9 +92,9 @@ function deliveryError(error: unknown) {
     message: status ? `Push service returned HTTP ${status}.` : 'Push service could not be reached.',
   }
 }
-export async function testPush(id: string, send: PushSender = webpush.sendNotification) {
+export async function testPush(id: string, send: PushSender = webpush.sendNotification, fcm = sendFcm) {
   const sub = (await subscriptions()).find(row => row.id === id)
-  if (!sub) throw createError({ statusCode: 404, message: 'Enable notifications in this browser first.' })
+  if (!sub) throw createError({ statusCode: 404, message: 'Enable notifications on this device first.' })
   try {
     await deliver(
       sub,
@@ -65,6 +107,7 @@ export async function testPush(id: string, send: PushSender = webpush.sendNotifi
         expiresAt: Date.now() + 300000,
       },
       send,
+      fcm,
     )
     return { ok: true }
   } catch (error) {
@@ -75,7 +118,7 @@ export async function testPush(id: string, send: PushSender = webpush.sendNotifi
         .run(id, sub.account_id)
       throw createError({
         statusCode: 410,
-        message: 'This browser subscription expired. Disable and enable notifications again.',
+        message: 'This notification subscription expired. Disable and enable notifications again.',
       })
     }
     await authDb()
@@ -106,7 +149,7 @@ async function claimDeliveries() {
     }
   })
 }
-export async function processNotifications(send: PushSender = webpush.sendNotification) {
+export async function processNotifications(send: PushSender = webpush.sendNotification, fcm = sendFcm) {
   return await withLease('notifications:send', async () => {
     const accountId = (await currentAccount())!.id
     const rows = await claimDeliveries()
@@ -158,6 +201,7 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
                 expiresAt: row.expires_at,
               },
               send,
+              fcm,
             )
             await finishWork([row])
           } catch (error) {

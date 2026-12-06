@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { authDb, currentAccount } from './accounts'
 import { config, publicUrl } from './config'
 import { hash } from './db'
+import { externalURL } from './mail-render/external'
+import { fcmConfigured, fcmSender } from './fcm-push'
 // These endpoints are supplied by browsers. Restrict destinations so an authenticated
 // subscription request cannot turn notification delivery into arbitrary server requests.
 export function validPushEndpoint(value: string) {
@@ -24,30 +26,88 @@ export function validPushEndpoint(value: string) {
     return false
   }
 }
-export const pushSubscriptionSchema = z
+export function validUnifiedPushEndpoint(value: string) {
+  try {
+    return externalURL(value).protocol === 'https:' && !new URL(value).hash
+  } catch {
+    return false
+  }
+}
+const webPushKeys = z
   .object({
-    subscription: z
-      .object({
-        endpoint: z.string().max(2048).refine(validPushEndpoint, 'Unsupported browser push endpoint.'),
-        expirationTime: z.number().nullable().optional(),
-        keys: z
-          .object({
-            p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
-            auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
-          })
-          .strict(),
-      })
-      .strict(),
-    preview: z.boolean().default(false),
-    alwaysNotify: z.boolean().default(false),
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+    auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
   })
   .strict()
+const encryptedSubscription = z
+  .object({
+    endpoint: z.string().max(2048),
+    expirationTime: z.number().nullable().optional(),
+    keys: webPushKeys,
+  })
+  .strict()
+const preferences = {
+  preview: z.boolean().default(false),
+  alwaysNotify: z.boolean().default(false),
+}
+const nativePreferences = {
+  ...preferences,
+  replaceId: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+}
+const browserSubscription = z
+  .object({
+    transport: z.literal('web').default('web'),
+    subscription: encryptedSubscription.extend({
+      endpoint: encryptedSubscription.shape.endpoint.refine(
+        validPushEndpoint,
+        'Unsupported browser push endpoint.',
+      ),
+    }),
+    ...preferences,
+  })
+  .strict()
+const unifiedPushSubscription = z
+  .object({
+    transport: z.literal('unifiedpush'),
+    subscription: encryptedSubscription.extend({
+      endpoint: encryptedSubscription.shape.endpoint.refine(
+        validUnifiedPushEndpoint,
+        'Use a public HTTPS UnifiedPush endpoint.',
+      ),
+    }),
+    ...nativePreferences,
+  })
+  .strict()
+const fcmSubscription = z
+  .object({
+    transport: z.literal('fcm'),
+    subscription: z
+      .object({
+        token: z
+          .string()
+          .min(20)
+          .max(4096)
+          .regex(/^[A-Za-z0-9_:-]+$/),
+      })
+      .strict(),
+    ...nativePreferences,
+  })
+  .strict()
+export const pushSubscriptionSchema = z.discriminatedUnion('transport', [
+  browserSubscription,
+  unifiedPushSubscription,
+  fcmSubscription,
+])
 export const subscriptionIdSchema = z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) }).strict()
 export type StoredPushSubscription = {
   id: string
   account_id: string
   session_hash: string
   subscription: string
+  transport?: z.infer<typeof pushSubscriptionSchema>['transport']
   preview: number
   always_notify: number
   last_error: string | null
@@ -93,6 +153,8 @@ export async function pushSettings(id?: string) {
   const row = id ? (await subscriptions()).find(row => row.id === id) : undefined
   return {
     publicKey: (await vapidDetails()).publicKey,
+    fcmAvailable: fcmConfigured(),
+    transport: row ? row.transport || 'web' : null,
     enabled: !!row,
     preview: !!row?.preview,
     alwaysNotify: !!row?.always_notify,
@@ -100,49 +162,78 @@ export async function pushSettings(id?: string) {
     error: row?.last_error || null,
   }
 }
-export async function savePushSubscription(
-  input: z.infer<typeof pushSubscriptionSchema>,
-  sessionHash: string,
-) {
-  const value = pushSubscriptionSchema.parse(input)
-  // Validate the P-256 point as well as its encoded length before retaining it.
+async function validateSubscription(value: z.infer<typeof pushSubscriptionSchema>) {
+  if (value.transport === 'fcm') {
+    await fcmSender()
+    return hash(`fcm:${value.subscription.token}`)
+  }
   try {
     webpush.generateRequestDetails(value.subscription, 'validate')
   } catch {
-    throw createError({ statusCode: 400, message: 'Invalid browser push subscription.' })
-  }
-  const id = hash(value.subscription.endpoint)
-  const existing = (await authDb()
-    .prepare('SELECT account_id FROM push_subscriptions WHERE id=?')
-    .get(id)) as {
-    account_id: string
-  } | null
-  if (existing && existing.account_id !== (await accountId())) {
     throw createError({
-      statusCode: 409,
-      message: 'Notifications in this browser belong to another account. Disable them there first.',
+      statusCode: 400,
+      message:
+        value.transport === 'web'
+          ? 'Invalid browser push subscription.'
+          : 'Invalid UnifiedPush subscription.',
     })
   }
-  if (!existing && (await subscriptions()).length >= 20) {
-    throw createError({ statusCode: 409, message: 'This account already has 20 notification devices.' })
-  }
-  await authDb()
-    .prepare(
-      `INSERT INTO push_subscriptions
+  return hash(
+    value.transport === 'web' ? value.subscription.endpoint : `unifiedpush:${value.subscription.endpoint}`,
+  )
+}
+export async function savePushSubscription(
+  input: z.input<typeof pushSubscriptionSchema>,
+  sessionHash: string,
+) {
+  const value = pushSubscriptionSchema.parse(input)
+  const id = await validateSubscription(value)
+  const account = await accountId()
+  const sql = authDb()
+  await sql
+    .transaction(async () => {
+      await sql.prepare('SELECT id FROM accounts WHERE id=? FOR UPDATE').get(account)
+      if (value.transport !== 'web' && value.replaceId && value.replaceId !== id) {
+        await sql
+          .prepare("DELETE FROM push_subscriptions WHERE id=? AND account_id=? AND transport<>'web'")
+          .run(value.replaceId, account)
+      }
+      const devices = await subscriptions()
+      if (!devices.some(row => row.id === id) && devices.length >= 20) {
+        throw createError({ statusCode: 409, message: 'This account already has 20 notification devices.' })
+      }
+      const now = Date.now()
+      const saved = await sql
+        .prepare(
+          `INSERT INTO push_subscriptions AS device
     (id,account_id,session_hash,subscription,preview,always_notify,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET session_hash=excluded.session_hash,subscription=excluded.subscription,
-      preview=excluded.preview,always_notify=excluded.always_notify,updated_at=excluded.updated_at,last_error=NULL`,
-    )
-    .run(
-      id,
-      await accountId(),
-      sessionHash,
-      JSON.stringify(value.subscription),
-      +value.preview,
-      +value.alwaysNotify,
-      Date.now(),
-      Date.now(),
-    )
+      preview=excluded.preview,always_notify=excluded.always_notify,updated_at=excluded.updated_at,last_error=NULL
+    WHERE device.account_id=excluded.account_id RETURNING id`,
+        )
+        .get(
+          id,
+          account,
+          sessionHash,
+          JSON.stringify(value.subscription),
+          +value.preview,
+          +value.alwaysNotify,
+          now,
+          now,
+        )
+      if (!saved) {
+        throw createError({
+          statusCode: 409,
+          message: 'Notifications on this device belong to another account. Disable them there first.',
+        })
+      }
+      if (value.transport !== 'web') {
+        await sql
+          .prepare('UPDATE push_subscriptions SET transport=? WHERE id=? AND account_id=?')
+          .run(value.transport, id, account)
+      }
+    })
+    .immediate()
   return { id, ...(await pushSettings(id)) }
 }
 export async function removePushSubscription(id: string) {

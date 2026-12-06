@@ -203,6 +203,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       return
     }
     if (ensureConnection()) void authentication.refresh()
+    if (notifications.state.value.android) void notifications.initialize()
     topics.add('resync')
     schedule(0)
   }
