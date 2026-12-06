@@ -19,6 +19,8 @@ import { eventPlacesMigration } from './0017-event-places'
 import { inlineAttachmentsMigration } from './0018-inline-attachments'
 import { fileAttachmentsMigration } from './0019-file-attachments'
 import { nativePushMigration } from './0020-native-push'
+import { tagPriorityMigration } from './0021-tag-priority'
+import { mailTriageMigration } from './0022-mail-triage'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -49,6 +51,8 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   inlineAttachmentsMigration,
   fileAttachmentsMigration,
   nativePushMigration,
+  tagPriorityMigration,
+  mailTriageMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

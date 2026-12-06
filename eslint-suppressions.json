@@ -4,16 +4,6 @@
       "count": 5
     }
   },
-  "server/lib/mail-actions.ts": {
-    "sonarjs/cognitive-complexity": {
-      "count": 2
-    }
-  },
-  "server/lib/mail-recovery.ts": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
   "server/lib/mail-render/contrast.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1

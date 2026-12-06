@@ -1,4 +1,5 @@
 import { serviceOwnershipMigration } from '../server/database/postgres/0015-service-ownership'
+import { tagPriorityMigration } from '../server/database/postgres/0021-tag-priority'
 import { SQL } from 'bun'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -94,6 +95,42 @@ describe.skipIf(!connection)('PostgreSQL baseline', () => {
     await sql.unsafe(serviceOwnershipMigration.sql).simple()
     const settings = await sql<{ key: string }[]>`SELECT key FROM auth.instance_settings`
     expect(settings.map(row => row.key)).toEqual(['signup'])
+  })
+  it('backfills 0021 under forced row security without changing saved priorities or bundle switches', async () => {
+    await sql.unsafe(`ALTER TABLE app.mail_tags OWNER TO ${role}`)
+    for (const id of [alice, bob]) {
+      await asAccount(id, async tx => {
+        await tx`ALTER TABLE app.mail_tags ALTER COLUMN priority DROP NOT NULL`
+        await tx`INSERT INTO app.mail_tags(name,color,bundle,priority) VALUES
+          ('fINANCE','blue',0,NULL),('Old Travel Name','sky',1,NULL),
+          ('Custom','rose',0,NULL),('Purchases','amber',0,0),('Personal','red',1,NULL)`
+      })
+    }
+    await asAccount(alice, async tx => {
+      await tx.unsafe(tagPriorityMigration.sql).simple()
+      const [current] = await tx`SELECT app.current_account() AS id`
+      expect(current.id).toBe(alice)
+    })
+    for (const id of [alice, bob]) {
+      await asAccount(id, async tx => {
+        const rows = await tx<{ name: string; priority: number; bundle: number }[]>`
+          SELECT name,priority,bundle FROM app.mail_tags ORDER BY id
+        `
+        expect(
+          rows.map(row => ({
+            name: String(row.name),
+            priority: Number(row.priority),
+            bundle: Number(row.bundle),
+          })),
+        ).toEqual([
+          { name: 'fINANCE', priority: 60, bundle: 0 },
+          { name: 'Old Travel Name', priority: 0, bundle: 1 },
+          { name: 'Custom', priority: -10, bundle: 0 },
+          { name: 'Purchases', priority: 0, bundle: 0 },
+          { name: 'Personal', priority: 100, bundle: 1 },
+        ])
+      })
+    }
   })
   it.each([
     ['auth.accounts', 'data_key'],

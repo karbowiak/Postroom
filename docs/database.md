@@ -69,6 +69,10 @@ Migrations are numbered files in `server/database/postgres/`. The build bundles 
 - Never change a migration that is applied. Add a new migration.
 - There is no down migration. To go back, restore a backup, or add a correcting migration.
 
+`0021_tag_priority` fills missing ranks within each user's row-level security context. It preserves saved ranks and bundle settings.
+
+`0022_mail_triage` adds per-user Archive reviews and batches. Each batch stores at most 100 reviewed copies and a stable action request ID. Maintenance removes expired reviews and old results. The existing mail action history records confirmed moves for Undo.
+
 | Command                | Purpose                                                               |
 | ---------------------- | --------------------------------------------------------------------- |
 | `bun run db:status`    | Validate the journal and list pending migrations. Read-only.          |

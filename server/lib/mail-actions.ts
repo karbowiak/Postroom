@@ -12,6 +12,12 @@ import { folderLeaseName } from './mail-leases'
 import { transferMessage, undoTransfer, UncertainTransfer } from './mail-transfer'
 import type { MailActionChange, MailActionResult } from '../../shared/mail'
 import { sameMailFlags } from '../../shared/mail'
+import {
+  ArchiveSkipped,
+  archiveLocationMatches,
+  hasArchiveHttpStatus,
+  type ArchiveGuard,
+} from './mail-archive-guard'
 export const mailActionSchema = z
   .object({
     action: z.enum(['read', 'unread', 'flag', 'unflag', 'archive', 'trash', 'junk', 'not-junk', 'move']),
@@ -153,25 +159,286 @@ async function actionTarget(input: MailActionInput) {
   }
   return target
 }
+type ActionBatch = {
+  id: string
+  input: MailActionInput
+  makeClient: () => ImapFlow | Promise<ImapFlow>
+  expected?: MailActionChange['after']
+  archive?: ArchiveGuard
+  changes: MailActionChange[]
+  failures: MailActionResult['failures']
+}
+
+async function actionLocation(id: number, archive?: ArchiveGuard) {
+  if (!archive) return await mailLocation(id)
+  const member = archive.members.get(id)!
+  const row = await mailLocation(id).catch((error: unknown) => {
+    if (!hasArchiveHttpStatus(error, 404)) throw error
+    throw new ArchiveSkipped('The message left the Inbox since review.')
+  })
+  if (!archiveLocationMatches(member, row)) {
+    throw new ArchiveSkipped('The message location or flags changed since review.')
+  }
+  return row
+}
+
+function matchesUndoPlace(
+  row: CachedMailLocation,
+  before: MailActionChange['before'],
+  expected: MailActionChange['after'],
+) {
+  return (
+    before.folder === expected.folder &&
+    sameMailFlags(before.flags, expected.flags) &&
+    (expected.mailboxId === undefined || row.mailbox_id === expected.mailboxId) &&
+    (expected.uid === undefined || row.uid === expected.uid) &&
+    (expected.uidValidity === undefined || row.uid_validity === expected.uidValidity)
+  )
+}
+
+async function readActionPlace(client: ImapFlow, row: CachedMailLocation, batch: ActionBatch) {
+  if (batch.archive) {
+    if (!client.mailbox || client.mailbox.uidValidity.toString() !== row.uid_validity) {
+      throw new ArchiveSkipped('The Inbox changed on the server since review.')
+    }
+    if (!(await batch.archive.checkMembership(batch.archive.members.get(row.id)!))) {
+      throw new ArchiveSkipped('The message no longer matches the review.')
+    }
+  } else {
+    verifyMailbox(client, row)
+  }
+  const item = await client.fetchOne(row.uid, { uid: true, flags: true }, { uid: true })
+  if (!item && batch.archive) throw new ArchiveSkipped('The message left the Inbox since review.')
+  if (!item) throw new Error('The message was removed from the server.')
+  const before = { folder: row.path, flags: [...(item.flags || [])].sort() }
+  if (batch.archive && !sameMailFlags(before.flags, batch.archive.members.get(row.id)!.flags)) {
+    throw new ArchiveSkipped('The message flags changed on the server since review.')
+  }
+  if (batch.expected && !matchesUndoPlace(row, before, batch.expected)) {
+    throw createError({
+      statusCode: 409,
+      message: 'This message changed on the server since the action. Refresh before undoing it.',
+    })
+  }
+  return before
+}
+
+async function checkMoveTarget(client: ImapFlow, path: string) {
+  if (!client.capabilities.has('MOVE') && !client.capabilities.has('IMAP4rev2')) {
+    throw new Error('This server does not support safe IMAP MOVE.')
+  }
+  if (!client.capabilities.has('UIDPLUS') && !client.capabilities.has('IMAP4rev2')) {
+    throw new Error('This server cannot return destination UIDs for a safe move.')
+  }
+  const scope = await mailboxScope()
+  const box = await db()
+    .prepare(`SELECT id,uid_validity FROM mailboxes WHERE path=? AND selectable=1 AND ${scope.sql}`)
+    .get<{ id: number; uid_validity: string }>(path, ...scope.params)
+  const remoteTarget = await client.status(path, { uidValidity: true })
+  if (
+    !box ||
+    (box.uid_validity && box.uid_validity !== (remoteTarget && remoteTarget.uidValidity?.toString()))
+  ) {
+    throw new Error('The destination folder changed. Synchronize before moving mail.')
+  }
+  return box.id
+}
+
+async function recordChanges(batch: ActionBatch, change: MailActionChange) {
+  await db()
+    .prepare('UPDATE mail_actions SET changes=? WHERE id=?')
+    .run(JSON.stringify([...batch.changes, change]), batch.id)
+}
+
+async function moveActionMessage(
+  client: ImapFlow,
+  row: CachedMailLocation,
+  target: string,
+  boxId: number,
+  before: MailActionChange['before'],
+  batch: ActionBatch,
+) {
+  const moved = await client.messageMove(row.uid, target, { uid: true })
+  const uid = moved && moved.uidMap?.get(row.uid)
+  if (!moved || !uid || !moved.uidValidity) {
+    throw new Error('The move result is uncertain. Synchronize before trying again.')
+  }
+  const uidValidity = moved.uidValidity.toString()
+  const change: MailActionChange = { id: row.id, before, after: { ...before, folder: target } }
+  if (batch.archive) {
+    change.after = {
+      ...change.after,
+      uid,
+      uidValidity,
+      mailboxId: boxId,
+      mailAccountId: batch.archive.mailAccountId,
+    }
+    // Both places belong to the same connected account.
+    change.before = { ...before, mailAccountId: batch.archive.mailAccountId }
+  }
+  await transaction(async () => {
+    await db()
+      .prepare('UPDATE messages SET mailbox_id=?,uid=?,flags=? WHERE id=?')
+      .run(boxId, uid, JSON.stringify(before.flags), row.id)
+    await db()
+      .prepare(
+        'UPDATE mailboxes SET uid_validity=?,last_uid=GREATEST(last_uid,?),remote_count=remote_count+1 WHERE id=?',
+      )
+      .run(uidValidity, uid, boxId)
+    await db()
+      .prepare('UPDATE mailboxes SET remote_count=GREATEST(0,remote_count-1) WHERE id=?')
+      .run(row.mailbox_id)
+    await recordChanges(batch, change)
+  })
+  return change
+}
+
+async function flagActionMessage(
+  client: ImapFlow,
+  row: CachedMailLocation,
+  before: MailActionChange['before'],
+  batch: ActionBatch,
+  attempt: { remote: boolean },
+) {
+  const flag = ['read', 'unread'].includes(batch.input.action) ? '\\Seen' : '\\Flagged'
+  const add = ['read', 'flag'].includes(batch.input.action)
+  if (before.flags.includes(flag) !== add) {
+    attempt.remote = true
+    const done = add
+      ? await client.messageFlagsAdd(row.uid, [flag], { uid: true })
+      : await client.messageFlagsRemove(row.uid, [flag], { uid: true })
+    if (!done) throw new Error('The server did not accept the flag change.')
+  }
+  const flags = add ? [...new Set([...before.flags, flag])].sort() : before.flags.filter(f => f !== flag)
+  const change = { id: row.id, before, after: { ...before, flags } }
+  await db().prepare('UPDATE messages SET flags=? WHERE id=?').run(JSON.stringify(flags), row.id)
+  await recordChanges(batch, change)
+  return change
+}
+
+async function runActionMessage(
+  client: ImapFlow,
+  id: number,
+  target: string | undefined,
+  batch: ActionBatch,
+) {
+  const attempt = { remote: false }
+  try {
+    const current = await actionLocation(id, batch.archive)
+    await folderLease([current.path, ...(target ? [target] : [])], async () => {
+      const row = await actionLocation(id, batch.archive)
+      const lock = await client.getMailboxLock(row.path, { readOnly: false })
+      try {
+        const moving = target && target !== row.path
+        // Check the destination first for bulk Archive so the live flags precede MOVE.
+        const checkedBox = moving && batch.archive ? await checkMoveTarget(client, target) : undefined
+        const before = await readActionPlace(client, row, batch)
+        let change: MailActionChange
+        if (moving) {
+          const box = checkedBox ?? (await checkMoveTarget(client, target))
+          attempt.remote = true
+          change = await moveActionMessage(client, row, target, box, before, batch)
+        } else if (!target) {
+          change = await flagActionMessage(client, row, before, batch, attempt)
+        } else {
+          change = { id, before, after: before }
+          await recordChanges(batch, change)
+        }
+        batch.changes.push(change)
+        attempt.remote = false
+        await publishEvent('mail', { kind: 'action', ids: [id], folder: change.after.folder })
+      } finally {
+        lock.release()
+      }
+    })
+  } catch (error) {
+    if (batch.archive && batch.changes.some(change => change.id === id)) return false
+    const failure: MailActionResult['failures'][number] = { id, error: safeError(error) }
+    if (batch.archive && error instanceof ArchiveSkipped) failure.status = 'skipped'
+    if (batch.archive && attempt.remote) failure.status = 'uncertain'
+    batch.failures.push(failure)
+  }
+  return attempt.remote
+}
+
+async function runActionGroup(
+  owner: number | null,
+  ids: number[],
+  target: string | undefined,
+  batch: ActionBatch,
+) {
+  return await inMailAccountScope(owner ?? undefined, async () => {
+    // Keep the existing transport error behavior for ordinary mail actions.
+    let client = batch.archive ? undefined : await batch.makeClient()
+    let ambiguous = false
+    try {
+      client ??= await batch.makeClient()
+      await client.connect()
+      for (const id of ids) {
+        const uncertain = await runActionMessage(client, id, target, batch)
+        ambiguous ||= uncertain
+      }
+    } catch (error) {
+      for (const id of ids) {
+        if (
+          !batch.changes.some(change => change.id === id) &&
+          !batch.failures.some(failure => failure.id === id)
+        ) {
+          batch.failures.push({ id, error: safeError(error) })
+        }
+      }
+    } finally {
+      const current = client
+      await current?.logout().catch(() => current.close())
+    }
+    return ambiguous
+  })
+}
+
+async function actionByRequest(requestId: string) {
+  return await db().prepare('SELECT * FROM mail_actions WHERE request_key=?').get<MailActionRow>(requestId)
+}
+
+export async function recoverArchivedBatch(requestId: string, ids: number[]) {
+  const prior = await actionByRequest(requestId)
+  if (!prior) return null
+  const result = decodeAction(prior)
+  if (prior.state !== 'running') return result
+  // The batch lease is held by the caller. A recorded action may already have reached IMAP.
+  // Keep the confirmed moves and let the existing sync reconciliation resolve the rest.
+  const recorded = new Set([...result.changes, ...result.failures].map(change => change.id))
+  const failures = ids
+    .filter(id => !recorded.has(id))
+    .map(id => ({
+      id,
+      status: 'uncertain',
+      error: 'The move result is uncertain. Synchronize before trying again.',
+    }))
+  await db()
+    .prepare(
+      `UPDATE mail_actions SET state='uncertain',failures=?,error=?,finished_at=?
+    WHERE id=? AND state='running'`,
+    )
+    .run(JSON.stringify([...result.failures, ...failures]), failures[0]?.error ?? null, Date.now(), prior.id)
+  return await getMailAction(prior.id)
+}
+
 export async function executeMailAction(
   raw: MailActionInput,
   makeClient: () => ImapFlow | Promise<ImapFlow> = imapClient,
   expected?: MailActionChange['after'],
+  archive?: ArchiveGuard,
 ): Promise<MailActionResult> {
   const input = mailActionSchema.parse(raw)
   const ids = [...new Set(input.messageIds)]
-  const payload = JSON.stringify({ ...input, messageIds: ids })
-  const prior = await db()
-    .prepare('SELECT * FROM mail_actions WHERE request_key=?')
-    .get<MailActionRow>(input.requestId)
+  const payload = JSON.stringify({ ...input, messageIds: ids, ...(archive && { bulkArchive: true }) })
+  const prior = await actionByRequest(input.requestId)
   if (prior) {
     assertSamePayload(prior.payload, payload)
     return decodeAction(prior)
   }
-  // Messages can come from several mail accounts (a unified inbox); each group uses its own account's
-  // connection and its own Archive, Trash and Junk.
-  const groups = await messageGroups(ids)
-  // A move into another account's folder copies those messages across instead (see mail-transfer).
+  // Each account group uses its own connection and destination.
+  const groups = archive ? new Map([[archive.mailAccountId, ids]]) : await messageGroups(ids)
   const transfers = crossAccount(input, groups)
   const transferTarget = transfers.length
     ? await inMailAccountScope(input.mailAccountId, async () => await actionTarget(input))
@@ -180,12 +447,11 @@ export async function executeMailAction(
   for (const owner of groups.keys()) {
     targets.set(owner, await inMailAccountScope(owner ?? undefined, async () => await actionTarget(input)))
   }
+  if (archive && targets.get(archive.mailAccountId) !== archive.destination) {
+    throw new ArchiveSkipped('The Archive folder changed since review.')
+  }
   const id = randomUUID()
-  const changes: MailActionChange[] = []
-  const failures: {
-    id: number
-    error: string
-  }[] = []
+  const batch: ActionBatch = { id, input, makeClient, expected, archive, changes: [], failures: [] }
   await db()
     .prepare(
       "INSERT INTO mail_actions(id,request_key,kind,state,payload,created_at) VALUES(?,?,?,'running',?,?)",
@@ -193,125 +459,10 @@ export async function executeMailAction(
     .run(id, input.requestId, input.action, payload, Date.now())
   let ambiguous = false
   for (const [owner, groupIds] of groups) {
-    await inMailAccountScope(owner ?? undefined, async () => {
-      const target = targets.get(owner)
-      const scope = await mailboxScope()
-      const client = await makeClient()
-      try {
-        await client.connect()
-        for (const messageId of groupIds) {
-          try {
-            let remoteAttempt = false
-            const current = await mailLocation(messageId)
-            await folderLease([current.path, ...(target ? [target] : [])], async () => {
-              const row = await mailLocation(messageId)
-              const lock = await client.getMailboxLock(row.path, { readOnly: false })
-              try {
-                verifyMailbox(client, row)
-                const item = await client.fetchOne(row.uid, { uid: true, flags: true }, { uid: true })
-                if (!item) throw new Error('The message was removed from the server.')
-                const before = { folder: row.path, flags: [...(item.flags || [])].sort() }
-                const after = { ...before, flags: [...before.flags] }
-                if (
-                  expected &&
-                  (before.folder !== expected.folder ||
-                    JSON.stringify(before.flags) !== JSON.stringify([...expected.flags].sort()))
-                ) {
-                  throw createError({
-                    statusCode: 409,
-                    message:
-                      'This message changed on the server since the action. Refresh before undoing it.',
-                  })
-                }
-                if (target && target !== row.path) {
-                  if (!client.capabilities.has('MOVE') && !client.capabilities.has('IMAP4rev2')) {
-                    throw new Error('This server does not support safe IMAP MOVE.')
-                  }
-                  if (!client.capabilities.has('UIDPLUS') && !client.capabilities.has('IMAP4rev2')) {
-                    throw new Error('This server cannot return destination UIDs for a safe move.')
-                  }
-                  const targetBox = (await db()
-                    .prepare(`SELECT uid_validity FROM mailboxes WHERE path=? AND ${scope.sql}`)
-                    .get(target, ...scope.params)) as {
-                    uid_validity: string
-                  }
-                  const remoteTarget = await client.status(target, { uidValidity: true })
-                  if (
-                    targetBox.uid_validity &&
-                    targetBox.uid_validity !== (remoteTarget && remoteTarget.uidValidity?.toString())
-                  ) {
-                    throw new Error('The destination folder changed. Synchronize before moving mail.')
-                  }
-                  remoteAttempt = true
-                  const moved = await client.messageMove(row.uid, target, { uid: true })
-                  const uid = moved && moved.uidMap?.get(row.uid)
-                  if (!moved || !uid || !moved.uidValidity) {
-                    throw new Error('The move result is uncertain. Synchronize before trying again.')
-                  }
-                  const box = (await db()
-                    .prepare(`SELECT id FROM mailboxes WHERE path=? AND ${scope.sql}`)
-                    .get(target, ...scope.params)) as {
-                    id: number
-                  }
-                  await transaction(async () => {
-                    await db()
-                      .prepare('UPDATE messages SET mailbox_id=?,uid=?,flags=? WHERE id=?')
-                      .run(box.id, uid, JSON.stringify(before.flags), messageId)
-                    await db()
-                      .prepare(
-                        'UPDATE mailboxes SET uid_validity=?,last_uid=GREATEST(last_uid,?),remote_count=remote_count+1 WHERE id=?',
-                      )
-                      .run(moved.uidValidity!.toString(), uid, box.id)
-                    await db()
-                      .prepare('UPDATE mailboxes SET remote_count=GREATEST(0,remote_count-1) WHERE id=?')
-                      .run(row.mailbox_id)
-                  })
-                  after.folder = target
-                } else if (!target) {
-                  const flag = ['read', 'unread'].includes(input.action) ? '\\Seen' : '\\Flagged'
-                  const add = ['read', 'flag'].includes(input.action)
-                  if (before.flags.includes(flag) !== add) {
-                    remoteAttempt = true
-                    const done = add
-                      ? await client.messageFlagsAdd(row.uid, [flag], { uid: true })
-                      : await client.messageFlagsRemove(row.uid, [flag], { uid: true })
-                    if (!done) throw new Error('The server did not accept the flag change.')
-                  }
-                  after.flags = add
-                    ? [...new Set([...before.flags, flag])].sort()
-                    : before.flags.filter(f => f !== flag)
-                  await db()
-                    .prepare('UPDATE messages SET flags=? WHERE id=?')
-                    .run(JSON.stringify(after.flags), messageId)
-                }
-                changes.push({ id: messageId, before, after })
-                await db()
-                  .prepare('UPDATE mail_actions SET changes=? WHERE id=?')
-                  .run(JSON.stringify(changes), id)
-                remoteAttempt = false
-                await publishEvent('mail', { kind: 'action', ids: [messageId], folder: after.folder })
-              } catch (error) {
-                if (remoteAttempt) ambiguous = true
-                throw error
-              } finally {
-                lock.release()
-              }
-            })
-          } catch (error) {
-            failures.push({ id: messageId, error: safeError(error) })
-          }
-        }
-      } catch (error) {
-        for (const messageId of groupIds) {
-          if (!changes.some(change => change.id === messageId) && !failures.some(f => f.id === messageId)) {
-            failures.push({ id: messageId, error: safeError(error) })
-          }
-        }
-      } finally {
-        await client.logout().catch(() => client.close())
-      }
-    })
+    const uncertain = await runActionGroup(owner, groupIds, targets.get(owner), batch)
+    ambiguous ||= uncertain
   }
+  const { changes, failures } = batch
   if (transfers.length) {
     const moved = await runTransfers(
       id,
@@ -419,11 +570,70 @@ async function undoTransferred(
 async function stillWhereLeft(change: MailActionChange) {
   const current = await mailLocation(change.id)
   return (
-    current.path === change.after.folder &&
-    sameMailFlags(JSON.parse(current.flags), change.after.flags) &&
+    matchesUndoPlace(current, { folder: current.path, flags: JSON.parse(current.flags) }, change.after) &&
     (!change.after.mailAccountId || (await accountForMessage(change.id))?.id === change.after.mailAccountId)
   )
 }
+
+async function bulkUndoPreflight(
+  change: MailActionChange,
+  requestId: string,
+): Promise<MailActionResult | undefined> {
+  const replay = await actionByRequest(requestId)
+  if (replay) return decodeAction(replay)
+  const unchanged = await stillWhereLeft(change).catch((error: unknown) => {
+    if (hasArchiveHttpStatus(error, 404)) return false
+    throw error
+  })
+  if (unchanged) return
+  const error = 'A message changed since this action. Refresh before undoing it.'
+  return {
+    id: requestId,
+    state: 'skipped',
+    changes: [],
+    failures: [{ id: change.id, error, status: 'skipped' }],
+    error,
+    undoneBy: null,
+  }
+}
+
+async function assertUndoBatchUnchanged(changes: MailActionChange[]) {
+  for (const change of changes) {
+    if (!(await stillWhereLeft(change))) {
+      throw createError({
+        statusCode: 409,
+        message: 'A message changed since this action. Refresh before undoing it.',
+      })
+    }
+  }
+}
+
+async function undoActionChange(
+  change: MailActionChange,
+  kind: MailActionInput['action'],
+  requestId: string,
+  makeClient: ActionBatch['makeClient'],
+) {
+  if (change.transfer) return await undoTransferred(change, requestId, makeClient)
+  const moving = change.before.folder !== change.after.folder
+  if (!moving && sameMailFlags(change.before.flags, change.after.flags)) return
+  const reverse: Partial<Record<MailActionInput['action'], MailActionInput['action']>> = {
+    read: 'unread',
+    unread: 'read',
+    flag: 'unflag',
+  }
+  return await executeMailAction(
+    {
+      action: moving ? 'move' : (reverse[kind] ?? 'flag'),
+      messageIds: [change.id],
+      folder: moving ? change.before.folder : undefined,
+      requestId,
+    },
+    makeClient,
+    change.after,
+  )
+}
+
 export async function undoMailAction(
   id: string,
   requestId: string,
@@ -434,57 +644,29 @@ export async function undoMailAction(
   if (!original.changes.length || original.state === 'running') {
     throw createError({ statusCode: 409, message: 'This action cannot be undone yet.' })
   }
-  const row = (await db().prepare('SELECT kind FROM mail_actions WHERE id=?').get(id)) as {
-    kind: MailActionInput['action']
-  }
+  const row = await db()
+    .prepare("SELECT kind,(payload->>'bulkArchive')::boolean AS bulk FROM mail_actions WHERE id=?")
+    .one<{
+      kind: MailActionInput['action']
+      bulk: boolean | null
+    }>(id)
   // Verify every destination before changing any message. Avoid undoing over a newer action.
-  for (const change of original.changes) {
-    if (!(await stillWhereLeft(change))) {
-      throw createError({
-        statusCode: 409,
-        message: 'A message changed since this action. Refresh before undoing it.',
-      })
-    }
-  }
+  if (!row.bulk) await assertUndoBatchUnchanged(original.changes)
   const results: MailActionResult[] = []
   for (const change of original.changes) {
-    if (change.transfer) {
-      results.push(await undoTransferred(change, undoRequestId(requestId, change.id), makeClient))
-      continue
-    }
-    if (
-      change.before.folder === change.after.folder &&
-      sameMailFlags(change.before.flags, change.after.flags)
-    ) {
-      continue
-    }
-    const action =
-      change.before.folder !== change.after.folder
-        ? 'move'
-        : row.kind === 'read'
-          ? 'unread'
-          : row.kind === 'unread'
-            ? 'read'
-            : row.kind === 'flag'
-              ? 'unflag'
-              : 'flag'
-    results.push(
-      await executeMailAction(
-        {
-          action,
-          messageIds: [change.id],
-          folder: action === 'move' ? change.before.folder : undefined,
-          requestId: undoRequestId(requestId, change.id),
-        },
-        makeClient,
-        change.after,
-      ),
-    )
+    const undoId = undoRequestId(requestId, change.id)
+    const prior = row.bulk ? await bulkUndoPreflight(change, undoId) : undefined
+    const result = prior ?? (await undoActionChange(change, row.kind, undoId, makeClient))
+    if (result) results.push(result)
   }
   const last = results.at(-1)
   if (!last) return { results: [] }
   if (results.every(result => result.state === 'done')) {
-    await db().prepare('UPDATE mail_actions SET undone_by=? WHERE id=?').run(last.id, id)
+    await db()
+      .prepare(
+        'UPDATE mail_actions SET undone_by=? WHERE id=? AND (NOT ?::boolean OR jsonb_array_length(changes)=?)',
+      )
+      .run(last.id, id, row.bulk === true, original.changes.length)
   }
   return { results }
 }

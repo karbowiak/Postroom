@@ -1,8 +1,4 @@
 {
-  "server/lib/mail-actions.ts": {
-    "peak": 34,
-    "total": 63
-  },
   "server/lib/search.ts": {
     "peak": 35,
     "total": 35
@@ -10,9 +6,5 @@
   "server/lib/mail-render/contrast.ts": {
     "peak": 34,
     "total": 34
-  },
-  "server/lib/mail-recovery.ts": {
-    "peak": 21,
-    "total": 21
   }
 }

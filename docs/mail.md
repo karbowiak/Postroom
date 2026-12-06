@@ -54,7 +54,7 @@ Other addresses:
 - `/mail/<message-id>` opens one message.
 - `/mail/folder/<path>` opens one folder.
 - `/mail/account/<id>/inbox` opens a mailbox of one mail account. The same form works for `all`, `sent`, `junk`, `deleted`, `archive` and `folder/<path>`.
-- `/mail/bundle/<tag-id>/inbox` filters a mailbox by one bundle.
+- `/mail/bundle/<tag-id>/inbox` shows every Inbox message with the accepted tag.
 
 ### Special folders
 
@@ -146,11 +146,19 @@ The original stays in that Trash, so no step deletes mail. **Undo** moves the or
 
 ### Tags and bundles
 
-A **tag** marks messages. A **bundle** is a tag that shows as a filter in the mail toolbar. The MCP tools call a tag a label.
+A **tag** marks messages. A **bundle** groups messages with the same winning tag and date in the card inbox. The MCP tools call a tag a label.
 
-- Manage tags in **Settings → Tags & bundles**: name, color, description and bundle visibility.
+- Manage tag names, colors, descriptions, priority and grouping in **Settings → Tags & bundles**.
 - Apply or remove tags with the tag button on a message or a selection.
-- A bundle filters the current mailbox and shows a count for that mailbox.
+- Cards group mail by day in the Europe/Copenhagen time zone. The classic list shows individual messages.
+- A message goes in the enabled bundle with the highest priority among its accepted tags. If priorities match, the smaller tag ID wins.
+- Each bundle appears at the position of its newest matching message. It includes a total, an unread count and a star when any member has a star.
+- Expand the bundle to see its messages. Expansion keeps the messages' read state.
+- A tag filter shows individual messages with that accepted tag. It includes messages whose winning bundle uses another tag.
+- **Mark all done** previews an Inbox day or bundle for Archive. The preview gives counts for eligible mail, starred exclusions and missing Archive folders.
+- Confirm to archive the reviewed copies in batches of up to 100. Each mail account uses its own Archive folder.
+- New arrivals stay in the Inbox. The action skips messages that changed since review and reports failed or uncertain moves.
+- **Undo** applies to confirmed moves. It checks for newer changes before it moves a message back.
 - Postroom identifies a message by its Message-ID and content. Tags stay with a message after a move or a new sync.
 - With **Mirror tags as IMAP keywords** on, Postroom writes each accepted tag to the server as a keyword, such as `Postroom-Newsletters-2`.
 - Turning on mirroring queues the tags you already accepted.
@@ -197,6 +205,8 @@ Postroom can send a browser notification for new mail. Turn it on for each brows
 | SMTP port                    | 465, TLS        | **Edit** form of a mail service |
 | Full reconciliation          | Each 5 minutes  | Fixed                           |
 | Notifications                | Off             | **Settings → Mail**             |
+
+The Inbox opens in Cards when AI tagging is on and in Classic when it is off. Your saved view choice takes precedence.
 
 ## Failure modes
 

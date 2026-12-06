@@ -5,15 +5,18 @@ import { db, transaction } from './db'
 import { identitySQL, mailIdentity, mailIdentities } from './mail-identity'
 import { publishEvent } from './events'
 import { ensureTagKeyword, queueKeyword } from './mail-keywords'
-import { tagColors } from '../../shared/tag-library'
+import { tagColors, tagPresetDefaults } from '../../shared/tag-library'
 import type { MailAnnotation } from '../../shared/mail'
 export const tagSchema = z.object({
   name: z.string().trim().min(1).max(40),
   color: z.enum(tagColors),
   description: z.string().trim().max(500).default(''),
-  bundle: z.boolean().default(true),
+  bundle: z.boolean().optional(),
+  priority: z.int32().optional(),
 })
 export type Tag = z.infer<typeof tagSchema> & {
+  bundle: boolean
+  priority: number
   id: number
   count: number
   suggestions: number
@@ -29,14 +32,14 @@ export async function listTags() {
       `SELECT t.*,coalesce(COUNT(*) FILTER (WHERE a.state='accepted'),0) AS count,coalesce(COUNT(*) FILTER (WHERE a.state='suggested'),0) AS suggestions
     FROM mail_tags t LEFT JOIN mail_annotations a ON a.account_id=t.account_id AND a.tag_id=t.id
     AND EXISTS(SELECT 1 FROM messages m WHERE ${identitySQL()}=a.identity)
-    GROUP BY t.account_id,t.id ORDER BY t.name`,
+    GROUP BY t.account_id,t.id ORDER BY t.priority DESC,t.id`,
     )
     .all<Tag>()
   return rows.map(row => ({ ...row, bundle: !!row.bundle, imap_keyword: mailTagKeyword(row) }))
 }
 export async function tagDefinitions(): Promise<Tag[]> {
   const rows = await db()
-    .prepare('SELECT id,name,color,description,bundle,imap_keyword FROM mail_tags ORDER BY name')
+    .prepare('SELECT id,name,color,description,bundle,priority,imap_keyword FROM mail_tags ORDER BY name')
     .all<Tag>()
   return rows.map(row => ({
     ...row,
@@ -95,7 +98,24 @@ export async function serverKeywords() {
     count: number
   }[]
 }
+export async function lockTagDefinitions() {
+  await db()
+    .prepare(
+      "SELECT pg_advisory_xact_lock(hashtextextended('postroom:tag-definitions:' || app.current_account()::text,0))",
+    )
+    .run()
+}
+
 export async function saveTag(input: z.infer<typeof tagSchema>, id?: number) {
+  return await transaction(async () => {
+    await lockTagDefinitions()
+    const savedId = await writeTag(input, id)
+    await publishEvent('tags', { kind: 'definition', tagId: savedId })
+    return { id: savedId }
+  })
+}
+
+async function writeTag(input: z.infer<typeof tagSchema>, id?: number) {
   const duplicate = await db()
     .prepare('SELECT id FROM mail_tags WHERE name=? AND id!=?')
     .get(input.name, id || 0)
@@ -104,27 +124,74 @@ export async function saveTag(input: z.infer<typeof tagSchema>, id?: number) {
     if (
       !(
         await db()
-          .prepare('UPDATE mail_tags SET name=?,color=?,description=?,bundle=? WHERE id=?')
-          .run(input.name, input.color, input.description, Number(input.bundle), id)
+          .prepare(
+            'UPDATE mail_tags SET name=?,color=?,description=?,bundle=coalesce(?,bundle),priority=coalesce(?,priority) WHERE id=?',
+          )
+          .run(
+            input.name,
+            input.color,
+            input.description,
+            input.bundle === undefined ? null : Number(input.bundle),
+            input.priority,
+            id,
+          )
       ).changes
     ) {
       throw createError({ statusCode: 404, message: 'Tag not found.' })
     }
-    await publishEvent('tags', { kind: 'definition', tagId: id })
-    return { id }
+    return id
   }
-  const created = {
-    id: Number(
-      (
-        await db()
-          .prepare('INSERT INTO mail_tags(name,color,description,bundle) VALUES(?,?,?,?)')
-          .run(input.name, input.color, input.description, Number(input.bundle))
-      ).lastInsertRowid,
-    ),
-  }
-  await ensureTagKeyword(created.id)
-  await publishEvent('tags', { kind: 'definition', tagId: created.id })
-  return created
+  const preset = tagPresetDefaults(input.name)
+  const created = await db()
+    .prepare(
+      `INSERT INTO mail_tags(name,color,description,bundle,priority) VALUES(?,?,?,?,coalesce(?,(
+        SELECT GREATEST(-2147483648,LEAST(0,min(priority)::bigint-10)) FROM mail_tags
+      )))`,
+    )
+    .run(
+      input.name,
+      input.color,
+      input.description,
+      Number(input.bundle ?? preset?.bundle ?? true),
+      input.priority ?? preset?.priority,
+    )
+  await ensureTagKeyword(created.lastInsertRowid)
+  return created.lastInsertRowid
+}
+
+const tagIds = z.array(z.number().int().positive())
+export const tagOrderSchema = z.object({ previousOrder: tagIds, order: tagIds }).strict()
+
+export async function reorderTags({ previousOrder, order }: z.infer<typeof tagOrderSchema>) {
+  return await transaction(async () => {
+    await lockTagDefinitions()
+    const current = await db()
+      .prepare('SELECT id FROM mail_tags ORDER BY priority DESC,id FOR UPDATE')
+      .all<{ id: number }>()
+    if (
+      previousOrder.length !== current.length ||
+      current.some(({ id }, index) => id !== previousOrder[index])
+    ) {
+      throw createError({ statusCode: 409, message: 'Tag order changed. Refresh the list and try again.' })
+    }
+    const unique = new Set(order)
+    if (
+      order.length !== current.length ||
+      unique.size !== current.length ||
+      current.some(({ id }) => !unique.has(id))
+    ) {
+      throw createError({ statusCode: 400, message: 'Include every tag exactly once.' })
+    }
+    await db()
+      .prepare(
+        `UPDATE mail_tags t SET priority=(jsonb_array_length(?::text::jsonb)-r.position+1)*10
+       FROM jsonb_array_elements_text(?::text::jsonb) WITH ORDINALITY AS r(id,position)
+       WHERE t.id=r.id::bigint`,
+      )
+      .run(JSON.stringify(order), JSON.stringify(order))
+    await publishEvent('tags', { kind: 'definition-order' })
+    return { tags: await listTags() }
+  })
 }
 export async function recordAnnotation(
   identity: string,

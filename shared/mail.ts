@@ -19,7 +19,14 @@ export type MailActionKind =
   'read' | 'unread' | 'flag' | 'unflag' | 'archive' | 'trash' | 'junk' | 'not-junk' | 'move'
 /** Folders mail can move to, per mail account; one group without an account when there is one. */
 export type MailMoveTarget = { label: string; mailAccountId?: number; folders: string[] }
-type MailPlace = { folder: string; flags: string[]; mailAccountId?: number }
+type MailPlace = {
+  folder: string
+  flags: string[]
+  mailAccountId?: number
+  mailboxId?: number
+  uid?: number
+  uidValidity?: string
+}
 /** A server message, pinned down so it can be found again for Undo. */
 export type MailCopy = { mailAccountId: number; folder: string; uid: number; uidValidity: string }
 export type MailAnnotation = {
@@ -83,7 +90,7 @@ export type MailActionResult = {
   id: string
   state: string
   changes: MailActionChange[]
-  failures: { id: number; error: string }[]
+  failures: { id: number; error: string; status?: 'skipped' | 'uncertain' }[]
   error: string | null
   undoneBy: string | null
 }

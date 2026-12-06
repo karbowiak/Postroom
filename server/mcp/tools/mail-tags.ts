@@ -8,7 +8,7 @@ export default defineMcpTool({
   name: 'mail_tags',
   title: 'List mail tags and bundles',
   description:
-    'List local tags with IDs, descriptions, bundle membership, accepted counts and AI suggestion counts, plus raw IMAP keywords. Use tagId, serverKeyword or review with mail_search. Local annotations survive IMAP moves and reindexing when Message-ID and content match.',
+    'List local tags in bundle priority order, with IDs, integer priorities, descriptions, bundle settings and counts, plus raw IMAP keywords. Higher priority wins. Use tagId, serverKeyword or review with mail_search. Local annotations survive IMAP moves and reindexing when Message-ID and content match.',
   ...toolHints(scope, false, true, false),
   inputSchema: {},
   handler: () =>

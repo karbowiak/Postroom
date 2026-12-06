@@ -14,3 +14,13 @@ export type AccountProfile = Awaited<ReturnType<typeof import('../../server/lib/
 export type WorkspaceStatus = Awaited<ReturnType<typeof import('../../server/lib/status').status>>
 export type MailFilePage = Awaited<ReturnType<typeof import('../../server/lib/mail-files').listMailFiles>>
 export type MailFile = MailFilePage['files'][number]
+export type GroupedMailPage = Awaited<
+  ReturnType<typeof import('../../server/lib/mail-grouped').listGroupedMail>
+>
+export type BundleMemberPage = Awaited<
+  ReturnType<typeof import('../../server/lib/mail-grouped').listBundleMembers>
+>
+export type InboxViewPreference = Awaited<
+  ReturnType<typeof import('../../server/lib/mail-inbox-view').getInboxView>
+>
+export type MailTriageStatus = Awaited<ReturnType<typeof import('../../server/lib/mail-triage').triageStatus>>

@@ -6,7 +6,7 @@ import { identitySQL } from './mail-identity'
 import { annotationHistory } from './tags'
 import { classificationEligibility } from './mail-classification-scope'
 import type { MailSummary, MailTag } from '../../shared/mail'
-type MailRow = Omit<MailSummary, 'flags' | 'attachments' | 'tags' | 'serverKeywords'> & {
+export type MailRow = Omit<MailSummary, 'flags' | 'attachments' | 'tags' | 'serverKeywords'> & {
   identity: string
   flags: string
   attachments: string
@@ -48,11 +48,11 @@ export function ftsQuery(query: string) {
     .join(' & ')
 }
 export const keywordSearchIds = "public.postroom_search_ids(to_tsquery('simple',unaccent(?)))"
-const columns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder,b.mail_account_id AS "mailAccountId"`
+export const mailSummaryColumns = `m.id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity,b.path AS folder,b.mail_account_id AS "mailAccountId"`
 const pageColumns = `m.id,m.account_id,m.mailbox_id,m.subject,m.sender,m.recipients,m.date,m.snippet,m.flags,m.attachments,${identitySQL()} AS identity`
 const pageResultColumns =
   'p.id,p.subject,p.sender,p.recipients,p.date,p.snippet,p.flags,p.attachments,p.identity,b.path AS folder,b.mail_account_id AS "mailAccountId"'
-async function decodeRows<T extends MailRow>(rows: T[]) {
+export async function decodeRows<T extends MailRow>(rows: T[]) {
   if (!rows.length) return []
   const identities = [...new Set(rows.map(row => row.identity))]
   const [tagRows, keywords] = await Promise.all([
@@ -60,9 +60,9 @@ async function decodeRows<T extends MailRow>(rows: T[]) {
       .prepare(
         `SELECT a.identity,t.id,t.name,t.color,t.bundle,a.source,a.state,a.model,a.score,a.reason,a.updated_at
    FROM mail_annotations a JOIN mail_tags t ON t.account_id=a.account_id AND t.id=a.tag_id
-   WHERE a.identity IN (${identities.map(() => '?').join(',')}) AND a.state!='rejected' ORDER BY t.name`,
+   WHERE a.identity IN (SELECT jsonb_array_elements_text(?::text::jsonb)) AND a.state!='rejected' ORDER BY t.name`,
       )
-      .all<MailTag & { identity: string }>(...identities),
+      .all<MailTag & { identity: string }>(JSON.stringify(identities)),
     db()
       .prepare('SELECT imap_keyword FROM mail_tags WHERE imap_keyword IS NOT NULL')
       .all<{ imap_keyword: string }>(),
@@ -109,7 +109,7 @@ function mailboxWhere(input: Pick<MailQuery, 'folder' | 'folders' | 'mailAccount
   }
   return { conditions, params }
 }
-async function filters(input: MailQuery) {
+export async function filters(input: MailQuery) {
   const clauses: string[] = []
   const params: (string | number)[] = []
   const where = mailboxWhere(input)
@@ -203,7 +203,7 @@ async function semanticMatches(
   const exact = () =>
     db()
       .prepare(
-        `SELECT ${columns},min(v.embedding <=> ?::vector) AS distance ${from}
+        `SELECT ${mailSummaryColumns},min(v.embedding <=> ?::vector) AS distance ${from}
   JOIN chunks c ON c.account_id=m.account_id AND c.message_id=m.id
   JOIN embeddings v ON v.account_id=c.account_id AND v.chunk_id=c.id AND v.index_key=?
   WHERE true${filter.sql} GROUP BY m.account_id,m.id,b.path,b.mail_account_id ORDER BY distance,m.id LIMIT 200`,
@@ -230,7 +230,7 @@ async function semanticMatches(
     WHERE e.account_id=?::uuid AND e.index_key=? ${eligibleFilter}
     ORDER BY binary_quantize(e.embedding)::bit(4096) <~> binary_quantize(?::vector)::bit(4096)
     LIMIT 1000
-   ) SELECT ${columns},min(v.embedding <=> ?::vector) AS distance
+   ) SELECT ${mailSummaryColumns},min(v.embedding <=> ?::vector) AS distance
    FROM candidates v JOIN chunks c ON c.id=v.chunk_id JOIN messages m ON m.account_id=c.account_id AND m.id=c.message_id
    JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
    GROUP BY m.account_id,m.id,b.path,b.mail_account_id ORDER BY distance,m.id LIMIT 200`,
@@ -387,7 +387,7 @@ export async function searchMail(input: MailQuery) {
 export async function getMail(id: number, offset = 0, length = 20000) {
   const row = await db()
     .prepare(
-      `SELECT ${columns},m.uid,m.mailbox_id,m.message_id,m.text,m.size,m.indexed_at,m.content_hash
+      `SELECT ${mailSummaryColumns},m.uid,m.mailbox_id,m.message_id,m.text,m.size,m.indexed_at,m.content_hash
   FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id WHERE m.id=?`,
     )
     .get<MessageRow>(id)

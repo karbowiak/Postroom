@@ -7,6 +7,7 @@ import { expireAIRequests } from '../lib/ai-usage'
 import { pruneJobs, recoverExpiredJobs } from '../lib/job-queue'
 import { expireChallenges } from '../lib/users'
 import { pruneWork } from '../lib/work-items'
+import { pruneTriage } from '../lib/mail-triage'
 export default defineTask({
   meta: {
     name: 'maintenance',
@@ -36,6 +37,7 @@ export default defineTask({
         .prepare('DELETE FROM mail_arrivals WHERE expires_at<?')
         .run(now - 7 * 86400000)
       await pruneWork(now)
+      await pruneTriage(now)
       // PostgreSQL autovacuum maintains statistics and reclaims dead rows independently.
     })
     return { result: { ok: true } }

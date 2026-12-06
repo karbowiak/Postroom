@@ -10,7 +10,7 @@ export default defineMcpTool({
   name: 'mail_label_update',
   title: 'Edit a mail label definition',
   description:
-    'Rename/recolor a label or change its description and bundle membership. Its stable IMAP keyword remains unchanged; use mail_label_change to alter message membership.',
+    'Edit a label definition. Supply an integer priority to change its place in bundle order. Omitting priority preserves its saved rank. Use mail_label_change to alter message membership.',
   ...toolHints(scope, false, true, false),
   inputSchema: { id: objectId, ...tagSchema.shape },
   handler: p => scopedResult(scope, () => updateMailLabel(p.id, p)),

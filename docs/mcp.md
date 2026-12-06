@@ -100,6 +100,9 @@ With more than one mail account, folder paths repeat. `mail_folders` lists the m
 
 A label in these tools is a [tag](mail.md#tags-and-bundles) in the web interface.
 
+- `mail_tags` lists label definitions in priority order. Higher integer priorities come first. If priorities match, the smaller label ID comes first.
+- `mail_label_create` and `mail_label_update` accept an optional integer `priority` with the `mail.write` scope. Creation uses the server default when you omit it. Updates preserve the saved priority when you omit it.
+
 **Search and read**
 
 - `mail_search` accepts a `folder` or a `collection`, not both. Collections are `sent`, `junk`, `trash`, `archive`, `drafts` and `outbox`.
