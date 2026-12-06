@@ -17,7 +17,7 @@ import {
 const base = verificationBaseUrl()
 const tokens = new Map<string, string>()
 const messageIds = new Map<string, number>()
-async function add(context: VerificationContext, label: string) {
+async function add(context: VerificationContext, label: string, authentication: string[]) {
   const account = await context.createAccount(`render-${label}`)
   tokens.set(account.id, (await context.issueSession(account, 60_000)).token)
   await withAccount(account.id, async () => {
@@ -31,7 +31,7 @@ async function add(context: VerificationContext, label: string) {
       .run(mailbox, label, hash(label))
     messageIds.set(account.id, message.lastInsertRowid)
     const parsed = await simpleParser(
-      `From: "Trusted looking name" <news@example.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<table><tr><td>${label} private content<img src="https://assets.example.test/image.png"></td></tr></table><script>parent.document.cookie</script>`,
+      `${authentication.map(header => `Authentication-Results: ${header}\r\n`).join('')}From: "Trusted looking name" <news@example.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<table><tr><td>${label} private content<img src="https://assets.example.test/image.png"></td></tr></table><script>parent.document.cookie</script>`,
       { skipImageLinks: true, skipTextToHtml: true },
     )
     await cacheParsedMail(message.lastInsertRowid, parsed)
@@ -57,7 +57,12 @@ async function request(
     },
   )
 }
-type RenderResponse = { document: string; externalAllowed: boolean; alwaysAllowed: boolean }
+type RenderResponse = {
+  document: string
+  externalAllowed: boolean
+  alwaysAllowed: boolean
+  senderVerified: boolean
+}
 async function ok<T = RenderResponse>(account: Account, path: string, method = 'POST', body: unknown = {}) {
   const response = await request(account, path, method, body)
   assert.equal(response.status, 200, path)
@@ -105,8 +110,12 @@ async function assertReadability(source: string) {
   }
 }
 await withVerificationContext(base, async context => {
-  const alice = await add(context, 'alice')
-  const bob = await add(context, 'bob')
+  const alice = await add(context, 'alice', ['mx.receiver.test; dmarc=pass header.from=example.test'])
+  // Bob's sender forged a pass below the receiving server's failure.
+  const bob = await add(context, 'bob', [
+    'mx.receiver.test; dmarc=fail header.from=example.test',
+    'mx.google.com; dkim=pass header.d=example.test; dmarc=pass',
+  ])
   const route = '/api/mail/1/render'
   const policy = '/api/mail/1/sender-policy'
   const start = performance.now()
@@ -130,6 +139,14 @@ await withVerificationContext(base, async context => {
   })
   assert.equal((await ok(alice, route)).externalAllowed, true)
   assert.equal((await ok(bob, route)).externalAllowed, false)
+  // A grant does not apply to mail that the receiving server did not verify; Allow once still works.
+  await ok(bob, policy, 'PUT', { allow: true })
+  const strict = await ok(bob, route)
+  assert.equal(strict.externalAllowed, false)
+  assert.equal(strict.alwaysAllowed, true)
+  assert.equal(strict.senderVerified, false)
+  assert.equal((await ok(bob, route, 'POST', { external: 'once' })).externalAllowed, true)
+  await ok(bob, policy, 'PUT', { allow: false })
   assert.equal(
     (await ok<{ senders: { address: string }[] }>(alice, '/api/settings/mail-rendering', 'GET')).senders[0]!
       .address,
@@ -150,7 +167,8 @@ await withVerificationContext(base, async context => {
         tenantDocuments: 'isolated',
         default: 'external assets blocked',
         once: 'browser URLs enabled without saved permission',
-        always: 'exact sender persisted for one account',
+        always: 'exact sender persisted for one account, applied to verified mail only',
+        forgedAuthentication: 'grant blocked, Allow once still works',
         revocation: 'blocked on next render',
         authentication: 'required',
         crossOriginWrites: 'blocked',

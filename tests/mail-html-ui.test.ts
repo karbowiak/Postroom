@@ -4,6 +4,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import MailHtmlView from '../app/components/MailHtmlView.vue'
 import MailMessageHeader from '../app/components/MailMessageHeader.vue'
+import { mailKeyboardBridge } from '../server/lib/mail-render/keyboard'
 
 const Button = defineComponent({
   props: ['loading', 'disabled'],
@@ -46,6 +47,8 @@ const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32))
   senderAddress: 'news@example.test',
   externalAllowed: allowed,
   alwaysAllowed: always,
+  senderVerified: true,
+  fallback: null as string | null,
 })
 let wrapper: VueWrapper | undefined
 function reader() {
@@ -165,6 +168,59 @@ describe('HTML mail consent and browser isolation', () => {
     expect(remove).toHaveBeenCalledWith('message', expect.any(Function))
     remove.mockRestore()
   })
+  it('removes the token and origin from the bridge script as soon as it has read them', () => {
+    // Shortcuts after the removal run in real engines in scripts/verify-mail-shortcuts.ts.
+    const script = document.createElement('script')
+    script.setAttribute('data-postroom-shortcuts', 'c'.repeat(32))
+    script.setAttribute('data-postroom-origin', 'https://postroom.example.test')
+    document.head.append(script)
+    new Function('document', mailKeyboardBridge)({ currentScript: script })
+    expect(script.getAttributeNames()).toEqual([])
+    script.remove()
+  })
+  it('replaces a frame that navigated itself with the text version', async () => {
+    vi.stubGlobal(
+      '$fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(result())
+        .mockResolvedValueOnce(result(true, false, 'b'.repeat(32))),
+    )
+    // happy-dom, like a browser, fires load once for each srcdoc it receives.
+    const settle = async () => {
+      await flushPromises()
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    const view = reader().findComponent(MailHtmlView)
+    await settle()
+    await click('Allow once') // A new render is a new document, not a navigation.
+    await settle()
+    expect(wrapper!.find('iframe').exists()).toBe(true)
+    expect(view.emitted('ready')).toEqual([[17], [17]])
+    wrapper!.get('iframe').element.dispatchEvent(new Event('load'))
+    await flushPromises()
+    expect(wrapper!.find('iframe').exists()).toBe(false)
+    expect(wrapper!.get('.mail-render-note').text()).toContain('tried to open another page')
+    expect(wrapper!.get('pre').text()).toBe('Text fallback')
+    expect(document.querySelector('.mail-text-view-toggle')).toBeNull()
+    expect(view.emitted('ready')).toHaveLength(2)
+  })
+  it('removes a permissive frame at once when blocking, even if the blocked render fails', async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      if (path.endsWith('/sender-policy')) return { senderAddress: 'news@example.test', alwaysAllowed: false }
+      if (fetcher.mock.calls.length > 1) throw new Error('Timeout')
+      return result(true, true)
+    })
+    vi.stubGlobal('$fetch', fetcher)
+    reader()
+    await flushPromises()
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    await click('Block sender')
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(wrapper!.find('iframe').exists()).toBe(false)
+    expect(wrapper!.get('[role=alert]').text()).toContain('text version')
+    expect(wrapper!.get('pre').text()).toBe('Text fallback')
+  })
   it('allows once without saving a sender grant, and blocks again on reopening', async () => {
     const fetcher = vi.fn(async (_path, options) => result(options.body.external === 'once'))
     vi.stubGlobal('$fetch', fetcher)
@@ -212,6 +268,40 @@ describe('HTML mail consent and browser isolation', () => {
     expect(always).toBe(false)
     expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('blocked')
     expect(button('Allow once').disabled).toBe(false)
+  })
+  it('shows the text version with the reason when the formatted document is too large', async () => {
+    const reason = 'This message is too large to show formatted. Showing the text version.'
+    vi.stubGlobal(
+      '$fetch',
+      vi.fn().mockResolvedValue({ ...result(), document: null, shortcutToken: null, fallback: reason }),
+    )
+    const view = reader().findComponent(MailHtmlView)
+    await flushPromises()
+    expect(wrapper!.find('iframe').exists()).toBe(false)
+    expect(wrapper!.get('.mail-render-note').text()).toBe(reason)
+    expect(wrapper!.get('pre').text()).toBe('Text fallback')
+    expect(view.emitted('ready')).toEqual([[17]])
+  })
+  it('explains a saved grant that does not apply to an unverified message and keeps Allow once', async () => {
+    const fetcher = vi.fn(async (_path, options) => ({
+      ...result(options.body.external === 'once', true),
+      senderVerified: false,
+    }))
+    vi.stubGlobal('$fetch', fetcher)
+    reader()
+    await flushPromises()
+    const notice = document.querySelector('.mail-privacy-notice')!
+    expect(notice.textContent).toContain('External content blocked')
+    expect(notice.querySelector('p')?.textContent).toMatch(
+      /did not verify that this message comes from\s+news@example\.test/,
+    )
+    expect(button('Block sender').disabled).toBe(false)
+    expect(button('Allow once').disabled).toBe(false)
+    await click('Allow once')
+    expect(wrapper!.get('iframe').attributes('srcdoc')).toContain('approved')
+    expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain(
+      'External content allowed for this message',
+    )
   })
   it('clears a failed Allow once spinner, preserves the blocked document and permits retry', async () => {
     const fetcher = vi
