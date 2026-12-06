@@ -556,6 +556,10 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 }
 
 .cd-card h3 .iconify {
+  color: oklch(55% 0.13 var(--avatar-h));
+}
+
+.dark .cd-card h3 .iconify {
   color: oklch(70% 0.13 var(--avatar-h));
 }
 
@@ -577,9 +581,13 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   place-items: center;
   width: 32px;
   height: 32px;
-  color: oklch(72% 0.12 var(--avatar-h));
+  color: oklch(52% 0.13 var(--avatar-h));
   background: color-mix(in oklab, oklch(70% 0.12 var(--avatar-h)) 13%, transparent);
   border-radius: 10px;
+}
+
+.dark .cd-row-icon {
+  color: oklch(72% 0.12 var(--avatar-h));
 }
 
 .cd-row-copy {
