@@ -588,6 +588,35 @@ describe('Inline image dimensions and downloads', () => {
     expect(hostile).not.toMatch(/[\r\n]/)
   })
 })
+describe('Link destinations', () => {
+  it('replaces the author title with the real destination, with Unicode and punycode for IDN hosts', async () => {
+    const result = await renderDocument(
+      {
+        ...mail(
+          '<a href="https://evil.example/login" title="https://bank.example/login">Your bank</a><a href="https://bücher.example/a?q=1">Books</a><a href="https://xn--pple-43d.com:443/">Apple</a><a href="https://xn--pple-43d.com:8443/x">Port</a><a href="mailto:help@example.test" title="Support">Mail</a><a href="./relative" title="Elsewhere">Relative</a><a href="#top" title="Top">Anchor</a><a href="javascript:alert(1)" title="https://bank.example/">Script</a>',
+        ),
+        baseUrl: 'https://news.example.test/issue/',
+      },
+      false,
+    )
+    const links = elements(body(result.document))
+      .filter(item => item.tag === 'a')
+      .map(item => [item.attributes.href, item.attributes.title])
+    expect(links).toEqual([
+      ['https://evil.example/login', 'https://evil.example/login'],
+      [
+        'https://xn--bcher-kva.example/a?q=1',
+        'https://bücher.example/a?q=1 (https://xn--bcher-kva.example/a?q=1)',
+      ],
+      ['https://xn--pple-43d.com/', 'https://аpple.com/ (https://xn--pple-43d.com/)'],
+      ['https://xn--pple-43d.com:8443/x', 'https://аpple.com:8443/x (https://xn--pple-43d.com:8443/x)'],
+      ['mailto:help@example.test', 'mailto:help@example.test'],
+      ['https://news.example.test/issue/relative', 'https://news.example.test/issue/relative'],
+      [undefined, 'Top'],
+      [undefined, 'https://bank.example/'],
+    ])
+  })
+})
 describe('External content network boundary', () => {
   it('rejects loopback, LAN, metadata, mapped, multicast and non-web destinations', () => {
     for (const value of [

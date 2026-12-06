@@ -2,6 +2,7 @@ import sanitizeHtml from 'sanitize-html'
 import { Parser } from 'htmlparser2'
 import * as css from 'css-tree'
 import { randomBytes } from 'node:crypto'
+import { domainToUnicode } from 'node:url'
 import { externalURL } from './external'
 import { safeImage, safeFont } from './media'
 import { cidKey, type RenderMail } from './cache'
@@ -68,6 +69,29 @@ function expand(content: string, marker: RegExp, replacements: Map<string, strin
     size += (replacements.get(found) ?? blankImage).length - found.length
   }
   return size > room ? null : content.replace(marker, found => replacements.get(found) ?? blankImage)
+}
+/** Where a link may go: web, mail and phone addresses without credentials. Null removes the href. */
+function linkDestination(href: string | undefined, base: string | undefined) {
+  if (href?.startsWith('#')) return null
+  try {
+    const url = new URL(href || '', base)
+    const allowed = ['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol)
+    return allowed && !url.username && !url.password ? url : null
+  } catch {
+    return null
+  }
+}
+/**
+ * The real destination replaces the author's title, so the tooltip cannot claim another address.
+ * An internationalized host shows its Unicode form and, in brackets, the punycode the browser uses.
+ */
+function linkTitle(url: URL) {
+  const unicode = url.hostname.split('.').some(label => label.startsWith('xn--'))
+    ? domainToUnicode(url.hostname)
+    : ''
+  if (!unicode || unicode === url.hostname) return url.href
+  const host = url.port ? `${unicode}:${url.port}` : unicode
+  return `${url.href.replace(`//${url.host}`, `//${host}`)} (${url.href})`
 }
 const escape = (value: string) =>
   value.replace(
@@ -305,26 +329,12 @@ export async function renderDocument(
           attrs.referrerpolicy = 'no-referrer'
         }
         if (tag === 'a') {
-          if (attrs.href?.startsWith('#')) {
-            delete attrs.href
-          } else {
-            try {
-              const url = new URL(attrs.href || '', base)
-              if (
-                !['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol) ||
-                url.username ||
-                url.password
-              ) {
-                delete attrs.href
-              } else {
-                attrs.href = url.href
-              }
-            } catch {
-              delete attrs.href
-            }
-          }
-          attrs.target = '_blank'
-          attrs.rel = 'noopener noreferrer'
+          // Written in one order, so a second pass gives the same markup.
+          const { href, title, target: _target, rel: _rel, ...rest } = attrs
+          const url = linkDestination(href, base)
+          const link: Record<string, string> = url ? { href: url.href, title: linkTitle(url) } : {}
+          if (!url && title !== undefined) link.title = title
+          return { tagName: tag, attribs: { ...rest, ...link, target: '_blank', rel: 'noopener noreferrer' } }
         }
         return { tagName: tag, attribs: attrs }
       },
