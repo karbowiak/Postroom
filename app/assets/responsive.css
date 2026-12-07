@@ -59,7 +59,7 @@
 }
 
 .calendar-filter-list button {
-  min-height: 44px;
+  min-height: var(--touch-target);
 }
 
 .adaptive-shell .mail-list-pane,
@@ -295,7 +295,7 @@
 .drawer-app-links .side-nav-item,
 .drawer-mailboxes .side-nav-item,
 .drawer-mailboxes .folder-disclosure {
-  min-height: 44px;
+  min-height: var(--touch-target);
 }
 
 .drawer-secondary-links {
@@ -312,13 +312,12 @@
 
 /* Views and bars keep clear of a landscape notch and the gesture bar; each inset is 0 on a desktop. */
 .adaptive-shell .workspace {
-  padding-right: env(safe-area-inset-right);
-  padding-left: env(safe-area-inset-left);
+  padding-right: var(--safe-right);
+  padding-left: var(--safe-left);
 }
 
 .adaptive-shell .statusbar {
-  padding: 2px max(16px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
+  padding: 2px max(16px, var(--safe-right)) max(2px, var(--safe-bottom)) max(16px, var(--safe-left));
 }
 
 .drawer-account {
@@ -335,12 +334,11 @@
   /* A phone in landscape or a tablet: clear the status bar and a side notch. */
   .adaptive-topbar.topbar {
     display: grid;
-    grid-template-columns: max-content minmax(44px, 1fr);
+    grid-template-columns: max-content minmax(var(--touch-target), 1fr);
     gap: 12px;
     height: auto;
-    min-height: calc(56px + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0
-      max(12px, env(safe-area-inset-left));
+    min-height: calc(56px + var(--safe-top));
+    padding: var(--safe-top) max(12px, var(--safe-right)) 0 max(12px, var(--safe-left));
   }
 
   .adaptive-topbar .topbar-start {
@@ -361,14 +359,14 @@
   .adaptive-topbar .navigation-menu-trigger {
     display: inline-flex;
     flex-shrink: 0;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
   }
 
   .adaptive-topbar .nav-search {
     justify-self: end;
     width: 100%;
-    min-width: 44px;
+    min-width: var(--touch-target);
     max-width: 320px;
     height: 40px;
     margin: 0;
@@ -407,8 +405,8 @@
   }
 
   .mail-folder-rail > button {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
   }
 
   .adaptive-shell .ppl-panes {
@@ -439,26 +437,35 @@
 }
 
 @media (width < 700px) {
+  /* One 48 px bar: menu, title, Mail, Calendar and Contacts, search. It hides on scroll down. */
   .adaptive-shell .adaptive-topbar {
     display: flex;
     flex: 0 0 auto;
     flex-wrap: nowrap;
-    gap: 4px;
-    height: auto;
-    min-height: calc(56px + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0
-      max(8px, env(safe-area-inset-left));
+    gap: 0;
+    align-items: center;
+    height: calc(48px + var(--safe-top));
+    min-height: 0;
+    padding: var(--safe-top) max(4px, var(--safe-right)) 0 max(4px, var(--safe-left));
+    overflow: hidden;
+    transition: height 0.2s var(--ease-out, ease-out);
+  }
+
+  .adaptive-shell.chrome-hidden .adaptive-topbar:not(:has(:focus-visible)) {
+    height: var(--safe-top);
   }
 
   .adaptive-topbar .topbar-start {
     display: flex;
     flex: 1;
-    gap: 8px;
+    gap: 0;
+    align-items: center;
     min-width: 0;
+    height: 48px;
   }
 
-  .adaptive-topbar .primary-nav,
   .adaptive-topbar .secondary-nav,
+  .adaptive-topbar.mobile-reading .primary-nav,
   .adaptive-shell .page-compose,
   .adaptive-shell .page-refresh,
   .adaptive-shell .page-toolbar > .toolbar-spacer,
@@ -482,80 +489,117 @@
 
   .adaptive-topbar .mobile-page-title {
     display: block;
+    flex: 1;
     min-width: 0;
+    padding-inline: 4px;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 650;
     color: var(--ui-text-highlighted);
     white-space: nowrap;
   }
 
-  .adaptive-topbar button {
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
+  /* Mail, Calendar and Contacts as icon buttons; the names stay as their accessible labels. */
+  .adaptive-topbar .primary-nav {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0;
+    order: initial;
+    width: auto;
+    height: auto;
   }
 
+  .adaptive-topbar .primary-nav .nav-link {
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+  }
+
+  .adaptive-topbar .primary-nav .nav-link .iconify {
+    width: 20px;
+    height: 20px;
+  }
+
+  .adaptive-topbar .primary-nav .nav-link.active {
+    box-shadow: none;
+  }
+
+  .primary-nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+  }
+
+  .adaptive-topbar button {
+    justify-content: center;
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+
+  /* Search stays at the end of the bar, after the reader's Previous and Next. */
   .adaptive-topbar .nav-search {
-    flex: 0 0 44px;
-    width: 44px;
-    min-width: 44px;
-    max-width: 44px;
-    height: 44px;
-    padding: 12px;
+    flex: 0 0 var(--touch-target);
+    order: 1;
+    width: var(--touch-target);
+    min-width: var(--touch-target);
+    max-width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
     margin: 0;
     background: transparent;
     border-color: transparent;
+  }
+
+  .adaptive-topbar .nav-search > .iconify {
+    width: 20px;
+    height: 20px;
   }
 
   .adaptive-topbar .nav-search > span:not(.iconify) {
     display: none;
   }
 
-  .adaptive-shell .mobile-app-tabs {
-    z-index: 2;
-    display: grid;
-    flex: 0 0 auto;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    order: 10;
-    min-height: calc(58px + env(safe-area-inset-bottom));
-    padding: 4px max(8px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom))
-      max(8px, env(safe-area-inset-left));
-    background: var(--glass);
-    border-top: 1px solid var(--line);
-    backdrop-filter: blur(14px);
-  }
-
-  .mobile-app-tab {
+  /* Compose, New event and New contact float in the bottom-right corner, above the pager. */
+  .adaptive-shell .mobile-create-action {
+    position: fixed;
+    right: max(16px, calc(var(--safe-right) + 12px));
+    bottom: max(16px, calc(var(--safe-bottom) + 8px));
+    z-index: 4;
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    align-items: center;
     justify-content: center;
-    min-height: 48px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--muted);
-    border-radius: var(--radius-control);
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    box-shadow:
+      0 6px 18px -6px color-mix(in oklab, var(--accent) 60%, transparent),
+      0 2px 6px rgb(0 0 0 / 18%);
   }
 
-  .mobile-app-tab > .iconify {
-    width: 20px;
-    height: 20px;
+  .adaptive-shell:has(.mail-list-pane > .pane-footer) .mobile-create-action {
+    bottom: max(68px, calc(var(--safe-bottom) + 60px));
   }
 
-  .mobile-app-tab.active {
-    color: var(--accent);
-    background: var(--selected);
+  .adaptive-shell .mobile-create-action .iconify {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* Room under the last row, so the floating button never covers it. */
+  .adaptive-shell .pane-scroll {
+    padding-bottom: 80px;
   }
 
   .adaptive-shell .page-toolbar {
     flex: 0 0 auto;
     gap: 6px;
-    min-height: 52px;
-    padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+    min-height: 48px;
+    padding: 2px max(4px, var(--safe-right)) 2px max(8px, var(--safe-left));
     overflow: visible;
   }
 
@@ -563,7 +607,7 @@
     display: block;
   }
 
-  /* Phone views run edge to edge between the top bar and the tabs, without a card frame. */
+  /* Phone views run edge to edge below the top bar, without a card frame. */
   .adaptive-shell .pane-layout,
   .adaptive-shell .workspace .pane-layout {
     gap: 0;
@@ -596,12 +640,27 @@
     display: none;
   }
 
+  /*
+   * One row under the top bar: tag filter, review and view, then the message filter chip, Refresh
+   * and Select. The counts stay for screen readers. The row slides away with the top bar.
+   */
   .adaptive-shell .mail-list-pane .pane-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 2px;
     align-items: center;
-    padding: 14px 12px 10px;
+    padding: 0 max(4px, var(--safe-right)) 0 max(4px, var(--safe-left));
+    overflow: hidden;
+    border-bottom: 1px solid var(--line);
+    transition:
+      height 0.2s var(--ease-out, ease-out),
+      border-color 0.2s;
+    interpolate-size: allow-keywords;
+  }
+
+  .adaptive-shell.chrome-hidden .mail-list-pane .pane-header:not(:has(:focus-visible)) {
+    height: 0;
+    border-bottom-color: transparent;
   }
 
   .adaptive-shell .mail-list-pane .pane-title h1 {
@@ -613,37 +672,54 @@
     display: none;
   }
 
-  /* Row one: the tools, Refresh and Select; then the counts; then the filters. */
-  .adaptive-shell .mail-list-pane .pane-title {
-    grid-area: 1 / 1;
-    justify-content: flex-start;
-  }
-
-  .adaptive-shell .mail-list-pane .pane-title > button {
-    margin-left: auto;
-  }
-
-  .adaptive-shell .mail-list-pane .pane-subline {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    margin: 0;
-  }
-
+  .adaptive-shell .mail-list-pane .pane-title,
   .adaptive-shell .mail-list-pane .list-filter-row {
     display: contents;
   }
 
+  .adaptive-shell .mail-list-pane .mail-header-tools {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .adaptive-shell .mail-list-pane .mail-header-tools .mail-tool,
+  .adaptive-shell .mail-list-pane .pane-title > button,
+  .adaptive-shell .mail-list-pane .mail-filter-chip {
+    min-height: var(--touch-target);
+  }
+
+  .adaptive-shell .mail-list-pane .mail-filter-chip {
+    display: inline-flex;
+    flex-shrink: 0;
+    order: 1;
+    font-weight: 500;
+  }
+
+  .adaptive-shell .mail-list-pane .pane-title > button {
+    order: 2;
+  }
+
   .adaptive-shell .mail-list-pane .list-select {
-    grid-area: 1 / 2;
+    order: 3;
   }
 
   .adaptive-shell .mail-list-pane .list-filter-row .segmented {
-    grid-row: 3;
-    grid-column: 1 / -1;
+    display: none;
   }
 
-  .adaptive-shell .mail-list-pane .search-filter-chip {
-    grid-column: 1 / -1;
+  .adaptive-shell .mail-list-pane .pane-subline {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .adaptive-shell .mail-list-pane .search-filter-chip,
+  .adaptive-shell .mail-list-pane .pane-header > [role='alert'] {
+    flex-basis: 100%;
+    order: 4;
+    margin-bottom: 6px;
   }
 
   .adaptive-shell .message-list-row {
@@ -671,7 +747,7 @@
 
   .adaptive-shell .mail-action {
     min-width: 40px;
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 
   @container mail-actions (width < 480px) {
@@ -741,7 +817,7 @@
   }
 
   .mail-compose-panel button {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 
   .mail-compose-footer-shell {
@@ -846,7 +922,7 @@
 
   /* Without the status bar the views, and the floating Compose, clear the gesture bar themselves. */
   .adaptive-shell .workspace {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom);
   }
 
   .adaptive-shell .mail-list-pane .pane-header {
@@ -871,14 +947,14 @@
   .cal-dialog-panel button:not([role='checkbox'], [role='switch']),
   .spotlight-panel button,
   .workspace-navigation-drawer .side-nav-item {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 
   /* Text fields are as tall as the buttons beside them. */
   .adaptive-shell input[data-slot='base'],
   .cal-dialog-panel input[data-slot='base'],
   .contact-editor-panel input[data-slot='base'] {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 
   /* An icon-only button gets the full 44 px square, not just the height. */
@@ -886,7 +962,7 @@
   .adaptive-shell a[data-slot='base']:has(> [data-slot='leadingIcon']:only-child),
   .workspace-navigation-drawer button:has(> [data-slot='leadingIcon']:only-child) {
     justify-content: center;
-    min-width: 44px;
+    min-width: var(--touch-target);
   }
 
   .adaptive-shell .message-checkbox {
@@ -897,7 +973,7 @@
 
   .adaptive-shell .message-select {
     flex-basis: 32px;
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 
   .adaptive-shell .ppl-rail {
@@ -1024,6 +1100,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .adaptive-shell .adaptive-topbar,
+  .adaptive-shell .mail-list-pane .pane-header,
   .workspace-navigation-drawer,
   .drawer-settling .workspace-navigation-drawer,
   .drawer-settling .workspace-navigation-scrim {

@@ -73,6 +73,7 @@
   --reading-size: 15px;
   --reading-font: inherit;
   --ui-zoom: 1;
+  --touch-target: 44px;
 }
 
 .dark {
@@ -169,13 +170,24 @@ a {
     radial-gradient(700px 400px at 70% -20%, var(--aurora-c), transparent 65%), var(--ui-bg);
 }
 
-/* Interface scale zooms the shell; the height compensates so it still fills the viewport. */
+/*
+ * Interface scale zooms the shell; the height compensates so it still fills the viewport. Touch
+ * targets and safe-area insets compensate too, so they keep their real size at any zoom. Phones add
+ * a density step to --shell-zoom in responsive.css.
+ */
 .app-shell {
+  --shell-zoom: var(--ui-zoom);
+  --touch-target: calc(44px / var(--shell-zoom));
+  --safe-top: calc(env(safe-area-inset-top) / var(--shell-zoom));
+  --safe-right: calc(env(safe-area-inset-right) / var(--shell-zoom));
+  --safe-bottom: calc(env(safe-area-inset-bottom) / var(--shell-zoom));
+  --safe-left: calc(env(safe-area-inset-left) / var(--shell-zoom));
+
   display: flex;
   flex-direction: column;
-  height: calc(100dvh / var(--ui-zoom));
+  height: calc(100dvh / var(--shell-zoom));
   overflow: hidden;
-  zoom: var(--ui-zoom);
+  zoom: var(--shell-zoom);
 }
 
 /* Equal flexible sides keep the search box centred; sides never shrink below their content. */
@@ -746,7 +758,8 @@ a {
  * queries in responsive.css. A stylesheet that arrives late can then never show them on a desktop.
  */
 .mobile-only,
-.mobile-app-tabs,
+.mail-filter-chip,
+.mobile-create-action,
 .mobile-page-title,
 .mobile-reader-back,
 .mobile-navigation-actions,

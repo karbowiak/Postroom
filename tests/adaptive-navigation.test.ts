@@ -94,8 +94,10 @@ describe('Adaptive workspace navigation', () => {
         stubs: { USlideover: Slideover, UButton: Button, UIcon: true, UColorModeButton: true },
       },
     })
-    expect(wrapper.find('.mobile-app-tabs a').attributes('href')).toBe('/mail/bundle/3/inbox')
-    expect(wrapper.find('.mobile-app-tabs [aria-current="page"]').text()).toBe('Mail')
+    // One set of app links in the top bar serves every width; phones show their icons only.
+    expect(wrapper.findAll('.mobile-app-tabs')).toHaveLength(0)
+    expect(wrapper.find('.primary-nav a').attributes('href')).toBe('/mail/bundle/3/inbox')
+    expect(wrapper.find('.primary-nav [aria-current="page"] .primary-nav-label').text()).toBe('Mail')
     expect(wrapper.text()).not.toContain('Postroom')
     // The Android shell reserves the left edge only while an edge swipe can open the menu.
     expect(native.setEdgeSwipe).toHaveBeenLastCalledWith(true)

@@ -682,7 +682,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
     position: relative;
     align-self: stretch;
     justify-content: center;
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 
   .cd-row-copy > a::after {

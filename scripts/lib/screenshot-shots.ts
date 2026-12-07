@@ -595,6 +595,18 @@ export const shots: Shot[] = [
     },
   },
   {
+    // Phones slide the top bar and the list header away while the list scrolls down.
+    page: 'inbox-scrolled',
+    applicable: viewport =>
+      ['phone', 'narrow'].includes(viewport) ? null : 'Only phones hide their bars on scroll',
+    run: async ({ page, open }) => {
+      await openInbox(page, open)
+      await page.locator('.mail-list-pane .pane-scroll').evaluate(list => list.scrollBy(0, 600))
+      await page.waitForTimeout(600)
+      if (!(await page.locator('.chrome-hidden').count())) throw new Error('The phone bars did not hide')
+    },
+  },
+  {
     page: 'drawer',
     applicable: drawerOnly,
     run: async ({ page, open }) => {

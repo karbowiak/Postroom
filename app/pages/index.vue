@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useCalendarList, useMailPreferences } from '~/composables/useAccountQuery'
 import { useMailMenus } from '~/composables/useMailMenus'
+import { useScrollChrome } from '~/composables/useScrollChrome'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
@@ -374,6 +376,21 @@ const workspaceStore = useWorkspaceStore()
 const currentRoute = useRoute()
 const mailPanes = useTemplateRef<HTMLElement>('mailPanes')
 useViewportSegments(mailPanes)
+// Phone bars slide away while a view scrolls down; a selection keeps them, with its toolbar.
+const shell = useTemplateRef<HTMLElement>('shell')
+const scrollChrome = useScrollChrome(shell, () => !selected.value.length)
+watch(view, scrollChrome.reset)
+// The phone list header offers the message filter as one chip instead of the segmented control.
+const listFilters = computed(() => mailTabs.filter(tab => tab.value !== 'review'))
+const listFilterLabel = computed(() => mailTabs.find(tab => tab.value === mailTab.value)?.label || 'All')
+const listFilterItems = computed<DropdownMenuItem[]>(() =>
+  listFilters.value.map(tab => ({
+    label: tab.label,
+    type: 'checkbox' as const,
+    checked: mailTab.value === tab.value,
+    onSelect: () => (mailTab.value = tab.value),
+  })),
+)
 // Calendar and Contacts appear once a groupware account provides them (kept while status loads).
 const primaryDestinations = computed(() =>
   primaryNav
@@ -474,7 +491,7 @@ const folderNav = computed(() => ({
 </script>
 
 <template>
-  <div class="app-shell adaptive-shell">
+  <div ref="shell" :class="['app-shell', 'adaptive-shell', { 'chrome-hidden': scrollChrome.hidden.value }]">
     <WorkspaceNavigation
       ref="navigationPanel"
       :active="view"
@@ -495,49 +512,53 @@ const folderNav = computed(() => ({
           @navigate="navigateSearch"
           @help="helpOpen = true"
       /></template>
-      <template #mobile-actions>
-        <template v-if="readerMessage">
-          <UButton
-            icon="i-lucide-chevron-up"
-            variant="ghost"
-            color="neutral"
-            aria-label="Previous message"
-            :disabled="loading || messageIndex <= 0"
-            @click="adjacentMessage(-1)"
-          />
-          <UButton
-            icon="i-lucide-chevron-down"
-            variant="ghost"
-            color="neutral"
-            aria-label="Next message"
-            :disabled="loading || messageIndex < 0 || messageIndex >= (result?.messages?.length || 0) - 1"
-            @click="adjacentMessage(1)"
-          />
-        </template>
+      <template v-if="readerMessage" #mobile-actions>
         <UButton
-          v-else-if="view === 'mail' && mailConnected"
-          icon="i-lucide-square-pen"
-          aria-label="Compose message"
-          :loading="composeBusy"
-          @click="compose()"
+          icon="i-lucide-chevron-up"
+          variant="ghost"
+          color="neutral"
+          aria-label="Previous message"
+          :disabled="loading || messageIndex <= 0"
+          @click="adjacentMessage(-1)"
         />
         <UButton
-          v-else-if="view === 'calendar' && canCreateEvent"
-          icon="i-lucide-plus"
-          aria-label="New event"
-          @click="calendarView?.create()"
-        />
-        <UButton
-          v-else-if="view === 'contacts'"
-          icon="i-lucide-user-plus"
-          aria-label="New contact"
-          @click="contactsView?.create()"
+          icon="i-lucide-chevron-down"
+          variant="ghost"
+          color="neutral"
+          aria-label="Next message"
+          :disabled="loading || messageIndex < 0 || messageIndex >= (result?.messages?.length || 0) - 1"
+          @click="adjacentMessage(1)"
         />
       </template>
       <template v-if="view === 'mail'" #folders>
         <MailFolderNav v-bind="folderNav" touch />
       </template>
     </WorkspaceNavigation>
+    <!-- Phones: Compose, New event or New contact float in the corner of the list. -->
+    <template v-if="!mobileBackLabel">
+      <UButton
+        v-if="view === 'mail' && mailConnected"
+        class="mobile-create-action"
+        icon="i-lucide-square-pen"
+        aria-label="Compose message"
+        :loading="composeBusy"
+        @click="compose()"
+      />
+      <UButton
+        v-else-if="view === 'calendar' && canCreateEvent"
+        class="mobile-create-action"
+        icon="i-lucide-plus"
+        aria-label="New event"
+        @click="calendarView?.create()"
+      />
+      <UButton
+        v-else-if="view === 'contacts'"
+        class="mobile-create-action"
+        icon="i-lucide-user-plus"
+        aria-label="New contact"
+        @click="contactsView?.create()"
+      />
+    </template>
     <MailComposer
       ref="composerComponent"
       v-model:open="composerOpen"
@@ -740,11 +761,18 @@ const folderNav = computed(() => ({
                     />
                   </UDropdownMenu>
                 </div>
-                <SegmentedControl
-                  v-model="mailTab"
-                  label="Filter messages"
-                  :items="mailTabs.filter(tab => tab.value !== 'review')"
-                />
+                <SegmentedControl v-model="mailTab" label="Filter messages" :items="listFilters" />
+                <UDropdownMenu :items="listFilterItems" :content="{ align: 'end' }">
+                  <UButton
+                    class="mail-filter-chip"
+                    :variant="mailTab === 'all' ? 'ghost' : 'soft'"
+                    color="neutral"
+                    size="sm"
+                    trailing-icon="i-lucide-chevron-down"
+                    :aria-label="`Filter messages: ${listFilterLabel}`"
+                    >{{ listFilterLabel }}</UButton
+                  >
+                </UDropdownMenu>
               </div>
               <button
                 v-if="search"

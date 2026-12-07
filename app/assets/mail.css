@@ -444,7 +444,7 @@
     flex-wrap: wrap;
     gap: 6px;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--touch-target);
     text-align: left;
     cursor: pointer;
   }

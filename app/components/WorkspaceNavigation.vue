@@ -3,7 +3,7 @@ import { useNative, useNativeUpdateRequest } from '../composables/useNative'
 import { useEdgeDrawer } from '../composables/useEdgeDrawer'
 
 type Destination = { id: string; label: string; icon: string; to: string }
-const props = defineProps<{
+defineProps<{
   active: string
   title?: string
   primary: Destination[]
@@ -155,7 +155,7 @@ defineExpose({
           :to="item.to"
           :class="['nav-link', { active: active === item.id }]"
           :aria-current="active === item.id ? 'page' : undefined"
-          ><UIcon :name="item.icon" />{{ item.label }}</NuxtLink
+          ><UIcon :name="item.icon" /><span class="primary-nav-label">{{ item.label }}</span></NuxtLink
         >
       </nav>
     </div>
@@ -181,14 +181,4 @@ defineExpose({
     </nav>
     <DesktopTitleBar />
   </header>
-  <nav class="mobile-app-tabs" aria-label="Mail, calendar and contacts">
-    <NuxtLink
-      v-for="item in props.primary"
-      :key="item.id"
-      :to="item.to"
-      :class="['mobile-app-tab', { active: active === item.id }]"
-      :aria-current="active === item.id ? 'page' : undefined"
-      ><UIcon :name="item.icon" /><span>{{ item.label }}</span></NuxtLink
-    >
-  </nav>
 </template>
