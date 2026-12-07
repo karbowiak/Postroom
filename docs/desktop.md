@@ -33,7 +33,7 @@ To switch instances, select **Change server** from the tray menu. Sign in and en
 4. Check that **Notification route** shows **Postroom desktop**.
 5. Select **Send test notification**.
 
-The tray keeps the signed-in workspace running after you close its window. The shell asks the workspace to claim pending alerts about every 12 seconds. It awaits pending classification and skips arrivals that have been read, moved, or have expired. Keep the desktop app running to receive notifications. Pending alerts expire one hour after arrival.
+The tray keeps the signed-in workspace running after you close its window. The shell asks the workspace to claim pending alerts about every 12 seconds. Postroom waits up to 30 seconds for AI tagging and skips mail that you read or moved. Keep the desktop app running to receive notifications. Pending alerts expire one hour after arrival.
 
 By default, the alert says new mail arrived. Turn on **Show sender and message preview** to include the sender, subject and snippet. Turn on **Notify while I’m using Postroom** to receive alerts while the window has focus. Signing out disables delivery for the current desktop session.
 
@@ -53,7 +53,7 @@ The integrated title bar needs Postroom server 0.1.3 or later. An older server s
 
 - Close the workspace window to keep running in the tray.
 - Click the icon or select **Open Postroom** to restore the window. Use the menu on Linux desktops that reserve tray clicks for the menu.
-- Select **Start at login** to open Postroom in the background when you sign in to your computer. The same switch is in **Settings → Mail → Desktop app**. A login start shows only the tray icon, with no window.
+- Select **Start at login** to open Postroom in the background when you sign in to your computer. The same switch is in **Settings → Notifications → Desktop app**. A login start shows only the tray icon, with no window.
 - On macOS, Postroom has no Dock icon while none of its windows are open. The icon returns when you open the window.
 - The workspace window reopens at the size and position it had when you quit Postroom, maximized or full screen if it was.
 - Select **Quit Postroom** to stop the app and its desktop alerts.

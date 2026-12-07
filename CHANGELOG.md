@@ -8,6 +8,7 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Added
 
+- Notifications have their own page in Settings, with this device's settings, every device that gets your alerts, and the desktop app's start at login.
 - Resize the folder list and the message list on a desktop layout by dragging their right edge, or with the arrow keys on the focused edge. Double-click an edge to return to the default width. Postroom remembers the widths in this browser.
 
 ## [0.1.8] - 2026-12-07

@@ -105,7 +105,12 @@ const pullRefresh = usePullToRefresh(mailListPane, () => load())
 onMounted(() => {
   coarsePointer.value = window.matchMedia('(pointer: coarse)').matches
 })
-const { data: session } = useNuxtData<{ user?: { mailConnected: boolean } }>('auth-session')
+const { data: session } = useNuxtData<{ user?: { mailConnected: boolean; accountId?: string } }>(
+  'auth-session',
+)
+// The Android and desktop apps sign up for notifications on their own once the workspace opens.
+const deviceNotifications = useNotifications(session.value?.user?.accountId || '')
+onMounted(() => void deviceNotifications.autoRegister())
 /** A new user without a mailbox sees how to connect one instead of an empty folder. */
 const mailConnected = computed(() => session.value?.user?.mailConnected !== false)
 const triage = useInboxTriage(() => Promise.all([refreshAnnotations(), refreshStatus(), refreshTags()]))

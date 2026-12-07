@@ -15,6 +15,24 @@ const deniedMessages = {
   desktop: 'Allow notifications for Postroom in your system settings.',
 }
 
+/** Turning notifications off on a device is remembered there, so the apps do not sign it up again. */
+const optOutKey = (accountId: string) => `postroom.notifications-off.${accountId}`
+function optedOut(accountId: string) {
+  try {
+    return localStorage.getItem(optOutKey(accountId)) === '1'
+  } catch {
+    return false
+  }
+}
+function rememberOptOut(accountId: string, off: boolean) {
+  try {
+    if (off) localStorage.setItem(optOutKey(accountId), '1')
+    else localStorage.removeItem(optOutKey(accountId))
+  } catch {
+    // Storage can be unavailable; the choice then lasts until the app restarts.
+  }
+}
+
 type NotificationsState = DeviceStatus & {
   ready: boolean
   busy: boolean
@@ -92,6 +110,7 @@ export function useNotifications(accountId: string) {
         )
       }
       const result = await native.registerPush(accountId, state.value, route)
+      rememberOptOut(accountId, false)
       Object.assign(state.value, result, { error: '', notice: `Notifications enabled for ${device}.` })
     }, 'Notifications could not be enabled. Try again.')
   }
@@ -111,6 +130,7 @@ export function useNotifications(accountId: string) {
       if (state.value.id) {
         await $fetch('/api/settings/notifications', { method: 'DELETE', body: { id: state.value.id } })
       }
+      rememberOptOut(accountId, true)
       Object.assign(state.value, {
         enabled: false,
         id: null,
@@ -118,6 +138,21 @@ export function useNotifications(accountId: string) {
         notice: `Notifications disabled for ${device}.`,
       })
     }, 'Could not finish disabling notifications. Try again.')
+  }
+
+  /**
+   * The Android and desktop apps sign their device up on their own: the first time they open, and
+   * again when the server lost the registration. A device where notifications were turned off, or
+   * where the system blocks them, is left alone. Browsers wait for the person to turn them on.
+   */
+  async function autoRegister() {
+    if (native.platform === 'web' || !accountId || optedOut(accountId)) return
+    await initialize()
+    const current = state.value
+    if (!current.supported || current.enabled || current.permission === 'denied' || !current.routes.length) {
+      return
+    }
+    await enable()
   }
 
   async function test() {
@@ -136,6 +171,7 @@ export function useNotifications(accountId: string) {
     alternateRoute,
     routeNames,
     initialize,
+    autoRegister,
     enable,
     disable,
     save,

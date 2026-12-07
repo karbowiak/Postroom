@@ -23,7 +23,7 @@ onMounted(() => {
 
 <template>
   <div class="settings-stack">
-    <SettingsGroup form title="Notifications">
+    <SettingsGroup form title="This device">
       <p class="muted">
         Get notified when unread mail arrives in your Inbox. The desktop app can deliver alerts from the tray.
       </p>

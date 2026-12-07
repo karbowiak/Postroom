@@ -97,6 +97,10 @@ const active = computed({
                   <SystemSettings :status="status" />
                 </div>
                 <AppearanceSettings v-else-if="active.value === 'appearance'" />
+                <div v-else-if="active.value === 'notifications'" class="settings-stack">
+                  <NotificationSettings />
+                  <DesktopStartupSettings />
+                </div>
                 <div v-else-if="active.value === 'security'" class="settings-stack">
                   <SecuritySettings />
                   <SessionSettings @sign-out="emit('signOut')" />
@@ -105,8 +109,6 @@ const active = computed({
                 <div v-else-if="active.value === 'mail'" class="settings-stack">
                   <MailSettings />
                   <MailPrivacySettings />
-                  <NotificationSettings />
-                  <DesktopStartupSettings />
                 </div>
                 <GroupwarePreferences v-else-if="active.value === 'calendar'" />
                 <TagSettings v-else-if="active.value === 'tags'" />

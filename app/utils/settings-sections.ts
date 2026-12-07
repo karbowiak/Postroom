@@ -24,6 +24,14 @@ export const settingsSections = [
     description: 'Colours, type and density. Changes apply at once.',
   },
   {
+    value: 'notifications',
+    group: 'user',
+    label: 'Notifications',
+    icon: 'i-lucide-bell',
+    tone: 'rose',
+    description: 'New mail alerts on this device, and every other device that gets them.',
+  },
+  {
     value: 'security',
     group: 'user',
     label: 'Security',
@@ -45,7 +53,7 @@ export const settingsSections = [
     label: 'Mail',
     icon: 'i-lucide-mail',
     tone: 'sky',
-    description: 'Reading, composing, external content and notifications.',
+    description: 'Reading, composing and external content.',
   },
   {
     value: 'calendar',
@@ -137,7 +145,6 @@ export type SettingsSection = (typeof settingsSections)[number]
 const renamed: Record<string, SettingsSection['value']> = {
   account: 'profile',
   sessions: 'security',
-  notifications: 'mail',
   privacy: 'mail',
   groupware: 'calendar',
   contacts: 'calendar',
