@@ -11,7 +11,11 @@ import {
 
 // Monday 7 December 2026, 10:00 in Copenhagen.
 const now = Date.parse('2026-12-07T09:00:00Z')
-const evidence = { source: 'markup', confidence: 'confirmed-source', evidence: [] } as const
+const evidence = {
+  source: 'markup' as const,
+  confidence: 'confirmed-source' as const,
+  evidence: [] as string[],
+}
 
 describe('inbox highlights', () => {
   it('reads dates, wall times and foreign zones on the display clock', () => {
