@@ -128,7 +128,7 @@ describe('Work items', () => {
       const [item] = await claimWork('mirror', 1)
       await failWork([item!], 'The server rejected this label.', true)
       const overview = await workOverview()
-      expect(overview.map(entry => entry.kind)).toEqual(['embed', 'classify', 'mirror', 'notify'])
+      expect(overview.map(entry => entry.kind)).toEqual(['embed', 'classify', 'mirror', 'notify', 'card'])
       expect(overview.find(entry => entry.kind === 'mirror')).toMatchObject({
         counts: { failed: 1, waiting: 0 },
         problems: [

@@ -34,7 +34,7 @@ export function cidKey(value: string) {
     return ''
   }
 }
-export async function cacheParsedMail(messageId: number, parsed: ParsedMail) {
+export async function prepareParsedMailCache(parsed: ParsedMail): Promise<CachedMail> {
   const inlineImages: Record<string, string> = Object.create(null)
   let bytes = 0
   let count = 0
@@ -61,13 +61,27 @@ export async function cacheParsedMail(messageId: number, parsed: ParsedMail) {
     typeof parsed.html === 'string' && Buffer.byteLength(parsed.html) <= 2 * 1024 * 1024 ? parsed.html : null
   const sender = senderAddress(parsed)
   const report = authenticationReport(parsed, sender)
+  return { html, senderAddress: sender, inlineImages, baseUrl, report }
+}
+export async function storeParsedMailCache(messageId: number, cache: CachedMail) {
   await db()
     .prepare(
       `INSERT INTO mail_render_cache(message_id,html,sender_address,inline_images,base_url,sender_verdict,cached_at) VALUES(?,?,?,?,?,?::text::jsonb,?)
     ON CONFLICT(account_id,message_id) DO UPDATE SET html=excluded.html,sender_address=excluded.sender_address,inline_images=excluded.inline_images,base_url=excluded.base_url,sender_verdict=excluded.sender_verdict,cached_at=excluded.cached_at`,
     )
-    .run(messageId, html, sender, JSON.stringify(inlineImages), baseUrl, JSON.stringify(report), Date.now())
-  return { html, senderAddress: sender, inlineImages, baseUrl, report } satisfies CachedMail
+    .run(
+      messageId,
+      cache.html,
+      cache.senderAddress,
+      JSON.stringify(cache.inlineImages),
+      cache.baseUrl,
+      JSON.stringify(cache.report),
+      Date.now(),
+    )
+  return cache
+}
+export async function cacheParsedMail(messageId: number, parsed: ParsedMail) {
+  return await storeParsedMailCache(messageId, await prepareParsedMailCache(parsed))
 }
 async function cached(messageId: number): Promise<CachedMail | undefined> {
   const row = (await db()

@@ -18,6 +18,7 @@ import { mailPreferences } from './mail-preferences'
 import { processOutbox } from './mail-outbox'
 import { checkInlineAttachments, inlineCheckDue } from './inline-attachments'
 import { arrivalClassificationsDue, queueArrivalClassification } from './mail-arrivals'
+import { mailCardsDue, processMailCards } from './mail-cards'
 
 /**
  * Every kind of per-account background work. The scheduler asks each `due` check once a minute and
@@ -97,6 +98,11 @@ const jobs = {
     run: async () => await processKeywords(),
     due: async () => (await mailPreferences()).mirrorLabels && (await workDue('mirror')),
     drain: true,
+  },
+  'mail:cards': {
+    run: processMailCards,
+    due: mailCardsDue,
+    priority: -5,
   },
   'mail:outbox': {
     run: async () => await processOutbox(),

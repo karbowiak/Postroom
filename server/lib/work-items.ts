@@ -42,6 +42,7 @@ const policies: Record<
   classify: { attempts: 3, leaseMs: 120_000, backoff: n => 30_000 * 2 ** (n - 1) },
   mirror: { attempts: 5, leaseMs: 60_000, backoff: n => Math.min(300_000, 5000 * 2 ** (n - 1)) },
   notify: { attempts: 5, leaseMs: 60_000, backoff: n => Math.min(300_000, 5000 * 2 ** (n - 1)) },
+  card: { attempts: 3, leaseMs: 120_000, backoff: n => 30_000 * 2 ** (n - 1) },
 }
 const columns = 'id,kind,item_key,scope,ref,subject,detail,attempts,lease_token,error'
 const placeholders = (count: number) => Array.from({ length: count }, () => '?').join(',')

@@ -74,6 +74,7 @@ function time(value: number) {
 }
 const purposes: Record<string, string> = {
   classify: 'Tagging',
+  extract: 'Inbox highlights',
   embed: 'Embedding',
   search: 'Search query',
   test: 'Test',

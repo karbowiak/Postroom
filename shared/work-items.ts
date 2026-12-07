@@ -1,5 +1,5 @@
 /** The kinds of small background work drained in batches (see server/lib/work-items.ts). */
-export const workKinds = ['embed', 'classify', 'mirror', 'notify'] as const
+export const workKinds = ['embed', 'classify', 'mirror', 'notify', 'card'] as const
 export type WorkKind = (typeof workKinds)[number]
 
 /** One kind's work for Activity: how much there is, when it moves next, and what went wrong. */

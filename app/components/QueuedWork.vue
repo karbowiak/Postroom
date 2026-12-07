@@ -24,6 +24,7 @@ const looks: Record<WorkKind, { label: string; icon: string; tone: string; unit:
   classify: { label: 'AI tagging', icon: 'i-lucide-sparkles', tone: 'amber', unit: 'messages' },
   mirror: { label: 'Tag mirroring', icon: 'i-lucide-tags', tone: 'violet', unit: 'tags' },
   notify: { label: 'Push notifications', icon: 'i-lucide-bell', tone: 'sky', unit: 'alerts' },
+  card: { label: 'Inbox highlights', icon: 'i-lucide-inbox', tone: 'amber', unit: 'messages' },
 }
 const segments = [
   { key: 'done', tone: 'emerald' },

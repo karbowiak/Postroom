@@ -6,8 +6,14 @@ import { publishEvent } from './events'
 import { retryWork, type WorkKind } from './work-items'
 
 /** The job that drains each kind, woken after a retry so the work starts now; pushes poll. */
-const drains = { embed: 'embeddings:process', classify: 'ai:classify' } as const
-const topics = { embed: 'embeddings', classify: 'classification', mirror: 'tags', notify: 'queue' } as const
+const drains = { embed: 'embeddings:process', classify: 'ai:classify', card: 'mail:cards' } as const
+const topics = {
+  embed: 'embeddings',
+  classify: 'classification',
+  mirror: 'tags',
+  notify: 'queue',
+  card: 'queue',
+} as const
 
 /** Starts one kind's failed items over and wakes the job that drains them. */
 export async function retryFailedWork(kind: WorkKind) {

@@ -38,6 +38,23 @@ import {
   tracked,
 } from './ai-provider'
 import type { AIPurpose } from '../../shared/ai-providers'
+import type { MailHighlight } from '../../shared/mail-highlight'
+import {
+  buildCardCandidates,
+  cardEvidenceInstruction,
+  cardPromptEvidence,
+  cardSelectionsSchema,
+  selectedCardFacts,
+} from './mail-card-evidence'
+import {
+  cardSchemaReady,
+  extractLocalCardFacts,
+  readCardInput,
+  saveCardResult,
+  type CardInput,
+} from './mail-card-store'
+import { completeCardFacts } from './mail-card-validation'
+import { arrivalHoldCutoff } from './mail-arrival-readiness'
 export const aiSettingsSchema = z
   .object({
     enabled: z.boolean(),
@@ -74,6 +91,7 @@ export async function saveAISettings(input: AISettings) {
   const settings = aiSettingsSchema.parse(input)
   await writeSetting('ai.classification', settings)
   await publishEvent('settings', { section: 'ai' })
+  await publishEvent('mail', { kind: 'highlight-settings' })
   return settings
 }
 export async function classifierRevision(settings?: AISettings) {
@@ -248,23 +266,22 @@ type OllamaChat = {
   prompt_eval_count?: number
   eval_count?: number
 }
-async function chatOllama(
-  prompt: Awaited<ReturnType<typeof chatPrompt>>,
-  settings: AISettings,
-  purpose: AIPurpose,
-) {
+type ChatPrompt = { format: object; messages: { role: string; content: string }[] }
+async function chatOllama(prompt: ChatPrompt, settings: AISettings, purpose: AIPurpose) {
   const response = await tracked(
     meta(settings, purpose),
     async () =>
-      await ollama<OllamaChat>('/api/chat', settings, {
-        model: settings.model,
-        stream: false,
-        think: false,
-        format: prompt.format,
-        keep_alive: '5m',
-        options: { temperature: 0, num_ctx: 8192, num_predict: 512 },
-        messages: prompt.messages,
-      }),
+      await cardTransport(purpose, () =>
+        ollama<OllamaChat>('/api/chat', settings, {
+          model: settings.model,
+          stream: false,
+          think: false,
+          format: prompt.format,
+          keep_alive: '5m',
+          options: { temperature: 0, num_ctx: 8192, num_predict: 512 },
+          messages: prompt.messages,
+        }),
+      ),
     (value: OllamaChat) => ({
       inputTokens: value.prompt_eval_count,
       outputTokens: value.eval_count,
@@ -276,34 +293,43 @@ async function chatOllama(
   }
   return String(response.message?.content || '')
 }
-async function chatRemote(
-  prompt: Awaited<ReturnType<typeof chatPrompt>>,
-  settings: AISettings,
-  purpose: AIPurpose,
-) {
-  const decision = await providerModels(undefined, false, 'decision').catch(() => [])
+async function chatRemote(prompt: ChatPrompt, settings: AISettings, purpose: AIPurpose) {
+  const strict = purpose === 'extract'
+  const decision = strict ? [] : await providerModels(undefined, false, 'decision').catch(() => [])
   if (decision.some(model => model.id === settings.model)) {
     throw new Error(`${settings.model} is a decision model. Set the classification engine to Decision.`)
   }
-  const info = (await providerModels().catch(() => [])).find(model => model.id === settings.model)
+  const info = strict
+    ? undefined
+    : (await providerModels().catch(() => [])).find(model => model.id === settings.model)
   const response = await tracked<ChatResponse>(
     meta(settings, purpose),
     async () =>
-      await remote<ChatResponse>('/chat/completions', {
-        model: settings.model,
-        messages: prompt.messages,
-        max_tokens: 2048,
-        response_format:
-          info?.structured === false
-            ? { type: 'json_object' }
-            : {
-                type: 'json_schema',
-                json_schema: { name: 'mail_tags', strict: true, schema: prompt.format },
-              },
-      }),
+      await cardTransport(purpose, () =>
+        remote<ChatResponse>('/chat/completions', {
+          model: settings.model,
+          messages: prompt.messages,
+          max_tokens: strict ? 512 : 2048,
+          ...(strict ? { temperature: 0 } : {}),
+          response_format:
+            info?.structured === false
+              ? { type: 'json_object' }
+              : {
+                  type: 'json_schema',
+                  json_schema: {
+                    name: strict ? 'mail_evidence' : 'mail_tags',
+                    strict: true,
+                    schema: prompt.format,
+                  },
+                },
+        }),
+      ),
     openAIUsage,
   )
   const choice = response.choices?.[0]
+  if (strict) {
+    return choice?.finish_reason === 'stop' && !choice.message?.refusal ? (choice.message?.content ?? '') : ''
+  }
   if (choice?.finish_reason === 'length') {
     throw new Error('The model ran out of room before finishing its answer. Try another model.')
   }
@@ -311,6 +337,88 @@ async function chatRemote(
   return String(choice?.message?.content || '')
     .trim()
     .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1')
+}
+async function cardTransport<T>(purpose: AIPurpose, request: () => Promise<T>) {
+  try {
+    return await request()
+  } catch (error) {
+    // Providers can echo parts of the input in their error responses.
+    if (purpose === 'extract') throw new Error('Inbox highlight model request failed.', { cause: error })
+    throw error
+  }
+}
+
+type CardCandidates = ReturnType<typeof buildCardCandidates>
+type Classification = z.infer<typeof classificationSchema>
+const jointSchema = z.strictObject({
+  tags: classificationSchema.shape.tags,
+  entities: cardSelectionsSchema.shape.entities,
+})
+
+export async function cardModelAvailable() {
+  const now = Date.now()
+  const day = new Date(now).setUTCHours(0, 0, 0, 0)
+  const counts = await db()
+    .prepare(
+      "SELECT count(*) AS total,count(*) FILTER (WHERE created_at>=?) AS recent FROM ai_requests WHERE purpose='extract' AND created_at>=?",
+    )
+    .get<{ total: number; recent: number }>(now - 60_000, day)
+  return !!counts && counts.total < 25 && counts.recent < 2
+}
+
+export async function extractCardFactsWithModel(
+  candidates: CardCandidates,
+  settings: AISettings,
+  tags?: Tag[],
+) {
+  const format = z.toJSONSchema(tags ? jointSchema : cardSelectionsSchema)
+  delete format.$schema
+  const evidence = cardPromptEvidence(candidates)
+  const guidance = tags
+    ? 'Also classify this one email using the supplied tag definitions. Choose up to three tag IDs, give a short English reason and a score from 0 to 1. Return no tags when uncertain.'
+    : ''
+  const system = `${cardEvidenceInstruction} ${guidance}`.trim()
+  const user = JSON.stringify({ evidence, ...(tags ? { tags } : {}) })
+  // The byte guard leaves context for the provider's JSON grammar and message framing.
+  if (Buffer.byteLength(JSON.stringify(format) + system + user) > 5600) return null
+  if (settings.provider === 'ollama') await assertLocalModel(settings)
+  const prompt = {
+    format,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+  }
+  const content =
+    settings.provider === 'ollama'
+      ? await chatOllama(prompt, settings, 'extract')
+      : await chatRemote(prompt, settings, 'extract')
+  if (!content || Buffer.byteLength(content) > 8192) return { facts: [], tags: undefined }
+  return interpretCardModel(content, candidates, tags)
+}
+
+function interpretCardModel(content: string, candidates: CardCandidates, tags?: Tag[]) {
+  let value: unknown
+  try {
+    value = JSON.parse(content)
+  } catch {
+    return { facts: [], tags: undefined }
+  }
+  if (!tags) return { facts: selectedCardFacts(value, candidates), tags: undefined }
+  const joint = jointSchema.safeParse(value)
+  if (!joint.success) return { facts: [], tags: undefined }
+  const output = { tags: joint.data.tags }
+  return {
+    facts: selectedCardFacts({ entities: joint.data.entities }, candidates),
+    tags: validTags(output, tags) ? output : undefined,
+  }
+}
+
+function validTags(output: Classification, tags: Tag[]) {
+  return (
+    output.tags.every(tag => tags.some(allowed => allowed.id === tag.tagId)) &&
+    new Set(output.tags.map(tag => tag.tagId)).size === output.tags.length
+  )
 }
 export async function classifyMail(
   mail: Mail,
@@ -334,10 +442,7 @@ export async function classifyMail(
     throw new Error('The model returned invalid JSON. Try another model.')
   }
   const output = classificationSchema.parse(parsed)
-  if (
-    output.tags.some(tag => !tags.some(allowed => allowed.id === tag.tagId)) ||
-    new Set(output.tags.map(tag => tag.tagId)).size !== output.tags.length
-  ) {
+  if (!validTags(output, tags)) {
     throw new Error('The model returned an unknown or duplicate tag.')
   }
   return output
@@ -447,11 +552,19 @@ export async function claimClassification(): Promise<ClassificationJob | undefin
   const [item] = await claimWork('classify', 1)
   return item && { ...item, identity: item.subject, revision: item.scope }
 }
+type ArrivalCard = {
+  input: CardInput
+  local: MailHighlight[]
+  facts?: MailHighlight[]
+  tags?: Classification
+}
+
 export async function finishClassification(
   job: ClassificationJob,
   output: z.infer<typeof classificationSchema>,
   settings: AISettings,
   via: 'model' | 'memory' = 'model',
+  card?: ArrivalCard,
 ) {
   return await transaction(async () => {
     const live = await db()
@@ -490,32 +603,83 @@ export async function finishClassification(
         suggestion.reason,
       )
     }
+    if (card) await transaction(() => finishClassificationCard(card)).catch(() => {})
     await finishWork([job])
     await announceReadyArrivals({ identity: job.identity })
     await publishEvent('classification', { state: 'done', ids: [indexed.id] })
     return true
   })
 }
+
+async function finishClassificationCard({ input, local, facts }: ArrivalCard) {
+  const current = await readCardInput(input.id, true)
+  if (current?.sourceKey !== input.sourceKey || current.settingsGeneration !== input.settingsGeneration) {
+    return
+  }
+  if (!current.localDone) await saveCardResult(input, 'local', local)
+  if (facts && !current.aiDone && !current.aiBlocked) await saveCardResult(input, 'ai', facts)
+  if (local.length || facts?.length) await publishEvent('mail', { ids: [input.id] })
+}
+
+async function arrivalCardInput(mailId: number): Promise<ArrivalCard | undefined> {
+  if (!(await cardSchemaReady())) return
+  const arrival = await db()
+    .prepare('SELECT 1 FROM mail_arrivals WHERE message_id=? AND created_at>? LIMIT 1')
+    .get(mailId, arrivalHoldCutoff())
+  if (!arrival) return
+  const input = await readCardInput(mailId)
+  if (input) return { input, local: extractLocalCardFacts(input) }
+}
+
+async function classifyArrivalCard(settings: AISettings, card: ArrivalCard) {
+  const { input, local } = card
+  if (!input.settingsGeneration || input.aiDone || input.aiBlocked || completeCardFacts(local)) return
+  const candidates = buildCardCandidates(input)
+  if (!(await cardModelAvailable())) return
+  if (!candidates.length) return
+  const tags = (await tagDefinitions()).map(({ id, name, description }) => ({ id, name, description }))
+  const live = await readCardInput(input.id)
+  if (
+    live?.sourceKey !== input.sourceKey ||
+    live.settingsGeneration !== input.settingsGeneration ||
+    live.aiBlocked
+  ) {
+    return
+  }
+  const result = await extractCardFactsWithModel(candidates, settings, tags).catch(() => ({
+    facts: undefined,
+    tags: undefined,
+  }))
+  if (result) Object.assign(card, result)
+  return !!result
+}
 export const SENDER_MEMORY_MODEL = 'sender-memory'
 /**
  * Tags one message: from your own history with its sender when that is decisive, otherwise with the
- * model (dropping any tag you keep turning down for this sender). Returns whether the model was used.
+ * model (dropping any tag you keep turning down for this sender). Returns the number of model calls.
  */
-async function classifyJob(job: ClassificationJob, mail: Mail, settings: AISettings) {
+async function classifyJob(
+  job: ClassificationJob,
+  mail: Mail & { id: number },
+  settings: AISettings,
+  remaining: number,
+) {
   const memory = settings.senderMemory ? await senderMemory(mail.sender, settings.senderMemoryMin) : null
+  const card = await arrivalCardInput(mail.id).catch(() => undefined)
   if (memory?.apply.length) {
     const tags = memory.apply.map(rule => ({
       tagId: rule.tagId,
       score: 1,
       reason: `You tagged ${rule.count} earlier messages from ${memory.address} as ${rule.name}.`,
     }))
-    await finishClassification(job, { tags }, settings, 'memory')
-    return false
+    await finishClassification(job, { tags }, settings, 'memory', card)
+    return 0
   }
-  const output = await classifyMail(mail, settings)
+  const combined = remaining >= 2 && card ? await classifyArrivalCard(settings, card) : false
+  const output = card?.tags ?? (await classifyMail(mail, settings))
   if (memory?.block.size) output.tags = output.tags.filter(tag => !memory.block.has(tag.tagId))
-  await finishClassification(job, output, settings)
-  return true
+  await finishClassification(job, output, settings, 'model', card)
+  return combined && !card?.tags ? 2 : 1
 }
 export async function processClassifications() {
   return await withLease('ai:classification', async () => {
@@ -544,10 +708,12 @@ export async function processClassifications() {
         const eligible = await classificationEligibility()
         const mail = (await db()
           .prepare(
-            `SELECT sender,subject,text FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`,
+            `SELECT id,sender,subject,text FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql}
+             ORDER BY EXISTS(SELECT 1 FROM mail_arrivals a WHERE a.message_id=m.id AND a.created_at>?) DESC,m.id LIMIT 1`,
           )
-          .get(job.identity, ...eligible.params)) as
+          .get(job.identity, ...eligible.params, arrivalHoldCutoff())) as
           | {
+              id: number
               sender: string
               subject: string
               text: string
@@ -557,7 +723,7 @@ export async function processClassifications() {
           await finishWork([job], 'cancelled', 'Message no longer in local index')
           continue
         }
-        if (await classifyJob(job, mail, settings)) modelCalls++
+        modelCalls += await classifyJob(job, mail, settings, 3 - modelCalls)
         processed++
       } catch (error) {
         await failWork([job], safeError(error))

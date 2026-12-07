@@ -7,7 +7,7 @@ export const aiPresets = [
 ] as const
 
 export type AIProvider = 'ollama' | 'openai'
-export type AIPurpose = 'classify' | 'embed' | 'search' | 'test'
+export type AIPurpose = 'classify' | 'embed' | 'search' | 'test' | 'extract'
 
 /**
  * One model as a picker shows it. Prices are USD per million tokens; every privacy field is null

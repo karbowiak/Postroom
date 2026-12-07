@@ -5,6 +5,8 @@ import { roleMailboxIds } from './mail-collections'
 import { filters } from './search'
 import { arrivalHoldCutoff, heldArrivalsCte, visibleMail } from './mail-arrival-readiness'
 import type { TagColor } from '../../shared/tag-library'
+import type { MailHighlight } from '../../shared/mail-highlight'
+import { mailHighlights } from './mail-card-store'
 
 // Keep in sync with the workspace display zone.
 export const mailDayZone = 'Europe/Copenhagen'
@@ -237,12 +239,15 @@ type GroupRow = CardRow & {
 }
 type GroupMeta = { ceiling: number; earliest_day: string | null; more: boolean }
 
-function newestMember({ id, mailAccountId, date, sender, subject }: DisplayRow) {
-  return { id, mailAccountId, date, sender, subject }
+function newestMember(
+  { id, mailAccountId, date, sender, subject }: DisplayRow,
+  highlight: MailHighlight | null,
+) {
+  return { id, mailAccountId, date, sender, subject, highlight }
 }
-function cardMessage(row: CardRow) {
+function cardMessage(row: CardRow, highlight: MailHighlight | null) {
   return {
-    ...newestMember(row),
+    ...newestMember(row, highlight),
     snippet: row.snippet,
     unread: row.unread,
     starred: row.starred,
@@ -254,14 +259,14 @@ function cardMessage(row: CardRow) {
 export type GroupedMailMessage = ReturnType<typeof cardMessage>
 
 // A winning tag with one member on this day and filter shows as that message's own row.
-function groupedRow(row: GroupRow) {
+function groupedRow(row: GroupRow, highlight: MailHighlight | null) {
   if (row.bundle_id === null || row.total === 1) {
-    return { kind: 'message' as const, message: cardMessage(row) }
+    return { kind: 'message' as const, message: cardMessage(row, highlight) }
   }
   return {
     kind: 'bundle' as const,
     tag: { id: row.bundle_id, name: row.bundle_name!, color: row.bundle_color! },
-    newest: newestMember(row),
+    newest: newestMember(row, highlight),
     total: row.total,
     unread: row.bundle_unread,
     starred: row.bundle_starred,
@@ -274,7 +279,13 @@ function afterDay(meta: GroupMeta) {
     : null
 }
 
-function groupedPage(rows: GroupRow[], size: number, meta: GroupMeta, cursor?: GroupCursor) {
+function groupedPage(
+  rows: GroupRow[],
+  size: number,
+  meta: GroupMeta,
+  highlights: Map<number, MailHighlight>,
+  cursor?: GroupCursor,
+) {
   const days: {
     day: string
     continued: boolean
@@ -292,7 +303,7 @@ function groupedPage(rows: GroupRow[], size: number, meta: GroupMeta, cursor?: G
         rows: [],
       })
     }
-    days.at(-1)!.rows.push(groupedRow(row))
+    days.at(-1)!.rows.push(groupedRow(row, highlights.get(row.id) ?? null))
   }
   const last = rows[size - 1]
   const extra = rows[size]
@@ -330,7 +341,8 @@ export async function listGroupedMail(
   if (!visible.length && query.cursor?.position && meta.more) {
     return await listGroupedMail({ ...input, cursor: afterDay(meta)! })
   }
-  return boundedPage(visible, size => groupedPage(visible, size, meta, query.cursor))
+  const highlights = await mailHighlights(visible.slice(0, rowLimit).map(row => row.id))
+  return boundedPage(visible, size => groupedPage(visible, size, meta, highlights, query.cursor))
 }
 
 export async function listBundleMembers(input: z.infer<typeof bundleMembersSchema>) {
@@ -360,10 +372,11 @@ export async function listBundleMembers(input: z.infer<typeof bundleMembersSchem
       input.bundleTagId,
       ...(cursor ? [cursor.position.date, cursor.position.id] : []),
     )
+  const highlights = await mailHighlights(rows.slice(0, rowLimit).map(row => row.id))
   return boundedPage(rows, size => {
     const last = rows[size - 1]
     return {
-      messages: rows.slice(0, size).map(cardMessage),
+      messages: rows.slice(0, size).map(row => cardMessage(row, highlights.get(row.id) ?? null)),
       nextCursor:
         last && rows[size]
           ? writeCursor({

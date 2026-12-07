@@ -1,6 +1,6 @@
 import { recoverMovedMail } from './mail-recovery'
 import { ImapFlow } from 'imapflow'
-import { simpleParser, type AddressObject } from 'mailparser'
+import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { startSyncRun, finishSyncRun } from './sync-runs'
 import { randomUUID } from 'node:crypto'
 import { publishEvent } from './events'
@@ -19,7 +19,10 @@ import {
   type MailAccount,
 } from './mail-accounts'
 import { folderLeaseName } from './mail-leases'
-import { cacheParsedMail } from './mail-render/cache'
+import { cacheParsedMail, prepareParsedMailCache, storeParsedMailCache } from './mail-render/cache'
+import { cardSchemaReady } from './mail-card-store'
+import { captureInboxCard, queueCardCopy, reconcileCardEligibility } from './mail-cards'
+import { queueAccountJob } from './background-jobs'
 import { reconcileRemoteLabels } from './mail-keywords'
 import { serverLookup, assertServerHost } from './outbound-servers'
 import type { MailCredentials } from './accounts'
@@ -158,6 +161,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       })
       const cachedSet = new Set(cached.map(row => row.uid))
       const missing = uids.filter(uid => !cachedSet.has(uid)).sort((a, b) => b - a)
+      const captureCards = missing.length > 0 && path.toLowerCase() === 'inbox' && (await cardSchemaReady())
       for (let offset = 0; offset < missing.length; offset += 30) {
         const ids: number[] = []
         for await (const item of client.fetch(
@@ -167,6 +171,9 @@ export async function syncMailbox(client: ImapFlow, path: string) {
         )) {
           if (!item.source) throw new Error(`No message source for UID ${item.uid}`)
           const parsed = await simpleParser(item.source, { skipTextToHtml: true, skipImageLinks: true })
+          const preparedCache = captureCards
+            ? await prepareParsedMailCache(parsed).catch(() => undefined)
+            : undefined
           const text = parsed.text || ''
           const subject = parsed.subject || '(No subject)'
           const sender = addresses(parsed.from)
@@ -216,6 +223,8 @@ export async function syncMailbox(client: ImapFlow, path: string) {
             if (!recovered) {
               await indexUnlessJunk(row.id, chunkSource({ subject, sender, recipients, text }), junk)
             }
+            // The tag-first job can now see the calendar parts and original HTML as soon as the copy commits.
+            await saveInboxCardEvidence(captureCards, path, row.id, parsed, preparedCache)
             if (!recovered && (await aiSettings()).enabled) await enqueueClassification([row.id])
             ids.push(row.id)
             messageId = row.id
@@ -237,7 +246,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
           })
           // MIME HTML/inline parts are a separate cache; MCP and embeddings keep
           // using the plain-text representation and existing annotation identity.
-          await cacheParsedMail(messageId, parsed).catch(() => {})
+          await finishIndexedCopy(path, messageId, parsed, preparedCache).catch(() => {})
           processed++
         }
         if (ids.length) await publishEvent('mail', { folder: path, kind: 'indexed', ids })
@@ -255,6 +264,28 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       lock.release()
     }
   })
+}
+async function saveInboxCardEvidence(
+  capture: boolean,
+  folder: string,
+  id: number,
+  parsed: ParsedMail,
+  prepared: Awaited<ReturnType<typeof prepareParsedMailCache>> | undefined,
+) {
+  if (!capture) return
+  await transaction(async () => {
+    await captureInboxCard(folder, id, parsed)
+    if (prepared) await storeParsedMailCache(id, prepared)
+  }).catch(() => {})
+}
+async function finishIndexedCopy(
+  folder: string,
+  id: number,
+  parsed: ParsedMail,
+  prepared: Awaited<ReturnType<typeof prepareParsedMailCache>> | undefined,
+) {
+  if (!prepared) await cacheParsedMail(id, parsed).catch(() => {})
+  if (folder.toLowerCase() === 'inbox' && (await queueCardCopy(id))) await queueAccountJob('mail:cards')
 }
 /**
  * Synchronizes mail accounts: the scoped one (a live folder change, an explicit account), or all of
@@ -274,6 +305,7 @@ export async function syncMailServices(onlyFolders?: string[]) {
   }
   // Moves and junk flags change what may be indexed; keep junk out of the semantic index.
   await reconcileJunkIndex()
+  await reconcileCardEligibility()
   return results
 }
 export function summarizeMailSync(results: ServiceOutcome[]) {

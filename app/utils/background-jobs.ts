@@ -40,6 +40,12 @@ export const jobLooks: Record<string, { label: string; icon: string; tone: strin
     tone: 'violet',
     when: 'While tag changes wait to reach your mail server',
   },
+  'mail:cards': {
+    label: 'Inbox highlights',
+    icon: 'i-lucide-inbox',
+    tone: 'amber',
+    when: 'When Inbox messages need highlights',
+  },
   'mail:inline': {
     label: 'Inline image check',
     icon: 'i-lucide-image',

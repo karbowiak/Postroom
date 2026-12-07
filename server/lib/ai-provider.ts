@@ -117,6 +117,7 @@ export type ChatResponse = {
     finish_reason?: string
     message?: {
       content?: string | null
+      refusal?: string | null
     }
   }[]
   usage?: Usage
