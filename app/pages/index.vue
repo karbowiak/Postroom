@@ -34,6 +34,7 @@ const {
   refreshAnnotations,
   captureReader,
   reconcileMailAction,
+  showFlagChange,
   refreshStatus,
   search,
   folder,
@@ -197,6 +198,50 @@ function mailSubject(id: number) {
     ? readerMessage.value.subject
     : result.value?.messages.find(row => row.id === id)?.subject
 }
+/** The latest mail action's toast; a new action replaces it, so Undo is always for the latest. */
+function showActionToast(action: MailActionKind, result: MailActionResult, subject?: string) {
+  const feedback = mailActionFeedback(action, result, subject)
+  if (actionToast) toast.remove(actionToast)
+  const notification = toast.add({
+    title: feedback.title,
+    description: feedback.description,
+    icon: feedback.icon,
+    progress: false,
+    duration: feedback.canUndo ? 12000 : 4000,
+    actions: feedback.canUndo
+      ? [
+          {
+            label: 'Undo',
+            onClick: async () => {
+              try {
+                const undone = await $fetch(`/api/mail/actions/${result.id}/undo`, {
+                  method: 'POST',
+                  body: { requestId: crypto.randomUUID() },
+                })
+                await Promise.all([refreshAnnotations(), refreshStatus(), refreshTags()])
+                if (mailUndoFailed(undone)) {
+                  throw new Error('Some changes could not be undone. See Activity.')
+                }
+                toast.remove(notification.id)
+                toast.add({
+                  title: 'Action undone',
+                  description: feedback.undoDescription,
+                  icon: 'i-lucide-undo-2',
+                  progress: false,
+                })
+              } catch (e) {
+                toast.add({
+                  title: requestErrorMessage(e, 'Could not undo this action.', true),
+                  color: 'error',
+                })
+              }
+            },
+          },
+        ]
+      : [],
+  })
+  actionToast = notification.id
+}
 async function mailAction(
   action: MailActionKind,
   destination?: string,
@@ -211,6 +256,8 @@ async function mailAction(
     autoRead.suppress(reader.id)
   }
   for (const id of ids) pendingActionIds.add(id)
+  // Read and star changes show at once; the server result reconciles them.
+  const undoFlagChange = showFlagChange(action, ids)
   try {
     const result = await $fetch<MailActionResult>('/api/mail/actions', {
       method: 'POST',
@@ -242,48 +289,9 @@ async function mailAction(
         duration: 10000,
       })
     }
-    if (offerUndo && result.changes.length) {
-      const feedback = mailActionFeedback(action, result, subject)
-      const notification = toast.add({
-        title: feedback.title,
-        description: feedback.description,
-        icon: feedback.icon,
-        progress: false,
-        duration: feedback.canUndo ? 12000 : 4000,
-        actions: feedback.canUndo
-          ? [
-              {
-                label: 'Undo',
-                onClick: async () => {
-                  try {
-                    const undone = await $fetch(`/api/mail/actions/${result.id}/undo`, {
-                      method: 'POST',
-                      body: { requestId: crypto.randomUUID() },
-                    })
-                    await Promise.all([refreshAnnotations(), refreshStatus(), refreshTags()])
-                    if (mailUndoFailed(undone)) {
-                      throw new Error('Some changes could not be undone. See Activity.')
-                    }
-                    toast.remove(notification.id)
-                    toast.add({
-                      title: 'Action undone',
-                      description: feedback.undoDescription,
-                      icon: 'i-lucide-undo-2',
-                      progress: false,
-                    })
-                  } catch (e) {
-                    toast.add({
-                      title: requestErrorMessage(e, 'Could not undo this action.', true),
-                      color: 'error',
-                    })
-                  }
-                },
-              },
-            ]
-          : [],
-      })
-    }
+    if (offerUndo && result.changes.length) showActionToast(action, result, subject)
   } catch (e) {
+    undoFlagChange()
     toast.add({ title: requestErrorMessage(e, 'Mail action failed. Try again.'), color: 'error' })
     throw e
   } finally {
@@ -361,6 +369,8 @@ const activeMailbox = computed(() =>
     box => box.path === folder.value && (!mailAccount.value || box.mail_account_id === mailAccount.value),
   ),
 )
+/** The toast of the latest mail action, which the next action replaces. */
+let actionToast: string | number | undefined
 /** On a phone, opening a message pushes the reader in and closing it brings the list back. */
 const readerMotion = useNavMotion(() => !!readerId.value)
 /** Sent mail lists its recipients, whether Sent was opened as the shortcut or as its folder. */

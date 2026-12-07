@@ -2,6 +2,7 @@ import { useAccountId, useAccountQuery, useStatusQuery, useTagsQuery } from './u
 import { useQueryCache } from '@pinia/colada'
 import { shallowRef } from 'vue'
 import { requestErrorMessage } from '~/utils/request-error'
+import { applyFlagChange, flagChange } from '~/utils/optimistic-flags'
 import type { SearchTarget } from '~/types/search'
 import {
   workspacePath,
@@ -16,7 +17,7 @@ import {
 } from '~/utils/workspace-routes'
 import { mailRoleLabels, type MailCollection } from '../../shared/mail-folders'
 import { folderTree } from '~/utils/folders'
-import type { MailActionResult, MailMoveTarget, MailSummary } from '../../shared/mail'
+import type { MailActionKind, MailActionResult, MailMoveTarget, MailSummary } from '../../shared/mail'
 import { mailLocationChanged } from '../../shared/mail'
 import { nextMailAfterFiling } from '~/utils/mail-reader'
 import { useNative } from './useNative'
@@ -639,6 +640,25 @@ export async function useWorkspace() {
       context: readerContext(),
     }
   }
+  /**
+   * Shows a read or star change at once on every copy of the messages; the server result then
+   * reconciles it. Returns a function that undoes it when the server refuses the change.
+   */
+  function showFlagChange(action: MailActionKind, ids: number[]) {
+    const change = flagChange(action)
+    if (!change) return () => {}
+    const cards = [
+      ...(result.value?.grouped?.days.flatMap(day =>
+        day.rows.flatMap(row => (row.kind === 'message' ? [row.message] : [])),
+      ) ?? []),
+      ...[...inboxBundles.open.value.values()].flatMap(expansion => expansion.messages),
+    ]
+    const rows = [
+      ...(result.value?.messages ?? []),
+      ...[message.value, readerSummary.value].filter(row => !!row),
+    ]
+    return applyFlagChange(change, ids, rows, cards)
+  }
   async function reconcileMailAction(outcome: Pick<MailActionResult, 'changes'>, reader: MailReaderSnapshot) {
     const completed = new Set(outcome.changes.map(change => change.id))
     selected.value = selected.value.filter(id => !completed.has(id))
@@ -866,6 +886,7 @@ export async function useWorkspace() {
     refreshAnnotations,
     captureReader,
     reconcileMailAction,
+    showFlagChange,
     search,
     mode,
     folder,
