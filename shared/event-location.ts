@@ -38,9 +38,24 @@ export function classifyLocation(text: string | null | undefined): EventLocation
 export function locationMapLinks(text: string) {
   const query = encodeURIComponent(text.replace(/\s+/g, ' ').trim())
   return [
-    { label: 'Open in OpenStreetMap', href: `https://www.openstreetmap.org/search?query=${query}` },
-    { label: 'Open in Google Maps', href: `https://www.google.com/maps/search/?api=1&query=${query}` },
-    { label: 'Open in Apple Maps', href: `https://maps.apple.com/?q=${query}` },
+    {
+      label: 'Open in OpenStreetMap',
+      name: 'OpenStreetMap',
+      icon: 'i-simple-icons-openstreetmap',
+      href: `https://www.openstreetmap.org/search?query=${query}`,
+    },
+    {
+      label: 'Open in Google Maps',
+      name: 'Google',
+      icon: 'i-simple-icons-googlemaps',
+      href: `https://www.google.com/maps/search/?api=1&query=${query}`,
+    },
+    {
+      label: 'Open in Apple Maps',
+      name: 'Apple',
+      icon: 'i-simple-icons-apple',
+      href: `https://maps.apple.com/?q=${query}`,
+    },
   ]
 }
 

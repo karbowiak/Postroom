@@ -110,6 +110,39 @@ async function lookUp(query: string): Promise<EventPlaceResult> {
   return place ? { status: 'found', place } : { status: 'missing' }
 }
 
+/**
+ * The address without the floor and door parts that geocoders do not know, such as Danish
+ * "4. sal", "1 th", "2. tv" or "st. mf": "Street 12, 2. tv, 1234 Town" becomes "Street 12, 1234 Town".
+ */
+export function withoutFloor(query: string) {
+  const floor = /^(?:\d{1,2}\.?\s*(?:sal|th|tv|mf)|st\.?(?:\s*(?:th|tv|mf))?|kld\.?)\.?$/i
+  return query
+    .split(',')
+    .map(part =>
+      part.trim().replace(/\s+(?:\d{1,2}\.?\s*(?:sal|th|tv|mf)|st\.?(?:\s*(?:th|tv|mf))?|kld\.?)\.?$/i, ''),
+    )
+    .filter(part => part && !floor.test(part))
+    .join(', ')
+}
+
+/**
+ * Simpler forms of an address to try in turn when the geocoder finds nothing: without the floor,
+ * then without the house number, then without the first one or two words of a long street or
+ * building name ("First Middle Name Arcade 1A, 1234 Town" ends at "Name Arcade, 1234 Town").
+ * A form keeps at least two words of the name and the rest of the address.
+ */
+export function placeFallbacks(query: string) {
+  const forms = [withoutFloor(query)]
+  const [street = '', ...rest] = forms[0]!.split(', ')
+  const words = street.replace(/\s+\d+[a-z]?$/i, '').split(/\s+/)
+  if (rest.length) {
+    for (let drop = 0; drop <= 2 && words.length - drop >= 2; drop++) {
+      forms.push([words.slice(drop).join(' '), ...rest].join(', '))
+    }
+  }
+  return [...new Set(forms)].filter(form => form !== query)
+}
+
 /** Concurrent views of one place share one lookup. */
 const inFlight = new Map<string, Promise<EventPlaceResult>>()
 
@@ -121,7 +154,16 @@ export async function eventPlace(location: string): Promise<EventPlaceResult> {
   const key = `${accountContext().accountId}\n${query}`
   const pending = inFlight.get(key)
   if (pending) return await pending
-  const work = lookUp(query).finally(() => inFlight.delete(key))
+  const work = lookUp(query)
+    .then(async result => {
+      // Floors, house numbers and long building names often make the geocoder miss.
+      for (const form of result.status === 'missing' ? placeFallbacks(query) : []) {
+        result = await lookUp(form)
+        if (result.status !== 'missing') break
+      }
+      return result
+    })
+    .finally(() => inFlight.delete(key))
   inFlight.set(key, work)
   return await work
 }

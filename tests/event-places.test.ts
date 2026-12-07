@@ -239,3 +239,27 @@ describe('Place API', () => {
     expect(fetchStub).not.toHaveBeenCalled()
   })
 })
+
+describe('withoutFloor', () => {
+  it('drops floor and door parts that geocoders miss', async () => {
+    const { withoutFloor } = await import('../server/lib/event-places')
+    expect(withoutFloor('Exampleway 44 1th, 1234 Town, Denmark')).toBe('Exampleway 44, 1234 Town, Denmark')
+    expect(withoutFloor('Example Arkaden 1K,4. Sal, 1234 Town')).toBe('Example Arkaden 1K, 1234 Town')
+    expect(withoutFloor('Street 12, 2. tv, 1234 Town')).toBe('Street 12, 1234 Town')
+    expect(withoutFloor('Road 3 st. mf, 1234 Town')).toBe('Road 3, 1234 Town')
+    expect(withoutFloor('Plain Street 5, 1234 Town')).toBe('Plain Street 5, 1234 Town')
+  })
+})
+
+describe('placeFallbacks', () => {
+  it('simplifies an address step by step and keeps two words of the name', async () => {
+    const { placeFallbacks } = await import('../server/lib/event-places')
+    expect(placeFallbacks('First Middle Name Arcade 1A,4. Sal, 1234 Town')).toEqual([
+      'First Middle Name Arcade 1A, 1234 Town',
+      'First Middle Name Arcade, 1234 Town',
+      'Middle Name Arcade, 1234 Town',
+      'Name Arcade, 1234 Town',
+    ])
+    expect(placeFallbacks('Short 5, 1234 Town')).toEqual([])
+  })
+})
