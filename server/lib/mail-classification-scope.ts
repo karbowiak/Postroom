@@ -1,8 +1,9 @@
 import { db } from './db'
 import { accountRoleGroups } from './mail-collections'
+import type { MailRole } from '../../shared/mail-folders'
 // A clean copy of a message can be classified; a copy marked as junk cannot.
 // Keep this shared by enqueue, worker claims, final writes and Needs Review.
-export async function classificationEligibility(alias = 'm') {
+export async function classificationEligibility(alias = 'm', excludedRoles: MailRole[] = ['junk']) {
   const params: number[] = []
   const clauses = [
     `NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(${alias}.flags) junk_flag WHERE lower(junk_flag.value) IN ('$junk','junk',chr(92)||'junk'))`,
@@ -23,8 +24,9 @@ export async function classificationEligibility(alias = 'm') {
     const scoped = byAccount.get(account.mailAccountId) || []
     const delimiters = new Map(scoped.map(box => [box.path, box.delimiter || '/']))
     const roots = account.groups
-      .find(group => group.role === 'junk')!
-      .paths.map(path => ({
+      .filter(group => excludedRoles.includes(group.role))
+      .flatMap(group => group.paths)
+      .map(path => ({
         path,
         prefix: path + (delimiters.get(path) || '/'),
       }))
