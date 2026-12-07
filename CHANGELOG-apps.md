@@ -15,6 +15,7 @@ This changelog records changes to the Postroom Android and desktop apps. The [se
 
 ### Fixed
 
+- Desktop on macOS: notifications, including **Send test notification**, show while Postroom is the active app. macOS hid them before.
 - Desktop: the workspace window reopens at the size and position it had when you quit Postroom.
 
 ## [0.1.6] - 2026-12-06

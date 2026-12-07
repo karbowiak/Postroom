@@ -69,6 +69,23 @@ fn destination(origin: &str, path: &str) -> Option<Url> {
     (valid_mail || valid_calendar).then_some(target)
 }
 
+/// Opens the message or event a clicked notification links to, in the window that showed it.
+fn open_path(app: &AppHandle, label: &str, path: &str) {
+    let Some(window) = super::server::workspace_window(app) else {
+        return;
+    };
+    if window.label() != label {
+        return;
+    }
+    let Ok(origin) = super::server::workspace_origin(&window) else {
+        return;
+    };
+    if let Some(target) = destination(&origin.ascii_serialization(), path) {
+        let _ = window.navigate(target);
+        let _ = super::show(&window);
+    }
+}
+
 pub fn install(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
     let handle = app.clone();
     app.notification().on_action(move |action| {
@@ -78,27 +95,54 @@ pub fn install(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
         let Some(notice) = action.notification() else {
             return;
         };
-        let Some(path) = notice.extra().get("path").and_then(Value::as_str) else {
+        let (Some(path), Some(label)) = (
+            notice.extra().get("path").and_then(Value::as_str),
+            notice.extra().get("window").and_then(Value::as_str),
+        ) else {
             return;
         };
-        let Some(window) = super::server::workspace_window(&handle) else {
-            return;
-        };
-        if notice.extra().get("window").and_then(Value::as_str) != Some(window.label()) {
-            return;
-        }
-        let Ok(origin) = super::server::workspace_origin(&window) else {
-            return;
-        };
-        if let Some(target) = destination(&origin.ascii_serialization(), path) {
-            let _ = window.navigate(target);
-            let _ = super::show(&window);
-        }
+        open_path(&handle, label, path);
     })
 }
 
+/// On macOS a bundled app posts through UNUserNotificationCenter, whose delegate presents the
+/// banner even while Postroom is the frontmost app; the notification plugin's older API leaves
+/// such banners unseen. Returns false when the process has no bundle, as in `tauri dev`.
+#[cfg(target_os = "macos")]
+async fn show_macos(
+    window: &WebviewWindow,
+    title: String,
+    body: String,
+    path: Option<String>,
+) -> Result<bool, String> {
+    if mac_usernotifications::check_bundle().is_err() {
+        return Ok(false);
+    }
+    let handle = tauri::async_runtime::spawn_blocking(move || {
+        mac_usernotifications::Notification::new()
+            .title(title)
+            .message(body)
+            .send_blocking()
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    if let Some(path) = path {
+        let app = window.app_handle().clone();
+        let label = window.label().to_string();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(response) = handle.response().await {
+                if response.is_default_action() {
+                    open_path(&app, &label, &path);
+                }
+            }
+        });
+    }
+    Ok(true)
+}
+
 #[tauri::command]
-pub fn show_notification(
+pub async fn show_notification(
     window: WebviewWindow,
     title: String,
     body: String,
@@ -108,6 +152,15 @@ pub fn show_notification(
     if title.chars().count() > 160 || body.chars().count() > 512 {
         return Err("This notification is too long.".into());
     }
+    if let Some(path) = &path {
+        if destination(&origin.ascii_serialization(), path).is_none() {
+            return Err("Invalid notification link.".into());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if show_macos(&window, title.clone(), body.clone(), path.clone()).await? {
+        return Ok(());
+    }
     let mut notification = window
         .app_handle()
         .notification()
@@ -115,9 +168,6 @@ pub fn show_notification(
         .title(title)
         .body(body);
     if let Some(path) = path {
-        if destination(&origin.ascii_serialization(), &path).is_none() {
-            return Err("Invalid notification link.".into());
-        }
         notification = notification
             .extra("path", path)
             .extra("window", window.label());
