@@ -116,6 +116,14 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 - A formatted message can be 12 MB at most. Postroom shows a larger one as text.
 - Inline images can have 20 million pixels at most.
 
+### Inbox card images
+
+- Postroom makes thumbnails from non-inline attachment bytes available during ordinary Inbox sync. The generated images omit original metadata.
+- The list and the thumbnail route use the local database. They preserve read flags and make zero requests to message senders or mail servers.
+- Map pictures use places already in your event geocode cache. Inbox cards send zero location lookups to the geocoder.
+- To fill gaps in the tile cache for a visible card, the server sends tile coordinates, its user agent and the Postroom instance origin to `tile.openstreetmap.org`.
+- Postroom caches the tiles and the map. The browser requests the picture from Postroom. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
+
 ### Attachments
 
 - `GET /api/mail/<id>/attachments/<index>` sends an attachment as `application/octet-stream` with `Content-Disposition: attachment`.

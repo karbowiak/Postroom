@@ -28,6 +28,7 @@ import {
 import { authenticationReport } from './mail-render/authentication'
 import { recordInboundReporter, reporterSchemaReady, sourceDigest } from './mail-render/reporter-observations'
 import { cardSchemaReady } from './mail-card-store'
+import { captureMailCardPhotos } from './mail-card-photos'
 import { captureInboxCard, queueCardCopy, reconcileCardEligibility } from './mail-cards'
 import { queueAccountJob } from './background-jobs'
 import { reconcileRemoteLabels } from './mail-keywords'
@@ -339,7 +340,9 @@ async function finishIndexedCopy(
   digest?: string,
 ) {
   if (!prepared) await cacheParsedMail(id, parsed, digest).catch(() => {})
-  if (folder.toLowerCase() === 'inbox' && (await queueCardCopy(id))) await queueAccountJob('mail:cards')
+  if (folder.toLowerCase() !== 'inbox') return
+  await captureMailCardPhotos(id, parsed).catch(() => {})
+  if (await queueCardCopy(id)) await queueAccountJob('mail:cards')
 }
 /**
  * Synchronizes mail accounts: the scoped one (a live folder change, an explicit account), or all of

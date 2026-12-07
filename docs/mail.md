@@ -109,6 +109,9 @@ The Cards view shows one highlight per message when Postroom finds enough eviden
 - Orders can show the merchant, first item and total. Shipments can show the carrier, delivery state and expected date.
 - Bills can show the issuer, amount and due date. Events and reservations can show the name, date and place.
 - Travel cards can show the route and times. A file card shows indexed attachments and their count.
+- A card can show up to three photos from attachments captured during Inbox sync. Select a photo to preview its attachment.
+- An event or reservation can show a static map for a place already in the location cache. Select the map to open the event editor.
+- **Show maps for event locations** controls the map picture. The card keeps the location text either way.
 - Postroom reads sender markup from cached HTML, calendar facts captured during sync, and attachment metadata.
 - Older mail may lack cached HTML or calendar parts. The card job uses the local index and skips missing sources.
 - A highlight reports what the message claims. A shipment can link to a reviewed carrier page when the parcel number matches and the receiving server's report authenticates the From domain.
