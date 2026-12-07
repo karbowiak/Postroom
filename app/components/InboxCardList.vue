@@ -9,6 +9,8 @@ import type { BundleExpansion } from '~/composables/useInboxBundles'
 import { useMailListSelection } from '~/composables/useMailListSelection'
 import { useNativeMailSwipe, type SwipeMailAction } from '~/composables/useNativeMailSwipe'
 import { startMailDrag } from '~/utils/mail-drag'
+import type { HighlightAction } from '~/utils/mail-highlight'
+import type { PreviewFile } from './AttachmentPreview.vue'
 import {
   bundleKey,
   inboxDayDate,
@@ -130,6 +132,20 @@ function dragStart(event: DragEvent, message: GroupedMailMessage) {
   dragging.value = selection.targets(message)
   startMailDrag(event, dragging.value)
 }
+// A highlight's action opens the event editor or the attachment preview over the list.
+const eventFields = shallowRef<Extract<HighlightAction, { kind: 'calendar' }>['fields']>()
+const eventOpen = ref(false)
+const previewFile = shallowRef<PreviewFile | null>(null)
+const previewOpen = ref(false)
+function highlightAction(messageId: number, action: HighlightAction) {
+  if (action.kind === 'calendar') {
+    eventFields.value = action.fields
+    eventOpen.value = true
+  } else {
+    previewFile.value = { ...action.file, messageId }
+    previewOpen.value = true
+  }
+}
 const headingId = (day: InboxDay, index: number) => `inbox-day-${day.day}-${index}`
 function dayCount(day: InboxDay) {
   const total = `${day.total.toLocaleString('en-GB')} ${day.total === 1 ? 'message' : 'messages'}`
@@ -180,12 +196,14 @@ function dayCount(day: InboxDay) {
             :expansion="expansions.get(bundleKey(day.day, row.tag.id))"
             :triage="triage"
             :swipeable="swipeEnabled && triage"
+            :reference-time="referenceTime"
             @click.capture="bundleClick($event, row)"
             @pointer="bundlePointer($event, day, row)"
             @toggle="emit('toggle', day.day, row.tag.id)"
             @more="emit('more', day.day, row.tag.id)"
             @archive="emit('archiveBundle', day, row)"
             @view-all="emit('viewTag', row.tag.id)"
+            @highlight="highlightAction"
           >
             <template #hint>
               <span
@@ -207,6 +225,7 @@ function dayCount(day: InboxDay) {
               :selectable="true"
               :dragging="dragging.includes(message.id)"
               :account-label="accountLabels?.[message.mailAccountId]"
+              :reference-time="referenceTime"
               draggable="true"
               v-bind="swipeRow(message.id)"
               @dragstart="dragStart($event, message)"
@@ -216,6 +235,7 @@ function dayCount(day: InboxDay) {
               @check="selection.checkboxClick($event, message, position(message))"
               @navigate="selection.navigate($event, position(message))"
               @pointer="pointer($event, message)"
+              @highlight="highlightAction(message.id, $event)"
             >
               <MailRowActions
                 v-if="rowSwipe.offset(message.id) !== 0"
@@ -231,6 +251,7 @@ function dayCount(day: InboxDay) {
             :selectable="true"
             :dragging="dragging.includes(row.message.id)"
             :account-label="accountLabels?.[row.message.mailAccountId]"
+            :reference-time="referenceTime"
             draggable="true"
             v-bind="swipeRow(row.message.id)"
             @dragstart="dragStart($event, row.message)"
@@ -240,6 +261,7 @@ function dayCount(day: InboxDay) {
             @check="selection.checkboxClick($event, row.message, position(row.message))"
             @navigate="selection.navigate($event, position(row.message))"
             @pointer="pointer($event, row.message)"
+            @highlight="highlightAction(row.message.id, $event)"
           >
             <MailRowActions
               v-if="rowSwipe.offset(row.message.id) !== 0"
@@ -249,6 +271,14 @@ function dayCount(day: InboxDay) {
         </li>
       </ul>
     </section>
+    <LazyCalendarEventDialog
+      v-if="eventFields"
+      v-model:open="eventOpen"
+      :event="null"
+      :day="eventFields.start.slice(0, 10)"
+      :prefill="eventFields"
+    />
+    <LazyAttachmentPreview v-if="previewFile" v-model:open="previewOpen" :file="previewFile" />
   </div>
 </template>
 

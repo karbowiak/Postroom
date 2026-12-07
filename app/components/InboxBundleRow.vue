@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
+import MailHighlight from './MailHighlight.vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { BundleExpansion } from '~/composables/useInboxBundles'
 import {
@@ -11,6 +12,7 @@ import {
   type InboxBundle,
 } from '~/utils/inbox-cards'
 import { mailSender } from '~/utils/mail-presentation'
+import { messageHighlight, type HighlightAction } from '~/utils/mail-highlight'
 
 /**
  * One winning tag with several messages on one day. The header expands the members in place; only
@@ -24,6 +26,8 @@ const props = defineProps<{
   triage: boolean
   /** A left swipe on the header opens the Archive review (Android). */
   swipeable?: boolean
+  /** Dates in a highlight count days from this time. */
+  referenceTime?: number
 }>()
 const emit = defineEmits<{
   toggle: []
@@ -31,10 +35,12 @@ const emit = defineEmits<{
   archive: []
   viewAll: []
   pointer: [event: PointerEvent]
+  highlight: [messageId: number, action: HighlightAction]
 }>()
 const membersId = useId()
 const expanded = computed(() => !!props.expansion)
 const newestSender = computed(() => mailSender(props.bundle.newest.sender).name)
+const newestHighlight = computed(() => messageHighlight(props.bundle.newest))
 const label = computed(() => `${props.bundle.tag.name}, ${bundleCountDescription(props.bundle)}`)
 const menu = computed<DropdownMenuItem[][]>(() => [
   [
@@ -116,7 +122,15 @@ const menu = computed<DropdownMenuItem[][]>(() => [
       </UDropdownMenu>
       <slot name="hint" />
     </div>
-    <div v-if="!expanded" class="inbox-bundle-latest" @click="emit('toggle')">
+    <MailHighlight
+      v-if="!expanded && newestHighlight"
+      class="inbox-bundle-highlight"
+      :highlight="newestHighlight"
+      :reference-time="referenceTime ?? Date.now()"
+      @open="emit('toggle')"
+      @action="emit('highlight', bundle.newest.id, $event)"
+    />
+    <div v-else-if="!expanded" class="inbox-bundle-latest" @click="emit('toggle')">
       <strong>{{ newestSender }}</strong><span>{{ bundle.newest.subject || '(No subject)' }}</span>
     </div>
     <div
@@ -259,6 +273,10 @@ const menu = computed<DropdownMenuItem[][]>(() => [
     background: color-mix(in oklab, var(--subtle) 70%, transparent);
     border: 1px solid var(--line);
     border-radius: var(--radius-row);
+  }
+
+  .inbox-bundle-highlight {
+    margin: 4px 10px 10px;
   }
 
   .inbox-bundle-latest strong {
