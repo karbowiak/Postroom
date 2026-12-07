@@ -4,6 +4,18 @@ This changelog records changes to the Postroom Android and desktop apps. The [se
 
 ## [Unreleased]
 
+### Added
+
+- Desktop: turn **Start at login** on or off in **Settings → Mail → Desktop app** as well as in the tray menu. A login start opens Postroom in the background with only its tray icon.
+
+### Changed
+
+- Desktop on macOS: Postroom has no Dock icon while none of its windows are open.
+
+### Fixed
+
+- Desktop: the workspace window reopens at the size and position it had when you quit Postroom.
+
 ## [0.1.6] - 2026-12-06
 
 ### Changed

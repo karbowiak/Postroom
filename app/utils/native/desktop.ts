@@ -139,4 +139,7 @@ export const desktopShell = {
   openExternal: (url: URL) => invoke<null>('open_external', { url: url.href }),
   setUnreadCount: (count: number) => invoke<null>('set_unread_count', { count }),
   listenForNotifications: listenForDesktopNotifications,
+  /** Whether Postroom starts in the background at login. Desktop apps released before this command reject it. */
+  startAtLogin: () => invoke<boolean>('start_at_login', {}),
+  setStartAtLogin: (enabled: boolean) => invoke<boolean>('set_start_at_login', { enabled }),
 }

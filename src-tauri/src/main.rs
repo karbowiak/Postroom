@@ -17,6 +17,7 @@ use tauri::{
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
 
 const SETUP: &str = "setup";
 #[cfg(target_os = "macos")]
@@ -28,7 +29,24 @@ const TITLE_BAR: &str = "linux";
 const TRAY: &str = "postroom";
 static WORKSPACES: AtomicUsize = AtomicUsize::new(0);
 
+/// The tray's "Start at login" item, kept so a change from Settings updates its check mark.
+struct AutostartItem(CheckMenuItem<tauri::Wry>);
+
+/// On macOS a Postroom with no visible window lives in the menu bar only, without a Dock icon.
+#[cfg(target_os = "macos")]
+fn set_dock_icon(app: &AppHandle, visible: bool) {
+    let policy = if visible {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    let _ = app.set_activation_policy(policy);
+}
+#[cfg(not(target_os = "macos"))]
+fn set_dock_icon(_app: &AppHandle, _visible: bool) {}
+
 fn show(window: &WebviewWindow) -> tauri::Result<()> {
+    set_dock_icon(window.app_handle(), true);
     window.unminimize()?;
     window.show()?;
     window.set_focus()
@@ -143,6 +161,8 @@ fn workspace_permissions() -> Vec<&'static str> {
         "allow-show-notification",
         "allow-open-external",
         "allow-set-unread-count",
+        "allow-start-at-login",
+        "allow-set-start-at-login",
         "core:window:allow-start-dragging",
         "core:window:allow-internal-toggle-maximize",
         "core:window:allow-minimize",
@@ -174,6 +194,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     let quit = MenuItem::with_id(app, "quit", "Quit Postroom", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &server, &autostart, &quit])?;
+    app.manage(AutostartItem(autostart.clone()));
     let builder = TrayIconBuilder::with_id(TRAY)
         .tooltip("Postroom")
         .menu(&menu)
@@ -220,6 +241,35 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 fn open_external(window: WebviewWindow, url: Url) -> Result<(), String> {
     server::workspace_origin(&window)?;
     open_in_browser(window.app_handle(), &url)
+}
+
+/// Whether Postroom starts in the background when the user signs in.
+#[tauri::command]
+fn start_at_login(window: WebviewWindow) -> Result<bool, String> {
+    server::workspace_origin(&window)?;
+    window
+        .app_handle()
+        .autolaunch()
+        .is_enabled()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_start_at_login(window: WebviewWindow, enabled: bool) -> Result<bool, String> {
+    server::workspace_origin(&window)?;
+    let app = window.app_handle();
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    result.map_err(|error| error.to_string())?;
+    let enabled = manager.is_enabled().map_err(|error| error.to_string())?;
+    if let Some(item) = app.try_state::<AutostartItem>() {
+        let _ = item.0.set_checked(enabled);
+    }
+    Ok(enabled)
 }
 
 #[tauri::command]
@@ -275,6 +325,19 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Each workspace window reopens at the size and position it had when Postroom quit.
+        // Visibility stays Postroom's own choice (a login start is hidden), and so do decorations.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    StateFlags::SIZE
+                        | StateFlags::POSITION
+                        | StateFlags::MAXIMIZED
+                        | StateFlags::FULLSCREEN,
+                )
+                .with_denylist(&[SETUP])
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--background"]),
@@ -288,7 +351,9 @@ fn main() {
             alerts::desktop_permission,
             alerts::show_notification,
             open_external,
-            set_unread_count
+            set_unread_count,
+            start_at_login,
+            set_start_at_login
         ])
         .setup(|app| {
             app.manage(server::Workspace::default());
@@ -298,12 +363,10 @@ fn main() {
             alerts::install(app.handle())?;
             tray(app.handle())?;
             if let Some(url) = server::read_server(app.handle()) {
-                server::open_workspace(
-                    app.handle(),
-                    url,
-                    !std::env::args().any(|arg| arg == "--background"),
-                    false,
-                )?;
+                let background = std::env::args().any(|arg| arg == "--background");
+                // A login start runs in the background: tray only, no window and no Dock icon.
+                set_dock_icon(app.handle(), !background);
+                server::open_workspace(app.handle(), url, !background, false)?;
             } else {
                 open_setup(app.handle())?;
             }
@@ -317,6 +380,14 @@ fn main() {
                 {
                     api.prevent_close();
                     let _ = window.hide();
+                    let app = window.app_handle();
+                    if !app
+                        .webview_windows()
+                        .values()
+                        .any(|other| other.is_visible().unwrap_or(false))
+                    {
+                        set_dock_icon(app, false);
+                    }
                 }
             }
         })

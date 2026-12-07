@@ -77,6 +77,15 @@ export function useNative() {
     canChangeServerFromWorkspace: hasAndroidServerSettings(),
     titleBar,
     windowControls: titleBar ? desktopWindowControls : null,
+    /** Starting in the background at login, in the desktop app only. */
+    startAtLogin:
+      platform === 'desktop'
+        ? {
+            get: async () => (await import('../utils/native/desktop')).desktopShell.startAtLogin(),
+            set: async (enabled: boolean) =>
+              (await import('../utils/native/desktop')).desktopShell.setStartAtLogin(enabled),
+          }
+        : null,
     updates: hasAndroidUpdates()
       ? {
           async check() {

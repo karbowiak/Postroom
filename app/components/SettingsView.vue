@@ -106,6 +106,7 @@ const active = computed({
                   <MailSettings />
                   <MailPrivacySettings />
                   <NotificationSettings />
+                  <DesktopStartupSettings />
                 </div>
                 <GroupwarePreferences v-else-if="active.value === 'calendar'" />
                 <TagSettings v-else-if="active.value === 'tags'" />

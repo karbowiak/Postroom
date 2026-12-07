@@ -53,7 +53,9 @@ The integrated title bar needs Postroom server 0.1.3 or later. An older server s
 
 - Close the workspace window to keep running in the tray.
 - Click the icon or select **Open Postroom** to restore the window. Use the menu on Linux desktops that reserve tray clicks for the menu.
-- Select **Start at login** to open Postroom in the background when you sign in to your computer.
+- Select **Start at login** to open Postroom in the background when you sign in to your computer. The same switch is in **Settings → Mail → Desktop app**. A login start shows only the tray icon, with no window.
+- On macOS, Postroom has no Dock icon while none of its windows are open. The icon returns when you open the window.
+- The workspace window reopens at the size and position it had when you quit Postroom, maximized or full screen if it was.
 - Select **Quit Postroom** to stop the app and its desktop alerts.
 
 On macOS, the tray shows the Inbox unread count. Depending on the desktop, the count also appears in the Dock, taskbar or tray tooltip.
