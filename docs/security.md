@@ -147,6 +147,17 @@ Anyone can write any address in the From header. A saved grant requires a recent
 - SPF (Sender Policy Framework) checks the SMTP sender. Its result alone cannot qualify the message for a saved grant.
 - Select **Authentication details** to inspect the topmost report and see why a grant stayed blocked. **Allow once** remains available for an individual message.
 
+### OpenPGP verification
+
+- Postroom checks detached PGP/MIME signatures over the original MIME entity. It uses a read-only IMAP fetch and preserves read flags.
+- A successful check shows that the holder of the private key signed the listed parts. The outer From and Subject fields are outside that signature.
+- A linked address is a binding you chose for the receiving mail account. Compare the full fingerprint independently to establish who controls the key.
+- Postroom stores public keys and mailbox bindings under the receiving mail account, with row-level security for each Postroom user.
+- Opening mail makes no OpenPGP discovery requests. Verification uses imported keys and can offer an attached key for you to review.
+- An OpenPGP signature grants no remote-content permission and no authority to run AI or MCP actions.
+- Verification accepts originals up to 8 MiB, with up to 128 MIME parts and eight signature packets. Each mail account can hold 64 public keys.
+- This feature supports received PGP/MIME signatures. Private keys, decryption, inline signatures and S/MIME are outside its scope.
+
 ### AI providers
 
 - A model endpoint must be in an operator allowlist. See [Configuration](configuration.md#ai-endpoints).

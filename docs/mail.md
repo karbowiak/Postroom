@@ -102,6 +102,17 @@ The footer shows the listener state, the indexed message count and the semantic 
 - Other attachments download. The preview supports PNG, JPEG, GIF, WebP and AVIF images. SVG files always download.
 - Inline images show in the message body and get no attachment button.
 
+### OpenPGP signatures
+
+- Select **Check OpenPGP signature** in the reader or in the inspector’s **Authentication** tab. Postroom reads the original from your mail server.
+- The result lists the MIME parts that the signature covers. A signature can cover one attachment while the message text remains unsigned.
+- When Postroom has the signing key, it compares the key’s linked addresses with the message’s From address.
+- Import an armored public key in **Settings → Mail → OpenPGP public keys**. Choose the receiving mail account and enter the address to link.
+- To import a key from mail, select **Review attached key** under an unknown signature. For a separate key attachment, open **Attachments** in the inspector.
+- Compare the displayed fingerprint with the signer through a channel you already trust. You can edit linked addresses and remove keys in settings.
+
+See [OpenPGP verification](security.md#openpgp-verification).
+
 ### Inbox highlights
 
 The Cards view shows one highlight per message when Postroom finds enough evidence. A collapsed bundle can show the highlight of its newest message.
