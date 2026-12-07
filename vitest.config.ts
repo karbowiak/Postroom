@@ -36,6 +36,8 @@ export default defineConfig({
     env: {
       PUBLIC_URL: 'http://localhost:3010',
       SYNC_ON_START: 'false',
+      // Test databases are disposable; a developer's .env may turn migrations off for a shared database.
+      POSTROOM_APPLY_MIGRATIONS: 'true',
     },
   },
 })

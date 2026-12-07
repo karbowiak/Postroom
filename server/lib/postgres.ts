@@ -2,7 +2,7 @@ import { SQL, type TransactionSQL } from 'bun'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { accountContext } from './account-context'
 import { config } from './config'
-import { migratePostgres } from '../database/postgres/migrator'
+import { migratePostgres, postgresMigrationStatus } from '../database/postgres/migrator'
 import { encodeDatabaseText, decodeDatabaseText, mapDatabaseJson } from '../database/text'
 import { trackDatabaseCall } from './database-activity'
 const transactions = new AsyncLocalStorage<{
@@ -239,6 +239,17 @@ export async function initializePostgres() {
   const [role] = await postgres()`SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user`
   if (role.rolsuper || role.rolbypassrls) {
     throw new Error('DATABASE_URL must use a non-superuser role without BYPASSRLS')
+  }
+  // A development server that shares a deployed database must not change its schema: the
+  // deployment would refuse to start with a migration it does not know.
+  if (config.POSTROOM_APPLY_MIGRATIONS === 'false') {
+    const status = await postgresMigrationStatus(postgres())
+    if (status.pending.length) {
+      console.warn(
+        `[database] ${status.pending.length} migration(s) not applied because POSTROOM_APPLY_MIGRATIONS=false: ${status.pending.join(', ')}`,
+      )
+    }
+    return status
   }
   const status = await migratePostgres(postgres())
   await postgres()

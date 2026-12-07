@@ -126,7 +126,7 @@ These rules protect real mail and real accounts. They have no exceptions.
 
 - Queue workers and IMAP listeners run in the web server process. `POSTROOM_BACKGROUND_TASKS=false` stops them.
 - The build fixes the list of scheduled tasks. A runtime variable cannot remove the scheduler.
-- Startup applies migrations. A new migration runs on the real development database at the next start.
+- Startup applies migrations, unless `POSTROOM_APPLY_MIGRATIONS=false`. The owner's dev server shares the production database and sets it to `false`, so a new migration reaches that database only through a released deploy.
 - The keyword search function is not in the migrations. `bun run db:provision` creates it from `.docker/postgres/access.sql`.
 - `package.json` overrides the transitive `tar` version range for the dependency audit. Remove the override when `@mapbox/node-pre-gyp` needs a fixed `tar` itself.
 - The MCP tools say `label`. The interface says `tag`. Both mean the same thing.
