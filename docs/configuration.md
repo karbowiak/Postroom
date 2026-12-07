@@ -105,7 +105,7 @@ Compose reads these variables from `.env`:
 | `POSTROOM_POSTGRES_PASSWORD` | None, required          | PostgreSQL administrator password.       |
 | `POSTROOM_DATABASE_PASSWORD` | None, required          | Password of the app role `postroom_app`. |
 
-Compose passes this fixed list to the app container: `DATABASE_POOL_SIZE`, `SYNC_ON_START`, `TRUST_PROXY`, `POSTROOM_MASTER_KEY`, `POSTROOM_RETIRED_MASTER_KEYS`, `POSTROOM_PRIVATE_SERVERS`, `POSTROOM_OLLAMA_ORIGINS`, `POSTROOM_AI_ORIGINS`, `POSTROOM_QUEUE_CONCURRENCY`, `POSTROOM_BACKGROUND_TASKS`, `WEB_PUSH_SUBJECT` and `POSTROOM_FCM_SERVICE_ACCOUNT_FILE`. Each one has the default that this page states. It builds `PUBLIC_URL` and `DATABASE_URL` from the table above.
+Compose passes this fixed list to the app container: `DATABASE_POOL_SIZE`, `SYNC_ON_START`, `TRUST_PROXY`, `POSTROOM_MASTER_KEY`, `POSTROOM_RETIRED_MASTER_KEYS`, `POSTROOM_PRIVATE_SERVERS`, `POSTROOM_OLLAMA_ORIGINS`, `POSTROOM_AI_ORIGINS`, `POSTROOM_QUEUE_CONCURRENCY`, `POSTROOM_BACKGROUND_TASKS`, `POSTROOM_MCP_REQUEST_LOGS`, `WEB_PUSH_SUBJECT` and `POSTROOM_FCM_SERVICE_ACCOUNT_FILE`. Each one has the default that this page states. It builds `PUBLIC_URL` and `DATABASE_URL` from the table above.
 
 Compose does not pass other variables. To use one, add it to the `environment` list of the `postroom` service in `docker-compose.yml`.
 
