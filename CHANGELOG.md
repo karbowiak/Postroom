@@ -6,10 +6,17 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-07
+
 ### Added
 
-- Notifications have their own page in Settings, with this device's settings, every device that gets your alerts, and the desktop app's start at login.
+- Notifications have their own page in Settings, with this device's settings, every device that gets your alerts, and the desktop app's start at login. Send a test to a device or remove it from the list.
+- The Android and desktop apps turn notifications on by themselves when you open Postroom, and sign up again when the server lost the device. Turning notifications off on a device keeps them off there.
 - Resize the folder list and the message list on a desktop layout by dragging their right edge, or with the arrow keys on the focused edge. Double-click an edge to return to the default width. Postroom remembers the widths in this browser.
+
+### Changed
+
+- New Inbox mail is tagged before you see it. Postroom tags a new message at once and shows it in lists and notifications when its tags are ready, or after 30 seconds without them. Mail without AI tagging and junk are not held.
 
 ## [0.1.8] - 2026-12-07
 

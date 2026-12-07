@@ -4,6 +4,8 @@ This changelog records changes to the Postroom Android and desktop apps. The [se
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-07
+
 ### Added
 
 - Android and desktop turn notifications on by themselves when you open Postroom, and sign up again if the server lost the device. Android asks for permission once and uses ntfy when it is installed. Turning notifications off on a device keeps them off there.
