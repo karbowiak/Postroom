@@ -5,6 +5,7 @@ import { createError } from 'h3'
 import { z } from 'zod'
 import { withAccount } from './account-context'
 import { authDb, digest, encryptCredentials, type Account } from './accounts'
+import { endSessions } from './browser-sessions'
 import { setDefaultAccount } from './postgres'
 import { createUserKey, forgetUserKey, openSecret, sealSecret } from './secret-box'
 import { seedAccount } from './seed-account'
@@ -221,13 +222,11 @@ export async function verifyPasswordLogin(email: string, password: string) {
 
 const challengeLifetime = 5 * 60_000
 /** A password was accepted; the second factor must arrive within five minutes and five tries. */
-export async function startSecondFactor(accountId: string, remember: boolean) {
+export async function startSecondFactor(accountId: string) {
   const value = token()
   await authDb()
-    .prepare(
-      "INSERT INTO auth_challenges(id,kind,account_id,remember,expires_at) VALUES(?,'second-factor',?,?,?)",
-    )
-    .run(digest(value), accountId, +remember, now() + challengeLifetime)
+    .prepare("INSERT INTO auth_challenges(id,kind,account_id,expires_at) VALUES(?,'second-factor',?,?)")
+    .run(digest(value), accountId, now() + challengeLifetime)
   return value
 }
 /** Checks a TOTP or recovery code against a pending sign-in; returns the account to sign in. */
@@ -236,9 +235,9 @@ export async function completeSecondFactor(challenge: string, code: string) {
   const row = await authDb()
     .prepare(
       `UPDATE auth_challenges SET attempts=attempts+1 WHERE id=? AND kind='second-factor' AND expires_at>? AND attempts<5
-    RETURNING account_id,remember`,
+    RETURNING account_id`,
     )
-    .get<{ account_id: string; remember: number }>(id, now())
+    .get<{ account_id: string }>(id, now())
   if (!row) {
     throw createError({ statusCode: 401, message: 'This sign-in expired. Enter your password again.' })
   }
@@ -252,7 +251,7 @@ export async function completeSecondFactor(challenge: string, code: string) {
   if (!account) {
     throw createError({ statusCode: 403, message: 'This account is disabled. Ask an administrator.' })
   }
-  return { account, remember: !!row.remember }
+  return account
 }
 
 /** A current authenticator code (each usable once) or an unused recovery code. */
@@ -416,7 +415,7 @@ export async function beginTotp(accountId: string, email: string) {
   return { secret, uri: totpUri(secret, email) }
 }
 /** Enables the pending secret once the app proves it has it; returns fresh recovery codes, shown once. */
-export async function enableTotp(accountId: string, code: string) {
+export async function enableTotp(accountId: string, code: string, sessionHash?: string) {
   const row = await authDb()
     .prepare(
       'SELECT totp_secret FROM accounts WHERE id=? AND password_hash IS NOT NULL AND totp_enabled_at IS NULL AND totp_secret IS NOT NULL',
@@ -437,6 +436,7 @@ export async function enableTotp(accountId: string, code: string) {
       if (!activated.changes) {
         throw createError({ statusCode: 409, message: 'Authenticator setup changed. Start setup again.' })
       }
+      await endSessions(accountId, { keepHash: sessionHash })
       return await regenerateRecoveryCodes(accountId)
     })
     .immediate()

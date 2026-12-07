@@ -21,7 +21,6 @@ type Session = {
   createdAt: number | null
   lastSeenAt: number | null
   expiresAt: number
-  remembered: boolean
 }
 const sessionsQuery = useAccountQuery(
   'account-sessions',
@@ -74,8 +73,7 @@ const endOthers = () =>
               ><template v-if="item.createdAt">
                 · signed in {{ relativeTime(item.createdAt, clock) }}</template
               >
-              · {{ item.remembered ? 'remembered' : 'expires' }}
-              {{ relativeTime(item.expiresAt, clock) }}</span
+              · expires {{ relativeTime(item.expiresAt, clock) }}</span
             >
           </div>
           <UButton

@@ -5,17 +5,17 @@ import { createError, deleteCookie, getCookie, getHeader, setCookie, type H3Even
 import { authDb, browserSessionToken, digest, type Account } from './accounts'
 import { publicUrl } from './config'
 const cookieName = 'imapmcp_session'
-const standardLifetime = 12 * 3600000
-const rememberedLifetime = 30 * 24 * 3600000
-const rotationInterval = 24 * 3600000
-const rotationGrace = 60000
+const day = 86_400_000
+const sessionLifetime = 365 * day
+const renewalInterval = day
+const rotationGrace = 60_000
+const activityInterval = 5 * 60_000
 const newToken = () => randomBytes(32).toString('base64url')
 type SessionRow = {
   session_hash: string
   account_id: string
   email: string
   expires_at: number
-  remembered: number
   name: string
   role: 'admin' | 'user'
   last_seen_at: number | null
@@ -43,11 +43,8 @@ async function sessionHash(token: string) {
 export async function sessionById(hash: string) {
   const row = (await authDb()
     .prepare(
-      `SELECT s.token_hash AS session_hash,s.account_id,a.email,s.expires_at,
-        COALESCE(b.remembered,0) AS remembered,a.name,a.role,
-        s.last_seen_at
+      `SELECT s.token_hash AS session_hash,s.account_id,a.email,s.expires_at,a.name,a.role,s.last_seen_at
        FROM sessions s JOIN accounts a ON a.id=s.account_id AND a.disabled_at IS NULL
-       LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
        WHERE s.token_hash=? AND s.expires_at>?`,
     )
     .get(hash, Date.now())) as SessionRow | null
@@ -75,10 +72,13 @@ export async function session(event: H3Event) {
   event.context.sessionHash = row.session_hash
   event.context.role = row.role
   // "Last active" for the sessions list, written at most every five minutes per session.
-  if (!row.last_seen_at || Date.now() - row.last_seen_at > 5 * 60_000) {
+  const now = Date.now()
+  if (row.last_seen_at === null || row.last_seen_at <= now - activityInterval) {
     void authDb()
-      .prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=?')
-      .run(Date.now(), row.session_hash)
+      .prepare(
+        'UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=?)',
+      )
+      .run(now, row.session_hash, now - activityInterval)
       .catch(() => {})
   }
   return {
@@ -88,7 +88,6 @@ export async function session(event: H3Event) {
     role: row.role,
     mailConnected: (await withAccount(row.account_id, mailAccountCount)) > 0,
     expires_at: row.expires_at,
-    remembered: !!row.remembered,
   }
 }
 export async function requireSession(event: H3Event) {
@@ -119,11 +118,11 @@ export async function revokeSession(event: H3Event) {
   }
   deleteCookie(event, cookieName, { path: '/' })
 }
-export async function createSession(event: H3Event, account: Account, remember = false) {
+export async function createSession(event: H3Event, account: Account) {
   const hash = digest(newToken())
   const now = Date.now()
   const token = browserSessionToken(hash, now)
-  const expiresAt = now + (remember ? rememberedLifetime : standardLifetime)
+  const expiresAt = now + sessionLifetime
   await authDb()
     .transaction(async () => {
       await revokeSession(event)
@@ -141,10 +140,8 @@ export async function createSession(event: H3Event, account: Account, remember =
           (getHeader(event, 'user-agent') || '').slice(0, 400),
         )
       await authDb()
-        .prepare(
-          'INSERT INTO browser_sessions(session_hash,current_hash,rotated_at,remembered) VALUES(?,?,?,?)',
-        )
-        .run(hash, digest(token), now, +remember)
+        .prepare('INSERT INTO browser_sessions(session_hash,current_hash,rotated_at) VALUES(?,?,?)')
+        .run(hash, digest(token), now)
     })
     .immediate()
   event.context.accountId = account.id
@@ -152,38 +149,48 @@ export async function createSession(event: H3Event, account: Account, remember =
   writeCookie(event, token, expiresAt)
 }
 export async function renewSession(event: H3Event) {
-  return await authDb()
-    .transaction(async () => {
-      const user = await requireSession(event)
-      const hash = event.context.sessionHash as string
-      const previous = getCookie(event, cookieName)!
-      const now = Date.now()
-      const token = browserSessionToken(hash, now)
-      // Only the current token can rotate. Concurrent requests with its predecessor
-      // keep working briefly and receive the same successor after a lost response.
-      const result = await authDb()
-        .prepare(
-          `UPDATE browser_sessions SET previous_hash=current_hash,previous_expires_at=?,
-        current_hash=?,rotated_at=? WHERE session_hash=? AND current_hash=? AND rotated_at<=?`,
-        )
-        .run(now + rotationGrace, digest(token), now, hash, digest(previous), now - rotationInterval)
-      if (result.changes) {
-        writeCookie(event, token, user.expires_at)
-      } else {
-        const rotated = (await authDb()
-          .prepare(
-            'SELECT rotated_at FROM browser_sessions WHERE session_hash=? AND previous_hash=? AND previous_expires_at>?',
-          )
-          .get(hash, digest(previous), now)) as {
-          rotated_at: number
-        } | null
-        if (rotated) {
-          writeCookie(event, browserSessionToken(hash, rotated.rotated_at), user.expires_at)
-        }
-      }
-      return user
-    })
-    .immediate()
+  const user = await requireSession(event)
+  const hash = event.context.sessionHash as string
+  const presented = digest(getCookie(event, cookieName)!)
+  const now = Date.now()
+  const expiresAt = now + sessionLifetime
+  const token = browserSessionToken(hash, now)
+  // Extend and rotate in one statement. The expiry cutoff upgrades short sessions
+  // on first use and prevents concurrent requests from extending a session twice.
+  const result = await authDb()
+    .prepare(
+      `WITH extended AS (
+         UPDATE sessions s SET expires_at=? WHERE s.token_hash=? AND s.expires_at>? AND s.expires_at<=?
+         AND EXISTS (SELECT 1 FROM browser_sessions b WHERE b.session_hash=s.token_hash AND b.current_hash=?)
+         RETURNING s.token_hash
+       )
+       UPDATE browser_sessions b SET previous_hash=b.current_hash,previous_expires_at=?,current_hash=?,rotated_at=?
+       FROM extended e WHERE b.session_hash=e.token_hash`,
+    )
+    .run(
+      expiresAt,
+      hash,
+      now,
+      expiresAt - renewalInterval,
+      presented,
+      now + rotationGrace,
+      digest(token),
+      now,
+    )
+  if (result.changes) {
+    writeCookie(event, token, expiresAt)
+    return { ...user, expires_at: expiresAt }
+  }
+  // Concurrent requests using the predecessor receive the same cookie and expiry.
+  const rotated = await authDb()
+    .prepare(
+      `SELECT b.rotated_at,s.expires_at FROM browser_sessions b JOIN sessions s ON s.token_hash=b.session_hash
+       WHERE b.session_hash=? AND b.previous_hash=? AND b.previous_expires_at>? AND s.expires_at>?`,
+    )
+    .get<{ rotated_at: number; expires_at: number }>(hash, presented, now, now)
+  if (!rotated) return user
+  writeCookie(event, browserSessionToken(hash, rotated.rotated_at), rotated.expires_at)
+  return { ...user, expires_at: rotated.expires_at }
 }
 
 /** The account's signed-in browsers. Ids are derived, so the stored session identity never leaves the server. */
@@ -191,9 +198,8 @@ export const publicSessionId = (hash: string) => digest(`postroom:session-id:${h
 export async function listSessions(accountId: string, currentHash?: string) {
   const rows = await authDb()
     .prepare(
-      `SELECT s.token_hash,s.created_at,s.last_seen_at,s.expires_at,s.user_agent,COALESCE(b.remembered,0) AS remembered
-    FROM sessions s LEFT JOIN browser_sessions b ON b.session_hash=s.token_hash
-    WHERE s.account_id=? AND s.expires_at>? ORDER BY coalesce(s.last_seen_at,s.created_at,0) DESC`,
+      `SELECT token_hash,created_at,last_seen_at,expires_at,user_agent FROM sessions
+       WHERE account_id=? AND expires_at>? ORDER BY coalesce(last_seen_at,created_at,0) DESC`,
     )
     .all<{
       token_hash: string
@@ -201,7 +207,6 @@ export async function listSessions(accountId: string, currentHash?: string) {
       last_seen_at: number | null
       expires_at: number
       user_agent: string
-      remembered: number
     }>(accountId, Date.now())
   return rows.map(row => ({
     id: publicSessionId(row.token_hash),
@@ -210,7 +215,6 @@ export async function listSessions(accountId: string, currentHash?: string) {
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
     expiresAt: row.expires_at,
-    remembered: !!row.remembered,
   }))
 }
 /** Signs out one of the account's sessions, or all but `keepHash`. Live sockets close with them. */

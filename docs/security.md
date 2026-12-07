@@ -50,6 +50,14 @@ See [PostgreSQL](database.md#data-and-user-isolation).
 - `POST /api/csp-report` logs only the directive and resource category. It discards URLs, script samples and message text.
 - Pages tell search engines not to index them.
 
+### Sessions
+
+- The session cookie uses `HttpOnly`, `SameSite=Lax` and `Secure` on HTTPS.
+- Sign-in and renewal set a 365-day expiry. The server renews active sessions and rotates their tokens at most once per 24 hours.
+- Sign-out revokes the session. A password change or enabling two-step sign-in revokes all other sessions. Disabling a user revokes every session for that user.
+
+See [Users and sign-in](users.md#sessions).
+
 ### Desktop app
 
 - The Tauri app verifies the selected server’s manifest without following redirects. Workspace navigation stays on the exact scheme, hostname and port that the user chose.

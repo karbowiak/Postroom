@@ -29,7 +29,6 @@ const name = ref('')
 const email = ref(invite.value?.email || reset.value?.email || '')
 const password = ref('')
 const code = ref('')
-const remember = ref(false)
 const pending = ref(false)
 const error = ref('')
 const challenge = ref('')
@@ -87,7 +86,7 @@ const signIn = () =>
   run(async () => {
     const result = await $fetch<{ secondFactor?: string }>('/api/auth/login', {
       method: 'POST',
-      body: { email: email.value, password: password.value, remember: remember.value },
+      body: { email: email.value, password: password.value },
     })
     if (result.secondFactor) {
       challenge.value = result.secondFactor
@@ -114,7 +113,6 @@ const register = () =>
         email: email.value,
         password: password.value,
         invite: inviteToken || undefined,
-        remember: remember.value,
       },
     })
     await done()
@@ -142,7 +140,7 @@ const passkeySignIn = () =>
     }
     await $fetch('/api/auth/passkey/verify', {
       method: 'POST',
-      body: { challengeId, response, remember: remember.value },
+      body: { challengeId, response },
     })
     await done()
   }, 'Could not sign in with a passkey.')
@@ -219,7 +217,6 @@ const submit = () =>
         /></UFormField>
       </template>
 
-      <UCheckbox v-if="mode !== 'reset'" v-model="remember" label="Remember this browser for 30 days" />
       <UAlert v-if="notice && !error" color="success" variant="soft" :description="notice" />
       <UAlert v-if="error" color="error" variant="soft" :description="error" />
       <UButton

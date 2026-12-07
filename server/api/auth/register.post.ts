@@ -10,10 +10,9 @@ export default defineEventHandler(async event => {
       name: z.string().trim().max(120).default(''),
       password: passwordSchema,
       invite: z.string().max(128).optional(),
-      remember: z.boolean().default(false),
     }),
     await readBody(event),
   )
   const account = await registerUser(body)
-  return await signedIn(event, account, body.remember)
+  return await signedIn(event, account)
 })

@@ -31,4 +31,5 @@ it('renders a sign-in form whose native submit cannot navigate before hydration'
   }
   document.body.innerHTML = await renderToString(app)
   expect(document.querySelector('form')?.getAttribute('method')).toBe('dialog')
+  expect(document.querySelector('form [label^="Remember this browser"]')).toBeNull()
 })

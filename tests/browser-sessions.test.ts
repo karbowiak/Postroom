@@ -7,6 +7,7 @@ import { authDb, digest } from '../server/lib/accounts'
 import { createTestAccount } from './helpers/accounts'
 import {
   createSession,
+  listSessions,
   renewSession,
   revokeSession,
   session,
@@ -15,6 +16,9 @@ import {
 import { socketOpen, socketMessage, stopSocketHub } from '../server/lib/live-socket'
 const hour = 3600000
 const day = 24 * hour
+const lifetime = 365 * day
+const overlap = 60_000
+const userAgent = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36'
 const account = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
@@ -31,7 +35,11 @@ const now = Date.UTC(2026, 9, 31, 10)
 function event(token?: string) {
   return requestEvent(
     new Request('http://localhost:3010/api/auth/renew', {
-      headers: { Origin: 'http://localhost:3010', ...(token ? { Cookie: `imapmcp_session=${token}` } : {}) },
+      headers: {
+        Origin: 'http://localhost:3010',
+        'User-Agent': userAgent,
+        ...(token ? { Cookie: `imapmcp_session=${token}` } : {}),
+      },
     }),
   )
 }
@@ -39,9 +47,9 @@ function cookie(request: H3Event) {
   const header = responseHeader(request, 'set-cookie')
   return { header, token: header.match(/imapmcp_session=([^;]+)/)?.[1] || '' }
 }
-async function login(remember = false) {
+async function login() {
   const request = event()
-  await createSession(request, account, remember)
+  await createSession(request, account)
   return cookie(request)
 }
 async function device(id: string, sessionHash: string, accountId = account.id) {
@@ -62,24 +70,25 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('Browser session lifetime and rotation', () => {
-  it('keeps the default 12-hour expiry and secure cookie attributes', async () => {
+  it('issues a persistent 365-day cookie and lists the device and last use', async () => {
     const { token, header } = await login()
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(header).toContain('HttpOnly')
     expect(header).toContain('SameSite=Lax')
     expect(header).toContain('Path=/')
-    expect(header).toContain('Max-Age=43200')
+    expect(header).toContain('Max-Age=31536000')
+    expect(header).toContain(`Expires=${new Date(now + lifetime).toUTCString()}`)
     expect(await session(event(token))).toEqual({
       accountId: account.id,
       email: account.email,
       name: '',
       role: 'user',
       mailConnected: false,
-      expires_at: now + 12 * hour,
-      remembered: false,
+      expires_at: now + lifetime,
     })
-    vi.setSystemTime(now + 12 * hour)
-    expect(await sessionByToken(token)).toBeUndefined()
+    expect(await listSessions(account.id, (await sessionByToken(token))!.session_hash)).toEqual([
+      expect.objectContaining({ current: true, userAgent, lastSeenAt: now, expiresAt: now + lifetime }),
+    ])
   })
   it('updates the session, profile and administrator badge when a user connects or removes mail', async () => {
     const { token } = await login()
@@ -106,16 +115,8 @@ describe('Browser session lifetime and rotation', () => {
     await account.run(() => deleteMailAccount(mail.id))
     await assertConnected(false)
   })
-  it('remembers a browser for 30 days, including after overnight inactivity', async () => {
-    const { token, header } = await login(true)
-    expect(header).toContain('Max-Age=2592000')
-    vi.setSystemTime(now + 14 * hour)
-    expect(await renewSession(event(token))).toMatchObject({ remembered: true, expires_at: now + 30 * day })
-    vi.setSystemTime(now + 30 * day)
-    await expect(async () => await renewSession(event(token))).rejects.toThrow('Sign in')
-  })
   it('stores only token hashes and never accepts the stable identity as a cookie', async () => {
-    const { token } = await login(true)
+    const { token } = await login()
     const row = (await sessionByToken(token))!
     expect(row.session_hash).not.toBe(digest(token))
     expect(await sessionByToken(row.session_hash)).toBeUndefined()
@@ -123,49 +124,83 @@ describe('Browser session lifetime and rotation', () => {
       .prepare('SELECT * FROM browser_sessions WHERE session_hash=?')
       .get(row.session_hash)
     expect(JSON.stringify(stored)).not.toContain(token)
-    expect(stored).toMatchObject({ current_hash: digest(token), remembered: 1 })
+    expect(stored).toMatchObject({ current_hash: digest(token) })
   })
-  it('rotates daily, tolerates concurrent requests and rejects the old token after the overlap', async () => {
-    const { token } = await login(true)
+  it('extends the database and cookie expiry once for concurrent requests at the daily boundary', async () => {
+    const { token } = await login()
+    const hash = (await sessionByToken(token))!.session_hash
     vi.setSystemTime(now + day)
-    const first = event(token)
-    expect((await renewSession(first)).expires_at).toBe(now + 30 * day)
-    const rotated = cookie(first)
+    const requests = [event(token), event(token)]
+    const results = await Promise.all(requests.map(renewSession))
+    expect(results.map(user => user.expires_at)).toEqual([now + day + lifetime, now + day + lifetime])
+    const rotated = cookie(requests[0]!)
     expect(rotated.token).not.toBe(token)
-    expect(rotated.header).toContain('Max-Age=2505600')
-    const concurrent = event(token)
-    expect((await renewSession(concurrent)).accountId).toBe(account.id)
-    expect(cookie(concurrent).token).toBe(rotated.token)
-    expect(await sessionByToken(rotated.token)).toMatchObject({ account_id: account.id })
-    vi.setSystemTime(now + day + 60000)
+    expect(rotated.header).toContain('Max-Age=31536000')
+    expect(cookie(requests[1]!)).toEqual(rotated)
+    expect(await sessionByToken(rotated.token)).toMatchObject({
+      session_hash: hash,
+      expires_at: now + day + lifetime,
+    })
+    vi.setSystemTime(now + day + overlap)
     expect(await sessionByToken(token)).toBeUndefined()
     await expect(async () => await renewSession(event(token))).rejects.toThrow('Sign in')
     expect(await sessionByToken(rotated.token)).toBeDefined()
   })
-  it('does not reset the absolute deadline through repeated renewal', async () => {
-    let { token } = await login(true)
-    for (let elapsed = 1; elapsed < 30; elapsed++) {
-      vi.setSystemTime(now + elapsed * day)
+  it('does not write a renewal before the next 24-hour boundary', async () => {
+    const { token } = await login()
+    const hash = (await sessionByToken(token))!.session_hash
+    const rotation = authDb().prepare(
+      'SELECT xmin::text AS version FROM browser_sessions WHERE session_hash=?',
+    )
+    const before = await rotation.get(hash)
+    for (const elapsed of [hour, day / 2, day - 1]) {
+      vi.setSystemTime(now + elapsed)
       const request = event(token)
-      expect((await renewSession(request)).expires_at).toBe(now + 30 * day)
-      token = cookie(request).token
+      expect((await renewSession(request)).expires_at).toBe(now + lifetime)
+      expect(cookie(request).header).toBe('')
     }
-    vi.setSystemTime(now + 30 * day)
-    await expect(async () => await renewSession(event(token))).rejects.toThrow('Sign in')
+    expect(await rotation.get(hash)).toEqual(before)
   })
-  it('retains existing sessions and their original expiry without upgrading them', async () => {
+  it('expires exactly at the sliding deadline and refuses to revive an expired session', async () => {
+    const { token } = await login()
+    const renewal = event(token)
+    vi.setSystemTime(now + 30 * day)
+    const expiry = (await renewSession(renewal)).expires_at
+    const renewed = cookie(renewal).token
+    expect(expiry).toBe(now + 30 * day + lifetime)
+    vi.setSystemTime(expiry - 1)
+    expect(await sessionByToken(renewed)).toBeDefined()
+    vi.setSystemTime(expiry)
+    expect(await sessionByToken(renewed)).toBeUndefined()
+    await expect(renewSession(event(renewed))).rejects.toThrow('Sign in')
+  })
+  it.each([12 * hour, 30 * day])(
+    'upgrades a valid existing rotating session with a %i ms lifetime',
+    async oldLifetime => {
+      const { token } = await login()
+      const hash = (await sessionByToken(token))!.session_hash
+      await authDb()
+        .prepare('UPDATE sessions SET expires_at=? WHERE token_hash=?')
+        .run(now + oldLifetime, hash)
+      vi.setSystemTime(now + hour)
+      expect(await sessionByToken(token)).toMatchObject({ expires_at: now + oldLifetime })
+      const request = event(token)
+      expect((await renewSession(request)).expires_at).toBe(now + hour + lifetime)
+      expect(cookie(request).header).toContain('Max-Age=31536000')
+    },
+  )
+  it('retains the original expiry for sessions from before token rotation', async () => {
     await authDb()
       .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
       .run(digest('legacy-token'), account.id, account.email, now + hour)
-    expect(await renewSession(event('legacy-token'))).toMatchObject({
-      remembered: false,
-      expires_at: now + hour,
-    })
+    const request = event('legacy-token')
+    expect((await renewSession(request)).expires_at).toBe(now + hour)
+    expect(cookie(request).header).toBe('')
     vi.setSystemTime(now + hour)
     expect(await sessionByToken('legacy-token')).toBeUndefined()
   })
   it('keeps open sockets working after rotation and revokes them on sign-out', async () => {
-    const { token } = await login(true)
+    const { token } = await login()
     const sent: unknown[] = []
     const closed: number[] = []
     const peer = {
@@ -194,10 +229,10 @@ describe('Browser session lifetime and rotation', () => {
     expect(closed).toContain(4401)
   })
   it('revokes rotated tokens and only the signed-out browser device', async () => {
-    const first = await login(true)
-    const second = await login(true)
+    const first = await login()
+    const second = await login()
     const otherEvent = event()
-    await createSession(otherEvent, other, true)
+    await createSession(otherEvent, other)
     await device('first-device', (await sessionByToken(first.token))!.session_hash)
     await device('second-device', (await sessionByToken(second.token))!.session_hash)
     await device('other-device', (await sessionByToken(cookie(otherEvent).token))!.session_hash, other.id)
@@ -219,7 +254,7 @@ describe('Browser session lifetime and rotation', () => {
   it('can sign out and remove device credentials even after the session expired', async () => {
     const { token } = await login()
     await device('expired-device', (await sessionByToken(token))!.session_hash)
-    vi.setSystemTime(now + day)
+    vi.setSystemTime(now + lifetime)
     await revokeSession(event(token))
     expect(await authDb().prepare('SELECT 1 FROM sessions WHERE account_id=?').get(account.id)).toBeNull()
     expect(
@@ -227,14 +262,11 @@ describe('Browser session lifetime and rotation', () => {
     ).toBeNull()
   })
   it('replaces the previous browser session when signing in again', async () => {
-    const { token } = await login(true)
+    const { token } = await login()
     const request = event(token)
     await createSession(request, other)
     expect(await sessionByToken(token)).toBeUndefined()
-    expect(await session(event(cookie(request).token))).toMatchObject({
-      accountId: other.id,
-      remembered: false,
-    })
+    expect(await session(event(cookie(request).token))).toMatchObject({ accountId: other.id })
     expect(
       await authDb()
         .prepare(

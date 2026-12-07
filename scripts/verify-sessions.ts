@@ -1,22 +1,15 @@
 import { authenticatedSocket } from './lib/database-runtime'
 import assert from 'node:assert/strict'
 import { createECDH, randomBytes, randomUUID } from 'node:crypto'
-import { H3Event } from 'h3'
-import { authDb, type Account } from '../server/lib/accounts'
-import { createSession, sessionByToken } from '../server/lib/browser-sessions'
+import { authDb } from '../server/lib/accounts'
+import { sessionByToken } from '../server/lib/browser-sessions'
+import { setPassword } from '../server/lib/users'
 import { verificationBaseUrl, withVerificationContext } from './lib/verification-context'
 
 // Only disposable local accounts and a synthetic push subscription are used.
 // This never sends mail, connects to a real mail server or sends a notification.
 const base = verificationBaseUrl()
 let socket: WebSocket | undefined
-async function issue(account: Account, remember: boolean) {
-  const event = new H3Event(new Request(base))
-  await createSession(event, account, remember)
-  const value = event.res.headers.get('set-cookie')?.match(/imapmcp_session=([^;]+)/)?.[1]
-  assert.ok(value, 'session cookie was issued')
-  return value
-}
 async function connect(token: string) {
   const connection = authenticatedSocket(base.replace('http:', 'ws:') + '/live', {
     headers: { Origin: base, Cookie: `imapmcp_session=${token}` },
@@ -47,19 +40,35 @@ await withVerificationContext(base, async context => {
       timeoutMs: 15_000,
     })
   const account = await context.createAccount('session')
+  const password = randomUUID()
+  await setPassword(account.id, password)
+  const signIn = async () => {
+    const response = await request('/api/auth/login', undefined, 'POST', base, {
+      email: account.email,
+      password,
+    })
+    assert.equal(response.status, 200)
+    const header = response.headers.get('set-cookie')
+    assert.ok(header, 'sign-in sets a cookie')
+    assert.ok(
+      header.includes('HttpOnly') && header.includes('SameSite=Lax'),
+      'cookie has security attributes',
+    )
+    assert.ok(Number(header.match(/Max-Age=(\d+)/)?.[1]) > 360 * 86_400, 'cookie is persistent')
+    const token = header.match(/imapmcp_session=([^;]+)/)?.[1]
+    assert.ok(token, 'session cookie was issued')
+    return token
+  }
   context.defer(async () => {
     socket?.close()
     await authDb().prepare('DELETE FROM push_subscriptions WHERE account_id=?').run(account.id)
   })
   const login = await request('/login')
   assert.equal(login.status, 200)
-  assert.ok(
-    (await login.text()).includes('Remember this browser for 30 days'),
-    'login option is server rendered',
-  )
+  assert.ok(!(await login.text()).includes('Remember this browser'), 'login omits the old session option')
   assert.equal((await request('/api/auth/renew', undefined, 'POST')).status, 401)
-  const original = await issue(account, true)
-  const independent = await issue(account, false)
+  const original = await signIn()
+  const independent = await signIn()
   const identity = (await sessionByToken(original))!
   assert.equal((await request('/api/auth/renew', original, 'POST', 'https://evil.example')).status, 403)
   assert.equal((await request('/api/auth/logout', original, 'POST', 'https://evil.example')).status, 403)
@@ -81,17 +90,17 @@ await withVerificationContext(base, async context => {
     { session_hash: identity.session_hash },
   )
   const connection = await connect(original)
+  const earlierDeadline = identity.expires_at - 25 * 3600_000
   await authDb()
-    .prepare('UPDATE browser_sessions SET rotated_at=? WHERE session_hash=?')
-    .run(Date.now() - 25 * 3600_000, identity.session_hash)
+    .prepare('UPDATE sessions SET expires_at=? WHERE token_hash=?')
+    .run(earlierDeadline, identity.session_hash)
   const renewed = await request('/api/auth/renew', original, 'POST')
   assert.equal(renewed.status, 200)
   const successor = renewed.headers.get('set-cookie')?.match(/imapmcp_session=([^;]+)/)?.[1]
   assert.ok(successor && successor !== original, 'daily renewal rotates the cookie')
-  assert.equal(
-    ((await renewed.json()) as { user: { expires_at: number } }).user.expires_at,
-    identity.expires_at,
-  )
+  const { user } = (await renewed.json()) as { user: { expires_at: number } }
+  assert.ok(user.expires_at > earlierDeadline, 'renewal extends the session expiry')
+  assert.equal((await sessionByToken(successor))?.expires_at, user.expires_at)
   const concurrent = await request('/api/auth/renew', original, 'POST')
   assert.ok(
     concurrent.headers.get('set-cookie')?.includes(`imapmcp_session=${successor};`),
@@ -125,6 +134,6 @@ await withVerificationContext(base, async context => {
   assert.equal(await authDb().prepare('SELECT 1 FROM push_subscriptions WHERE id=?').get(device.id), null)
   assert.equal((await request('/api/auth/renew', independent, 'POST')).status, 200)
   console.log(
-    'Sessions verified: login option, origin checks, daily rotation, concurrent recovery, fixed expiry, live continuity, device revocation and browser isolation.',
+    'Sessions verified: persistent sign-in, origin checks, daily rotation, concurrent recovery, sliding expiry, live continuity, device revocation and browser isolation.',
   )
 })

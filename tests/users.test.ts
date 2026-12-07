@@ -1,6 +1,8 @@
 import * as audit from '../server/lib/audit'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { authDb, getAccount, listAccounts } from '../server/lib/accounts'
+import { authDb, getAccount, listAccounts, type Account } from '../server/lib/accounts'
+import { createSession, sessionByToken } from '../server/lib/browser-sessions'
+import { requestEvent, responseHeader } from './helpers/http'
 import { sealSecret } from '../server/lib/secret-box'
 import { base32Encode, totpCode, totpStep, verifyTotp } from '../server/lib/totp'
 import {
@@ -30,6 +32,11 @@ beforeEach(async () => {
 })
 const invite = async (role: 'admin' | 'user' = 'user', email?: string) =>
   (await createInvite(fixture, { role, days: 7, email })).token
+async function signIn(account: Account) {
+  const event = requestEvent(new Request('http://localhost:3010/api/auth/login'))
+  await createSession(event, account)
+  return responseHeader(event, 'set-cookie').match(/imapmcp_session=([^;]+)/)![1]!
+}
 
 describe('TOTP', () => {
   it('matches the RFC 6238 reference vector', () => {
@@ -98,12 +105,15 @@ describe('signing in', () => {
     expect((await verifyPasswordLogin('USER@example.test', password))?.id).toBe(user.id)
     expect(await verifyPasswordLogin('user@example.test', 'wrong password!')).toBeNull()
     expect(await verifyPasswordLogin('nobody@example.test', password)).toBeNull()
-    await authDb()
-      .prepare('INSERT INTO sessions VALUES(?,?,?,?)')
-      .run('h'.repeat(64), user.id, user.email, Date.now() + 60_000)
+    const first = await signIn(user)
+    const second = await signIn(user)
+    const adminToken = await signIn(admin)
     await updateUser(admin.id, user.id, { disabled: true })
     await expect(verifyPasswordLogin('user@example.test', password)).rejects.toThrow(/disabled/)
     expect(await getAccount(user.id)).toBeUndefined()
+    expect(await sessionByToken(first)).toBeUndefined()
+    expect(await sessionByToken(second)).toBeUndefined()
+    expect(await sessionByToken(adminToken)).toBeDefined()
     expect(
       await authDb().prepare('SELECT 1 AS found FROM sessions WHERE account_id=?').get(user.id),
     ).toBeNull()
@@ -118,18 +128,24 @@ describe('signing in', () => {
     await expect(updateUser(admin.id, admin.id, { role: 'user' })).rejects.toThrow(/at least one/)
     await expect(updateUser(admin.id, admin.id, { disabled: true })).rejects.toThrow(/your own/)
   })
-  it('requires the current password to change it', async () => {
+  it('requires the current password to change it and signs out other devices', async () => {
     const user = await registerUser({
       email: 'user@example.test',
       password,
       name: '',
       invite: await invite(),
     })
+    const current = await signIn(user)
+    const other = await signIn(user)
+    const sessionHash = (await sessionByToken(current))!.session_hash
     await expect(
-      changePassword(user.id, 'none', { current: 'nope', password: 'another long one' }),
+      changePassword(user.id, sessionHash, { current: 'nope', password: 'another long one' }),
     ).rejects.toThrow(/current password/)
-    await changePassword(user.id, 'none', { current: password, password: 'another long one' })
+    expect(await sessionByToken(other)).toBeDefined()
+    await changePassword(user.id, sessionHash, { current: password, password: 'another long one' })
     expect(await verifyPasswordLogin('user@example.test', 'another long one')).toBeTruthy()
+    expect(await sessionByToken(current)).toBeDefined()
+    expect(await sessionByToken(other)).toBeUndefined()
   })
 })
 
@@ -179,14 +195,24 @@ describe('second factor', () => {
     const user = await registerUser({ email: 'mfa@example.test', password, name: '', invite: await invite() })
     const { secret } = await beginTotp(user.id, user.email)
     const codes = await enableTotp(user.id, totpCode(secret, totpStep()))
-    const challenge = await startSecondFactor(user.id, true)
+    const challenge = await startSecondFactor(user.id)
     await expect(completeSecondFactor(challenge, '000000')).rejects.toThrow(/did not match/)
     const done = await completeSecondFactor(challenge, codes[1]!)
-    expect(done).toMatchObject({ account: { id: user.id }, remember: true })
+    expect(done).toMatchObject({ id: user.id })
     await expect(completeSecondFactor(challenge, codes[2]!)).rejects.toThrow(/expired/)
-    const capped = await startSecondFactor(user.id, false)
+    const capped = await startSecondFactor(user.id)
     for (let i = 0; i < 5; i++) await completeSecondFactor(capped, '000000').catch(() => {})
     await expect(completeSecondFactor(capped, codes[3]!)).rejects.toThrow(/expired/)
+  })
+  it('signs out other devices when turning on two-step sign-in', async () => {
+    const user = await registerUser({ email: 'mfa@example.test', password, name: '', invite: await invite() })
+    const current = await signIn(user)
+    const other = await signIn(user)
+    const { secret } = await beginTotp(user.id, user.email)
+    const sessionHash = (await sessionByToken(current))!.session_hash
+    await enableTotp(user.id, totpCode(secret, totpStep()), sessionHash)
+    expect(await sessionByToken(current)).toBeDefined()
+    expect(await sessionByToken(other)).toBeUndefined()
   })
 })
 

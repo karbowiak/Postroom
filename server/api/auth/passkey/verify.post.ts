@@ -9,10 +9,9 @@ export default defineEventHandler(async event => {
     z.object({
       challengeId: z.string().min(1).max(128),
       response: authenticationResponseSchema,
-      remember: z.boolean().default(false),
     }),
     await readBody(event),
   )
   const account = await verifyPasskeyLogin(body.challengeId, body.response)
-  return await signedIn(event, account, body.remember)
+  return await signedIn(event, account)
 })

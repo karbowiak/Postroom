@@ -1,6 +1,6 @@
 # Users and sign-in
 
-This reference describes Postroom users, the ways to sign in, and what an administrator can do. It applies to the web interface. For MCP credentials, see [MCP tools and permissions](mcp.md).
+This reference describes Postroom users, the ways to sign in, and what an administrator can do. It applies to browsers and the desktop and Android apps. For MCP credentials, see [MCP tools and permissions](mcp.md).
 
 ## Contract
 
@@ -22,8 +22,9 @@ This reference describes Postroom users, the ways to sign in, and what an admini
 | Passkey           | **Settings → Security → Passkeys**         | Replaces the password and the two-step code. No limit on the count. |
 
 - Use a Postroom password to sign in. Add mailbox credentials in **Settings → Accounts** after sign-in.
-- A password change needs the current password. It signs out all other browsers.
+- A password change needs the current password. It signs out all other devices.
 - Two-step sign-in asks for a code after the password. A recovery code works in the same field.
+- Turning on two-step sign-in signs out all other devices.
 - A sign-in code challenge lasts 5 minutes and allows 5 attempts.
 - To turn off two-step sign-in, enter your password or a current code.
 - A passkey signs you in without an email address. Select **Sign in with a passkey**.
@@ -31,15 +32,16 @@ This reference describes Postroom users, the ways to sign in, and what an admini
 
 ### Sessions
 
-| Property           | Value                                                   |
-| ------------------ | ------------------------------------------------------- |
-| Standard session   | 12 hours                                                |
-| Remembered session | 30 days, with **Remember this browser for 30 days**     |
-| Lifetime type      | Absolute. Activity does not extend a session.           |
-| Token rotation     | One time each 24 hours of use, with a 60-second overlap |
-| Cookie             | `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS       |
+| Property             | Value                                                 |
+| -------------------- | ----------------------------------------------------- |
+| Session lifetime     | 365 days from sign-in or the most recent renewal      |
+| Renewal and rotation | On use, at most once per 24 hours                     |
+| Token overlap        | The previous token works for 60 seconds after renewal |
+| Cookie               | `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS     |
 
-- **Settings → Security → Signed-in browsers** lists each signed-in browser.
+- Postroom keeps you signed in on browsers and the desktop and Android apps.
+- Current sessions with rotating tokens get the 365-day lifetime at their next renewal. Older sessions without token rotation keep their original expiry.
+- **Settings → Security → Signed-in browsers** shows the device, last activity and expiry for each session.
 - **Sign out** on a row ends that session. **Sign out everywhere else** ends all other sessions.
 - Sign-out removes the push subscription of that browser.
 - Sign-out does not revoke MCP credentials.
