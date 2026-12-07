@@ -4,6 +4,7 @@ import { useId } from 'vue'
 import { requestErrorMessage } from '~/utils/request-error'
 import { senderNoticeText } from '~/utils/mail-reporter'
 import type { SenderVerdict } from '~/types/api'
+import { hasOpenPgpSignature, isOpenPgpKeyAttachment } from '../../shared/mail-openpgp'
 import type { SenderNotice } from '../../shared/mail-reporter'
 type Attachment = {
   filename: string
@@ -30,6 +31,8 @@ const open = defineModel<boolean>('open', { default: false })
 const tab = ref<'headers' | 'authentication' | 'html' | 'sanitizedHtml' | 'text' | 'attachments'>('headers')
 const tabId = useId()
 const data = ref<Inspection | null>(null)
+const pgpSignature = computed(() => hasOpenPgpSignature(data.value?.attachments || []))
+const pgpKeys = computed(() => !!data.value?.attachments.some(isOpenPgpKeyAttachment))
 const loading = ref(false)
 const error = ref('')
 const tabs = [
@@ -182,6 +185,12 @@ function attachmentIcon(type: string) {
         <UAlert v-else-if="error" color="error" :description="error" />
 
         <template v-else-if="data && tab === 'authentication'">
+          <MailOpenPgpStatus
+            v-if="pgpSignature && messageId"
+            :key="messageId"
+            :message-id="messageId"
+            signature
+          />
           <p class="mail-inspect-reporter">
             {{
               data.senderVerdict.reporter
@@ -222,6 +231,13 @@ function attachmentIcon(type: string) {
         </template>
 
         <template v-else-if="data && tab === 'attachments'">
+          <MailOpenPgpStatus
+            v-if="pgpKeys && messageId"
+            :key="messageId"
+            :message-id="messageId"
+            :signature="pgpSignature"
+            show-key-attachments
+          />
           <ul v-if="data.attachments.length" class="mail-inspect-attachments">
             <li v-for="(attachment, index) in data.attachments" :key="index">
               <span class="mail-inspect-file-icon"

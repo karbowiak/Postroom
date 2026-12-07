@@ -109,6 +109,7 @@ const active = computed({
                 <div v-else-if="active.value === 'mail'" class="settings-stack">
                   <MailSettings />
                   <MailPrivacySettings />
+                  <MailPublicKeySettings />
                 </div>
                 <GroupwarePreferences v-else-if="active.value === 'calendar'" />
                 <TagSettings v-else-if="active.value === 'tags'" />

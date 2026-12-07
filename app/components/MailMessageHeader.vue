@@ -5,11 +5,12 @@ import { computed, ref, watch } from 'vue'
 import { mailSender, mailHeaderDate, previewKeywords } from '~/utils/mail-presentation'
 import { useAccountQuery } from '~/composables/useAccountQuery'
 import type { MailSummary } from '../../shared/mail'
+import { hasOpenPgpSignature } from '../../shared/mail-openpgp'
 const props = defineProps<{
   message: Pick<
     MailSummary,
     'sender' | 'subject' | 'recipients' | 'date' | 'folder' | 'tags' | 'serverKeywords'
-  > & { id: number | string }
+  > & { id: number | string; attachments?: { contentType: string }[] }
   /** The tags a person can add; with it, a phone edits tags in a bottom sheet. */
   available?: { id: number; name: string; color: string }[]
 }>()
@@ -148,6 +149,12 @@ watch(
         <div :id="`mail-privacy-${message.id}`" class="reader-privacy-slot" />
       </div>
     </div>
+    <MailOpenPgpStatus
+      v-if="typeof message.id === 'number' && hasOpenPgpSignature(message.attachments || [])"
+      :key="message.id"
+      :message-id="message.id"
+      signature
+    />
     <dl v-if="expanded" class="reader-address-details">
       <dt>From</dt>
       <dd>{{ message.sender }}</dd>
