@@ -126,6 +126,7 @@ const highlight = computed(() => messageHighlight(props.message))
       <MailHighlight
         v-if="highlight"
         :highlight="highlight"
+        :message-id="message.id"
         :reference-time="referenceTime ?? Date.now()"
         @open="emit('open', $event)"
         @action="emit('highlight', $event)"

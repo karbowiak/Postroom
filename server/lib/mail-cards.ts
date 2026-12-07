@@ -5,6 +5,7 @@ import { publishEvent } from './events'
 import { arrivalHoldCutoff, heldArrivals } from './mail-arrival-readiness'
 import { buildCardCandidates } from './mail-card-evidence'
 import { captureCardSources } from './mail-card-mime'
+import { reconcileCardPhotos } from './mail-card-photos'
 import { completeCardFacts } from './mail-card-validation'
 import {
   cardEligibility,
@@ -211,4 +212,5 @@ export async function reconcileCardEligibility() {
       )
       .run(...eligible.params)
   })
+  await reconcileCardPhotos()
 }

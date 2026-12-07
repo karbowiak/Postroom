@@ -143,6 +143,34 @@ export function placeFallbacks(query: string) {
   return [...new Set(forms)].filter(form => form !== query)
 }
 
+/** Reuse places for inbox maps without sending addresses from mail to the geocoder. */
+export async function cachedEventPlaces(locations: string[]) {
+  const queries = [
+    ...new Set(locations.filter(location => classifyLocation(location) === 'place').map(placeQuery)),
+  ]
+  const matches = new Map<string, { query: string; place: GeocodedPlace }>()
+  if (!queries.length || !(await groupwarePreferences()).showEventMaps) return matches
+  const forms = [...new Set(queries.flatMap(query => [query, ...placeFallbacks(query)]))]
+  const rows = await db()
+    .prepare(
+      `SELECT query,found,lat,lon,south,north,west,east FROM event_places
+       WHERE query IN (${forms.map(() => '?').join(',')})`,
+    )
+    .all<CachedRow & { query: string }>(...forms)
+  const byQuery = new Map(rows.map(row => [row.query, row]))
+  for (const query of queries) {
+    for (const form of [query, ...placeFallbacks(query)]) {
+      const row = byQuery.get(form)
+      if (!row) break
+      const result = cachedResult(row)
+      if (result.status !== 'found') continue
+      matches.set(query, { query: form, place: result.place })
+      break
+    }
+  }
+  return matches
+}
+
 /** Concurrent views of one place share one lookup. */
 const inFlight = new Map<string, Promise<EventPlaceResult>>()
 

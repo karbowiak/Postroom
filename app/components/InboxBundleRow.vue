@@ -126,6 +126,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
       v-if="!expanded && newestHighlight"
       class="inbox-bundle-highlight"
       :highlight="newestHighlight"
+      :message-id="bundle.newest.id"
       :reference-time="referenceTime ?? Date.now()"
       @open="emit('toggle')"
       @action="emit('highlight', bundle.newest.id, $event)"

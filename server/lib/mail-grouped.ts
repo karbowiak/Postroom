@@ -6,7 +6,7 @@ import { filters } from './search'
 import { arrivalHoldCutoff, heldArrivalsCte, visibleMail } from './mail-arrival-readiness'
 import type { TagColor } from '../../shared/tag-library'
 import type { MailHighlight } from '../../shared/mail-highlight'
-import { mailHighlights } from './mail-card-store'
+import { mailCardHighlights } from './mail-card-images'
 
 // Keep in sync with the workspace display zone.
 export const mailDayZone = 'Europe/Copenhagen'
@@ -341,7 +341,7 @@ export async function listGroupedMail(
   if (!visible.length && query.cursor?.position && meta.more) {
     return await listGroupedMail({ ...input, cursor: afterDay(meta)! })
   }
-  const highlights = await mailHighlights(visible.slice(0, rowLimit).map(row => row.id))
+  const highlights = await mailCardHighlights(visible.slice(0, rowLimit).map(row => row.id))
   return boundedPage(visible, size => groupedPage(visible, size, meta, highlights, query.cursor))
 }
 
@@ -372,7 +372,7 @@ export async function listBundleMembers(input: z.infer<typeof bundleMembersSchem
       input.bundleTagId,
       ...(cursor ? [cursor.position.date, cursor.position.id] : []),
     )
-  const highlights = await mailHighlights(rows.slice(0, rowLimit).map(row => row.id))
+  const highlights = await mailCardHighlights(rows.slice(0, rowLimit).map(row => row.id))
   return boundedPage(rows, size => {
     const last = rows[size - 1]
     return {

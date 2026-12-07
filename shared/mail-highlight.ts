@@ -9,10 +9,25 @@ export interface HighlightMoney {
   currency: string
 }
 
+export interface MailCardPhoto {
+  id: string
+  index: number
+  filename: string
+  contentType: string
+  size: number
+}
+
+export interface MailCardPhotos {
+  items: MailCardPhoto[]
+  more: number
+}
+
 interface HighlightEvidence {
   source: 'markup' | 'calendar' | 'attachments' | 'ai'
   confidence: 'confirmed-source' | 'supported'
   evidence: string[]
+  /** Private attachment derivatives projected only onto inbox cards. */
+  photos?: MailCardPhotos
 }
 
 /** A transaction with a merchant and an item or order reference. */
@@ -58,6 +73,7 @@ export interface EventHighlight extends HighlightEvidence {
   start: HighlightDate
   end?: HighlightDate
   location?: string
+  mapImageId?: string
   status?: string
 }
 
@@ -69,6 +85,7 @@ export interface ReservationHighlight extends HighlightEvidence {
   start: HighlightDate
   end?: HighlightDate
   location?: string
+  mapImageId?: string
   partySize?: number
   status?: string
 }
