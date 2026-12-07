@@ -19,13 +19,61 @@
         ]
       }
     ],
-    "at-rule-no-deprecated": [true, { "ignoreAtRules": ["apply"] }],
+    "at-rule-no-deprecated": [
+      true,
+      {
+        "ignoreAtRules": ["apply"]
+      }
+    ],
     "no-descending-specificity": null,
-    "selector-class-pattern": ["^[a-z][a-z0-9]*(-[a-z0-9]+)*$", { "message": "Use kebab-case class names" }],
+    "selector-class-pattern": [
+      "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      {
+        "message": "Use kebab-case class names"
+      }
+    ],
     "keyframes-name-pattern": [
       "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-      { "message": "Use kebab-case keyframe names" }
+      {
+        "message": "Use kebab-case keyframe names"
+      }
     ],
-    "value-keyword-case": ["lower", { "camelCaseSvgKeywords": true }]
-  }
+    "value-keyword-case": [
+      "lower",
+      {
+        "camelCaseSvgKeywords": true
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["app/**/*.{css,vue}"],
+      "rules": {
+        "declaration-property-value-allowed-list": {
+          "font-size": [
+            "/^var\\(--(text-|reading-size)/",
+            "/^calc\\(var\\(--/",
+            "/^max\\(var\\(--/",
+            "inherit",
+            "/^[0-9.]+em$/",
+            "100%"
+          ],
+          "/^(transition|animation)-duration$/": ["/^var\\(--duration-/", "0.01ms", "/^[0-9.]+s$/"]
+        },
+        "declaration-property-value-disallowed-list": [
+          {
+            "font": ["/(?<![\\d.])\\d+px/"],
+            "/^(gap|row-gap|column-gap|padding|margin|scroll-padding|scroll-margin)/": [
+              "/(?<![\\d.])-?(?:[3579]|[1-9]\\d*[13579])px/"
+            ],
+            "transition": ["/(?<![\\d.\\w-])(?!0\\.01ms)\\d*\\.?\\d+m?s\\b/"],
+            "animation": ["/^(?!.*infinite)(?=.*(?<![\\d.\\w-])\\d*\\.?\\d+m?s\\b)/"]
+          },
+          {
+            "message": "Use the type, spacing and motion scales in docs/design.md"
+          }
+        ]
+      }
+    }
+  ]
 }

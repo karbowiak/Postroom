@@ -80,6 +80,7 @@ These rules protect real mail and real accounts. They have no exceptions.
 
 ### Interface
 
+- Follow [`docs/design.md`](docs/design.md): its spacing and type scales, its tokens and its rules for grouping, emphasis, touch and motion.
 - A page must render in its final layout on the server. Do not load visible content in `onMounted`.
 - Do not measure width with JavaScript. Use container queries.
 - Fill a form from an awaited query, not after the page shows.
@@ -146,3 +147,4 @@ These rules protect real mail and real accounts. They have no exceptions.
 | Checks, hooks and scripts          | [`docs/development.md`](docs/development.md)     |
 | CI and images                      | [`docs/ci.md`](docs/ci.md)                       |
 | MCP tools                          | [`docs/mcp.md`](docs/mcp.md)                     |
+| Interface design rules             | [`docs/design.md`](docs/design.md)               |

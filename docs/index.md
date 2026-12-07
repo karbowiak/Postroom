@@ -96,6 +96,7 @@ The same workspace on a small screen.
 | [Changelog](../CHANGELOG.md)              | Reference | User-visible changes by version                        |
 | [App changelog](../CHANGELOG-apps.md)     | Reference | Android and desktop changes by version                 |
 | [Synthetic demo and screenshots](demo.md) | Procedure | Capture the interface with fictional data              |
+| [Interface design rules](design.md)       | Reference | How the interface looks, groups, moves and responds    |
 | [Documentation style](STYLE.md)           | Reference | The writing rules for these documents                  |
 | [Agent guide](../AGENTS.md)               | Reference | Rules and facts for coding agents in this repository   |
 
