@@ -24,6 +24,7 @@ import { mailTriageMigration } from './0022-mail-triage'
 import { desktopNotificationsMigration } from './0023-desktop-notifications'
 import { mailArrivalAnnouncementsMigration } from './0024-mail-arrival-announcements'
 import { mailCardFactsMigration } from './0025-mail-card-facts'
+import { mcpCredentialMetadataMigration } from './0026-mcp-credential-metadata'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -59,6 +60,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   desktopNotificationsMigration,
   mailArrivalAnnouncementsMigration,
   mailCardFactsMigration,
+  mcpCredentialMetadataMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')
