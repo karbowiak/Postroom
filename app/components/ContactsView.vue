@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { MailtoDraft } from '../../shared/mail-links'
 import { useNavMotion } from '~/composables/useNavMotion'
 import { createDragType } from '~/utils/drag'
 import { useDropTarget } from '~/composables/useDropTarget'
@@ -14,6 +15,9 @@ import { type Contact, type ContactCard, contactPhotoUrl } from '~/composables/u
 type ContactPage = { contacts: Contact[]; nextOffset: number | null }
 
 const props = defineProps<{ detail?: Contact | null; search?: string }>()
+/** A contact's Email opens the composer with the address filled in. */
+const emit = defineEmits<{ composeLink: [draft: MailtoDraft] }>()
+const composeTo = (to: string) => emit('composeLink', { to, cc: '', bcc: '', subject: '', text: '' })
 const panes = useTemplateRef<HTMLElement>('panes')
 useViewportSegments(panes)
 const route = useRoute()
@@ -472,6 +476,7 @@ watch(
           :card="activeCard.data.value?.id === active.id ? activeCard.data.value : null"
           :name="displayName(active)"
           @edit="edit(active)"
+          @compose="composeTo"
         />
       </section>
 

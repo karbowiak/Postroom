@@ -1050,6 +1050,7 @@ const folderNav = computed(() => ({
           ref="contactsView"
           :detail="contactDetail"
           :search="search"
+          @compose-link="composeLink"
         />
 
         <ConnectView v-else-if="view === 'mcp'" :url="status?.mcp.url" :ready="!statusError" />

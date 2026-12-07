@@ -20,7 +20,8 @@ import { personHue, personInitials } from '~/utils/people'
 
 /** The summary renders at once; the full card fills in the rest when it arrives. */
 const props = defineProps<{ contact: Contact; card?: ContactCard | null; name: string }>()
-const emit = defineEmits<{ edit: [] }>()
+// Email opens Postroom's composer; the mailto link stays for copying and other apps.
+const emit = defineEmits<{ edit: []; compose: [address: string] }>()
 const copy = useClipboardCopy()
 
 const fields = computed(() => props.card?.fields || [])
@@ -183,7 +184,13 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
         </div>
       </div>
       <div class="cd-actions">
-        <UButton v-if="primaryEmail" :href="`mailto:${primaryEmail}`" icon="i-lucide-send" external>
+        <UButton
+          v-if="primaryEmail"
+          :href="`mailto:${primaryEmail}`"
+          icon="i-lucide-send"
+          external
+          @click.prevent="emit('compose', primaryEmail)"
+        >
           Email
         </UButton>
         <UButton
@@ -219,7 +226,9 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
             <small v-if="fieldTag(field) || field.pref"
               >{{ fieldTag(field) || 'Email' }}<UIcon v-if="field.pref" name="i-lucide-star" class="cd-pref"
             /></small>
-            <a :href="`mailto:${field.value[0]}`">{{ field.value[0] }}</a>
+            <a :href="`mailto:${field.value[0]}`" @click.prevent="emit('compose', field.value[0]!)">{{
+              field.value[0]
+            }}</a>
           </div>
           <UButton
             icon="i-lucide-copy"

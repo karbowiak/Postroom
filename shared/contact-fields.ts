@@ -226,9 +226,30 @@ export const customField: FieldSpec = {
 /** The property name Postroom writes for new custom fields. */
 export const CUSTOM_PROPERTY = 'x-postroom-field'
 
+/**
+ * Bookkeeping properties that address book apps write for themselves (Apple, Nextcloud, Outlook,
+ * Evolution). They are not information about the person, so they are not shown as custom fields;
+ * like every property Postroom does not edit, they stay unchanged on the server.
+ */
+const internalProperties = new Set([
+  'x-abadr',
+  'x-abshowas',
+  'x-abuid',
+  'x-ablabel',
+  'x-imagetype',
+  'x-imagehash',
+  'x-addressbookserver-kind',
+  'x-addressbookserver-member',
+  'x-apple-subadministrativearea',
+  'x-apple-sublocality',
+  'x-ms-ol-default-postal-address',
+  'x-evolution-file-as',
+  'x-evolution-blog-url',
+])
+
 export function fieldSpec(name: string): FieldSpec | null {
   if (name in contactFields) return contactFields[name as keyof typeof contactFields]
-  return name.startsWith('x-') ? customField : null
+  return name.startsWith('x-') && !internalProperties.has(name) ? customField : null
 }
 
 /** One editable property. `id` ties it back to the line it came from; new ones have no id. */
