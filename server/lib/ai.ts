@@ -11,6 +11,7 @@ import {
 } from './work-items'
 import { createError } from 'h3'
 import { db, hash, safeError, transaction, withLease } from './db'
+import { announceReadyArrivals } from './mail-arrivals'
 import { identitySQL, mailIdentities } from './mail-identity'
 import { tagDefinitions, recordAnnotation } from './tags'
 import { publishEvent } from './events'
@@ -459,8 +460,8 @@ export async function finishClassification(
     if (!live) return false
     const eligible = await classificationEligibility()
     const indexed = await db()
-      .prepare(`SELECT 1 FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`)
-      .get(job.identity, ...eligible.params)
+      .prepare(`SELECT m.id FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`)
+      .get<{ id: number }>(job.identity, ...eligible.params)
     if (!indexed || !(await aiSettings()).enabled || (await classifierRevision()) !== job.revision) {
       await finishWork([job], 'cancelled')
       return false
@@ -490,7 +491,8 @@ export async function finishClassification(
       )
     }
     await finishWork([job])
-    await publishEvent('classification', { state: 'done' })
+    await announceReadyArrivals({ identity: job.identity })
+    await publishEvent('classification', { state: 'done', ids: [indexed.id] })
     return true
   })
 }

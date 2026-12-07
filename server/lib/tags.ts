@@ -4,6 +4,7 @@ import { createError } from 'h3'
 import { db, transaction } from './db'
 import { identitySQL, mailIdentity, mailIdentities } from './mail-identity'
 import { publishEvent } from './events'
+import { arrivalHoldCutoff, heldArrivalsCte, visibleMail } from './mail-arrival-readiness'
 import { ensureTagKeyword, queueKeyword } from './mail-keywords'
 import { tagColors, tagPresetDefaults } from '../../shared/tag-library'
 import type { MailAnnotation } from '../../shared/mail'
@@ -26,15 +27,16 @@ export const tagActionSchema = z.object({
   tagId: z.number().int().positive(),
   action: z.enum(['apply', 'remove', 'accept', 'reject']),
 })
-export async function listTags() {
+export async function listTags(visibleOnly = false) {
   const rows = await db()
     .prepare(
-      `SELECT t.*,coalesce(COUNT(*) FILTER (WHERE a.state='accepted'),0) AS count,coalesce(COUNT(*) FILTER (WHERE a.state='suggested'),0) AS suggestions
+      `${visibleOnly ? `WITH ${heldArrivalsCte}` : ''}
+    SELECT t.*,coalesce(COUNT(*) FILTER (WHERE a.state='accepted'),0) AS count,coalesce(COUNT(*) FILTER (WHERE a.state='suggested'),0) AS suggestions
     FROM mail_tags t LEFT JOIN mail_annotations a ON a.account_id=t.account_id AND a.tag_id=t.id
-    AND EXISTS(SELECT 1 FROM messages m WHERE ${identitySQL()}=a.identity)
+    AND EXISTS(SELECT 1 FROM messages m WHERE ${identitySQL()}=a.identity ${visibleOnly ? `AND ${visibleMail}` : ''})
     GROUP BY t.account_id,t.id ORDER BY t.priority DESC,t.id`,
     )
-    .all<Tag>()
+    .all<Tag>(...(visibleOnly ? [arrivalHoldCutoff()] : []))
   return rows.map(row => ({ ...row, bundle: !!row.bundle, imap_keyword: mailTagKeyword(row) }))
 }
 export async function tagDefinitions(): Promise<Tag[]> {
@@ -56,7 +58,7 @@ export async function bundleCounts(scope: {
   mailboxIds?: number[]
   excludeDraftCopies?: boolean
 }) {
-  const clauses: string[] = []
+  const clauses = [visibleMail]
   const params: (string | number)[] = []
   if (scope.folder) {
     clauses.push('b.path=?')
@@ -77,23 +79,26 @@ export async function bundleCounts(scope: {
   }
   return (await db()
     .prepare(
-      `SELECT a.tag_id AS id,COUNT(*) FILTER (WHERE a.state='accepted') AS count
+      `WITH ${heldArrivalsCte}
+    SELECT a.tag_id AS id,COUNT(*) FILTER (WHERE a.state='accepted') AS count
     FROM mail_annotations a JOIN messages m ON ${identitySQL()}=a.identity
     JOIN mailboxes b ON b.id=m.mailbox_id WHERE a.state='accepted'
-    ${clauses.length ? ' AND ' + clauses.join(' AND ') : ''} GROUP BY a.tag_id`,
+    AND ${clauses.join(' AND ')} GROUP BY a.tag_id`,
     )
-    .all(...params)) as {
+    .all(arrivalHoldCutoff(), ...params)) as {
     id: number
     count: number
   }[]
 }
-export async function serverKeywords() {
+export async function serverKeywords(visibleOnly = false) {
   return (await db()
     .prepare(
-      `SELECT f.value AS keyword,COUNT(*) AS count FROM messages m,jsonb_array_elements_text(m.flags) f
-    WHERE substr(f.value,1,1)!=chr(92) AND NOT EXISTS(SELECT 1 FROM mail_tags t WHERE t.imap_keyword=f.value) GROUP BY f.value ORDER BY count DESC`,
+      `${visibleOnly ? `WITH ${heldArrivalsCte}` : ''}
+    SELECT f.value AS keyword,COUNT(*) AS count FROM messages m,jsonb_array_elements_text(m.flags) f
+    WHERE substr(f.value,1,1)!=chr(92) AND NOT EXISTS(SELECT 1 FROM mail_tags t WHERE t.imap_keyword=f.value)
+    ${visibleOnly ? `AND ${visibleMail}` : ''} GROUP BY f.value ORDER BY count DESC`,
     )
-    .all()) as {
+    .all(...(visibleOnly ? [arrivalHoldCutoff()] : []))) as {
     keyword: string
     count: number
   }[]

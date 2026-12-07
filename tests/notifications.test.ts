@@ -9,7 +9,13 @@ import { authDb, digest } from '../server/lib/accounts'
 import { createTestAccount, testMailAccountId } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
 import { db, hash, transaction } from '../server/lib/db'
-import { arrivalBaseline, advanceArrivalBaseline, observeMailArrival } from '../server/lib/mail-arrivals'
+import {
+  announceReadyArrivals,
+  arrivalBaseline,
+  advanceArrivalBaseline,
+  observeMailArrival,
+} from '../server/lib/mail-arrivals'
+import { MAIL_ARRIVAL_HOLD_MS } from '../server/lib/mail-arrival-readiness'
 import {
   pushSettings,
   pushSubscriptionSchema,
@@ -19,7 +25,19 @@ import {
   validPushEndpoint,
 } from '../server/lib/push-subscriptions'
 import { claimDesktopNotifications, processNotifications, testPush } from '../server/lib/notifications'
-import { enqueueWork } from '../server/lib/work-items'
+import {
+  aiSettings,
+  claimClassification,
+  enqueueClassification,
+  finishClassification,
+  saveAISettings,
+} from '../server/lib/ai'
+import { bundleCounts, changeTags, listTags, saveTag, serverKeywords } from '../server/lib/tags'
+import { listBundleMembers, listGroupedMail } from '../server/lib/mail-grouped'
+import { getMail, listMail, searchMail } from '../server/lib/search'
+import { claimJobs } from '../server/lib/job-queue'
+import { eventsSince } from '../server/lib/events'
+import { status } from '../server/lib/status'
 import { createMailAccount } from '../server/lib/mail-accounts'
 import {
   socketOpen,
@@ -67,6 +85,7 @@ async function add(
     recovered?: boolean
     baseline?: number
     mailboxId?: number
+    classify?: boolean
   } = {},
 ) {
   const folder = options.folder || 'INBOX'
@@ -94,6 +113,10 @@ async function add(
           .run(box, uid, identity, hash(identity), JSON.stringify(flags))
       ).lastInsertRowid,
     )
+    if (options.classify) {
+      const settings = await aiSettings()
+      if (settings.enabled) await enqueueClassification([id], settings)
+    }
     await observeMailArrival({
       mailboxId: box,
       folder,
@@ -115,15 +138,21 @@ async function pending() {
 async function arrivals() {
   return await db().prepare('SELECT * FROM mail_arrivals').all()
 }
+async function arrivalEvents() {
+  return (await eventsSince(0)).filter(event => event.topic === 'mail' && event.payload.kind === 'arrived')
+}
 beforeEach(
   async () =>
     await asAccount(async () => {
       await db().exec(
-        'DELETE FROM mailboxes;DELETE FROM mail_arrivals;DELETE FROM work_items;DELETE FROM mail_notification_seen;DELETE FROM live_events;DELETE FROM leases;',
+        'DELETE FROM mailboxes;DELETE FROM mail_arrivals;DELETE FROM work_items;DELETE FROM mail_annotations;DELETE FROM mail_notification_seen;DELETE FROM live_events;DELETE FROM leases;',
       )
       await authDb()
         .prepare('DELETE FROM push_subscriptions WHERE account_id IN (?,?)')
         .run(account.id, other.id)
+      await authDb()
+        .prepare("DELETE FROM queue.jobs WHERE account_id=? AND name='ai:classify'")
+        .run(account.id)
       mailbox = Number(
         (
           await db()
@@ -175,20 +204,56 @@ describe('Desktop delivery', () => {
       ])
     }))
 
-  it('waits for classification and claims an arrival once per installation', async () =>
+  it('hides a pending arrival and releases both notification routes when tagged', async () =>
     await asAccount(async () => {
       const { id } = await savePushSubscription(desktopRegistration(), desktopSession)
-      const message = await add(16)
-      const record = await db()
-        .prepare('SELECT identity FROM messages WHERE id=?')
-        .get<{ identity: string }>(message)
-      await enqueueWork('classify', [{ key: 'test-classification', subject: record!.identity }])
+      const { id: tagId } = await saveTag({
+        name: 'Arrival tag',
+        color: 'blue',
+        description: '',
+        bundle: true,
+      })
+      const message = await add(16, { classify: true })
       await pending()
       const push = vi.fn()
       await processNotifications(push)
+      expect(push).not.toHaveBeenCalled()
+      expect(await claimDesktopNotifications(id, desktopSession, false)).toEqual({
+        notifications: [],
+        unread: 0,
+      })
+      expect(await listMail({ folder: 'INBOX' })).toMatchObject({ messages: [], total: 0 })
+      expect((await listGroupedMail({ folder: 'INBOX' })).days).toEqual([])
+      expect((await status()).mail.mailboxes).toMatchObject([{ indexed: 0, unread: 0 }])
+      expect(await arrivalEvents()).toEqual([])
+      expect((await searchMail({ query: 'private' })).messages.map(row => row.id)).toEqual([message])
+      expect((await getMail(message)).id).toBe(message)
+      expect(
+        await db().prepare("SELECT state,attempts FROM work_items WHERE kind='notify' AND scope=''").get(),
+      ).toEqual({ state: 'queued', attempts: 0 })
+
+      const job = await claimClassification()
+      expect(job).toBeDefined()
+      const settings = { ...(await aiSettings()), autoApply: true }
+      expect(
+        await finishClassification(job!, { tags: [{ tagId, score: 1, reason: 'Fixture tag' }] }, settings),
+      ).toBe(true)
+      expect(await listMail({ folder: 'INBOX' })).toMatchObject({
+        messages: [{ id: message, tags: [{ id: tagId, state: 'accepted' }] }],
+        total: 1,
+      })
+      expect((await listGroupedMail({ folder: 'INBOX' })).days).toMatchObject([
+        { total: 1, unread: 1, rows: [{ message: { id: message, tags: [{ id: tagId }] } }] },
+      ])
+      expect((await status()).mail.mailboxes).toMatchObject([{ indexed: 1, unread: 1 }])
+      expect(await arrivalEvents()).toMatchObject([{ payload: { ids: [message], folder: 'INBOX' } }])
+      expect(await eventsSince(0)).toContainEqual(
+        expect.objectContaining({ topic: 'classification', payload: { state: 'done', ids: [message] } }),
+      )
+      await processNotifications(push)
       expect(push).toHaveBeenCalledTimes(1)
-      expect((await claimDesktopNotifications(id, desktopSession, false)).notifications).toEqual([])
-      await db().prepare("UPDATE work_items SET state='done' WHERE kind='classify'").run()
+      expect(await arrivalEvents()).toHaveLength(1)
+
       const results = await Promise.all([
         claimDesktopNotifications(id, desktopSession, false),
         claimDesktopNotifications(id, desktopSession, false),
@@ -206,6 +271,87 @@ describe('Desktop delivery', () => {
       await expect(
         other.run(() => claimDesktopNotifications(id, desktopSession, false)),
       ).rejects.toMatchObject({ statusCode: 404 })
+    }))
+
+  it('releases untagged mail after the hold even while classification is still running', async () =>
+    await asAccount(async () => {
+      const { id } = await savePushSubscription(desktopRegistration(), desktopSession)
+      const message = await add(16, { classify: true })
+      await claimClassification()
+      await pending()
+      const push = vi.fn()
+      expect((await listMail({})).total).toBe(0)
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + MAIL_ARRIVAL_HOLD_MS)
+      try {
+        expect(await listMail({})).toMatchObject({ messages: [{ id: message, tags: [] }], total: 1 })
+        expect(await arrivalEvents()).toHaveLength(0)
+        const [desktop] = await Promise.all([
+          claimDesktopNotifications(id, desktopSession, false),
+          processNotifications(push),
+          announceReadyArrivals(),
+        ])
+        expect(desktop.notifications).toMatchObject([{ url: `/mail/${message}` }])
+        expect(push).toHaveBeenCalledTimes(1)
+        expect(await arrivalEvents()).toMatchObject([{ payload: { ids: [message] } }])
+      } finally {
+        clock.mockRestore()
+      }
+    }))
+
+  it('excludes held tagged mail and server keywords from members and counts', async () =>
+    await asAccount(async () => {
+      const { id: tagId } = await saveTag({
+        name: 'Bundle fixture',
+        color: 'blue',
+        description: '',
+        bundle: true,
+      })
+      const old = await add(2)
+      const arrival = await add(11, { classify: true, flags: ['arrival-keyword'] })
+      await changeTags({ messageIds: [old, arrival], tagId, action: 'apply' })
+      const input = { folder: 'INBOX', day: '2026-10-31', bundleTagId: tagId }
+      expect((await listBundleMembers(input)).messages.map(row => row.id)).toEqual([old])
+      expect(await bundleCounts({ folder: 'INBOX' })).toEqual([{ id: tagId, count: 1 }])
+      expect((await listTags(true)).find(tag => tag.id === tagId)?.count).toBe(1)
+      expect(await serverKeywords(true)).toEqual([])
+      expect((await listMail({ folder: 'INBOX', tagId })).total).toBe(1)
+      await db().prepare("UPDATE work_items SET state='cancelled' WHERE kind='classify'").run()
+      expect((await listBundleMembers(input)).messages.map(row => row.id)).toEqual([arrival, old])
+      expect(await bundleCounts({ folder: 'INBOX' })).toEqual([{ id: tagId, count: 2 }])
+      expect(await serverKeywords(true)).toEqual([{ keyword: 'arrival-keyword', count: 1 }])
+    }))
+
+  it('publishes the ready event after a timeout with no registered devices', async () =>
+    await asAccount(async () => {
+      await removePushSubscription(device)
+      const message = await add(11, { classify: true })
+      expect(await arrivalEvents()).toEqual([])
+      await db()
+        .prepare('UPDATE mail_arrivals SET created_at=? WHERE message_id=?')
+        .run(Date.now() - MAIL_ARRIVAL_HOLD_MS, message)
+      await announceReadyArrivals()
+      expect(await arrivalEvents()).toMatchObject([{ payload: { ids: [message] } }])
+    }))
+
+  it('lets mail through immediately with tagging off or when the message is junk', async () =>
+    await asAccount(async () => {
+      const settings = await aiSettings()
+      try {
+        await saveAISettings({ ...settings, enabled: false })
+        const disabled = await add(11, { classify: true })
+        await saveAISettings({ ...settings, enabled: true })
+        const junk = await add(12, { classify: true, flags: ['$Junk'] })
+        const archive = await add(13, { classify: true, folder: 'Archive' })
+        expect((await listMail({})).messages.map(row => row.id)).toEqual([archive, junk, disabled])
+        expect((await arrivalEvents()).map(event => event.payload.ids)).toEqual([[disabled], [junk]])
+        await pending()
+        const push = vi.fn()
+        await processNotifications(push)
+        expect(push).toHaveBeenCalledTimes(2)
+        expect(await claimJobs(5, 'notify-test', ['ai:classify'])).toEqual([])
+      } finally {
+        await saveAISettings(settings)
+      }
     }))
 
   it('uses the device preview preference and suppresses active, read and expired arrivals', async () =>
@@ -310,14 +456,25 @@ describe('Inbox arrival eligibility', () => {
       }
       await syncMailbox(client as unknown as ImapFlow, 'INBOX')
       expect(await arrivals()).toHaveLength(0)
+      expect(await claimJobs(1, 'arrival-test', ['ai:classify'])).toEqual([])
       uids = [1, 2, 3]
       client.mailbox.exists = 3
       await syncMailbox(client as unknown as ImapFlow, 'INBOX')
       expect(await arrivals()).toHaveLength(1)
+      expect(await claimJobs(5, 'arrival-test', ['ai:classify'])).toMatchObject([
+        { name: 'ai:classify', account_id: account.id },
+      ])
+      expect((await claimClassification())?.identity).toMatch(/^<sync-20-3@example.test>\n/)
+      expect((await claimClassification())?.identity).toMatch(/^<sync-20-2@example.test>\n/)
+      uids = [1, 2, 3, 4]
+      client.mailbox.exists = 4
+      await syncMailbox(client as unknown as ImapFlow, 'INBOX')
+      expect(await arrivals()).toHaveLength(2)
+      expect(await claimJobs(5, 'another-worker', ['ai:classify'])).toEqual([])
       validity = 21n
       client.mailbox.uidValidity = validity
       await syncMailbox(client as unknown as ImapFlow, 'INBOX')
-      expect(await arrivals()).toHaveLength(1)
+      expect(await arrivals()).toHaveLength(2)
     }))
 })
 describe('Mailbox flag reconciliation', () => {

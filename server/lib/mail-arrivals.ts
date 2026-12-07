@@ -1,8 +1,67 @@
-import { db, hash } from './db'
+import { db, hash, transaction } from './db'
 import { enqueueWork } from './work-items'
 import { currentAccount } from './accounts'
 import { subscriptions } from './push-subscriptions'
 import { publishEvent } from './events'
+import { accountJobKey, enqueue } from './job-queue'
+import { arrivalHeld, arrivalHoldCutoff } from './mail-arrival-readiness'
+
+export async function queueArrivalClassification() {
+  const accountId = (await currentAccount())!.id
+  const name = 'ai:classify'
+  return await enqueue(name, { accountId, singletonKey: accountJobKey(name, accountId), priority: 15 })
+}
+
+export async function arrivalClassificationsDue() {
+  return !!(await db()
+    .prepare(
+      `SELECT 1 FROM mail_arrivals a JOIN messages m ON m.account_id=a.account_id AND m.id=a.message_id
+      JOIN work_items c ON c.account_id=m.account_id AND c.subject=m.identity
+      WHERE a.account_id=(SELECT app.current_account()) AND a.created_at>?
+        AND c.kind='classify' AND c.state='queued' AND c.available_at=0 LIMIT 1`,
+    )
+    .get(arrivalHoldCutoff()))
+}
+
+let announcementSchemaReady = false
+async function canRecordAnnouncements() {
+  // The dev server can reload code before it restarts to run pending migrations.
+  announcementSchemaReady ||= !!(await db()
+    .prepare("SELECT 1 WHERE to_regclass('app.mail_arrivals_unannounced') IS NOT NULL")
+    .get())
+  return announcementSchemaReady
+}
+
+/** Publishes each ready arrival once, in the same transaction that marks it announced. */
+export async function announceReadyArrivals(scope?: { arrivalId: string } | { identity: string }) {
+  if (!(await canRecordAnnouncements())) return
+  const now = Date.now()
+  return await transaction(async () => {
+    const filter = scope && ('arrivalId' in scope ? 'AND a.id=?' : 'AND m.identity=?')
+    const arrivals = await db()
+      .prepare(
+        `UPDATE mail_arrivals a SET announced_at=?
+        FROM messages m JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
+        WHERE a.account_id=(SELECT app.current_account()) AND a.announced_at IS NULL
+          AND m.account_id=a.account_id AND m.id=a.message_id ${filter ?? ''}
+          AND (lower(b.path)<>'inbox' OR NOT (${arrivalHeld}))
+        RETURNING a.id,a.message_id,b.path`,
+      )
+      .all<{ id: string; message_id: number; path: string }>(
+        now,
+        ...(scope ? Object.values(scope) : []),
+        arrivalHoldCutoff(now),
+      )
+    for (const arrival of arrivals) {
+      await publishEvent('mail', {
+        kind: 'arrived',
+        folder: arrival.path,
+        ids: [arrival.message_id],
+        notificationId: arrival.id,
+      })
+    }
+  })
+}
 export async function arrivalBaseline(mailboxId: number, validity: string, uids: number[]) {
   const row = (await db()
     .prepare('SELECT uid_validity,last_uid FROM mail_arrival_baselines WHERE mailbox_id=?')
@@ -84,5 +143,13 @@ export async function observeMailArrival(input: {
       at: now + 1500,
     })),
   )
-  await publishEvent('mail', { kind: 'arrived', folder: input.folder, ids: [input.id], notificationId: id })
+  // A queued arrival goes before archive work. A retry keeps its normal backoff.
+  const promoted = await db()
+    .prepare(
+      `UPDATE work_items SET available_at=0 WHERE kind='classify' AND state='queued' AND available_at>0
+      AND subject=(SELECT identity FROM messages WHERE id=?)`,
+    )
+    .run(input.id)
+  if (promoted.changes) await queueArrivalClassification()
+  await announceReadyArrivals({ arrivalId: id })
 }

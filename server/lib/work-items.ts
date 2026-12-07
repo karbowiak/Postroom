@@ -92,7 +92,12 @@ export async function enqueueWork(
 }
 
 /** Claims up to `limit` items that are due, oldest first; items whose holder vanished retry. */
-export async function claimWork(kind: WorkKind, limit: number, scope?: string): Promise<WorkItem[]> {
+export async function claimWork(
+  kind: WorkKind,
+  limit: number,
+  scope?: string,
+  filter?: { sql: string; params: SqlParameter[] },
+): Promise<WorkItem[]> {
   const policy = policies[kind]
   return await transaction(async () => {
     const now = Date.now()
@@ -107,9 +112,10 @@ export async function claimWork(kind: WorkKind, limit: number, scope?: string): 
       .prepare(
         `SELECT ${columns} FROM work_items
         WHERE kind=? AND state IN ('queued','retry') AND available_at<=? ${scope === undefined ? '' : 'AND scope=?'}
+        ${filter ? `AND (${filter.sql})` : ''}
         ORDER BY available_at,id LIMIT ? FOR UPDATE SKIP LOCKED`,
       )
-      .all<WorkItem>(kind, now, ...(scope === undefined ? [] : [scope]), limit)
+      .all<WorkItem>(kind, now, ...(scope === undefined ? [] : [scope]), ...(filter?.params ?? []), limit)
     if (!due.length) return due
     const token = randomUUID()
     await db()

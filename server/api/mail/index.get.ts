@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { searchMail } from '../../lib/search'
+import { listMail } from '../../lib/search'
 import { roleMailboxIds } from '../../lib/mail-collections'
 export default defineEventHandler(async event => {
   const boolean = z
@@ -27,7 +27,7 @@ export default defineEventHandler(async event => {
     }),
     getQuery(event),
   )
-  return await searchMail({
+  return await listMail({
     ...input,
     ...(input.collection
       ? { folder: undefined, mailboxIds: await roleMailboxIds(input.collection, input.mailAccountId) }

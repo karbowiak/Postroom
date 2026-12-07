@@ -22,6 +22,7 @@ import { nativePushMigration } from './0020-native-push'
 import { tagPriorityMigration } from './0021-tag-priority'
 import { mailTriageMigration } from './0022-mail-triage'
 import { desktopNotificationsMigration } from './0023-desktop-notifications'
+import { mailArrivalAnnouncementsMigration } from './0024-mail-arrival-announcements'
 export interface PostgresMigration {
   id: string
   sql: string
@@ -55,6 +56,7 @@ export const postgresMigrations: readonly PostgresMigration[] = [
   tagPriorityMigration,
   mailTriageMigration,
   desktopNotificationsMigration,
+  mailArrivalAnnouncementsMigration,
 ]
 export function postgresMigrationChecksum(migration: PostgresMigration) {
   return createHash('sha256').update(JSON.stringify(migration)).digest('hex')

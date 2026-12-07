@@ -18,6 +18,13 @@ import { queueCount } from './mail-queue'
 import { groupwarePreferences } from './groupware-preferences'
 import { groupwareScheduleLabel } from '../../shared/groupware'
 import { syncRunHistory } from './sync-runs'
+import {
+  arrivalHoldCutoff,
+  heldArrivalsCte,
+  heldMailboxCounts,
+  visibleMailboxTotal,
+  visibleMailboxUnread,
+} from './mail-arrival-readiness'
 export type { SyncRun } from './sync-runs'
 export interface MailboxStatus {
   id: number
@@ -44,9 +51,12 @@ export async function status() {
   const provider = (await groupwareConnection(groupwareAccounts))?.provider ?? null
   const mailboxes = (await db()
     .prepare(
-      `SELECT b.id,b.mail_account_id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,b.special_use,b.indexed_count AS indexed,b.unread_count AS unread FROM mailboxes b ORDER BY b.path`,
+      `WITH ${heldArrivalsCte}
+       SELECT b.id,b.mail_account_id,b.path,b.name,b.remote_count,b.synced_at,b.error,b.delimiter,b.selectable,
+         b.special_use,${visibleMailboxTotal} AS indexed,${visibleMailboxUnread} AS unread
+       FROM mailboxes b ${heldMailboxCounts} ORDER BY b.path`,
     )
-    .all<MailboxStatus>()) as MailboxStatus[]
+    .all<MailboxStatus>(arrivalHoldCutoff())) as MailboxStatus[]
   const mailAccounts = await listMailAccounts()
   const perAccount = await accountRoleGroups(mailboxes)
   const embeddingQueue = await queueStatus(embedding)

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { db } from './db'
 import { roleMailboxIds } from './mail-collections'
 import { filters } from './search'
+import { arrivalHoldCutoff, heldArrivalsCte, visibleMail } from './mail-arrival-readiness'
 import type { TagColor } from '../../shared/tag-library'
 
 // Keep in sync with the workspace display zone.
@@ -146,7 +147,7 @@ export async function groupedMailQuery(input: z.infer<typeof groupedMailSchema>)
   const { sql, params } = await listFilters(input)
   const window = groupDayWindow(cursor)
   // The initial query and its ceiling see the same statement snapshot.
-  const scope = cursor ? `m.id<=?::bigint${sql}` : `true${sql}`
+  const scope = cursor ? `${visibleMail} AND m.id<=?::bigint${sql}` : `${visibleMail}${sql}`
   const scopeParams = cursor ? [cursor.ceiling, ...params] : params
   const probe = cursor?.position
     ? ''
@@ -160,7 +161,7 @@ export async function groupedMailQuery(input: z.infer<typeof groupedMailSchema>)
     : 'enabled_tags AS MATERIALIZED (SELECT account_id,id,priority,bundle FROM mail_tags WHERE bundle=1),'
   return {
     cursor,
-    sql: `WITH ceiling AS MATERIALIZED (${ceiling.sql}),
+    sql: `WITH ${heldArrivalsCte}, ceiling AS MATERIALIZED (${ceiling.sql}),
     ${probe} cutoff AS MATERIALIZED (${window.cutoff}),
     ${tags}
     ranked AS (
@@ -194,6 +195,7 @@ export async function groupedMailQuery(input: z.infer<typeof groupedMailSchema>)
     ${cardTags('(p.bundle_id IS NULL OR p.total=1)')}
     ORDER BY p.date DESC,p.id DESC`,
     params: [
+      arrivalHoldCutoff(),
       ...ceiling.params,
       ...(cursor?.position ? [] : [...scopeParams, ...window.upperParams]),
       ...window.cutoffParams,
@@ -337,9 +339,9 @@ export async function listBundleMembers(input: z.infer<typeof bundleMembersSchem
   const { sql, params } = await listFilters(input)
   const rows = await db()
     .prepare(
-      `WITH ceiling AS MATERIALIZED (${ceiling.sql}), page AS MATERIALIZED (
+      `WITH ${heldArrivalsCte}, ceiling AS MATERIALIZED (${ceiling.sql}), page AS MATERIALIZED (
       SELECT m.account_id,m.id,m.date FROM messages m ${winningBundleJoin}
-      WHERE ${dayBounds('?')}${sql} AND winner.id=? AND m.id<=(SELECT max_id FROM ceiling)
+      WHERE ${visibleMail} AND ${dayBounds('?')}${sql} AND winner.id=? AND m.id<=(SELECT max_id FROM ceiling)
       ${cursor ? 'AND (m.date,m.id)<(?::timestamptz,?::bigint)' : ''}
       ORDER BY m.date DESC,m.id DESC LIMIT ${rowLimit + 1}
     )
@@ -350,6 +352,7 @@ export async function listBundleMembers(input: z.infer<typeof bundleMembersSchem
     ORDER BY m.date DESC,m.id DESC`,
     )
     .all<CardRow & { ceiling: number }>(
+      arrivalHoldCutoff(),
       ...ceiling.params,
       input.day,
       input.day,

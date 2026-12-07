@@ -5,6 +5,14 @@ import { embeddingIndex } from './embedding-config'
 import { identitySQL } from './mail-identity'
 import { annotationHistory } from './tags'
 import { classificationEligibility } from './mail-classification-scope'
+import {
+  arrivalHoldCutoff,
+  heldArrivalsCte,
+  heldMailboxCounts,
+  visibleMail,
+  visibleMailboxTotal,
+  visibleMailboxUnread,
+} from './mail-arrival-readiness'
 import type { MailSummary, MailTag } from '../../shared/mail'
 type MailRow = Omit<MailSummary, 'flags' | 'attachments' | 'tags' | 'serverKeywords'> & {
   identity: string
@@ -156,8 +164,23 @@ export async function filters(input: MailQuery) {
 
 type ActiveIndex = Awaited<ReturnType<typeof ensureEmbeddingIndex>>
 type MailFilter = Awaited<ReturnType<typeof filters>>
-async function eligibleMailCount(input: MailQuery, filter: MailFilter, total: number) {
-  if (!filter.sql) return total
+async function mailboxMailCount(input: MailQuery, cutoff?: number) {
+  const holding = cutoff !== undefined
+  const indexed = holding ? visibleMailboxTotal : 'b.indexed_count'
+  const unread = holding ? visibleMailboxUnread : 'b.unread_count'
+  const value = input.unread === undefined ? indexed : input.unread ? unread : `(${indexed})-(${unread})`
+  const scope = mailboxWhere(input)
+  const where = scope.conditions.length ? `WHERE ${scope.conditions.join(' AND ')}` : ''
+  const withHeld = holding ? `WITH ${heldArrivalsCte}` : ''
+  const join = holding ? heldMailboxCounts : ''
+  const total = await db()
+    .prepare(`${withHeld} SELECT coalesce(sum(${value}),0)::bigint AS n FROM mailboxes b ${join} ${where}`)
+    .one<{ n: number }>(...(holding ? [cutoff] : []), ...scope.params)
+  return Number(total.n)
+}
+
+async function eligibleMailCount(input: MailQuery, filter: MailFilter, total: number, cutoff?: number) {
+  if (!filter.sql && cutoff === undefined) return total
   if (
     !input.sender &&
     !input.after &&
@@ -168,27 +191,17 @@ async function eligibleMailCount(input: MailQuery, filter: MailFilter, total: nu
     !input.serverKeyword &&
     input.review === undefined
   ) {
-    const value =
-      input.unread === undefined
-        ? 'indexed_count'
-        : input.unread
-          ? 'unread_count'
-          : 'indexed_count-unread_count'
-    const scope = mailboxWhere(input)
-    const where = scope.conditions.length ? `WHERE ${scope.conditions.join(' AND ')}` : ''
-    return Number(
-      (
-        await db()
-          .prepare(`SELECT coalesce(sum(${value}),0)::bigint AS n FROM mailboxes ${where}`)
-          .one<{ n: number }>(...scope.params)
-      ).n,
-    )
+    return await mailboxMailCount(input, cutoff)
   }
   return Number(
     (
       await db()
-        .prepare(`SELECT count(*) AS n FROM messages m WHERE true${filter.sql}`)
-        .one<{ n: number }>(...filter.params)
+        .prepare(
+          cutoff === undefined
+            ? `SELECT count(*) AS n FROM messages m WHERE true${filter.sql}`
+            : `WITH ${heldArrivalsCte} SELECT count(*) AS n FROM messages m WHERE ${visibleMail}${filter.sql}`,
+        )
+        .one<{ n: number }>(...(cutoff === undefined ? [] : [cutoff]), ...filter.params)
     ).n,
   )
 }
@@ -244,7 +257,24 @@ async function semanticMatches(
 function nextPageOffset(offset: number, limit: number, total: number) {
   return offset + limit < total ? offset + limit : null
 }
-export async function searchMail(input: MailQuery) {
+async function recentMailPage(filter: MailFilter, limit: number, offset: number, cutoff?: number) {
+  const rows = await db()
+    .prepare(
+      `WITH ${cutoff === undefined ? '' : `${heldArrivalsCte},`}
+      page AS MATERIALIZED(SELECT ${pageColumns} FROM messages m WHERE ${cutoff === undefined ? 'true' : visibleMail}${filter.sql}
+      ORDER BY m.date DESC,m.id DESC LIMIT ? OFFSET ?)
+      SELECT ${pageResultColumns} FROM page p JOIN mailboxes b ON b.account_id=p.account_id AND b.id=p.mailbox_id
+      ORDER BY p.date DESC,p.id DESC`,
+    )
+    .all<MailRow>(...(cutoff === undefined ? [] : [cutoff]), ...filter.params, limit, offset)
+  return await decodeRows(rows)
+}
+
+export async function listMail(input: MailQuery) {
+  return await searchMail(input, arrivalHoldCutoff())
+}
+
+export async function searchMail(input: MailQuery, cutoff?: number) {
   const limit = Math.min(100, Math.max(1, input.limit ?? 30))
   const offset = Math.max(0, input.offset ?? 0)
   const filter = await filters(input)
@@ -266,16 +296,9 @@ export async function searchMail(input: MailQuery) {
   let lexical: MailRow[] = []
   let semantic: MailRow[] = []
   if (!term) {
-    const total = await eligibleMailCount(input, filter, Number(boxes.indexed))
-    const rows = await db()
-      .prepare(
-        `WITH page AS MATERIALIZED(SELECT ${pageColumns} FROM messages m WHERE true${filter.sql}
-   ORDER BY m.date DESC,m.id DESC LIMIT ? OFFSET ?)
-   SELECT ${pageResultColumns} FROM page p JOIN mailboxes b ON b.account_id=p.account_id AND b.id=p.mailbox_id ORDER BY p.date DESC,p.id DESC`,
-      )
-      .all<MailRow>(...filter.params, limit, offset)
+    const total = await eligibleMailCount(input, filter, Number(boxes.indexed), cutoff)
     return {
-      messages: await decodeRows(rows),
+      messages: await recentMailPage(filter, limit, offset, cutoff),
       total,
       nextOffset: nextPageOffset(offset, limit, total),
       mode: 'recent',

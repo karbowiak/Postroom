@@ -17,6 +17,7 @@ import { processKeywords } from './mail-keywords'
 import { mailPreferences } from './mail-preferences'
 import { processOutbox } from './mail-outbox'
 import { checkInlineAttachments, inlineCheckDue } from './inline-attachments'
+import { arrivalClassificationsDue, queueArrivalClassification } from './mail-arrivals'
 
 /**
  * Every kind of per-account background work. The scheduler asks each `due` check once a minute and
@@ -80,9 +81,13 @@ const jobs = {
     },
     drain: true,
   },
-  // Not drained: a run makes at most three model calls, so a minute's pace also caps provider cost.
+  // Follow up promptly for waiting arrivals. Ordinary backlog keeps its scheduled pace.
   'ai:classify': {
-    run: async () => await processClassifications(),
+    run: async () => {
+      const result = await processClassifications()
+      if (!('skipped' in result) && (await arrivalClassificationsDue())) await queueArrivalClassification()
+      return result
+    },
     due: async () => {
       if (!(await aiSettings()).enabled) return false
       return await workDue('classify', await classifierRevision())

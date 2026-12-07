@@ -8,6 +8,15 @@ import { authDb, currentAccount, forTaskAccounts } from './accounts'
 import { db, withLease, safeError, transaction } from './db'
 import { startPolling } from './polling'
 import { claimWork, failWork, finishWork } from './work-items'
+import { announceReadyArrivals } from './mail-arrivals'
+import {
+  arrivalHeld,
+  arrivalHoldCutoff,
+  heldArrivals,
+  heldArrivalsCte,
+  heldMailboxCounts,
+  visibleMailboxUnread,
+} from './mail-arrival-readiness'
 import {
   subscriptions,
   vapidDetails,
@@ -157,7 +166,10 @@ export async function testPush(id: string, send: PushSender = webpush.sendNotifi
 }
 /** Claims due deliveries with their arrival: the message and how long the alert stays relevant. */
 async function claimDeliveries() {
-  const items = await claimWork('notify', 20, '')
+  const items = await claimWork('notify', 20, '', {
+    sql: `subject NOT IN (SELECT arrival_id FROM (${heldArrivals}) held)`,
+    params: [arrivalHoldCutoff()],
+  })
   if (!items.length) return []
   const arrivals = await db()
     .prepare(
@@ -243,8 +255,6 @@ export async function claimDesktopNotifications(id: string, sessionHash: string,
   }
   const now = Date.now()
   const rows = await transaction(async () => {
-    // Classification and sync use the same message identity. Terminal classification
-    // states allow delivery even when AI tagging failed or was cancelled.
     const due = await db()
       .prepare(
         `SELECT w.id AS work_id,a.id,a.message_id,a.expires_at,m.subject,m.sender,m.snippet,m.flags,b.path
@@ -252,11 +262,16 @@ export async function claimDesktopNotifications(id: string, sessionHash: string,
         JOIN messages m ON m.id=a.message_id JOIN mailboxes b ON b.id=m.mailbox_id
         WHERE w.kind='notify' AND w.scope='desktop' AND w.detail=? AND w.state='queued'
           AND w.available_at<=? AND a.expires_at>? AND a.created_at>=?
-          AND NOT EXISTS (SELECT 1 FROM work_items c WHERE c.kind='classify' AND c.subject=m.identity
-            AND c.state IN ('queued','running','retry'))
+          AND NOT (${arrivalHeld})
         ORDER BY w.available_at,w.id LIMIT 20 FOR UPDATE OF w SKIP LOCKED`,
       )
-      .all<Arrival & NotificationMessage & { work_id: number }>(id, now, now, sub.created_at)
+      .all<Arrival & NotificationMessage & { work_id: number }>(
+        id,
+        now,
+        now,
+        sub.created_at,
+        arrivalHoldCutoff(now),
+      )
     for (const row of due) {
       await db()
         .prepare('UPDATE work_items SET state=?,completed_at=?,updated_at=? WHERE id=?')
@@ -274,18 +289,29 @@ export async function claimDesktopNotifications(id: string, sessionHash: string,
   if (notifications.length) await recordDelivery(sub)
   const inbox = await db()
     .prepare(
-      "SELECT COALESCE(SUM(unread_count),0)::integer AS unread FROM mailboxes WHERE LOWER(path)='inbox'",
+      `WITH ${heldArrivalsCte}
+       SELECT COALESCE(SUM(${visibleMailboxUnread}),0)::integer AS unread
+       FROM mailboxes b ${heldMailboxCounts} WHERE LOWER(b.path)='inbox'`,
     )
-    .get<{ unread: number }>()
+    .get<{ unread: number }>(arrivalHoldCutoff())
   return { notifications, unread: inbox?.unread || 0 }
 }
 export function startNotificationWorker() {
   if (stopPolling) return
-  stopPolling = startPolling(
+  // Keep the live release of mail independent of slow push transports.
+  const stopAnnouncements = startPolling(
+    () => forTaskAccounts(announceReadyArrivals),
+    3000,
+    error => console.error('[mail arrivals]', safeError(error)),
+  )
+  const stopDeliveries = startPolling(
     () => forTaskAccounts(processNotifications),
     3000,
     error => console.error('[notifications]', safeError(error)),
   )
+  stopPolling = async () => {
+    await Promise.all([stopAnnouncements(), stopDeliveries()])
+  }
 }
 export async function stopNotificationWorker() {
   const stop = stopPolling
