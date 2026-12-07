@@ -160,15 +160,19 @@ export function useNative() {
     },
     listenForNotifications(settings: () => DeliverySettings) {
       let disposed = false
-      let stop: (() => void) | undefined
+      let listener:
+        ReturnType<typeof import('../utils/native/desktop').listenForDesktopNotifications> | undefined
       if (platform === 'desktop') {
         void import('../utils/native/desktop').then(module => {
-          if (!disposed) stop = module.desktopShell.listenForNotifications(settings)
+          if (!disposed) listener = module.desktopShell.listenForNotifications(settings)
         })
       }
-      return () => {
-        disposed = true
-        stop?.()
+      return {
+        check: () => listener?.check(),
+        stop() {
+          disposed = true
+          listener?.stop()
+        },
       }
     },
   }

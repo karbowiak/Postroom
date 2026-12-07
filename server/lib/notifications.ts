@@ -7,7 +7,7 @@ import { createError } from 'h3'
 import { authDb, currentAccount, forTaskAccounts } from './accounts'
 import { db, withLease, safeError, transaction } from './db'
 import { startPolling } from './polling'
-import { claimWork, failWork, finishWork } from './work-items'
+import { claimWork, enqueueWork, failWork, finishWork } from './work-items'
 import { announceReadyArrivals } from './mail-arrivals'
 import {
   arrivalHeld,
@@ -24,6 +24,7 @@ import {
   type StoredPushSubscription,
 } from './push-subscriptions'
 import { notificationDeviceActive } from './live-socket'
+import { publishDesktopWake } from './live-notifications'
 import { publicAddress } from './mail-render/external'
 import { fcmSender } from './fcm-push'
 type Payload = {
@@ -37,6 +38,11 @@ type Payload = {
 }
 type NotificationMessage = { subject: string; sender: string; snippet: string; flags: string; path: string }
 type Arrival = { id: string; message_id: number; expires_at: number }
+const testLifetime = 300_000
+const desktopClaimLimit = 20
+type DesktopDelivery = { work_id: number } & (
+  ({ test: false } & Arrival & NotificationMessage) | ({ test: true } & Pick<Arrival, 'id' | 'expires_at'>)
+)
 
 function eligibleMessage(message: NotificationMessage) {
   return (
@@ -56,6 +62,23 @@ function mailPayload(sub: StoredPushSubscription, arrival: Arrival, message: Not
     url: `/mail/${arrival.message_id}`,
     expiresAt: arrival.expires_at,
   }
+}
+function testPayload(accountId: string, id: string, expiresAt: number): Payload {
+  return {
+    id,
+    accountId,
+    title: 'Postroom',
+    body: 'Notifications are working. New Inbox mail will appear here.',
+    url: '/mail/inbox',
+    expiresAt,
+  }
+}
+async function queueDesktopTest(subscriptionId: string, id: string) {
+  await transaction(async () => {
+    const now = Date.now()
+    await enqueueWork('notify', [{ key: id, scope: 'desktop', subject: id, detail: subscriptionId, at: now }])
+    await publishDesktopWake(subscriptionId, now)
+  })
 }
 export type PushSender = (
   subscription: webpush.PushSubscription,
@@ -129,23 +152,13 @@ function deliveryError(error: unknown) {
 export async function testPush(id: string, send: PushSender = webpush.sendNotification, fcm = sendFcm) {
   const sub = (await subscriptions()).find(row => row.id === id)
   if (!sub) throw createError({ statusCode: 404, message: 'Enable notifications on this device first.' })
+  const testId = 'test-' + randomUUID()
   if (sub.transport === 'desktop') {
-    throw createError({ statusCode: 400, message: 'Send a test from the Postroom desktop app.' })
+    await queueDesktopTest(id, testId)
+    return { ok: true }
   }
   try {
-    await deliver(
-      sub,
-      {
-        id: 'test-' + randomUUID(),
-        accountId: sub.account_id,
-        title: 'Postroom',
-        body: 'Notifications are working. New Inbox mail will appear here.',
-        url: '/mail/inbox',
-        expiresAt: Date.now() + 300000,
-      },
-      send,
-      fcm,
-    )
+    await deliver(sub, testPayload(sub.account_id, testId, Date.now() + testLifetime), send, fcm)
     return { ok: true }
   } catch (error) {
     const result = deliveryError(error)
@@ -248,44 +261,58 @@ export async function processNotifications(send: PushSender = webpush.sendNotifi
   })
 }
 
+function desktopPayload(
+  sub: StoredPushSubscription,
+  row: DesktopDelivery,
+  active: boolean,
+): (Payload & { test?: true }) | undefined {
+  if (row.test) return { ...testPayload(sub.account_id, row.id, row.expires_at), test: true }
+  if ((sub.always_notify || !active) && eligibleMessage(row)) return mailPayload(sub, row, row)
+}
+
 export async function claimDesktopNotifications(id: string, sessionHash: string, active: boolean) {
   const sub = (await subscriptions()).find(row => row.id === id && row.transport === 'desktop')
   if (!sub || sub.session_hash !== sessionHash) {
     throw createError({ statusCode: 404, message: 'Enable notifications on this device first.' })
   }
   const now = Date.now()
-  const rows = await transaction(async () => {
+  const { notifications, hasMore } = await transaction(async () => {
     const due = await db()
       .prepare(
-        `SELECT w.id AS work_id,a.id,a.message_id,a.expires_at,m.subject,m.sender,m.snippet,m.flags,b.path
-        FROM work_items w JOIN mail_arrivals a ON a.id=w.subject
-        JOIN messages m ON m.id=a.message_id JOIN mailboxes b ON b.id=m.mailbox_id
+        `SELECT w.id AS work_id,COALESCE(a.id,w.subject) AS id,a.message_id,
+          COALESCE(a.expires_at,w.created_at+?) AS expires_at,
+          m.subject,m.sender,m.snippet,m.flags,b.path,(w.subject LIKE 'test-%') AS test
+        FROM work_items w LEFT JOIN mail_arrivals a ON a.account_id=w.account_id AND a.id=w.subject
+        LEFT JOIN messages m ON m.account_id=a.account_id AND m.id=a.message_id
+        LEFT JOIN mailboxes b ON b.account_id=m.account_id AND b.id=m.mailbox_id
         WHERE w.kind='notify' AND w.scope='desktop' AND w.detail=? AND w.state='queued'
-          AND w.available_at<=? AND a.expires_at>? AND a.created_at>=?
-          AND NOT (${arrivalHeld})
-        ORDER BY w.available_at,w.id LIMIT 20 FOR UPDATE OF w SKIP LOCKED`,
+          AND w.available_at<=? AND (
+            (w.subject LIKE 'test-%' AND w.created_at>? AND w.created_at>=?) OR
+            (b.id IS NOT NULL AND a.expires_at>? AND a.created_at>=? AND NOT (${arrivalHeld}))
+          )
+        ORDER BY w.available_at,w.id LIMIT ? FOR UPDATE OF w SKIP LOCKED`,
       )
-      .all<Arrival & NotificationMessage & { work_id: number }>(
+      .all<DesktopDelivery>(
+        testLifetime,
         id,
         now,
+        now - testLifetime,
+        sub.created_at,
         now,
         sub.created_at,
         arrivalHoldCutoff(now),
+        desktopClaimLimit,
       )
+    const notifications = []
     for (const row of due) {
+      const payload = desktopPayload(sub, row, active)
       await db()
         .prepare('UPDATE work_items SET state=?,completed_at=?,updated_at=? WHERE id=?')
-        .run(
-          (sub.always_notify || !active) && eligibleMessage(row) ? 'done' : 'cancelled',
-          now,
-          now,
-          row.work_id,
-        )
+        .run(payload ? 'done' : 'cancelled', now, now, row.work_id)
+      if (payload) notifications.push(payload)
     }
-    return due
+    return { notifications, hasMore: due.length === desktopClaimLimit }
   })
-  const notifications =
-    active && !sub.always_notify ? [] : rows.filter(eligibleMessage).map(row => mailPayload(sub, row, row))
   if (notifications.length) await recordDelivery(sub)
   const inbox = await db()
     .prepare(
@@ -294,7 +321,7 @@ export async function claimDesktopNotifications(id: string, sessionHash: string,
        FROM mailboxes b ${heldMailboxCounts} WHERE LOWER(b.path)='inbox'`,
     )
     .get<{ unread: number }>(arrivalHoldCutoff())
-  return { notifications, unread: inbox?.unread || 0 }
+  return { notifications, unread: inbox?.unread || 0, ...(hasMore && { hasMore }) }
 }
 export function startNotificationWorker() {
   if (stopPolling) return

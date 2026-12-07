@@ -25,7 +25,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
   let lastMessage = Date.now()
   let lastFallback = 0
   let retryDelay = 1000
-  let stopNotifications: (() => void) | undefined
+  let desktopNotifications: ReturnType<typeof native.listenForNotifications> | undefined
   const snapshots = new Set<string>()
   const topics = new Set<string>()
   const subscriptions = computed(() =>
@@ -151,6 +151,10 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
       if (!input || typeof input !== 'object') return
       if ((input.type === 'events' || input.type === 'resync') && input.accountId !== accountId) return
       lastMessage = Date.now()
+      if (input.type === 'desktop-notifications') {
+        if (input.subscriptionId === notifications.state.value.id) desktopNotifications?.check()
+        return
+      }
       if (input.type === 'ready') {
         store.socketState = 'live'
         socket?.send(
@@ -165,9 +169,9 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
         topics.add('resync')
       }
       if (input.type === 'events') {
-        if (input.accountId !== accountId || !Array.isArray(input.events)) return
+        if (!Array.isArray(input.events)) return
         applySnapshots(input)
-        for (const event of input.events || []) {
+        for (const event of input.events) {
           topics.add(event.topic)
           if (
             event.topic === 'sync' &&
@@ -179,7 +183,6 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
         }
       }
       if (input.type === 'resync') {
-        if (input.accountId !== accountId) return
         applySnapshots(input)
         topics.add('resync')
       }
@@ -247,7 +250,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
     store.accountId = accountId
     connect()
     void notifications.initialize()
-    stopNotifications = native.listenForNotifications(() => ({
+    desktopNotifications = native.listenForNotifications(() => ({
       id: stopped || paused || !notifications.state.value.enabled ? null : notifications.state.value.id,
       preview: notifications.state.value.preview,
     }))
@@ -279,7 +282,7 @@ export function useLiveUpdates(accountId: string, onEvents: (topics: Set<string>
   })
   onBeforeUnmount(() => {
     stopped = true
-    stopNotifications?.()
+    desktopNotifications?.stop()
     freeze()
     unwatch()
     unwatchDevice()

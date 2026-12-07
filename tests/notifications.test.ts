@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createECDH, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -48,6 +48,7 @@ import {
 } from '../server/lib/live-socket'
 import { syncMailbox } from '../server/lib/mail'
 import { databaseActivity } from '../server/lib/database-activity'
+import type { LiveMessage } from '../shared/live'
 const account = await createTestAccount({
   host: 'mail.example.test',
   port: 993,
@@ -141,6 +142,30 @@ async function arrivals() {
 async function arrivalEvents() {
   return (await eventsSince(0)).filter(event => event.topic === 'mail' && event.payload.kind === 'arrived')
 }
+async function desktopPeer(token: string, subscriptionId: string) {
+  await authDb()
+    .prepare(
+      'INSERT INTO sessions(token_hash,account_id,email,expires_at) VALUES(?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at',
+    )
+    .run(digest(token), account.id, account.email, Date.now() + 60_000)
+  const wake = vi.fn()
+  const peer = {
+    id: token,
+    request: new Request('http://localhost:3010/live', {
+      headers: { Origin: 'http://localhost:3010', Cookie: `imapmcp_session=${token}` },
+    }),
+    context: {},
+    send(message: LiveMessage) {
+      if (message.type === 'desktop-notifications') wake(message.subscriptionId)
+    },
+    close() {},
+  }
+  await socketOpen(peer)
+  await socketMessage(peer, {
+    text: () => JSON.stringify({ type: 'presence', subscriptionId, active: false, visible: false }),
+  })
+  return wake
+}
 beforeEach(
   async () =>
     await asAccount(async () => {
@@ -170,8 +195,8 @@ beforeEach(
       ).id
     }),
 )
+afterEach(() => stopSocketHub())
 afterAll(async () => {
-  await stopSocketHub()
   for (const row of [account, other]) {
     withAccount(row.id, () => undefined)
     await authDb().prepare('DELETE FROM accounts WHERE id=?').run(row.id)
@@ -182,6 +207,7 @@ describe('Desktop delivery', () => {
   it('delivers both new messages when separate Inbox folders reuse the same IMAP UID', async () =>
     await asAccount(async () => {
       const { id } = await savePushSubscription(desktopRegistration(), desktopSession)
+      const wake = await desktopPeer('desktop-session', id)
       const second = await createMailAccount({
         label: '',
         email: 'second-inbox@example.test',
@@ -196,7 +222,9 @@ describe('Desktop delivery', () => {
         .get<{ id: number }>(second.id)
       const firstMessage = await add(16)
       const secondMessage = await add(16, { mailboxId: box!.id, identity: '<second-inbox@example.test>' })
-      await pending()
+      expect(wake).not.toHaveBeenCalled()
+      expect((await claimDesktopNotifications(id, desktopSession, false)).notifications).toEqual([])
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledTimes(2), { timeout: 3000 })
       const { notifications } = await claimDesktopNotifications(id, desktopSession, false)
       expect(notifications.map(notification => notification.url)).toEqual([
         `/mail/${firstMessage}`,
@@ -207,6 +235,8 @@ describe('Desktop delivery', () => {
   it('hides a pending arrival and releases both notification routes when tagged', async () =>
     await asAccount(async () => {
       const { id } = await savePushSubscription(desktopRegistration(), desktopSession)
+      const wake = await desktopPeer('desktop-session', id)
+      const anotherSession = await desktopPeer('unrelated-desktop-session', id)
       const { id: tagId } = await saveTag({
         name: 'Arrival tag',
         color: 'blue',
@@ -226,6 +256,7 @@ describe('Desktop delivery', () => {
       expect((await listGroupedMail({ folder: 'INBOX' })).days).toEqual([])
       expect((await status()).mail.mailboxes).toMatchObject([{ indexed: 0, unread: 0 }])
       expect(await arrivalEvents()).toEqual([])
+      expect(wake).not.toHaveBeenCalled()
       expect((await searchMail({ query: 'private' })).messages.map(row => row.id)).toEqual([message])
       expect((await getMail(message)).id).toBe(message)
       expect(
@@ -247,6 +278,8 @@ describe('Desktop delivery', () => {
       ])
       expect((await status()).mail.mailboxes).toMatchObject([{ indexed: 1, unread: 1 }])
       expect(await arrivalEvents()).toMatchObject([{ payload: { ids: [message], folder: 'INBOX' } }])
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledExactlyOnceWith(id))
+      expect(anotherSession).not.toHaveBeenCalled()
       expect(await eventsSince(0)).toContainEqual(
         expect.objectContaining({ topic: 'classification', payload: { state: 'done', ids: [message] } }),
       )
@@ -265,12 +298,19 @@ describe('Desktop delivery', () => {
           url: `/mail/${message}`,
         }),
       ])
+      expect((await claimDesktopNotifications(id, desktopSession, false)).notifications).toEqual([])
       await expect(claimDesktopNotifications(id, digest('another session'), false)).rejects.toMatchObject({
         statusCode: 404,
       })
       await expect(
         other.run(() => claimDesktopNotifications(id, desktopSession, false)),
       ).rejects.toMatchObject({ statusCode: 404 })
+      await testPush(id)
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledTimes(2))
+      expect(anotherSession).not.toHaveBeenCalled()
+      expect((await claimDesktopNotifications(id, desktopSession, true)).notifications).toMatchObject([
+        { test: true },
+      ])
     }))
 
   it('releases untagged mail after the hold even while classification is still running', async () =>

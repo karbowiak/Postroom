@@ -8,7 +8,7 @@ import {
   savePushSubscription,
   subscriptions,
 } from '../server/lib/push-subscriptions'
-import { testPush } from '../server/lib/notifications'
+import { claimDesktopNotifications, testPush } from '../server/lib/notifications'
 
 const account = await createTestAccount({
   host: 'mail.example.test',
@@ -129,9 +129,13 @@ describe('notification devices', () => {
       statusCode: 404,
     })
     expect(send).toHaveBeenCalledOnce()
-    await expect(account.run(() => testPush(desktop.id, send, fcm))).rejects.toMatchObject({
-      statusCode: 400,
-    })
+    await expect(account.run(() => testPush(desktop.id, send, fcm))).resolves.toEqual({ ok: true })
+    expect(send).toHaveBeenCalledOnce()
+    const claim = () => account.run(() => claimDesktopNotifications(desktop.id, desktopSession, true))
+    expect((await claim()).notifications).toMatchObject([
+      { test: true, body: 'Notifications are working. New Inbox mail will appear here.', url: '/mail/inbox' },
+    ])
+    expect((await claim()).notifications).toEqual([])
 
     const failing = vi.fn().mockRejectedValue({ statusCode: 500 })
     await expect(account.run(() => testPush(browser.id, failing, fcm))).rejects.toMatchObject({

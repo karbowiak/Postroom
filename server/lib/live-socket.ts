@@ -12,6 +12,7 @@ import { createLiveClients } from './live-clients'
 import { status } from './status'
 import { systemInfo } from './system-info'
 import { aiUsageSummary } from './ai-usage'
+import { MAIL_ARRIVAL_GRACE_MS } from './mail-arrival-readiness'
 import {
   liveSubscriptions,
   type LiveSubscription,
@@ -45,6 +46,7 @@ type Client = {
 const clients = createLiveClients<Client>()
 const activeRuns = new Set<string>()
 const sessionChanges = new Set<Promise<void>>()
+const desktopWakes = new Set<ReturnType<typeof setTimeout>>()
 let batches: ReturnType<typeof createLiveBatches> | undefined
 let starting: Promise<void> | undefined
 let stopping: Promise<void> | undefined
@@ -72,8 +74,7 @@ async function disconnect(client: Client, code: number, reason: string) {
     await socketClose(client.peer)
   }
 }
-async function authorizedClients(accountId: string) {
-  const candidates = accountClients(accountId)
+async function authorizedClients(accountId: string, candidates = accountClients(accountId)) {
   const sessions = new Map(
     (await sessionsByIds([...new Set(candidates.map(client => client.sessionHash))])).map(row => [
       row.session_hash,
@@ -157,9 +158,51 @@ async function sessionChanged(hash: string) {
     else client.expiresAt = session.expires_at
   }
 }
+async function wakeDesktop(accountId: string, subscriptionId: string) {
+  const candidates = accountClients(accountId).filter(client => client.subscriptionId === subscriptionId)
+  if (!candidates.length) return
+  const device = await authDb()
+    .prepare(
+      "SELECT session_hash FROM push_subscriptions WHERE account_id=? AND id=? AND transport='desktop'",
+    )
+    .get<{ session_hash: string }>(accountId, subscriptionId)
+  if (!device) return
+  const targets = await authorizedClients(
+    accountId,
+    candidates.filter(client => client.sessionHash === device.session_hash),
+  )
+  for (const client of targets) {
+    if (client.subscriptionId === subscriptionId) {
+      send(client, { type: 'desktop-notifications', subscriptionId })
+    }
+  }
+}
+function scheduleDesktopWake({
+  accountId,
+  subscriptionId,
+  availableAt,
+}: Extract<LiveSignal, { kind: 'desktop' }>) {
+  if (!accountClients(accountId).some(client => client.subscriptionId === subscriptionId)) return
+  const delay = availableAt - Date.now()
+  if (delay > MAIL_ARRIVAL_GRACE_MS) return
+  if (delay <= 0) {
+    void wakeDesktop(accountId, subscriptionId).catch(logError)
+    return
+  }
+  const timer = setTimeout(() => {
+    desktopWakes.delete(timer)
+    void wakeDesktop(accountId, subscriptionId).catch(logError)
+  }, delay)
+  timer.unref()
+  desktopWakes.add(timer)
+}
 function signal(input: LiveSignal) {
   if (input.kind === 'event') {
     if (accountClients(input.accountId).length) batches?.queue(input.accountId, { id: input.id })
+    return
+  }
+  if (input.kind === 'desktop') {
+    scheduleDesktopWake(input)
     return
   }
   const work = sessionChanged(input.hash)
@@ -214,6 +257,8 @@ export async function stopSocketHub() {
     await starting
     await stopListener?.()
     stopListener = undefined
+    for (const timer of desktopWakes) clearTimeout(timer)
+    desktopWakes.clear()
     for (const client of [...clients.values()]) await disconnect(client, 1012, 'Server restarting')
     await Promise.all([stopHeartbeat?.(), stopSampler?.(), batches?.stop(), ...sessionChanges])
     stopHeartbeat = stopSampler = undefined

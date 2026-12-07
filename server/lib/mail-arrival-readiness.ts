@@ -1,5 +1,6 @@
 /** Maximum wait for AI tagging before an Inbox arrival can appear in lists and notifications. */
 export const MAIL_ARRIVAL_HOLD_MS = 30_000
+export const MAIL_ARRIVAL_GRACE_MS = 1500
 export const arrivalHoldCutoff = (now = Date.now()) => now - MAIL_ARRIVAL_HOLD_MS
 
 // Classification follows the message identity, including when another indexed copy supplies its text.

@@ -190,7 +190,7 @@ describe('Native platform', () => {
     expect(native.touchMailSwipe).toBe(false)
     expect(await native.lightImpact()).toBeUndefined()
     expect(await native.setUnreadCount(2)).toBeUndefined()
-    native.listenForNotifications(() => ({ id: 'device', preview: false }))()
+    native.listenForNotifications(() => ({ id: 'device', preview: false })).stop()
     await native.registerPush('account', preferences)
     expect(worker.register).toHaveBeenCalledWith('/notifications-sw.js', {
       scope: '/',
@@ -357,7 +357,7 @@ describe('Native platform', () => {
       ],
     })
     const { useNative } = await import('../app/composables/useNative')
-    const stop = useNative().listenForNotifications(() => ({ id: 'device', preview: false }))
+    const listener = useNative().listenForNotifications(() => ({ id: 'device', preview: false }))
     try {
       await vi.waitFor(() =>
         expect(invoke).toHaveBeenCalledWith('show_notification', {
@@ -373,11 +373,32 @@ describe('Native platform', () => {
           body: { id: 'device', active: expect.any(Boolean) },
         }),
       )
-      fetch.mockResolvedValueOnce({ unread: 2, notifications: [] })
+      const response = Promise.withResolvers<unknown>()
+      fetch.mockReturnValueOnce(response.promise)
       window.dispatchEvent(new Event('postroom:desktop-notification-tick'))
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+      listener.check()
+      fetch.mockResolvedValueOnce({ unread: 2, notifications: [] })
+      response.resolve({
+        unread: 2,
+        notifications: [
+          {
+            test: true,
+            title: 'Postroom',
+            body: 'Test alert',
+            url: '/mail/inbox',
+            expiresAt: Date.now() + 60_000,
+          },
+        ],
+      })
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+      expect(invoke).toHaveBeenCalledWith('show_notification', {
+        title: 'Postroom',
+        body: 'Test alert',
+        path: '/mail/inbox',
+      })
     } finally {
-      stop()
+      listener.stop()
     }
   })
 

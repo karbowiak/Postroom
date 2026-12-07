@@ -3,8 +3,9 @@ import { enqueueWork } from './work-items'
 import { currentAccount } from './accounts'
 import { subscriptions } from './push-subscriptions'
 import { publishEvent } from './events'
+import { publishDesktopWake } from './live-notifications'
 import { accountJobKey, enqueue } from './job-queue'
-import { arrivalHeld, arrivalHoldCutoff } from './mail-arrival-readiness'
+import { arrivalHeld, arrivalHoldCutoff, MAIL_ARRIVAL_GRACE_MS } from './mail-arrival-readiness'
 
 export async function queueArrivalClassification() {
   const accountId = (await currentAccount())!.id
@@ -45,9 +46,9 @@ export async function announceReadyArrivals(scope?: { arrivalId: string } | { id
         WHERE a.account_id=(SELECT app.current_account()) AND a.announced_at IS NULL
           AND m.account_id=a.account_id AND m.id=a.message_id ${filter ?? ''}
           AND (lower(b.path)<>'inbox' OR NOT (${arrivalHeld}))
-        RETURNING a.id,a.message_id,b.path`,
+        RETURNING a.id,a.message_id,a.expires_at,b.path`,
       )
-      .all<{ id: string; message_id: number; path: string }>(
+      .all<{ id: string; message_id: number; expires_at: number; path: string }>(
         now,
         ...(scope ? Object.values(scope) : []),
         arrivalHoldCutoff(now),
@@ -59,6 +60,15 @@ export async function announceReadyArrivals(scope?: { arrivalId: string } | { id
         ids: [arrival.message_id],
         notificationId: arrival.id,
       })
+      if (arrival.path.toLowerCase() !== 'inbox' || arrival.expires_at <= now) continue
+      const desktop = await db()
+        .prepare(
+          `SELECT detail,available_at FROM work_items
+           WHERE account_id=(SELECT app.current_account()) AND kind='notify' AND scope='desktop'
+             AND state='queued' AND subject=?`,
+        )
+        .all<{ detail: string; available_at: number }>(arrival.id)
+      for (const item of desktop) await publishDesktopWake(item.detail, item.available_at)
     }
   })
 }
@@ -140,7 +150,7 @@ export async function observeMailArrival(input: {
       scope: sub.transport === 'desktop' ? 'desktop' : '',
       subject: id,
       detail: sub.id,
-      at: now + 1500,
+      at: now + MAIL_ARRIVAL_GRACE_MS,
     })),
   )
   // A queued arrival goes before archive work. A retry keeps its normal backoff.

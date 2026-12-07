@@ -1,5 +1,6 @@
 import {
   pushSettingsFor,
+  testPush,
   type DeliverySettings,
   type LocalNotification,
   type NotificationDevice,
@@ -80,48 +81,60 @@ export const desktopNotifications: NotificationDevice = {
     localStorage.removeItem(bindingKey(accountId))
   },
   display,
-  async test() {
-    await display({ title: 'Postroom', body: 'Notifications are working. New Inbox mail will appear here.' })
-  },
+  test: testPush,
 }
 
 export function listenForDesktopNotifications(settings: () => DeliverySettings) {
   const controller = new AbortController()
   let busy = false
+  let pending = false
   async function pull() {
     const { id } = settings()
-    if (!id || busy || controller.signal.aborted) return
+    if (!id || controller.signal.aborted) return
+    if (busy) {
+      pending = true
+      return
+    }
     busy = true
     try {
       if ((await permission(false)) !== 'granted' || controller.signal.aborted) return
-      const { notifications, unread } = await $fetch('/api/settings/notifications/desktop', {
+      const { notifications, unread, hasMore } = await $fetch('/api/settings/notifications/desktop', {
         method: 'POST',
         body: { id, active: document.visibilityState === 'visible' && document.hasFocus() },
         signal: controller.signal,
         retry: 0,
       })
       if (controller.signal.aborted || settings().id !== id) return
+      pending ||= !!hasMore
       await desktopShell.setUnreadCount(unread).catch(() => {})
       for (const notification of notifications) {
         const current = settings()
         if (controller.signal.aborted || current.id !== id) return
         if (notification.expiresAt <= Date.now()) continue
-        const alert = current.preview
-          ? notification
-          : { ...notification, title: 'Postroom', body: 'New mail in your Inbox.' }
+        const alert =
+          notification.test || current.preview
+            ? notification
+            : { ...notification, title: 'Postroom', body: 'New mail in your Inbox.' }
         await display(alert).catch(() => {})
       }
     } finally {
       busy = false
+      if (pending) {
+        pending = false
+        check()
+      }
     }
   }
   const check = () => void pull().catch(() => {})
   const tick = 'postroom:desktop-notification-tick'
   window.addEventListener(tick, check)
   check()
-  return () => {
-    window.removeEventListener(tick, check)
-    controller.abort()
+  return {
+    check,
+    stop() {
+      window.removeEventListener(tick, check)
+      controller.abort()
+    },
   }
 }
 

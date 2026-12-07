@@ -58,6 +58,7 @@ export type LiveSnapshots = { status?: WorkspaceStatus; system?: SystemInfo; usa
 export type LiveMessage =
   | ({ type: 'events'; accountId: string; events: LiveEvent[]; cursor: number } & LiveSnapshots)
   | ({ type: 'resync'; accountId: string } & LiveSnapshots)
+  | { type: 'desktop-notifications'; subscriptionId: string }
   | { type: 'ready'; cursor: number }
   | { type: 'heartbeat'; cursor: number }
   | { type: 'pong' }

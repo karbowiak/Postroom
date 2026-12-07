@@ -160,7 +160,10 @@ export function useNotifications(accountId: string) {
     if (!id) return
     await action(async () => {
       await native.testPush(id)
-      state.value.notice = `Test sent to ${device}. Check your notifications.`
+      state.value.notice =
+        native.platform === 'desktop'
+          ? 'Test queued. Check your system notifications.'
+          : `Test sent to ${device}. Check your notifications.`
     }, 'The test could not be sent. Try again.')
   }
 

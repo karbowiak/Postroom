@@ -49,13 +49,17 @@ function details(device: NotificationDevice) {
     .filter(Boolean)
     .join(' · ')
 }
-const sendTest = (id: string) => {
+const sendTest = ({ id, route }: NotificationDevice) => {
   result.value = { id, message: '', failed: false }
   return act(
     `test:${id}`,
     async () => {
       await $fetch('/api/settings/notifications/test', { method: 'POST', body: { id } })
-      result.value = { id, message: 'Test sent. Check that device.', failed: false }
+      const message =
+        route === 'desktop'
+          ? 'Test queued. Check that the desktop app is running.'
+          : 'Test sent. Check that device.'
+      result.value = { id, message, failed: false }
     },
     'The test could not be sent. Try again.',
   )
@@ -109,14 +113,13 @@ const remove = (id: string) => {
       </div>
       <div v-else class="notification-device-actions">
         <UButton
-          v-if="device.route !== 'desktop'"
           size="sm"
           variant="ghost"
           color="neutral"
           icon="i-lucide-bell-ring"
           :loading="busy === `test:${device.id}`"
           :disabled="!!busy"
-          @click="sendTest(device.id)"
+          @click="sendTest(device)"
           >Send test</UButton
         >
         <UButton
