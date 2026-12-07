@@ -19,7 +19,14 @@ import {
   type MailAccount,
 } from './mail-accounts'
 import { folderLeaseName } from './mail-leases'
-import { cacheParsedMail, prepareParsedMailCache, storeParsedMailCache } from './mail-render/cache'
+import {
+  cacheParsedMail,
+  prepareParsedMailCache,
+  senderAddress,
+  storeParsedMailCache,
+} from './mail-render/cache'
+import { authenticationReport } from './mail-render/authentication'
+import { recordInboundReporter, reporterSchemaReady, sourceDigest } from './mail-render/reporter-observations'
 import { cardSchemaReady } from './mail-card-store'
 import { captureInboxCard, queueCardCopy, reconcileCardEligibility } from './mail-cards'
 import { queueAccountJob } from './background-jobs'
@@ -162,6 +169,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       const cachedSet = new Set(cached.map(row => row.uid))
       const missing = uids.filter(uid => !cachedSet.has(uid)).sort((a, b) => b - a)
       const captureCards = missing.length > 0 && path.toLowerCase() === 'inbox' && (await cardSchemaReady())
+      const captureReporter = missing.length > 0 && (await reporterSchemaReady())
       for (let offset = 0; offset < missing.length; offset += 30) {
         const ids: number[] = []
         for await (const item of client.fetch(
@@ -171,9 +179,12 @@ export async function syncMailbox(client: ImapFlow, path: string) {
         )) {
           if (!item.source) throw new Error(`No message source for UID ${item.uid}`)
           const parsed = await simpleParser(item.source, { skipTextToHtml: true, skipImageLinks: true })
-          const preparedCache = captureCards
-            ? await prepareParsedMailCache(parsed).catch(() => undefined)
-            : undefined
+          const { digest, preparedCache } = await prepareSyncedCache(
+            item.source,
+            parsed,
+            captureReporter,
+            captureCards,
+          )
           const text = parsed.text || ''
           const subject = parsed.subject || '(No subject)'
           const sender = addresses(parsed.from)
@@ -225,6 +236,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
             }
             // The tag-first job can now see the calendar parts and original HTML as soon as the copy commits.
             await saveInboxCardEvidence(captureCards, path, row.id, parsed, preparedCache)
+            await captureSyncedReporter(path, baseline, item, { id: row.id, recovered, digest, parsed })
             if (!recovered && (await aiSettings()).enabled) await enqueueClassification([row.id])
             ids.push(row.id)
             messageId = row.id
@@ -246,7 +258,7 @@ export async function syncMailbox(client: ImapFlow, path: string) {
           })
           // MIME HTML/inline parts are a separate cache; MCP and embeddings keep
           // using the plain-text representation and existing annotation identity.
-          await finishIndexedCopy(path, messageId, parsed, preparedCache).catch(() => {})
+          await finishIndexedCopy(path, messageId, parsed, preparedCache, digest).catch(() => {})
           processed++
         }
         if (ids.length) await publishEvent('mail', { folder: path, kind: 'indexed', ids })
@@ -264,6 +276,47 @@ export async function syncMailbox(client: ImapFlow, path: string) {
       lock.release()
     }
   })
+}
+async function prepareSyncedCache(
+  source: Buffer,
+  parsed: ParsedMail,
+  captureReporter: boolean,
+  captureCards: boolean,
+) {
+  const digest = captureReporter ? sourceDigest(source) : undefined
+  const preparedCache = captureCards
+    ? await prepareParsedMailCache(parsed, digest).catch(() => undefined)
+    : undefined
+  return { digest, preparedCache }
+}
+async function captureSyncedReporter(
+  path: string,
+  baseline: number,
+  item: { uid: number; internalDate?: Date | string; flags?: Set<string> },
+  {
+    id,
+    recovered,
+    digest,
+    parsed,
+  }: { id: number; recovered: number | null; digest?: string; parsed: ParsedMail },
+) {
+  if (!digest) return
+  if (recovered) {
+    // Move recovery matched indexed fields. Use freshly parsed bytes at the new location.
+    await db().prepare('UPDATE mail_render_cache SET source_digest=NULL WHERE message_id=?').run(id)
+    return
+  }
+  if (path.toLowerCase() !== 'inbox' || item.uid <= baseline) return
+  const sender = senderAddress(parsed)
+  const received = item.internalDate instanceof Date ? item.internalDate : undefined
+  await recordInboundReporter(
+    scopedMailAccount(),
+    { digest, received, flags: item.flags },
+    {
+      sender,
+      reporter: authenticationReport(parsed, sender).authservId,
+    },
+  )
 }
 async function saveInboxCardEvidence(
   capture: boolean,
@@ -283,8 +336,9 @@ async function finishIndexedCopy(
   id: number,
   parsed: ParsedMail,
   prepared: Awaited<ReturnType<typeof prepareParsedMailCache>> | undefined,
+  digest?: string,
 ) {
-  if (!prepared) await cacheParsedMail(id, parsed).catch(() => {})
+  if (!prepared) await cacheParsedMail(id, parsed, digest).catch(() => {})
   if (folder.toLowerCase() === 'inbox' && (await queueCardCopy(id))) await queueAccountJob('mail:cards')
 }
 /**

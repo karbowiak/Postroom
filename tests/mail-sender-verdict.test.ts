@@ -1,24 +1,40 @@
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
-import { aligned, authenticationReport, senderVerdict } from '../server/lib/mail-render/authentication'
-import { createMailAccount } from '../server/lib/mail-accounts'
-import { majorityReporter } from '../server/lib/mail-render/trusted-reporter'
+import { authenticationReport, senderVerdict } from '../server/lib/mail-render/authentication'
+import {
+  createMailAccount,
+  updateMailAccount,
+  withMailAccount,
+  type MailAccount,
+} from '../server/lib/mail-accounts'
+import { syncMailbox } from '../server/lib/mail'
+import { changeMailReporter, mailReporterStatus } from '../server/lib/mail-render/trusted-reporter'
+import { reporterConsensus } from '../server/lib/mail-render/reporter-consensus'
+import {
+  recordInboundReporter,
+  recordReporterImport,
+  reporterObservationTtl,
+  sourceDigest,
+} from '../server/lib/mail-render/reporter-observations'
 import {
   cacheParsedMail,
   externalConsent,
   renderMail,
   setSenderAllowed,
+  senderAddress,
 } from '../server/lib/mail-render/cache'
 import { createTestAccount } from './helpers/accounts'
 import { withAccount } from '../server/lib/account-context'
-import { db, hash } from '../server/lib/db'
+import { db, transaction } from '../server/lib/db'
 import { inspectMail } from '../server/lib/mail-source'
 
-const message = (from: string, ...headers: string[]) =>
-  simpleParser(
+const rawMessage = (from: string, ...headers: string[]) =>
+  Buffer.from(
     `${headers.map(header => `Authentication-Results: ${header}\r\n`).join('')}From: ${from}\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n<p>Hello<img src="https://assets.example.test/x.png"></p>`,
-    { skipImageLinks: true, skipTextToHtml: true },
   )
+const message = (from: string, ...headers: string[]) =>
+  simpleParser(rawMessage(from, ...headers), { skipImageLinks: true, skipTextToHtml: true })
 const verdict = async (from: string, ...headers: string[]) => {
   const parsed = await message(from, ...headers)
   const report = authenticationReport(parsed, parsed.from!.value[0]!.address!)
@@ -43,20 +59,21 @@ describe('Sender verdict from the receiving server', () => {
       verified: false,
     })
   })
-  it('verifies on DMARC pass or on a DKIM pass aligned with From', async () => {
+  it('accepts a receiver DMARC pass or a DKIM pass for the exact From domain', async () => {
     expect(
       (await verdict('news@shop.example', 'mx.test; dmarc=pass header.from=shop.example')).verified,
     ).toBe(true)
     expect((await verdict('news@shop.example', 'mx.test; dmarc=pass')).verified).toBe(true)
-    expect(
-      (await verdict('news@shop.example', 'mx.test; dkim=pass header.d=mail.shop.example')).verified,
-    ).toBe(true)
-    expect(
-      (await verdict('news@news.shop.example', 'mx.test; dkim=pass header.i=@shop.example')).verified,
-    ).toBe(true)
+    expect((await verdict('news@shop.example', 'mx.test; dkim=pass header.d=shop.example')).verified).toBe(
+      true,
+    )
   })
   it('does not verify on SPF alone, an unaligned DKIM pass, a misaligned DMARC pass or no report', async () => {
     for (const header of [
+      'mx.test; dkim=pass header.d=mail.shop.example',
+      'mx.test; dkim=pass header.i=@shop.example',
+      'mx.test; dmarc=pass header.from=',
+      'mx.test; dmarc=pass header.from=shop.example; dmarc=fail header.from=shop.example',
       'mx.test; spf=pass smtp.mailfrom=news@shop.example',
       'mx.test; dkim=pass header.d=bulk-mailer.example; dmarc=none',
       'mx.test; dmarc=pass header.from=other.example',
@@ -88,20 +105,19 @@ describe('Sender verdict from the receiving server', () => {
       ).toBeNull()
     }
   })
-  it('approximates alignment as equal domains or a subdomain, never siblings', () => {
-    expect(aligned('shop.example', 'shop.example')).toBe(true)
-    expect(aligned('mail.shop.example', 'shop.example')).toBe(true)
-    expect(aligned('shop.example', 'mail.shop.example')).toBe(true)
-    expect(aligned('news.shop.example', 'mail.shop.example')).toBe(false)
-    expect(aligned('evilshop.example', 'shop.example')).toBe(false)
-    expect(aligned(null, 'shop.example')).toBe(false)
-  })
 })
 
 const source = vi.hoisted(() => ({ read: vi.fn<() => Promise<Buffer>>() }))
 vi.mock('../server/lib/mail-fetch', () => ({ mailSource: source.read }))
 
-async function inbox(email: string) {
+async function folder(service: MailAccount, path: string, specialUse: string | null = null) {
+  return (
+    await db()
+      .prepare('INSERT INTO mailboxes(mail_account_id,path,name,special_use) VALUES(?,?,?,?)')
+      .run(service.id, path, path, specialUse)
+  ).lastInsertRowid
+}
+async function mailAccount(email: string) {
   const service = await createMailAccount({
     label: '',
     email,
@@ -111,22 +127,38 @@ async function inbox(email: string) {
     security: 'tls',
     password: '',
   })
-  return (
-    await db()
-      .prepare("INSERT INTO mailboxes(mail_account_id,path,name) VALUES(?,'INBOX','Inbox')")
-      .run(service.id)
-  ).lastInsertRowid
+  return { service, inbox: await folder(service, 'INBOX') }
 }
-async function store(mailbox: number, uid: number, from: string, ...headers: string[]) {
+async function store(box: number, uid: number, raw: Buffer, inbound?: MailAccount) {
+  const digest = sourceDigest(raw)
   const { lastInsertRowid: id } = await db()
     .prepare(
       "INSERT INTO messages(mailbox_id,uid,subject,date,text,content_hash,indexed_at) VALUES(?,?,'Grant','now','Hello',?,'now')",
     )
-    .run(mailbox, uid, hash(`grant-${uid}`))
-  await cacheParsedMail(id, await message(from, ...headers))
+    .run(box, uid, digest)
+  const parsed = await simpleParser(raw)
+  await cacheParsedMail(id, parsed, digest)
+  if (inbound) {
+    const sender = senderAddress(parsed)
+    await transaction(() =>
+      recordInboundReporter(
+        inbound,
+        { digest, received: new Date(), flags: undefined },
+        {
+          sender,
+          reporter: authenticationReport(parsed, sender).authservId,
+        },
+      ),
+    )
+  }
   return id
 }
-const pass = 'MX.Receiver.Test 1; dmarc=pass'
+
+const receiver = 'mx.receiver.test'
+const pass = receiver + '; dmarc=pass'
+const replacement = 'mx.new.test'
+const otherPass = replacement + '; dmarc=pass'
+const sender = 'news@shop.example'
 
 describe('Saved sender grants', async () => {
   const account = await createTestAccount({
@@ -135,153 +167,166 @@ describe('Saved sender grants', async () => {
     user: 'render-verdict@example.test',
     password: '',
   })
-  afterAll(() => withAccount(account.id, () => undefined))
-  it('apply only to verified mail, while Allow once works for any message', async () => {
+
+  it('learns incoming deliveries and keeps the decision after Inbox is emptied', async () => {
     await withAccount(account.id, async () => {
-      const mailbox = await inbox('inbox@grants.test')
-      for (let uid = 1; uid <= 8; uid++) await store(mailbox, uid, `reader@sender${uid}.test`, pass)
-      const read = async (uid: number, ...headers: string[]) =>
-        renderMail(await store(mailbox, uid, 'news@shop.example', ...headers))
-      const verified = await read(9, 'mx.receiver.test; dmarc=pass header.from=shop.example')
-      const failed = await read(10, 'mx.receiver.test; dmarc=fail header.from=shop.example')
-      const forged = await read(11, 'mx.receiver.test; dmarc=none', 'mx.google.com; dmarc=pass')
-      const silent = await read(12)
-      const different = await read(13, 'other.test; dmarc=pass', pass)
-      expect(verified.verdict).toMatchObject({ reporter: 'mx.receiver.test', verified: true })
-      expect(different.trustedReporter).toBe('mx.receiver.test')
-      expect(different.verdict).toEqual({ reporter: null, results: [], verified: false })
-      for (const mail of [verified, failed, forged, silent, different]) {
-        expect(await externalConsent(mail, 'default')).toEqual({
-          alwaysAllowed: false,
-          senderVerified: mail === verified,
-          allowed: false,
-        })
+      const { service, inbox } = await mailAccount('inbox@grants.test')
+      const archive = await folder(service, 'Archive', '\\Archive')
+      const raw = rawMessage(sender, pass)
+      const deliveries = new Map<number, Buffer>()
+      const client = {
+        mailbox: { uidValidity: 1n, exists: 0 },
+        getMailboxLock: async () => ({ release() {} }),
+        search: async () => [...deliveries.keys()],
+        async *fetch(request: number[] | string) {
+          for (const uid of typeof request === 'string' ? deliveries.keys() : request) {
+            yield { uid, source: deliveries.get(uid), internalDate: new Date(), flags: new Set(['\\Seen']) }
+          }
+        },
       }
-      await setSenderAllowed('news@shop.example', true)
-      expect(await externalConsent(verified, 'default')).toEqual({
-        alwaysAllowed: true,
-        senderVerified: true,
-        allowed: true,
+      const sync = () => withMailAccount(service, () => syncMailbox(client as unknown as ImapFlow, 'INBOX'))
+      await sync()
+      // Same raw bytes copied to another UID supply one observation.
+      deliveries.set(1, raw).set(2, raw)
+      for (let uid = 3; uid <= 6; uid++) deliveries.set(uid, rawMessage(`news@sender${uid}.test`, pass))
+      client.mailbox.exists = deliveries.size
+      await sync()
+      await setSenderAllowed(sender, true)
+      expect(await mailReporterStatus(service.id)).toMatchObject({
+        source: 'inbox-arrivals',
+        evidence: { messages: 5, domains: 5, id: receiver },
       })
-      for (const mail of [failed, forged, silent, different]) {
-        expect(await externalConsent(mail, 'default')).toEqual({
-          alwaysAllowed: true,
-          senderVerified: false,
-          allowed: false,
-        })
-        expect((await externalConsent(mail, 'once')).allowed).toBe(true)
-      }
+      // A server-side move can be indexed as a fresh local row.
+      await db().prepare('DELETE FROM messages WHERE mailbox_id=?').run(inbox)
+      const moved = await store(archive, 7, raw)
+      const checked = await renderMail(moved)
+      expect((await externalConsent(checked, 'default')).allowed).toBe(true)
+      expect(checked.senderNotice).toBeNull()
+      source.read.mockResolvedValueOnce(raw)
+      expect((await inspectMail(moved)).senderVerdict).toEqual(checked.verdict)
     })
   })
-  it('remeasures each connected account even on a cache hit, including mail without a report', async () => {
+
+  it('uses history only as an opt-in suggestion and keeps imports blocked with a pin', async () => {
     await withAccount(account.id, async () => {
-      const first = await inbox('first@change.test')
-      const second = await inbox('second@change.test')
-      const older = await store(first, 1, 'news@shop.example', pass)
-      const other = await store(second, 1, 'news@shop.example', pass)
-      await setSenderAllowed('news@shop.example', true)
-      for (let uid = 2; uid <= 6; uid++) {
-        await store(first, uid, `a@sender${uid}.test`, pass)
-        await store(second, uid, `a@sender${uid}.test`)
+      const { service, inbox } = await mailAccount('archive@grants.test')
+      const archive = await folder(service, 'Archive', '\\Archive')
+      const filed = await folder(service, 'Receipts')
+      const junk = await folder(service, 'Custom junk', '\\Junk')
+      await setSenderAllowed(sender, true)
+      const target = await store(archive, 1, rawMessage(sender, pass))
+      await store(filed, 1, rawMessage(sender, pass))
+      await store(junk, 1, rawMessage('junk@sender.test', otherPass))
+      for (let uid = 2; uid <= 5; uid++) await store(filed, uid, rawMessage(`a@sender${uid}.test`, pass))
+      expect(await mailReporterStatus(service.id)).toMatchObject({
+        activeId: null,
+        history: null,
+        reason: 'insufficient-mail',
+      })
+      expect(await changeMailReporter(service.id, { action: 'history', enabled: true })).toMatchObject({
+        activeId: null,
+        evidence: { messages: 0 },
+        history: { id: receiver, messages: 5, domains: 5 },
+      })
+      expect(await changeMailReporter(service.id, { action: 'pin', id: receiver })).toMatchObject({
+        activeId: receiver,
+        source: 'manual',
+      })
+      const importRaw = rawMessage('a@append.test', pass)
+      await recordReporterImport(service.id, importRaw)
+      const appended = await store(inbox, 1, importRaw, service)
+      const fresh = await store(inbox, 2, rawMessage(sender, pass + ' header.from=shop.example'), service)
+      for (const id of [target, appended]) {
+        const rendered = await renderMail(id)
+        expect(rendered.senderNotice).toBe('unknown-delivery')
+        expect((await externalConsent(rendered, 'default')).allowed).toBe(false)
+        expect((await externalConsent(rendered, 'once')).allowed).toBe(true)
       }
-      expect((await renderMail(older)).verdict.verified).toBe(true)
-      const unsupported = await renderMail(other)
-      expect(unsupported.trustedReporter).toBeNull()
-      expect((await externalConsent(unsupported, 'default')).allowed).toBe(false)
-      expect((await externalConsent(unsupported, 'once')).allowed).toBe(true)
-      const replacement = 'mx.next.test; dmarc=pass'
-      const newer = await store(first, 7, 'a@new7.test', replacement)
-      expect((await renderMail(newer)).verdict.verified).toBe(false)
-      for (let uid = 8; uid <= 23; uid++) await store(first, uid, `a@new${uid}.test`, replacement)
-      expect((await renderMail(older)).trustedReporter).toBeNull() // 17 out of 23
-      await store(first, 24, 'a@new24.test', replacement)
-      expect((await renderMail(newer)).verdict.verified).toBe(true) // 18 out of 24
-      expect((await renderMail(older)).verdict.verified).toBe(false)
-      source.read.mockResolvedValueOnce(
-        Buffer.from('Authentication-Results: mx.next.test; dmarc=pass\r\nFrom: a@new7.test\r\n\r\nHello'),
-      )
-      expect((await inspectMail(newer)).senderVerdict).toEqual((await renderMail(newer)).verdict)
-      source.read.mockResolvedValueOnce(
-        Buffer.from(
-          'Authentication-Results: mx.receiver.test; dmarc=pass\r\nFrom: news@shop.example\r\n\r\nHello',
-        ),
-      )
-      expect((await inspectMail(other)).senderVerdict).toEqual(unsupported.verdict)
+      expect((await externalConsent(await renderMail(fresh), 'default')).allowed).toBe(true)
     })
   })
-  it('excludes sent mail, drafts and junk from the Inbox sample', async () => {
+
+  it('blocks conflicting or changed IDs and expires a pin, across connected account changes', async () => {
     await withAccount(account.id, async () => {
-      const mailbox = await inbox('me@sent.test')
-      const target = await store(mailbox, 1, 'reader@one.test', pass)
-      for (let uid = 2; uid <= 4; uid++) await store(mailbox, uid, `reader@s${uid}.test`, pass)
-      await store(mailbox, 5, 'me@sent.test', pass)
-      for (const [index, flag] of ['\\Draft', '$Junk', '\\Deleted'].entries()) {
-        const id = await store(mailbox, 6 + index, `reader@flag${index}.test`, pass)
-        await db()
-          .prepare('UPDATE messages SET flags=? WHERE id=?')
-          .run(JSON.stringify([flag]), id)
+      const { service, inbox } = await mailAccount('changing@grants.test')
+      const second = await mailAccount('separate@grants.test')
+      const raw = rawMessage(sender, pass)
+      const first = await store(inbox, 1, raw, service)
+      const elsewhere = await store(second.inbox, 1, raw)
+      for (let uid = 2; uid <= 5; uid++) {
+        await store(inbox, uid, rawMessage(`a@old${uid}.test`, pass), service)
       }
-      const sent = await db()
-        .prepare(
-          "INSERT INTO mailboxes(mail_account_id,path,name) SELECT mail_account_id,'Sent','Sent' FROM mailboxes WHERE id=? RETURNING id",
-        )
-        .one<{ id: number }>(mailbox)
-      await store(sent.id, 1, 'reader@elsewhere.test', pass)
-      expect((await renderMail(target)).trustedReporter).toBeNull()
-      await store(mailbox, 9, 'reader@fifth.test', pass)
-      expect((await renderMail(target)).verdict.verified).toBe(true)
+      expect((await renderMail(first)).verdict.verified).toBe(true)
+      expect((await renderMail(elsewhere)).senderNotice).toBe('insufficient-mail')
+      for (let uid = 6; uid <= 10; uid++) {
+        await store(inbox, uid, rawMessage(`a@new${uid}.test`, otherPass), service)
+      }
+      expect((await renderMail(first)).senderNotice).toBe('conflicting')
+      for (let uid = 11; uid <= 20; uid++) {
+        await store(inbox, uid, rawMessage(`a@new${uid}.test`, otherPass), service)
+      }
+      expect(await mailReporterStatus(service.id)).toMatchObject({
+        reason: 'confirmation-required',
+        activeId: null,
+        evidence: { id: replacement },
+      })
+      await changeMailReporter(service.id, { action: 'pin', id: replacement })
+      expect((await renderMail(first)).senderNotice).toBe('different-reporter')
+      await db()
+        .prepare('UPDATE mail_reporter_state SET expires_at=0,pin_expires_at=? WHERE mail_account_id=?')
+        .run(Date.now() - 1, service.id)
+      expect((await renderMail(first)).senderNotice).toBe('pin-expired')
+      await updateMailAccount(service, { host: 'mail.changed.test' })
+      expect(await mailReporterStatus(service.id)).toMatchObject({
+        activeId: null,
+        pinnedId: null,
+        evidence: { messages: 0 },
+      })
     })
   })
-  it('ignores a cached verified bit from before account-specific trust', async () => {
+
+  it('requires a current matching report and a domain pass on every render', async () => {
     await withAccount(account.id, async () => {
-      const mailbox = await inbox('me@legacy.test')
-      const target = await store(mailbox, 1, 'news@legacy.test', pass)
+      const { service, inbox } = await mailAccount('verdicts@grants.test')
+      await changeMailReporter(service.id, { action: 'pin', id: receiver })
+      await setSenderAllowed(sender, true)
+      const cases = [
+        [rawMessage(sender), 'missing-report'],
+        [rawMessage(sender, receiver + '; dmarc=fail', pass), 'domain-failed'],
+        [rawMessage(sender, otherPass, pass), 'different-reporter'],
+      ] as const
+      for (const [index, [raw, reason]] of cases.entries()) {
+        const id = await store(inbox, index + 1, raw, index === 2 ? undefined : service)
+        const rendered = await renderMail(id)
+        expect(rendered.senderNotice).toBe(reason)
+        expect((await externalConsent(rendered, 'default')).allowed).toBe(false)
+        expect((await externalConsent(rendered, 'once')).allowed).toBe(true)
+      }
+      const expired = await store(inbox, 4, rawMessage(sender, pass), service)
+      await db()
+        .prepare('UPDATE mail_reporter_observations SET observed_at=? WHERE mail_account_id=?')
+        .run(Date.now() - reporterObservationTtl - 1, service.id)
+      expect((await renderMail(expired)).senderNotice).toBe('unknown-delivery')
       await db()
         .prepare('UPDATE mail_render_cache SET sender_verdict=?::text::jsonb WHERE message_id=?')
-        .run(JSON.stringify({ reporter: 'mx.receiver.test', verified: true, results: [] }), target)
+        .run(JSON.stringify({ reporter: receiver, verified: true, results: [] }), expired)
       source.read.mockRejectedValueOnce(new Error('Offline'))
-      const offline = await renderMail(target)
+      const offline = await renderMail(expired)
       expect(offline.html).toContain('<p>Hello')
       expect(offline.verdict.verified).toBe(false)
-      expect(offline.trustedReporter).toBeNull()
-      source.read.mockResolvedValueOnce(
-        Buffer.from(
-          'Authentication-Results: mx.next.test; dmarc=pass\r\nFrom: news@legacy.test\r\n\r\nHello',
-        ),
-      )
-      await renderMail(target)
-      for (let uid = 2; uid <= 5; uid++) {
-        await store(mailbox, uid, `reader@s${uid}.test`, 'mx.next.test; none')
-      }
-      expect((await renderMail(target)).verdict).toMatchObject({ reporter: 'mx.next.test', verified: true })
-    })
-  })
-  it('counts uncached messages in the newest 40 Inbox UIDs regardless of the sender date', async () => {
-    await withAccount(account.id, async () => {
-      const mailbox = await inbox('me@window.test')
-      await db()
-        .prepare(
-          `INSERT INTO messages(mailbox_id,uid,date,content_hash,indexed_at)
-        SELECT ?,uid,'2099-01-01',uid::text,'now' FROM generate_series(1,40) uid`,
-        )
-        .run(mailbox)
-      const target = await store(mailbox, 41, 'news@one.test', pass)
-      for (let uid = 42; uid <= 69; uid++) await store(mailbox, uid, `reader@s${uid}.test`, pass)
-      expect((await renderMail(target)).trustedReporter).toBeNull()
-      await store(mailbox, 70, 'reader@last.test', pass)
-      expect((await renderMail(target)).verdict.verified).toBe(true)
     })
   })
 })
 
-describe('Reporter majority', () => {
+it('counts silence and requires support across independent sender domains', () => {
   const rows = (count: number, reporter: string | null, sameDomain = false) =>
     Array.from({ length: count }, (_, i) => ({ sender: `s${i}@${sameDomain ? 'one' : i}.test`, reporter }))
-  it('counts missing reports and requires independent support even for a burst', () => {
-    expect(majorityReporter(rows(1, 'mx'))).toBeNull()
-    expect(majorityReporter(rows(40, 'forged', true))).toBeNull()
-    expect(majorityReporter([...rows(6, 'forged'), ...rows(12, null, true)])).toBeNull()
-    expect(majorityReporter([...rows(2, 'forged', true), ...rows(8, 'mx')])).toBe('mx')
-    expect(majorityReporter([...rows(34, 'forged', true), ...rows(6, 'mx')])).toBeNull()
-  })
+  expect(reporterConsensus([]).reason).toBe('insufficient-mail')
+  expect(reporterConsensus(rows(40, receiver, true)).reason).toBe('insufficient-domains')
+  expect(
+    reporterConsensus([...rows(6, receiver), ...Array(3).fill({ sender: null, reporter: null })]).reason,
+  ).toBe('insufficient-reports')
+  expect(reporterConsensus([...rows(6, receiver), ...rows(2, null, true)]).evidence.id).toBe(receiver)
+  expect(reporterConsensus([...rows(2, replacement, true), ...rows(8, receiver)]).evidence.id).toBe(receiver)
+  expect(reporterConsensus([...rows(34, replacement, true), ...rows(6, receiver)]).reason).toBe('conflicting')
 })

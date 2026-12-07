@@ -109,7 +109,7 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 - Only a trusted click can ask the workspace to open a link. The workspace checks the frame window, its opaque origin, the current render token, and the URL scheme.
 - If a message navigates its own frame, Postroom removes the frame and shows the text version.
 - Remote images, styles and fonts stay blocked until you select **Allow once** or **Always allow**. After that, the frame loads them over HTTPS only.
-- **Always allow** applies to one exact sender address, and only to mail from a verified sender. See [Sender verification](#sender-verification).
+- **Always allow** applies to one exact sender address on recent deliveries with a domain authenticated by your receiving server. See [Sender verification](#sender-verification).
 - Remove a grant in **Settings → Mail → External content**, or with **Block sender**.
 - After you allow remote content, the remote host can see your IP address.
 - The tooltip of a link shows its real destination. For an internationalized domain name, it shows the Unicode form and the punycode form.
@@ -126,18 +126,18 @@ Users enter server addresses for mail, calendars and contacts. Postroom restrict
 
 ### Sender verification
 
-Anyone can write any address in the From header. A saved grant therefore loads remote content only when the receiving mail server verified the sender.
+Anyone can write any address in the From header. A saved grant requires a recent Inbox delivery with a domain authenticated by your receiving server.
 
-- On each open, Postroom checks the topmost `Authentication-Results` headers of up to 40 recent incoming Inbox messages from that mail account.
-- At least 75% of messages and 75% of sender domains must name the same server ID, with at least five supporting domains. Each domain's newest message supplies its vote.
-- Postroom uses the open message's topmost report only when its server ID matches.
-- A DMARC (Domain-based Message Authentication, Reporting and Conformance) pass verifies the sender.
-- A DKIM (DomainKeys Identified Mail) pass verifies the sender when the signing domain is aligned with the From domain.
-- Two domains are aligned when they are equal, or when one is a subdomain of the other.
-- This rule approximates DMARC organizational-domain alignment without a public suffix list. Two sibling subdomains, such as `mail.example.com` and `news.example.com`, do not align.
-- An SPF (Sender Policy Framework) pass alone does not verify the sender. SPF checks the envelope sender, not the From address.
-- For an unverified sender, remote content stays blocked. The consent banner tells you why, and **Allow once** stays available.
-- The inspector shows the same verdict, as the report of the receiving server.
+- Postroom records the server ID from the topmost `Authentication-Results` field for each new Inbox delivery it observes. It keeps an observation when you file the message.
+- The mail account's sample includes up to 40 distinct messages observed in the last 30 days, with up to eight per From domain.
+- At least 75% of messages and 75% of From domains must name the same server ID, with at least five supporting domains. Each domain's newest message supplies its vote. Messages without a report count toward the total.
+- Postroom rechecks the ID when it records a new observation or the saved check expires. The check lasts one day at most.
+- In the mailbox's **Receiving server** settings, you can check recent Archive and other folders for a suggested ID. Folder history can include imports or copies and serves as a suggestion.
+- Confirm a server ID if your receiving server adds it at the receiving boundary and removes incoming reports that claim that ID. A confirmation expires after 30 days.
+- New conflicting reports can suspend automatic grants. A mailbox server or login change clears the reporter and its observations.
+- A DMARC (Domain-based Message Authentication, Reporting and Conformance) pass for the From domain can qualify the message. A DKIM (DomainKeys Identified Mail) pass can qualify when the signing domain exactly matches the From domain.
+- SPF (Sender Policy Framework) checks the SMTP sender. Its result alone cannot qualify the message for a saved grant.
+- Select **Authentication details** to inspect the topmost report and see why a grant stayed blocked. **Allow once** remains available for an individual message.
 
 ### AI providers
 
@@ -184,7 +184,7 @@ See [MCP tools and permissions](mcp.md).
 - Passkeys do not require user verification. A security key without a PIN is one factor.
 - A password change keeps MCP credentials and push subscriptions active.
 - Running more than one app replica is not verified. IMAP listeners and workers need review first.
-- Once Postroom learns a server ID, it relies on the receiving server to remove incoming reports that claim that ID.
+- Postroom relies on the receiving server to remove incoming reports that claim its ID. IMAP alone cannot establish whether another mail client uploaded a message directly into the Inbox.
 
 ## Source
 

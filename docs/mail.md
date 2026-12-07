@@ -90,11 +90,14 @@ The footer shows the listener state, the indexed message count and the semantic 
 - A message that you mark as unread stays unread until you open it again.
 - HTML mail shows in a sandboxed frame with remote content blocked. See [Security](security.md#html-mail).
 - **Allow once** loads remote content for the open message. **Always allow** saves a grant for the exact sender address.
-- A saved grant applies only when the message carries a matching report from the server Postroom learned for that mail account. The report must verify the sender. Until enough incoming mail identifies a server, use **Allow once**. See [Sender verification](security.md#sender-verification).
+- A saved grant applies to a recent Inbox delivery with a domain authenticated by your receiving server. The grant follows the message into Archive.
+- The blocked content notice shows why a grant cannot load content. Choose **Allow once** for that message.
+- In **Settings → Accounts**, choose **Edit** beside a mailbox. Under **Receiving server**, review the server ID and its evidence. Turn on **Check recent filed mail** to get a suggested ID from the local folder history. See [Sender verification](security.md#sender-verification).
 - **Show text version** shows the plain text of a message.
 - Links in a message open in your browser. An email address link opens a draft in Postroom.
 - The inspector shows headers, the HTML source, the MIME structure and an `.eml` download.
-- The inspector also shows the authentication results that the receiving server reported, and whether the sender is verified.
+- Select **Authentication details** in the reader notice, or **Authentication** in the inspector, for SPF, DKIM and DMARC results.
+- The reader shows the From and Reply-To addresses when they differ.
 - Select a PDF or image attachment to preview it in a dialog. **Open in new tab** uses the system browser on Android and desktop. Sign in to Postroom in that browser to view the attachment.
 - Other attachments download. The preview supports PNG, JPEG, GIF, WebP and AVIF images. SVG files always download.
 - Inline images show in the message body and get no attachment button.
@@ -108,7 +111,7 @@ The Cards view shows one highlight per message when Postroom finds enough eviden
 - Travel cards can show the route and times. A file card shows indexed attachments and their count.
 - Postroom reads sender markup from cached HTML, calendar facts captured during sync, and attachment metadata.
 - Older mail may lack cached HTML or calendar parts. The card job uses the local index and skips missing sources.
-- A highlight reports what the message claims. A shipment can use a verified sender's link to a reviewed carrier page when the parcel number matches.
+- A highlight reports what the message claims. A shipment can link to a reviewed carrier page when the parcel number matches and the receiving server's report authenticates the From domain.
 - Postroom keeps passcodes and private action links in the reader.
 
 With AI tagging enabled, Postroom can also extract highlights from message text. The Chat tagging model and the separate extraction model both support highlights. See [Search and AI](search-and-ai.md#ai-highlights).
