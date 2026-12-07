@@ -6,6 +6,14 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-07
+
+### Changed
+
+- Marking mail read or unread, or starring it, shows at once. The server confirms the change in the background and rolls it back if it fails.
+- At most three toasts show at once, stacked behind the newest one at the bottom centre. A new mail action replaces the previous one's toast, so Undo is always for the latest action.
+- Toasts are dark on the light interface and lifted in dark mode, so they stand out from the page. On a phone a toast is a narrow bar above the bottom bar.
+
 ## [0.1.7] - 2026-12-07
 
 ### Added
