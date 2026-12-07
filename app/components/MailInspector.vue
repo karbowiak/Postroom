@@ -2,7 +2,9 @@
 import { tablistKeys } from '~/utils/tablist'
 import { useId } from 'vue'
 import { requestErrorMessage } from '~/utils/request-error'
+import { senderNoticeText } from '~/utils/mail-reporter'
 import type { SenderVerdict } from '~/types/api'
+import type { SenderNotice } from '../../shared/mail-reporter'
 type Attachment = {
   filename: string
   contentType: string
@@ -18,18 +20,21 @@ type Inspection = {
   text: string
   attachments: Attachment[]
   senderVerdict: SenderVerdict
+  authenticationReport?: { authservId: string | null; results: SenderVerdict['results'] } | null
+  senderNotice?: SenderNotice | null
 }
 type Verdict = { name: string; result: string; detail: string; tone: 'pass' | 'fail' | 'neutral' }
 
-const props = defineProps<{ messageId: number | null }>()
+const props = defineProps<{ messageId: number | null; initialTab?: 'headers' | 'authentication' }>()
 const open = defineModel<boolean>('open', { default: false })
-const tab = ref<'headers' | 'html' | 'sanitizedHtml' | 'text' | 'attachments'>('headers')
+const tab = ref<'headers' | 'authentication' | 'html' | 'sanitizedHtml' | 'text' | 'attachments'>('headers')
 const tabId = useId()
 const data = ref<Inspection | null>(null)
 const loading = ref(false)
 const error = ref('')
 const tabs = [
   { label: 'Headers', value: 'headers', icon: 'i-lucide-list' },
+  { label: 'Authentication', value: 'authentication', icon: 'i-lucide-shield' },
   { label: 'Original HTML', value: 'html', icon: 'i-lucide-file-code-2' },
   { label: 'Safe HTML', value: 'sanitizedHtml', icon: 'i-lucide-shield-check' },
   { label: 'Text', value: 'text', icon: 'i-lucide-text' },
@@ -55,6 +60,13 @@ watch(
   },
   { immediate: true },
 )
+watch(
+  open,
+  isOpen => {
+    if (isOpen) tab.value = props.initialTab ?? 'headers'
+  },
+  { immediate: true },
+)
 
 /** One entry per header; folded continuation lines stay with their header. */
 const headers = computed(() =>
@@ -75,29 +87,37 @@ const headers = computed(() =>
       }
     }),
 )
-/**
- * The server includes results only from the account's trusted reporter.
- */
 const verdicts = computed<Verdict[]>(() =>
   (['spf', 'dkim', 'dmarc'] as const).map(method => {
-    const results = data.value?.senderVerdict.results.filter(result => result.method === method) || []
+    const report = data.value?.authenticationReport ?? data.value?.senderVerdict
+    const results = report?.results.filter(result => result.method === method) || []
     const shown =
       results.find(result => result.result === 'pass' && result.aligned) ||
       results.find(result => result.result === 'pass') ||
       results[0]
     const result = shown?.result || 'none'
     const tone =
-      shown?.aligned && result === 'pass'
+      data.value?.senderVerdict.reporter &&
+      data.value.senderNotice !== 'unknown-delivery' &&
+      shown?.aligned &&
+      result === 'pass'
         ? 'pass'
         : /fail|permerror|temperror/.test(result)
           ? 'fail'
           : 'neutral'
-    const detail = !shown?.domain ? '' : shown.aligned ? shown.domain : `${shown.domain}, not the From domain`
+    const detail = shown?.domain || ''
     return { name: method.toUpperCase(), result, detail, tone }
   }),
 )
 const source = computed(() => {
-  if (!data.value || tab.value === 'headers' || tab.value === 'attachments') return ''
+  if (
+    !data.value ||
+    tab.value === 'headers' ||
+    tab.value === 'authentication' ||
+    tab.value === 'attachments'
+  ) {
+    return ''
+  }
   return data.value[tab.value] || ''
 })
 function size(bytes: number) {
@@ -161,17 +181,19 @@ function attachmentIcon(type: string) {
         </div>
         <UAlert v-else-if="error" color="error" :description="error" />
 
-        <template v-else-if="data && tab === 'headers'">
+        <template v-else-if="data && tab === 'authentication'">
           <p class="mail-inspect-reporter">
             {{
               data.senderVerdict.reporter
-                ? `Reported by ${data.senderVerdict.reporter}, the receiving server.`
-                : 'No trusted authentication report is available for this message.'
+                ? `Receiving server ID ${data.senderVerdict.reporter}.`
+                : data.authenticationReport?.authservId
+                  ? `The message claims a report from ${data.authenticationReport.authservId}.`
+                  : ''
             }}
             {{
               data.senderVerdict.verified
-                ? 'The sender is verified, so a saved sender grant loads remote content.'
-                : 'The sender is not verified, so remote content stays blocked even for a saved sender.'
+                ? 'The From domain was authenticated by your receiving server.'
+                : senderNoticeText[data.senderNotice || 'missing-report']
             }}
           </p>
           <div class="mail-inspect-verdicts" aria-label="Sender authentication">
@@ -189,6 +211,8 @@ function attachmentIcon(type: string) {
               }}<span v-if="verdict.detail" class="mail-verdict-domain">{{ verdict.detail }}</span>
             </span>
           </div>
+        </template>
+        <template v-else-if="data && tab === 'headers'">
           <dl class="mail-header-table" tabindex="0">
             <template v-for="(header, index) in headers" :key="index">
               <dt>{{ header.name }}</dt>

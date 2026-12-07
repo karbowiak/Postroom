@@ -6,6 +6,7 @@ import { defineComponent, h } from 'vue'
 import MailHtmlView from '../app/components/MailHtmlView.vue'
 import MailMessageHeader from '../app/components/MailMessageHeader.vue'
 import { mailKeyboardBridge } from '../server/lib/mail-render/keyboard'
+import { accountQueries } from './helpers/queries'
 
 const native = vi.hoisted(() => ({ openMailLinksInSystemBrowser: false, openExternal: vi.fn() }))
 vi.mock('../app/composables/useNative', () => ({ useNative: () => native }))
@@ -52,7 +53,8 @@ const result = (allowed = false, always = false, shortcutToken = 'a'.repeat(32))
   externalAllowed: allowed,
   alwaysAllowed: always,
   senderVerified: true,
-  trustedReporter: 'mx.receiver.test',
+  senderNotice: null,
+  replyAddresses: null,
   fallback: null as string | null,
 })
 let wrapper: VueWrapper | undefined
@@ -68,7 +70,10 @@ function reader() {
   })
   wrapper = mount(Host, {
     attachTo: document.body,
-    global: { stubs: { UIcon: true, UButton: Button, UAlert: Alert, MailMessageBody: TextBody } },
+    global: {
+      plugins: accountQueries().plugins,
+      stubs: { NuxtLink: true, UIcon: true, UButton: Button, UAlert: Alert, MailMessageBody: TextBody },
+    },
   })
   return wrapper
 }
@@ -365,40 +370,37 @@ describe('HTML mail consent and browser isolation', () => {
     expect(view.emitted('ready')).toEqual([[17]])
   })
   it.each([
-    ['mx.receiver.test', /did not verify that this message comes from\s+news@example\.test/],
-    [null, /mail server does not report sender verification/],
-  ] as const)(
-    'explains a blocked grant and keeps Allow once with reporter %s',
-    async (trustedReporter, reason) => {
-      const fetcher = vi.fn(async (_path, options) => ({
-        ...result(options.body.external === 'once', true),
-        senderVerified: false,
-        trustedReporter,
-      }))
-      vi.stubGlobal('$fetch', fetcher)
-      reader()
-      await flushPromises()
-      const notice = document.querySelector('.mail-privacy-notice')!
-      expect(notice.textContent).toContain('External content blocked')
-      expect(notice.querySelector('p')?.textContent).toMatch(reason)
-      expect(button('Block sender').disabled).toBe(false)
-      expect(button('Allow once').disabled).toBe(false)
-      await click('Allow once')
-      expect(wrapper!.get('iframe').attributes('src')).toContain('approved')
-      expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain(
-        'External content allowed for this message',
-      )
-    },
-  )
+    ['domain-failed', /did not authenticate the From domain/],
+    ['insufficient-mail', /too little recent incoming mail/],
+  ] as const)('explains a blocked grant and keeps Allow once for %s', async (senderNotice, reason) => {
+    const fetcher = vi.fn(async (_path, options) => ({
+      ...result(options.body.external === 'once', true),
+      senderVerified: false,
+      senderNotice,
+    }))
+    vi.stubGlobal('$fetch', fetcher)
+    reader()
+    await flushPromises()
+    const notice = document.querySelector('.mail-privacy-notice')!
+    expect(notice.textContent).toContain('External content blocked')
+    expect(notice.querySelector('p')?.textContent).toMatch(reason)
+    expect(button('Block sender').disabled).toBe(false)
+    expect(button('Allow once').disabled).toBe(false)
+    await click('Allow once')
+    expect(wrapper!.get('iframe').attributes('src')).toContain('approved')
+    expect(document.querySelector('.mail-privacy-summary')?.textContent).toContain(
+      'External content allowed for this message',
+    )
+  })
   it('explains a missing trusted reporter even before the sender has a saved grant', async () => {
     vi.stubGlobal(
       '$fetch',
-      vi.fn().mockResolvedValue({ ...result(), senderVerified: false, trustedReporter: null }),
+      vi.fn().mockResolvedValue({ ...result(), senderVerified: false, senderNotice: 'insufficient-mail' }),
     )
     reader()
     await flushPromises()
     expect(document.querySelector('.mail-privacy-notice p')?.textContent).toContain(
-      'mail server does not report sender verification',
+      'too little recent incoming mail',
     )
     expect(button('Allow once').disabled).toBe(false)
   })

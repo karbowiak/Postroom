@@ -8,12 +8,15 @@ import {
   type MailtoDraft,
 } from '../../shared/mail-links'
 import { requestErrorMessage } from '~/utils/request-error'
+import { senderNoticeText } from '~/utils/mail-reporter'
+import type { SenderNotice } from '../../shared/mail-reporter'
 import { useNative } from '../composables/useNative'
-const props = defineProps<{ messageId: number; text: string }>()
+const props = defineProps<{ messageId: number; text: string; withAuthentication?: boolean }>()
 const emit = defineEmits<{
   shortcut: [key: MailShortcutKey]
   ready: [id: number]
   composeLink: [draft: MailtoDraft]
+  authentication: []
 }>()
 const native = useNative()
 type RenderResult = {
@@ -24,7 +27,8 @@ type RenderResult = {
   senderAddress: string | null
   alwaysAllowed: boolean
   senderVerified: boolean
-  trustedReporter: string | null
+  senderNotice: SenderNotice | null
+  replyAddresses: { from: string; replyTo: string } | null
   externalAllowed: boolean
   fallback: string | null
 }
@@ -257,12 +261,14 @@ onBeforeUnmount(() => {
               >{{ rendered.alwaysAllowed ? 'Block sender' : 'Always allow' }}</UButton
             >
           </div>
-          <p v-if="!rendered.trustedReporter">
-            Your mail server does not report sender verification consistently.
-          </p>
-          <p v-else-if="rendered.alwaysAllowed && !rendered.senderVerified">
-            The receiving server did not verify that this message comes from {{ rendered.senderAddress }}.
-          </p>
+          <div v-if="rendered.senderNotice || withAuthentication" class="mail-privacy-reason">
+            <p v-if="rendered.senderNotice">
+              {{ senderNoticeText[rendered.senderNotice] }} Use Allow once for this message.
+            </p>
+            <UButton v-if="withAuthentication" variant="link" size="xs" @click="emit('authentication')"
+              >Authentication details</UButton
+            >
+          </div>
         </div>
         <div v-else-if="rendered.externalCount" class="mail-privacy-summary">
           <UIcon name="i-lucide-shield-check" /><span>{{
@@ -303,6 +309,12 @@ onBeforeUnmount(() => {
         </button>
       </div></Teleport
     >
+    <dl v-if="rendered?.replyAddresses" class="reader-address-details mail-reply-addresses">
+      <dt>From</dt>
+      <dd>{{ rendered.replyAddresses.from || 'No address' }}</dd>
+      <dt>Reply-To</dt>
+      <dd>{{ rendered.replyAddresses.replyTo }}</dd>
+    </dl>
     <UAlert v-if="error" color="warning" :description="error" class="mail-render-error"
       ><template #actions
         ><UButton variant="soft" color="neutral" @click="load()">Retry</UButton></template
@@ -332,3 +344,24 @@ onBeforeUnmount(() => {
     </template>
   </section>
 </template>
+
+<style scoped>
+.mail-privacy-notice:has(.mail-privacy-reason) {
+  flex-wrap: wrap;
+}
+
+.mail-privacy-reason {
+  flex-basis: 100%;
+}
+
+.mail-reply-addresses {
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0 0 16px;
+}
+
+@media (width < 700px) {
+  .mail-reply-addresses {
+    padding-inline: 16px;
+  }
+}
+</style>

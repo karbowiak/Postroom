@@ -21,12 +21,18 @@ async function inspect(senderVerdict: SenderVerdict) {
   for (const [key, value] of Object.entries({ ref, computed, watch })) vi.stubGlobal(key, value)
   vi.stubGlobal(
     '$fetch',
-    vi
-      .fn()
-      .mockResolvedValue({ headers, html: '', sanitizedHtml: '', text: '', attachments: [], senderVerdict }),
+    vi.fn().mockResolvedValue({
+      headers,
+      html: '',
+      sanitizedHtml: '',
+      text: '',
+      attachments: [],
+      senderVerdict,
+      senderNotice: senderVerdict.reporter ? 'domain-failed' : 'missing-report',
+    }),
   )
   wrapper = mount(MailInspector, {
-    props: { messageId: 7, open: true },
+    props: { messageId: 7, open: true, initialTab: 'authentication' },
     global: { stubs: { PostroomModal: Modal, UIcon: true, UButton: true, UAlert: true, USkeleton: true } },
   })
   await flushPromises()
@@ -48,14 +54,15 @@ describe('Inspector authentication verdict', () => {
       results: [{ method: 'dmarc', result: 'fail', domain: 'shop.example', aligned: true }],
       verified: false,
     })
-    expect(shown.reporter).toContain('Reported by mx.receiver.test, the receiving server.')
-    expect(shown.reporter).toContain('not verified')
+    expect(shown.reporter).toContain('Receiving server ID mx.receiver.test.')
+    expect(shown.reporter).toContain('did not authenticate the From domain')
     expect(shown.verdicts).toEqual([
       ['neutral', 'SPFnone'],
       ['neutral', 'DKIMnone'],
       ['fail', 'DMARCfailshop.example'],
     ])
     // The raw headers, including the forged one, still show as text.
+    await wrapper!.get('[role=tab]:first-child').trigger('click')
     expect(wrapper!.get('.mail-header-table').text()).toContain('mx.google.com')
   })
   it('marks a pass for another domain as neutral and an aligned pass as verified', async () => {
@@ -69,16 +76,16 @@ describe('Inspector authentication verdict', () => {
       ],
       verified: true,
     })
-    expect(shown.reporter).toContain('The sender is verified')
+    expect(shown.reporter).toContain('The From domain was authenticated by your receiving server.')
     expect(shown.verdicts).toEqual([
-      ['neutral', 'SPFpassbounces.mailer.example, not the From domain'],
+      ['neutral', 'SPFpassbounces.mailer.example'],
       ['pass', 'DKIMpassshop.example'],
       ['pass', 'DMARCpass'],
     ])
   })
   it('says when there is no report it can trust', async () => {
     const shown = await inspect({ reporter: null, results: [], verified: false })
-    expect(shown.reporter).toContain('No trusted authentication report is available')
+    expect(shown.reporter).toContain('This message has no authentication report.')
     expect(shown.verdicts.map(([tone]) => tone)).toEqual(['neutral', 'neutral', 'neutral'])
   })
 })

@@ -18,9 +18,8 @@ const remove = (address: string) =>
 <template>
   <SettingsGroup class="mail-privacy-settings setting-group-padded" title="External content">
     <p class="muted">
-      External content is blocked by default. Mail from these exact sender addresses loads it automatically
-      when the receiving server verified the sender with DMARC, or with DKIM for the sender's domain. Email
-      scripts and embedded pages remain disabled.
+      These exact sender addresses can load external content for recent Inbox deliveries with a domain
+      authenticated by your receiving server. The permission follows those messages when you file them.
     </p>
     <UAlert
       v-if="loadError || error"

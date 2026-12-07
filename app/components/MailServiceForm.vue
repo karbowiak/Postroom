@@ -210,6 +210,13 @@ const testSending = () =>
       </div>
     </template>
 
+    <Suspense v-if="account">
+      <MailReporterSettings :key="account.id" :mail-account-id="account.id" />
+      <template #fallback>
+        <SettingsGroup title="Receiving server"><USkeleton class="h-12 w-full" /></SettingsGroup>
+      </template>
+    </Suspense>
+
     <p class="settings-note muted">
       Postroom checks the incoming login with the server before saving. All connections require verified TLS,
       and passwords are encrypted for your account.
