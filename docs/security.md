@@ -152,6 +152,8 @@ Anyone can write any address in the From header. A saved grant therefore loads r
 
 - An MCP client needs its own credential. A browser session does not work for MCP.
 - Each credential has a list of scopes. The server checks the scope on each tool call.
+- Users can revoke an OAuth grant or their personal token in **Settings → MCP access**. Revoking a grant ends access for both OAuth tokens.
+- The Audit log records OAuth grant and personal token revocations. Disabling a user revokes all of the user's credentials.
 - Mail, calendar and contact content is untrusted data. It cannot authorize an action.
 
 See [MCP tools and permissions](mcp.md).
@@ -180,7 +182,6 @@ See [MCP tools and permissions](mcp.md).
 - The app policy reports violations during rollout. Browsers enforce the separate mail document policy.
 - An administrator can create a password reset link for any user. The link gives its holder that user's access.
 - Passkeys do not require user verification. A security key without a PIN is one factor.
-- The interface cannot list or revoke OAuth grants. A user can replace the personal token. Disabling a user revokes all of its credentials.
 - A password change keeps MCP credentials and push subscriptions active.
 - Running more than one app replica is not verified. IMAP listeners and workers need review first.
 - Once Postroom learns a server ID, it relies on the receiving server to remove incoming reports that claim that ID.

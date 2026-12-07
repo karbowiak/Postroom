@@ -19,7 +19,7 @@ Use a personal token for a client on your own computer. Use OAuth for a remote c
 
 1. Open the **MCP** page in Postroom and find the card **Local clients**, or open **Settings → MCP access → Personal token**.
 2. Select only the write permissions that the client needs.
-3. Select **Create / replace token**.
+3. Select **Create token** or **Replace token**.
 4. Select **Copy token**. Postroom shows the token one time.
 5. Add the endpoint and the token to the secret configuration of your client.
 
@@ -63,6 +63,18 @@ Use the remote connector flow in both Claude clients. See [Add a Claude custom c
 
 Postroom registers public OAuth clients and requires S256 PKCE. It accepts the documented ChatGPT callbacks, the exact Claude callback at `https://claude.ai/api/mcp/auth_callback`, and HTTP loopback callbacks.
 
+### Revoke a client's access
+
+1. Open **Settings → MCP access**.
+2. Under **Connected apps**, select **Revoke** for the connection you want to end.
+3. Select **Revoke access** to confirm.
+
+To end access for every client using your personal token, select **Revoke** under **Personal token**. Select **Revoke token** to confirm.
+
+Verify that the connection or token disappears and the client receives status 401. Connect with OAuth again or create a new personal token to restore access.
+
+The settings list the granted scopes, creation time, last recorded use and OAuth grant expiry. Postroom records use on MCP authentication and OAuth refresh. For MCP calls, the time can lag by up to one minute. Older OAuth grants can have an unknown connection date or redirect host.
+
 ## Verification
 
 - The client lists the Postroom tools.
@@ -80,9 +92,8 @@ Postroom registers public OAuth clients and requires S256 PKCE. It accepts the d
 - **The client reports status 401.** Reconnect an OAuth client or replace an invalid personal token.
 - **Postroom says MCP access is off.** Turn it on at the top of the **MCP** page. Your existing tokens can resume within their original lifetimes.
 - **A tool reports a missing permission.** Create a token with that permission, or connect with OAuth again.
-- **The token is exposed.** Select **Replace token** immediately. The old token stops when the new one exists.
+- **The personal token is exposed.** Revoke it under **Settings → MCP access**. Create a new token when you need one.
 - **Registration reports `invalid_redirect_uri`.** Check that the client uses a supported callback. For a local client with a different callback, use a personal token.
-- **You must remove an OAuth grant.** Revoke it in the client. An administrator can also disable the user, which revokes all credentials.
 
 ### ChatGPT cannot connect after consent
 
@@ -108,7 +119,7 @@ The protected resource document lists the exact MCP URL. Both `/.well-known/oaut
 
 | Credential          | Lifetime                                 |
 | ------------------- | ---------------------------------------- |
-| Personal token      | Until you replace it                     |
+| Personal token      | Until you revoke or replace it           |
 | OAuth access token  | 1 hour                                   |
 | OAuth refresh token | 30 days. Each refresh issues a new pair. |
 | Authorization code  | 120 seconds, one use                     |
