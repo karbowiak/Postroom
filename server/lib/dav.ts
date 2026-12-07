@@ -138,7 +138,7 @@ async function syncAccount(account: GroupwareAccount) {
           const urls = new Set(collections.map(collection => collection.url))
           for (const collection of collections) {
             await assertGroupwareCurrent(fingerprint)
-            const name = typeof collection.displayName === 'string' ? collection.displayName : kind
+            const name = collectionName(collection.displayName, kind)
             // The server's calendar colour (#RRGGBB, sometimes with alpha); the interface keeps colours distinct.
             const color =
               /^#[0-9a-f]{6}/i.exec(
@@ -320,6 +320,14 @@ export async function listContacts(query = '', limit = 50, offset = 0) {
     nextOffset: result.length > offset + limit ? offset + limit : null,
     malformedObjectIds: errors,
   }
+}
+
+// Nextcloud names its default task list with an untranslated placeholder.
+const placeholderNames: Record<string, string> = { DEFAULT_TASK_CALENDAR_NAME: 'Tasks' }
+/** The collection's display name, with server placeholders replaced. */
+export function collectionName(displayName: unknown, kind: string) {
+  if (typeof displayName !== 'string' || !displayName.trim()) return kind
+  return placeholderNames[displayName.trim()] ?? displayName
 }
 
 type CollectionSummary = {
