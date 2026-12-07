@@ -236,6 +236,29 @@ it('publishes the queued card in grouped and bundle pages and exposes only the o
         message: expect.objectContaining({ id, highlight: expect.objectContaining({ kind: 'documents' }) }),
       }),
     )
+    const shipment = await copy(box, 4)
+    const trackingUrl = 'https://www.postnord.dk/en/tools/track-and-trace?shipmentId=AA123456785DK'
+    const shipmentFacts = extractMarkupHighlights(`<a href="${trackingUrl}">Track package</a>`)
+    const senderReport = {
+      authservId: 'mx.fixture.test',
+      results: [{ method: 'dkim', result: 'pass', aligned: true }],
+    }
+    await db()
+      .prepare(
+        'INSERT INTO mail_render_cache(message_id,sender_address,sender_verdict,cached_at) VALUES(?,?,?::text::jsonb,?)',
+      )
+      .run(shipment, 'orders@bramble.example.test', JSON.stringify(senderReport), Date.now())
+    await saveCardResult((await readCardInput(shipment))!, 'local', shipmentFacts)
+    expect((await mailHighlights([shipment])).get(shipment)).not.toHaveProperty('trackingUrl')
+    for (let n = 0; n < 5; n++) {
+      const recent = await copy(box, 5 + n)
+      await db()
+        .prepare(
+          'INSERT INTO mail_render_cache(message_id,sender_address,sender_verdict,cached_at) VALUES(?,?,?::text::jsonb,?)',
+        )
+        .run(recent, `orders@store-${n}.example.test`, JSON.stringify(senderReport), Date.now())
+    }
+    expect((await mailHighlights([shipment])).get(shipment)).toMatchObject({ trackingUrl })
     return id
   })
   setRequestAccountResolver(() => ({ accountId: alice.id, mcpScopes: ['mail.read'] }))

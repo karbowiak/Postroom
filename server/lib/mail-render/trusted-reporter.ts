@@ -48,3 +48,29 @@ export async function trustedReporter(messageId: number) {
     .all<Observation>(messageId)
   return majorityReporter(recent)
 }
+
+/** Re-measure sender verification for the mail accounts with tracking links on a list page. */
+export async function trustedReporters(mailAccountIds: number[]) {
+  const mailboxes = [...new Set(mailAccountIds)]
+  if (!mailboxes.length) return new Map<number, string | null>()
+  const rows = await db()
+    .prepare(
+      `SELECT a.id AS mail_account_id,c.sender_address AS sender,c.sender_verdict->>'authservId' AS reporter
+       FROM mail_accounts a
+       CROSS JOIN LATERAL (
+         SELECT m.id,m.uid,m.flags,m.account_id FROM messages m
+         JOIN mailboxes inbox ON m.account_id=inbox.account_id AND m.mailbox_id=inbox.id
+         WHERE inbox.mail_account_id=a.id AND lower(inbox.path)='inbox'
+         ORDER BY m.uid DESC LIMIT 40
+       ) recent
+       LEFT JOIN mail_render_cache c ON c.account_id=recent.account_id AND c.message_id=recent.id
+       WHERE a.id IN (${mailboxes.map(() => '?').join(',')})
+         AND NOT jsonb_exists_any(lower(recent.flags::text)::jsonb, ARRAY['\\draft','\\deleted','\\junk','$junk','junk'])
+         AND NOT EXISTS (SELECT 1 FROM mail_accounts own
+           WHERE lower(c.sender_address) IN (lower(own.email),lower(own.username)))
+       ORDER BY a.id,recent.uid DESC`,
+    )
+    .all<Observation & { mail_account_id: number }>(...mailboxes)
+  const observations = Map.groupBy(rows, row => row.mail_account_id)
+  return new Map([...observations].map(([id, recent]) => [id, majorityReporter(recent)]))
+}

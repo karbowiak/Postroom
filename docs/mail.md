@@ -108,7 +108,7 @@ The Cards view shows one highlight per message when Postroom finds enough eviden
 - Travel cards can show the route and times. A file card shows indexed attachments and their count.
 - Postroom reads sender markup from cached HTML, calendar facts captured during sync, and attachment metadata.
 - Older mail may lack cached HTML or calendar parts. The card job uses the local index and skips missing sources.
-- A highlight reports what the message claims. A shipment can use the sender's link to a reviewed carrier tracking page when the parcel number matches.
+- A highlight reports what the message claims. A shipment can use a verified sender's link to a reviewed carrier page when the parcel number matches.
 - Postroom keeps passcodes and private action links in the reader.
 
 With AI tagging enabled and a chat model selected, Postroom can also extract highlights from message text. See [Search and AI](search-and-ai.md#ai-highlights).

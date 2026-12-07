@@ -212,6 +212,7 @@ describe('grouped mail', () => {
       if (bundle.kind === 'bundle') {
         expect(Object.keys(bundle.newest).sort()).toEqual([
           'date',
+          'highlight',
           'id',
           'mailAccountId',
           'sender',

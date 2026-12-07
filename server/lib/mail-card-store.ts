@@ -5,6 +5,8 @@ import { extractDocumentHighlight } from './mail-card-mime'
 import { cardHtmlBytes, extractMarkupHighlights } from './mail-card-markup'
 import { highlightLayer, sensitiveCardMail } from './mail-card-validation'
 import { composeCardHighlight } from './mail-card-compose'
+import { trustedReporters } from './mail-render/trusted-reporter'
+import { senderVerdict, type AuthenticationReport } from './mail-render/authentication'
 
 export const cardRevision = 1
 let schemaReady = false
@@ -163,17 +165,38 @@ export async function mailHighlights(messageIds: number[]) {
   const eligible = await cardEligibility()
   const rows = await db()
     .prepare(
-      `SELECT m.id,l.entities AS local,CASE WHEN NOT ${aiBlocked} THEN r.entities END AS ai
+      `SELECT m.id,b.mail_account_id,c.sender_verdict,l.entities AS local,
+       CASE WHEN NOT ${aiBlocked} THEN r.entities END AS ai
      FROM messages m ${cardInputJoins} ${cardResultJoins}
      WHERE m.id IN (${messageIds.map(() => '?').join(',')}) AND ${eligible.sql}
        AND (l.message_id IS NOT NULL OR r.message_id IS NOT NULL)`,
     )
-    .all<{ id: number; local: string | null; ai: string | null }>(...messageIds, ...eligible.params)
+    .all<{
+      id: number
+      mail_account_id: number | null
+      sender_verdict: string | null
+      local: string | null
+      ai: string | null
+    }>(...messageIds, ...eligible.params)
+  const linked: typeof rows = []
   for (const row of rows) {
     const local = decodeHighlights(row.local)
     const ai = decodeHighlights(row.ai)
     const result = composeCardHighlight(local, ai)
     if (result) highlights.set(row.id, result)
+    if (result?.kind === 'shipment' && result.trackingUrl) linked.push(row)
+  }
+  const trusted = await trustedReporters(
+    linked.flatMap(row => (row.mail_account_id === null ? [] : [row.mail_account_id])),
+  )
+  for (const row of linked) {
+    const fact = highlights.get(row.id)
+    if (fact?.kind !== 'shipment') continue
+    const report = row.sender_verdict ? (JSON.parse(row.sender_verdict) as AuthenticationReport) : null
+    const reporter = row.mail_account_id === null ? null : (trusted.get(row.mail_account_id) ?? null)
+    if (Array.isArray(report?.results) && senderVerdict(report, reporter).verified) continue
+    const { trackingUrl: _trackingUrl, ...shipment } = fact
+    highlights.set(row.id, shipment)
   }
   return highlights
 }
