@@ -28,3 +28,7 @@ export type InboxViewPreference = Awaited<
   ReturnType<typeof import('../../server/lib/mail-inbox-view').getInboxView>
 >
 export type MailTriageStatus = Awaited<ReturnType<typeof import('../../server/lib/mail-triage').triageStatus>>
+export type OAuthGrant = Awaited<
+  ReturnType<typeof import('../../server/lib/oauth-grants').listOAuthGrants>
+>[number]
+export type AuditEntry = Awaited<ReturnType<typeof import('../../server/lib/audit').listAudit>>[number]

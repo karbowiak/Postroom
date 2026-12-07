@@ -4,20 +4,12 @@ import { useAccountQuery } from '../composables/useAccountQuery'
 import { useNow } from '~/composables/useNow'
 import { formatDateTime } from '~/utils/dates'
 import { relativeTime } from '~/utils/time'
-
-type AuditEntry = {
-  id: number
-  actor_email: string
-  action: string
-  target_email: string
-  detail: string
-  created_at: number
-}
+import type { AuditEntry } from '~/types/api'
 const auditQuery = useAccountQuery('admin-audit', request => request<AuditEntry[]>('/api/admin/audit'), {
   staleTime: 0,
 })
 const audit = auditQuery.data
-const auditLabels: Record<string, string> = {
+const auditLabels: Record<AuditEntry['action'], string> = {
   'user.role': 'changed the role of',
   'user.disable': 'disabled',
   'user.enable': 'enabled',
@@ -28,6 +20,8 @@ const auditLabels: Record<string, string> = {
   'signup.change': 'changed sign-up',
   'account.email': 'changed their sign-in email',
   'account.password-reset': 'reset their password',
+  'oauth.revoke': 'revoked MCP access',
+  'token.revoke': 'revoked a personal MCP token',
 }
 const showAllAudit = ref(false)
 
@@ -38,7 +32,7 @@ const date = (value: number) => formatDateTime(value)
 <template>
   <div class="settings-stack admin-settings">
     <SettingsGroup title="Audit log">
-      <p class="settings-note muted">Changes to users, invites and sign-up, newest first.</p>
+      <p class="settings-note muted">Changes to users, invites, sign-up and MCP access, newest first.</p>
       <ol v-if="audit?.length" class="admin-audit">
         <li v-for="entry in showAllAudit ? audit : audit.slice(0, 8)" :key="entry.id">
           <span
