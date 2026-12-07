@@ -3,6 +3,13 @@ import { authDb } from './accounts'
 
 export const mcpAccessOff = 'MCP access is off. Turn it on in Postroom to reconnect.'
 
+/** Serializes credential changes for an account until the caller's transaction ends. */
+export async function lockMcpAccount(accountId: string) {
+  return await authDb()
+    .prepare('SELECT id FROM accounts WHERE id=? AND disabled_at IS NULL FOR NO KEY UPDATE')
+    .get<{ id: string }>(accountId)
+}
+
 export async function getMcpAccess(accountId: string) {
   const account = await authDb()
     .prepare('SELECT mcp_enabled FROM accounts WHERE id=? AND disabled_at IS NULL')

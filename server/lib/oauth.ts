@@ -5,7 +5,8 @@ import { authDb as db, digest as hash, currentAccount } from './accounts'
 import { randomToken } from './auth'
 import { publicUrl } from './config'
 import { normalizeScopes, supportedScopes } from './mcp-scopes'
-import { requireMcpAccess } from './mcp-access'
+import { lockMcpAccount, requireMcpAccess } from './mcp-access'
+import { findOAuthTokenGrant } from './oauth-grants'
 export { supportedScopes }
 const transaction = async <T>(fn: () => T): Promise<T> => await db().transaction(fn).immediate()
 export const resourceUrl = `${publicUrl}/mcp`
@@ -68,30 +69,42 @@ export async function issueCode(p: Awaited<ReturnType<typeof validateAuthorizati
   if (p.state !== undefined) redirect.searchParams.set('state', p.state)
   return redirect.toString()
 }
-async function issueTokens(clientId: string, grantId: string, accountId: string, scopes: string) {
+type TokenGrant = { client_id: string; account_id: string; scopes: string }
+type IssuedGrant = TokenGrant & { grant_id: string; created_at: number | null; redirect_host: string | null }
+
+async function issueTokens(grant: IssuedGrant, refreshed = false) {
   const access = randomToken()
   const refresh = randomToken()
   const now = Date.now()
   const insert = db().prepare(
-    'INSERT INTO oauth_tokens(token_hash,kind,client_id,resource,grant_id,expires_at,account_id,scopes) VALUES(?,?,?,?,?,?,?,?)',
+    `INSERT INTO oauth_tokens(token_hash,kind,client_id,resource,grant_id,expires_at,account_id,scopes,
+      created_at,redirect_host,last_used_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
   )
-  await insert.run(hash(access), 'access', clientId, resourceUrl, grantId, now + 3600000, accountId, scopes)
-  await insert.run(
-    hash(refresh),
-    'refresh',
-    clientId,
-    resourceUrl,
-    grantId,
-    now + 30 * 86400000,
-    accountId,
-    scopes,
-  )
+  const tokens = [
+    { token: access, kind: 'access', expiresAt: now + 3600000, lastUsedAt: null },
+    { token: refresh, kind: 'refresh', expiresAt: now + 30 * 86400000, lastUsedAt: refreshed ? now : null },
+  ]
+  for (const token of tokens) {
+    await insert.run(
+      hash(token.token),
+      token.kind,
+      grant.client_id,
+      resourceUrl,
+      grant.grant_id,
+      token.expiresAt,
+      grant.account_id,
+      grant.scopes,
+      grant.created_at,
+      grant.redirect_host,
+      token.lastUsedAt,
+    )
+  }
   return {
     access_token: access,
     refresh_token: refresh,
     token_type: 'Bearer',
     expires_in: 3600,
-    scope: scopes,
+    scope: grant.scopes,
   }
 }
 const tokenRequest = z.object({
@@ -108,7 +121,6 @@ const refreshGrant = z.object({
   refresh_token: z.string().min(1),
   scope: z.string().optional(),
 })
-type TokenGrant = { client_id: string; account_id: string; scopes: string }
 type TokenError =
   | 'invalid_client'
   | 'invalid_request'
@@ -132,7 +144,14 @@ async function exchangeCode(clientId: string, input: unknown) {
   }
   await requireMcpAccess(row.account_id)
   await db().prepare('DELETE FROM oauth_codes WHERE code_hash=?').run(codeHash)
-  return await issueTokens(clientId, randomUUID(), row.account_id, row.scopes)
+  return await issueTokens({
+    client_id: clientId,
+    account_id: row.account_id,
+    scopes: row.scopes,
+    grant_id: randomUUID(),
+    created_at: Date.now(),
+    redirect_host: new URL(redirect).host,
+  })
 }
 
 function refreshScope(requested: string | undefined, granted: string) {
@@ -147,16 +166,29 @@ function refreshScope(requested: string | undefined, granted: string) {
 async function refreshTokens(clientId: string, input: unknown) {
   const parsed = refreshGrant.safeParse(input)
   if (!parsed.success) throw tokenError('invalid_grant')
+  const tokenHash = hash(parsed.data.refresh_token)
+  const grant = await findOAuthTokenGrant(tokenHash)
+  if (
+    grant?.kind !== 'refresh' ||
+    grant.client_id !== clientId ||
+    !(await lockMcpAccount(grant.account_id))
+  ) {
+    throw tokenError('invalid_grant')
+  }
+  // The refresh token may have been used or revoked while we waited for the account lock.
   const row = await db()
     .prepare(
-      `SELECT * FROM oauth_tokens WHERE token_hash=? AND kind='refresh' AND resource=? AND expires_at>? FOR UPDATE`,
+      `SELECT client_id,account_id,scopes,grant_id,created_at,redirect_host FROM oauth_tokens
+       WHERE token_hash=? AND kind='refresh' AND resource=? AND expires_at>? FOR UPDATE`,
     )
-    .get<TokenGrant & { grant_id: string }>(hash(parsed.data.refresh_token), resourceUrl, Date.now())
+    .get<IssuedGrant>(tokenHash, resourceUrl, Date.now())
   if (!row || row.client_id !== clientId) throw tokenError('invalid_grant')
   const scope = refreshScope(parsed.data.scope, row.scopes)
   await requireMcpAccess(row.account_id)
-  await db().prepare('DELETE FROM oauth_tokens WHERE grant_id=?').run(row.grant_id)
-  return await issueTokens(clientId, row.grant_id, row.account_id, scope)
+  await db()
+    .prepare('DELETE FROM oauth_tokens WHERE account_id=? AND grant_id=?')
+    .run(row.account_id, row.grant_id)
+  return await issueTokens({ ...row, scopes: scope }, true)
 }
 
 export async function exchangeTokens(body: unknown) {

@@ -1,6 +1,6 @@
 import { authDb } from './accounts'
 
-/** Administrative changes worth answering "who did this, and when?" for. */
+/** Account and administrative changes shown in the audit log. */
 export type AuditAction =
   | 'user.role'
   | 'user.disable'
@@ -12,6 +12,8 @@ export type AuditAction =
   | 'signup.change'
   | 'account.email'
   | 'account.password-reset'
+  | 'oauth.revoke'
+  | 'token.revoke'
 
 export async function recordAudit(
   actorId: string | null,
