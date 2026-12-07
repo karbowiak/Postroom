@@ -6,6 +6,7 @@ import { config, publicUrl } from './config'
 import { hash } from './db'
 import { externalURL } from './mail-render/external'
 import { fcmConfigured, fcmSender } from './fcm-push'
+import { describeUserAgent } from '../../shared/user-agent'
 // These endpoints are supplied by browsers. Restrict destinations so an authenticated
 // subscription request cannot turn notification delivery into arbitrary server requests.
 export function validPushEndpoint(value: string) {
@@ -252,4 +253,63 @@ export async function removePushSubscription(id: string) {
     .prepare('DELETE FROM push_subscriptions WHERE id=? AND account_id=?')
     .run(id, await accountId())
   return { ok: true }
+}
+type PushRoute = NonNullable<StoredPushSubscription['transport']>
+const routeLabels: Record<PushRoute, string> = {
+  web: 'Web Push',
+  unifiedpush: 'UnifiedPush',
+  fcm: 'Firebase Cloud Messaging',
+  desktop: 'Postroom desktop',
+}
+/** Names the distributor of a well-known UnifiedPush host. Other hosts stay unnamed, so no address leaves. */
+function distributor(subscription: string) {
+  try {
+    const { hostname } = new URL((JSON.parse(subscription) as { endpoint: string }).endpoint)
+    return hostname === 'ntfy.sh' || hostname.endsWith('.ntfy.sh') ? 'ntfy' : null
+  } catch {
+    return null
+  }
+}
+function deviceName(route: PushRoute, userAgent: string) {
+  const agent = describeUserAgent(userAgent)
+  if (route === 'desktop') return agent.system ? `Postroom desktop on ${agent.system}` : 'Postroom desktop'
+  if (route !== 'web') return 'Android phone'
+  return userAgent ? agent.label : 'Browser'
+}
+/**
+ * The current user's notification devices for the settings list. Names come from the signed-in
+ * session's browser; endpoints, tokens and keys stay on the server.
+ */
+export async function notificationDevices(currentSession?: string) {
+  const rows = await authDb()
+    .prepare(
+      `SELECT p.id,p.session_hash,p.subscription,p.transport,p.preview,p.always_notify,
+        p.created_at,p.last_delivered_at,p.last_error,coalesce(s.user_agent,'') AS user_agent
+      FROM push_subscriptions p LEFT JOIN sessions s ON s.token_hash=p.session_hash
+      WHERE p.account_id=? ORDER BY coalesce(p.last_delivered_at,p.created_at) DESC,p.id`,
+    )
+    .all<StoredPushSubscription & { user_agent: string }>(await accountId())
+  const devices = rows.map(row => {
+    const route = row.transport || 'web'
+    const named = route === 'unifiedpush' ? distributor(row.subscription) : null
+    return {
+      id: row.id,
+      name: deviceName(route, row.user_agent),
+      kind:
+        route === 'web'
+          ? ('browser' as const)
+          : route === 'desktop'
+            ? ('desktop' as const)
+            : ('android' as const),
+      route,
+      routeLabel: named ? `${routeLabels[route]} · ${named}` : routeLabels[route],
+      current: !!currentSession && row.session_hash === currentSession,
+      preview: !!row.preview,
+      alwaysNotify: !!row.always_notify,
+      createdAt: Number(row.created_at),
+      lastUsedAt: row.last_delivered_at === null ? null : Number(row.last_delivered_at),
+      error: row.last_error,
+    }
+  })
+  return devices.sort((a, b) => +b.current - +a.current)
 }

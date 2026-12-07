@@ -95,6 +95,7 @@ describe('sessions', () => {
     ).toEqual({
       label: 'Safari on iPhone',
       icon: 'i-lucide-smartphone',
+      system: 'iPhone',
     })
     expect(
       describeUserAgent('Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36 Edg/130.0').label,
