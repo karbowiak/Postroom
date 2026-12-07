@@ -10,6 +10,7 @@ import { highlightEventFields, highlightView, type HighlightAction } from '~/uti
 const props = defineProps<{ highlight: MailHighlight; referenceTime: number }>()
 const emit = defineEmits<{ open: [event: MouseEvent]; action: [action: HighlightAction] }>()
 const copy = useClipboardCopy()
+const native = useNative()
 const view = computed(() => highlightView(props.highlight, props.referenceTime))
 
 type Button = { label: string; icon: string; aria?: string; run: () => void }
@@ -24,6 +25,16 @@ const button = computed<Button | null>(() => {
           run: () => emit('action', { kind: 'calendar', fields }),
         }
       : null
+  }
+  // A validated sender link opens the carrier's tracking page; without one, the number can be copied.
+  if (highlight.kind === 'shipment' && highlight.trackingUrl) {
+    const url = highlight.trackingUrl
+    return {
+      label: 'Track package',
+      icon: 'i-lucide-external-link',
+      aria: `Track package on ${new URL(url).host}`,
+      run: () => void native.openExternal(url),
+    }
   }
   if (highlight.kind === 'shipment' && highlight.trackingNumber) {
     const number = highlight.trackingNumber
