@@ -145,14 +145,14 @@ const canContinue = computed(
     display: flex;
     gap: 8px;
     align-items: flex-start;
-    font-size: 14px;
+    font-size: var(--text-body);
     line-height: 20px;
   }
 
   .triage-facts .iconify,
   .triage-line .iconify {
     flex-shrink: 0;
-    margin-top: 3px;
+    margin-top: 4px;
   }
 
   .triage-progress {

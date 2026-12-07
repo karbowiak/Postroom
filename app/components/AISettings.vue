@@ -455,7 +455,7 @@ const retryFailed = () =>
 
 <style scoped>
 .learned-senders summary {
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   cursor: pointer;
 }
@@ -476,7 +476,7 @@ const retryFailed = () =>
   gap: 8px;
   align-items: center;
   min-height: 30px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .learned-address {
@@ -492,7 +492,7 @@ const retryFailed = () =>
 
 .text-capacity {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -505,7 +505,7 @@ const retryFailed = () =>
   display: grid;
   gap: 8px;
   padding: 14px 16px;
-  font-size: 13px;
+  font-size: var(--text-small);
   background: color-mix(in oklab, var(--ui-info) 8%, transparent);
   border: 1px solid color-mix(in oklab, var(--ui-info) 30%, transparent);
   border-radius: var(--radius-card);

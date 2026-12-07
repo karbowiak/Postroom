@@ -242,7 +242,7 @@ const save = () =>
   display: grid;
   gap: 10px;
   padding: 16px 18px;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.55;
   color: var(--ui-text);
   background: color-mix(in oklab, var(--ui-error) 10%, transparent);
@@ -254,12 +254,12 @@ const save = () =>
   display: flex;
   gap: 10px;
   align-items: center;
-  font-size: 16px;
+  font-size: var(--text-heading);
   color: var(--ui-error);
 }
 
 .rebuild-warning-head .iconify {
   flex: none;
-  font-size: 22px;
+  font-size: var(--text-page);
 }
 </style>

@@ -126,14 +126,14 @@ const hiddenTags = computed(() => props.message.tagCount - props.message.tags.le
     width: 32px;
     height: 32px;
     margin-top: 2px;
-    font-size: 11px;
+    font-size: var(--text-label);
   }
 
   /* One preview line: a card row is no taller than its Classic row, with the avatar beside it. */
   .inbox-message-preview {
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 12px;
+    font-size: var(--text-meta);
     line-height: 18px;
     color: var(--muted);
     white-space: nowrap;

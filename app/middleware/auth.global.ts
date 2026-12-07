@@ -12,8 +12,9 @@ export default defineNuxtRouteMiddleware(async to => {
     throw createError({ statusCode: 404, message: 'Page not found' })
   }
   // Settings pages have their own address; older ?section= links and aliases land on the current one.
-  if (to.path === '/settings' || (to.path.startsWith('/settings/') && typeof to.query.section === 'string')) {
-    const target = settingsPath(typeof to.query.section === 'string' ? to.query.section : '')
+  // A bare /settings stays: a phone shows the settings menu there, a wide screen shows Profile.
+  if (to.path.startsWith('/settings') && typeof to.query.section === 'string') {
+    const target = settingsPath(to.query.section)
     return navigateTo(target, { replace: true, redirectCode: 302 })
   }
   const named = to.path.match(/^\/settings\/([a-z-]+)$/)?.[1]

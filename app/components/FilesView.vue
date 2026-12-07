@@ -215,7 +215,7 @@ function kindIcon(kind: MailFileKind) {
 
       <div class="pane-scroll files-scroll">
         <div v-if="!page && files.isPending.value" class="files-loading">
-          <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
+          <RowSkeleton :rows="8" lead="tile" card />
         </div>
         <div v-else-if="!page?.files.length" class="pane-empty">
           <UIcon mode="svg" :name="filtered ? 'i-lucide-search-x' : 'i-lucide-paperclip'" />
@@ -341,21 +341,21 @@ function kindIcon(kind: MailFileKind) {
   min-width: 0;
 }
 
+/* Each file is its own card on the list background (docs/design.md: one item is one region). */
 .files-scroll {
-  padding: 4px 6px 16px;
+  padding: 8px 8px 16px;
+  background: var(--ui-bg);
 }
 
 .files-loading {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
+  padding: 0;
 }
 
 /* Rows share the list's columns, so dates and sizes line up when a file has no preview button. */
 .files-list {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 90px 70px auto;
-  gap: 2px 12px;
+  grid-template-columns: auto minmax(0, 1fr) 90px 70px auto;
+  gap: 6px 12px;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -366,7 +366,13 @@ function kindIcon(kind: MailFileKind) {
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: center;
-  padding: 8px 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--row-card-shadow);
+}
+
+.file-row:not(:hover) {
+  background: var(--row-card);
 }
 
 .file-icon {
@@ -400,7 +406,7 @@ function kindIcon(kind: MailFileKind) {
 
 .file-name {
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--ui-text-highlighted);
   text-align: left;
@@ -414,23 +420,23 @@ function kindIcon(kind: MailFileKind) {
 }
 
 .file-subject {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--ui-text);
 }
 
 .file-meta {
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
 }
 
 .file-meta > span + span::before {
-  margin: 0 5px;
+  margin: 0 4px;
   content: '·';
 }
 
 .file-date,
 .file-size {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   text-align: right;
@@ -438,7 +444,7 @@ function kindIcon(kind: MailFileKind) {
 }
 
 .files-date-label {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -454,12 +460,12 @@ function kindIcon(kind: MailFileKind) {
 
 @container files (width < 640px) {
   .files-list {
-    grid-template-columns: 34px minmax(0, 1fr) auto;
-    column-gap: 10px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 12px;
   }
 
   .file-row {
-    padding: 8px 6px;
+    padding: 10px;
   }
 
   .file-date,
@@ -471,14 +477,21 @@ function kindIcon(kind: MailFileKind) {
     display: inline;
   }
 
-  /* The date and size live in this line on narrow panes; let it wrap instead of cutting them off. */
+  /* The date and size live in this line on narrow panes: the sender shortens so they stay in view. */
   .file-meta {
     display: flex;
-    flex-wrap: wrap;
   }
 
   .file-meta > span {
+    flex-shrink: 0;
     white-space: nowrap;
+  }
+
+  .file-meta > span:first-child {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

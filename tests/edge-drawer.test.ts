@@ -91,7 +91,7 @@ describe('Edge drawer', () => {
     drawer.wrapper.unmount()
   })
 
-  it('leaves vertical scrolls, touches away from the edge and open dialogs alone', () => {
+  it('leaves vertical scrolls, controls with their own swipe and open dialogs alone', () => {
     const drawer = mountDrawer()
     touchEvent('touchstart', 8, 300)
     expect(touchEvent('touchmove', 12, 360).defaultPrevented).toBe(false)
@@ -99,10 +99,14 @@ describe('Edge drawer', () => {
     expect(drawer.open.value).toBe(false)
     touchEvent('touchend', 80, 380)
 
-    touchEvent('touchstart', drawerEdge + 20, 300)
-    touchEvent('touchmove', 200, 300)
+    const grid = document.createElement('div')
+    grid.dataset.swipeExempt = ''
+    document.body.append(grid)
+    touchEvent('touchstart', drawerEdge + 20, 300, 0, grid)
+    touchEvent('touchmove', 200, 300, 16, grid)
     expect(drawer.open.value).toBe(false)
-    touchEvent('touchend', 200, 300)
+    touchEvent('touchend', 200, 300, 32, grid)
+    grid.remove()
 
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'dialog')
@@ -130,19 +134,19 @@ describe('Edge drawer', () => {
     phone.wrapper.unmount()
   })
 
-  it('keeps mail-row swipes out of the edge zone', async () => {
-    const { useNativeMailSwipe } = await import('../app/composables/useNativeMailSwipe')
+  it('leaves every rightward swipe on a mail row to the drawer', async () => {
+    const { useMailRowSwipe } = await import('../app/composables/useMailRowSwipe')
     const act = vi.fn()
-    const swipe = useNativeMailSwipe(act)
+    const swipe = useMailRowSwipe({ act, longPress: vi.fn() })
     const pointer = (x: number) =>
       ({ pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: 300 }) as PointerEvent
     swipe.begin(pointer(drawerEdge - 4), 7)
     swipe.move(pointer(200))
     swipe.finish(pointer(200))
     expect(act).not.toHaveBeenCalled()
-    swipe.begin(pointer(drawerEdge + 16), 7)
-    swipe.move(pointer(200))
-    swipe.finish(pointer(200))
+    swipe.begin(pointer(300), 7)
+    swipe.move(pointer(60))
+    swipe.finish(pointer(60))
     expect(act).toHaveBeenCalledExactlyOnceWith('junk', 7)
   })
 })

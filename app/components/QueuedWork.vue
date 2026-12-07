@@ -169,7 +169,7 @@ async function retry(kind: WorkKind) {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .work-icon {
@@ -178,12 +178,12 @@ async function retry(kind: WorkKind) {
 
 .work-when {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
 .work-counts {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -203,7 +203,7 @@ async function retry(kind: WorkKind) {
   grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .work-problems .tone-rose,

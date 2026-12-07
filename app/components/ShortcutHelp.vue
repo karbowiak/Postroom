@@ -89,10 +89,11 @@ const groups = computed(() =>
 .shortcut-group .card-title {
   padding-bottom: 8px;
   margin-bottom: 6px;
-  font-size: 11px;
-  color: var(--accent);
+  font-size: var(--text-label);
+  font-weight: 650;
+  color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.05em;
   border-bottom: 1px solid var(--line);
 }
 
@@ -101,8 +102,8 @@ const groups = computed(() =>
   gap: 12px;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 0;
-  font-size: 13px;
+  padding: 4px 0;
+  font-size: var(--text-small);
   color: var(--ui-text);
 }
 
@@ -116,7 +117,7 @@ const groups = computed(() =>
 
 .shortcut-then,
 .shortcut-or {
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
 }
 

@@ -15,9 +15,14 @@ const props = withDefaults(
   { closeOnOutside: true },
 )
 const open = defineModel<boolean>('open', { default: false })
+const join = (...names: unknown[]) => names.filter(Boolean).join(' ')
+// Every dialog shares one surface, header and footer; a caller's classes add to them.
 const sharedUi = computed(() => ({
   ...props.ui,
-  overlay: ['postroom-modal-backdrop', props.ui?.overlay].filter(Boolean).join(' '),
+  overlay: join('postroom-modal-backdrop', props.ui?.overlay),
+  content: join('postroom-modal-panel', props.ui?.content),
+  header: join('postroom-modal-header', props.ui?.header),
+  footer: join('postroom-modal-footer', props.ui?.footer),
 }))
 const modalContent = computed(() => ({
   ...props.content,
@@ -44,5 +49,37 @@ const modalContent = computed(() => ({
 .postroom-modal-backdrop {
   background: rgb(4 8 9 / 45%);
   backdrop-filter: blur(8px) saturate(1.2);
+}
+
+/* One dialog surface: the same fill, outline, corners, depth and spacing everywhere. */
+.postroom-modal-panel {
+  background: var(--card-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--dialog-shadow);
+}
+
+.postroom-modal-header {
+  min-height: 60px;
+  padding: 14px 24px;
+  background: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.postroom-modal-footer {
+  padding: 12px 24px;
+  border-top: 1px solid var(--line);
+}
+
+/* Footer actions: secondary ones on the left, the main action on the right. */
+.dialog-actions {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+}
+
+.dialog-actions-spacer {
+  flex: 1;
 }
 </style>

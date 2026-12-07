@@ -25,7 +25,7 @@ const { data: session } = useNuxtData<{ user?: { mailConnected: boolean } }>('au
     display: flex;
     justify-content: center;
     padding: 8px 18px;
-    font-size: 13px;
+    font-size: var(--text-small);
     background: color-mix(in oklab, var(--accent) 12%, transparent);
     border-bottom: 1px solid color-mix(in oklab, var(--accent) 30%, transparent);
   }

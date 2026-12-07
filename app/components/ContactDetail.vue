@@ -10,9 +10,9 @@ import {
   fieldTag,
   fieldText,
   formatAddress,
+  formatPhone,
   genderLabel,
   localTime,
-  mapLink,
   profileLink,
   typeLabel,
 } from '~/utils/contact-format'
@@ -64,17 +64,20 @@ const work = computed(() =>
   fields.value.filter(field => ['org', 'title', 'role', 'x-managersname'].includes(field.name)),
 )
 const personal = computed(() =>
-  fields.value.filter(field =>
-    [
-      'n',
-      'nickname',
-      'gender',
-      'related',
-      'tz',
-      'lang',
-      'x-phonetic-first-name',
-      'x-phonetic-last-name',
-    ].includes(field.name),
+  fields.value.filter(
+    field =>
+      [
+        'n',
+        'nickname',
+        'gender',
+        'related',
+        'tz',
+        'lang',
+        'x-phonetic-first-name',
+        'x-phonetic-last-name',
+      ].includes(field.name) &&
+      // The structured name repeats the heading unless it says something more.
+      !(field.name === 'n' && personalText(field) === props.name),
   ),
 )
 const addresses = computed(() => all('adr'))
@@ -241,7 +244,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
             <small v-if="fieldTag(field) || field.pref"
               >{{ fieldTag(field) || 'Phone' }}<UIcon v-if="field.pref" name="i-lucide-star" class="cd-pref"
             /></small>
-            <a :href="`tel:${field.value[0]}`">{{ field.value[0] }}</a>
+            <a :href="`tel:${field.value[0]}`">{{ formatPhone(field.value[0]!) }}</a>
           </div>
           <UButton
             icon="i-lucide-copy"
@@ -256,39 +259,31 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 
       <section v-if="addresses.length || geo" class="cd-card">
         <h3><UIcon name="i-lucide-map-pin" />{{ addresses.length > 1 ? 'Addresses' : 'Address' }}</h3>
-        <div v-for="(field, index) in addresses" :key="`a${index}`" class="cd-row cd-row-top">
-          <span class="cd-row-icon"><UIcon name="i-lucide-house" /></span>
-          <div class="cd-row-copy">
-            <small v-if="fieldTag(field)">{{ fieldTag(field) }}</small>
-            <address>
-              <span v-for="line in formatAddress(field.value)" :key="line">{{ line }}</span>
-            </address>
+        <template v-for="(field, index) in addresses" :key="`a${index}`">
+          <div class="cd-row cd-row-top">
+            <span class="cd-row-icon"><UIcon name="i-lucide-house" /></span>
+            <div class="cd-row-copy">
+              <small v-if="fieldTag(field)">{{ fieldTag(field) }}</small>
+              <address>
+                <span v-for="line in formatAddress(field.value)" :key="line">{{ line }}</span>
+              </address>
+            </div>
+            <UButton
+              icon="i-lucide-copy"
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              aria-label="Copy address"
+              @click="
+                copy(formatAddress(field.value).join('\n'), {
+                  success: 'Address copied',
+                  icon: 'i-lucide-check',
+                })
+              "
+            />
           </div>
-          <UButton
-            :href="mapLink(field.value)"
-            target="_blank"
-            rel="noopener noreferrer"
-            icon="i-lucide-map"
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            aria-label="Open in map"
-            external
-          />
-          <UButton
-            icon="i-lucide-copy"
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            aria-label="Copy address"
-            @click="
-              copy(formatAddress(field.value).join('\n'), {
-                success: 'Address copied',
-                icon: 'i-lucide-check',
-              })
-            "
-          />
-        </div>
+          <CalendarEventMap class="cd-map" :location="formatAddress(field.value).join(', ')" />
+        </template>
         <div v-if="geo" class="cd-row">
           <span class="cd-row-icon"><UIcon name="i-lucide-locate" /></span>
           <div class="cd-row-copy">
@@ -395,6 +390,67 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 </template>
 
 <style>
+/* The address map, with the same map service buttons as calendar events. */
+.cd-map {
+  margin: 4px 0 8px 44px;
+}
+
+/* Phone: a centred card head with round actions, like the platform contact apps. */
+@media (width < 700px) {
+  .cd .cd-hero {
+    padding: 20px 16px 16px;
+  }
+
+  .cd .cd-hero-inner {
+    flex-flow: column nowrap;
+    gap: 10px;
+    align-items: center;
+    padding-top: 36px;
+    text-align: center;
+  }
+
+  .cd .cd-photo {
+    --photo: 92px;
+
+    width: var(--photo);
+    height: var(--photo);
+    margin: 0;
+    font-size: calc(var(--photo) / 3);
+    border-width: 3px;
+    border-radius: 26px;
+  }
+
+  .cd .cd-heading h2 {
+    font-size: var(--text-page);
+  }
+
+  .cd .cd-heading .cd-chips,
+  .cd .cd-heading .cd-headline {
+    justify-content: center;
+  }
+
+  .cd .cd-actions {
+    gap: 10px;
+    justify-content: center;
+    margin-top: 14px;
+  }
+
+  .cd .cd-actions > :is(a, button) {
+    flex-direction: column;
+    gap: 4px;
+    width: 72px;
+    min-height: 60px;
+    padding: 10px 4px 8px;
+    font-size: var(--text-label);
+    border-radius: 14px;
+  }
+
+  .cd .cd-actions > :is(a, button) > span:first-child {
+    width: 20px;
+    height: 20px;
+  }
+}
+
 .cd {
   padding-bottom: 32px;
 }
@@ -436,15 +492,17 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 }
 
 .cd-photo {
-  width: 152px;
-  height: 152px;
+  --photo: 152px;
+
+  width: var(--photo);
+  height: var(--photo);
   overflow: hidden;
-  font-size: 52px;
+  font-size: calc(var(--photo) / 3);
   cursor: pointer;
   border: 5px solid var(--card-solid);
   border-radius: 40px;
   box-shadow: 0 22px 50px -18px oklch(30% 0.1 var(--avatar-h) / 85%);
-  transition: transform 0.2s;
+  transition: transform var(--duration-base);
 }
 
 .cd-photo:hover {
@@ -464,7 +522,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 }
 
 .cd-heading h2 {
-  font-size: 32px;
+  font-size: var(--text-display);
   font-weight: 700;
   line-height: 1.1;
   color: var(--ui-text-highlighted);
@@ -474,17 +532,17 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 
 .cd-nickname {
   margin-top: 4px;
-  font-size: 15px;
+  font-size: var(--text-lead);
   font-style: italic;
   color: var(--muted);
 }
 
 .cd-headline {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
   margin-top: 8px;
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--ui-text);
 }
 
@@ -497,10 +555,10 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 
 .cd-chip {
   display: inline-flex;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
-  padding: 3px 10px;
-  font-size: 12px;
+  padding: 4px 10px;
+  font-size: var(--text-meta);
   font-weight: 500;
   color: var(--ui-text);
   background: color-mix(in oklab, oklch(70% 0.12 var(--avatar-h)) 16%, transparent);
@@ -548,7 +606,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   gap: 8px;
   align-items: center;
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 650;
   color: var(--muted);
   text-transform: uppercase;
@@ -595,7 +653,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--ui-text-highlighted);
 }
 
@@ -603,7 +661,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
 }
 
@@ -633,8 +691,8 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
 
 .cd-badge {
   flex-shrink: 0;
-  padding: 2px 9px;
-  font-size: 12px;
+  padding: 2px 8px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
   background: var(--subtle);
@@ -646,7 +704,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   grid-template-columns: minmax(90px, max-content) 1fr;
   gap: 8px 16px;
   padding: 4px 0;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .cd-facts dt {
@@ -703,9 +761,11 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   }
 
   .cd-photo {
-    width: 112px;
-    height: 112px;
-    font-size: 38px;
+    --photo: 112px;
+
+    width: var(--photo);
+    height: var(--photo);
+    font-size: calc(var(--photo) / 3);
     border-radius: 30px;
   }
 
@@ -715,7 +775,7 @@ const suggestions = [contactFields.email, contactFields.tel, contactFields.adr, 
   }
 
   .cd-heading h2 {
-    font-size: 26px;
+    font-size: var(--text-hero);
   }
 }
 </style>

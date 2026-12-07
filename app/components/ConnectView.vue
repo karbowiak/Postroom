@@ -262,13 +262,13 @@ function copy() {
 }
 
 .hero-title h1 {
-  font-size: 24px;
+  font-size: var(--text-hero);
   font-weight: 650;
 }
 
 .hero-copy > p {
   max-width: 62ch;
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 1.6;
   color: var(--muted);
 }
@@ -294,7 +294,7 @@ function copy() {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--text-small);
   white-space: nowrap;
 }
 
@@ -310,7 +310,7 @@ function copy() {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.55;
 }
 
@@ -320,7 +320,7 @@ function copy() {
   place-items: center;
   width: 24px;
   height: 24px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 700;
   color: var(--accent);
   background: var(--active);
@@ -348,7 +348,7 @@ function copy() {
   gap: 8px;
   align-items: center;
   margin-bottom: 6px;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 650;
 }
 
@@ -363,14 +363,14 @@ function copy() {
 }
 
 .tool-item code {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 600;
   color: var(--ui-text-highlighted);
   overflow-wrap: anywhere;
 }
 
 .tool-item span {
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--muted);
 }

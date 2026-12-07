@@ -481,27 +481,27 @@ const isOpen = (kind: string, id?: number) =>
         Passwords are encrypted for your account. Removing an account only removes what Postroom stored.
       </p>
     </SettingsGroup>
-
-    <MailSettings />
-    <GroupwarePreferences v-if="accounts.some(account => account.groupware.length)" />
   </div>
 </template>
 
 <style scoped>
+/* The accounts are sections of one list, divided by lines, not cards inside a card. */
 .account-list {
   display: grid;
-  gap: 10px;
+  gap: 0;
   padding: 0;
-  margin: 12px 0;
+  margin: 0;
   list-style: none;
 }
 
 .account-card {
   display: grid;
   gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  padding: 14px 0;
+}
+
+.account-card + .account-card {
+  border-top: 1px solid var(--line);
 }
 
 .account-card.drop-target {
@@ -535,7 +535,7 @@ const isOpen = (kind: string, id?: number) =>
   display: grid;
   gap: 4px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .account-title {
@@ -562,7 +562,7 @@ const isOpen = (kind: string, id?: number) =>
   gap: 4px;
   align-items: center;
   padding: 1px 8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--tone);
   background: color-mix(in oklab, var(--tone) 12%, transparent);
   border-radius: 999px;
@@ -583,11 +583,10 @@ const isOpen = (kind: string, id?: number) =>
   grid-auto-flow: column;
   gap: 8px;
   align-items: center;
-  min-height: 34px;
-  padding: 2px 4px 2px 10px;
-  font-size: 13px;
-  background: color-mix(in oklab, var(--subtle) 50%, transparent);
-  border-radius: var(--radius-control);
+  min-height: 40px;
+  padding: 4px 0;
+  font-size: var(--text-small);
+  border-top: 1px solid var(--line);
 }
 
 .account-service-label {
@@ -598,7 +597,7 @@ const isOpen = (kind: string, id?: number) =>
 
 .account-error {
   margin: 4px 10px 0;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .account-more {
@@ -606,7 +605,7 @@ const isOpen = (kind: string, id?: number) =>
   flex-wrap: wrap;
   gap: 2px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .account-more > .muted {
@@ -620,15 +619,15 @@ const isOpen = (kind: string, id?: number) =>
   width: 100%;
   min-height: 56px;
   padding: 0 16px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   cursor: pointer;
   background: transparent;
   border: 1.5px dashed var(--line);
   border-radius: var(--radius-card);
   transition:
-    border-color 0.15s ease-out,
-    color 0.15s ease-out;
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .account-add:hover,
@@ -656,7 +655,7 @@ const isOpen = (kind: string, id?: number) =>
   gap: 12px;
   align-items: center;
   justify-content: space-between;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .account-kinds {
@@ -671,7 +670,7 @@ const isOpen = (kind: string, id?: number) =>
   align-content: start;
   justify-items: start;
   padding: 14px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   text-align: left;
   cursor: pointer;
@@ -679,8 +678,8 @@ const isOpen = (kind: string, id?: number) =>
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   transition:
-    border-color 0.15s ease-out,
-    transform 0.15s ease-out;
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .account-kind:hover,
@@ -690,7 +689,7 @@ const isOpen = (kind: string, id?: number) =>
 }
 
 .account-kind strong {
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--ui-text-highlighted);
 }
 
@@ -715,7 +714,7 @@ const isOpen = (kind: string, id?: number) =>
 
 :deep(.service-subhead) {
   margin-top: 6px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 :deep(.service-choices) {
@@ -724,18 +723,5 @@ const isOpen = (kind: string, id?: number) =>
   gap: 16px;
 }
 
-/* Phones: the icon and label fill the first line, and the actions wrap to a line of their own. */
-@media (width <= 640px) {
-  .account-service {
-    display: flex;
-    flex-wrap: wrap;
-    row-gap: 2px;
-    justify-content: flex-end;
-    padding-block: 6px;
-  }
-
-  .account-service-label {
-    flex: 1 1 calc(100% - 32px);
-  }
-}
+/* Phones keep the service on one line: the label shortens, the actions stay beside it. */
 </style>

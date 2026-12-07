@@ -210,7 +210,7 @@ function chipLimit(index: number) {
 
 .cal-weekdays span {
   padding: 8px 10px;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -222,7 +222,7 @@ function chipLimit(index: number) {
   grid-auto-rows: minmax(96px, 1fr);
   min-height: 0;
   overflow-y: auto;
-  transition: opacity 0.2s;
+  transition: opacity var(--duration-base);
 }
 
 .cal-grid.busy {
@@ -232,13 +232,13 @@ function chipLimit(index: number) {
 .cal-day {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   padding: 6px 6px 8px;
   cursor: pointer;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  transition: background 0.12s;
+  transition: background var(--duration-fast);
 }
 
 .cal-day.last-column {
@@ -276,7 +276,7 @@ function chipLimit(index: number) {
   height: 26px;
   padding: 0 6px;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-highlighted);
@@ -302,20 +302,20 @@ function chipLimit(index: number) {
 
 .cal-chip {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
   justify-content: space-between;
   width: 100%;
   min-width: 0;
   padding: 2px 6px 2px 8px;
-  font-size: 11px;
+  font-size: var(--text-label);
   line-height: 1.45;
   color: var(--ui-text-highlighted);
   text-align: left;
   cursor: pointer;
   border-radius: 5px;
   box-shadow: inset 3px 0 0 oklch(68% 0.15 var(--cal-h));
-  transition: background 0.12s;
+  transition: background var(--duration-fast);
 }
 
 .cal-chip:hover {
@@ -348,7 +348,7 @@ function chipLimit(index: number) {
 .cal-chip-time {
   flex-shrink: 0;
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -363,7 +363,7 @@ function chipLimit(index: number) {
 .cal-more {
   align-self: flex-start;
   padding: 1px 6px;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   color: var(--accent);
   cursor: pointer;
@@ -404,7 +404,7 @@ function chipLimit(index: number) {
 
   .cal-dots {
     display: flex;
-    gap: 3px;
+    gap: 4px;
   }
 
   .cal-dots .cal-dot {
@@ -421,7 +421,7 @@ function chipLimit(index: number) {
 }
 
 .cal-week-number {
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -440,7 +440,7 @@ function chipLimit(index: number) {
   padding: 0 8px;
   margin-inline: 4px;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--ui-text-highlighted);
   text-align: left;

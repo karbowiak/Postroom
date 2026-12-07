@@ -23,11 +23,11 @@
 }
 
 .drawer-settling .workspace-navigation-drawer {
-  transition: transform 200ms var(--ease-out, ease-out);
+  transition: transform var(--duration-base) var(--ease-out);
 }
 
 .drawer-settling .workspace-navigation-scrim {
-  transition: opacity 200ms var(--ease-out, ease-out);
+  transition: opacity var(--duration-base) var(--ease-out);
 }
 
 /* The menu clears the status bar and a landscape notch; the close button stays level with the title. */
@@ -244,7 +244,7 @@
   .adaptive-shell .reader-header-summary > .avatar {
     width: 32px;
     height: 32px;
-    font-size: 13px;
+    font-size: var(--text-small);
   }
 
   .adaptive-shell .reader-header-aside {
@@ -254,12 +254,17 @@
   }
 
   .adaptive-shell .reader-message-info h1 {
-    font-size: 16px;
+    font-size: var(--text-heading);
     line-height: 1.35;
   }
 
   .adaptive-shell .reader-message-header {
     padding: 14px 16px;
+  }
+
+  /* The body keeps the header's gutter, so the message text stays under the avatar. */
+  .adaptive-shell .reader-body-content {
+    padding-inline: 16px;
   }
 
   .adaptive-shell .mail-privacy-notice,
@@ -325,7 +330,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -453,7 +458,7 @@
     min-height: 0;
     padding: var(--safe-top) max(4px, var(--safe-right)) 0 max(4px, var(--safe-left));
     overflow: hidden;
-    transition: height 0.2s var(--ease-out, ease-out);
+    transition: height var(--duration-base) var(--ease-out);
   }
 
   .adaptive-shell.chrome-hidden .adaptive-topbar:not(:has(:focus-visible)) {
@@ -499,7 +504,7 @@
     padding-inline: 4px;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 17px;
+    font-size: var(--text-title);
     font-weight: 650;
     color: var(--ui-text-highlighted);
     white-space: nowrap;
@@ -630,18 +635,12 @@
     gap: 0;
   }
 
-  .adaptive-shell .cal-panes > * + *,
-  .adaptive-shell .cal-side-stack > .pane + .pane {
+  .adaptive-shell .cal-panes > * + * {
     border-top: 1px solid var(--line);
   }
 
   /* A phone keeps the selection bar on one row: Clear selection is the X. */
   .adaptive-shell .selection-clear-label {
-    display: none;
-  }
-
-  /* The section menu names the settings page. */
-  .adaptive-shell .settings-header h1 {
     display: none;
   }
 
@@ -658,8 +657,8 @@
     overflow: hidden;
     border-bottom: 1px solid var(--line);
     transition:
-      height 0.2s var(--ease-out, ease-out),
-      border-color 0.2s;
+      height var(--duration-base) var(--ease-out),
+      border-color var(--duration-base);
     interpolate-size: allow-keywords;
   }
 
@@ -785,7 +784,7 @@
   .cal-dialog-panel input,
   .cal-dialog-panel textarea,
   .spotlight-panel input {
-    font-size: max(16px, 1em);
+    font-size: max(var(--text-heading), 1em);
   }
 
   /* Writing dialogs fill the phone, like a native editor. */
@@ -838,7 +837,8 @@
     overflow: hidden;
   }
 
-  .adaptive-shell .setting-group {
+  /* Groups in the older card style; SettingsGroup lists pad their own body. */
+  .adaptive-shell .setting-group:not(:has(> .setting-group-body)) {
     padding-inline: 12px;
   }
 
@@ -1009,7 +1009,7 @@
 
   .adaptive-shell .ppl-rail button {
     min-width: 32px;
-    font-size: 12px;
+    font-size: var(--text-meta);
   }
 }
 
@@ -1133,5 +1133,247 @@
   .drawer-settling .workspace-navigation-scrim {
     transition: none;
     animation: none;
+  }
+}
+
+/* On a phone a selection takes over the top bar instead of adding a row: close, count, actions. */
+@media (width < 700px) {
+  .adaptive-shell {
+    position: relative;
+  }
+
+  .adaptive-shell .mail-toolbar.has-selection {
+    position: absolute;
+    inset-inline: 0;
+    top: var(--safe-top, 0);
+    z-index: 40;
+    display: flex;
+    gap: 0;
+    align-items: center;
+    height: 48px;
+    min-height: 48px;
+    padding: 0 4px;
+    overflow: hidden;
+    background: var(--card-solid, var(--ui-bg));
+    border-bottom: 1px solid var(--line);
+  }
+
+  .adaptive-shell .mail-toolbar.has-selection .selection-clear {
+    order: -2;
+  }
+
+  .adaptive-shell .mail-toolbar.has-selection :is(button, a) {
+    flex-shrink: 0;
+    padding-inline: 8px;
+  }
+
+  .adaptive-shell .mail-toolbar.has-selection .selection-clear-label,
+  .adaptive-shell .mail-toolbar.has-selection .toolbar-spacer,
+  .adaptive-shell .mail-toolbar.has-selection > .toolbar-label + button {
+    display: none;
+  }
+
+  .adaptive-shell .mail-toolbar.has-selection .toolbar-label {
+    flex: 0 1 auto;
+    order: -1;
+    min-width: 0;
+    padding-inline: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--text-heading);
+    font-weight: 650;
+    color: var(--ui-text-highlighted);
+    white-space: nowrap;
+  }
+}
+
+@media (width < 700px) {
+  /* The actions measure their own width as a container, so they take the space and the count keeps its width. */
+  .adaptive-shell .mail-toolbar.has-selection .mail-actions {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .adaptive-shell .mail-toolbar.has-selection .mail-actions-bar {
+    justify-content: flex-end;
+  }
+}
+
+/* The phone reader: subject first, one sender line, the mail full width, actions at the bottom. */
+@media (width < 700px) {
+  .adaptive-shell .mail-reader-pane {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .adaptive-shell .mail-reader-pane > .pane-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .adaptive-shell .mail-reader-pane:has(.mail-reader-toolbar) .mail-compose-fab {
+    display: none;
+  }
+
+  .adaptive-shell .mail-reader-toolbar {
+    order: 1;
+    padding: 4px 8px calc(4px + var(--safe-bottom, 0px));
+    background: var(--card-solid, var(--ui-bg));
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .adaptive-shell .mail-reader-toolbar .mail-actions {
+    flex: 1;
+  }
+
+  .adaptive-shell .mail-reader-toolbar .mail-actions-bar {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .adaptive-shell .mail-reader-toolbar .mail-action-group {
+    flex: 1;
+    justify-content: space-around;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .adaptive-shell .reader-message-header {
+    padding: 12px 16px 8px;
+  }
+
+  .adaptive-shell .reader-header-summary {
+    display: grid;
+    grid-template-areas:
+      'subject subject subject'
+      'avatar sender time'
+      'avatar to tags'
+      'privacy privacy privacy';
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    gap: 0 10px;
+    align-items: center;
+  }
+
+  .adaptive-shell
+    .reader-header-summary
+    :is(.reader-message-info, .reader-header-aside, .reader-header-topline) {
+    display: contents;
+  }
+
+  .adaptive-shell .reader-header-summary > .avatar {
+    grid-area: avatar;
+    align-self: center;
+    width: 32px;
+    height: 32px;
+    font-size: var(--text-meta);
+  }
+
+  .adaptive-shell .reader-header-summary h1 {
+    grid-area: subject;
+    margin: 0 0 8px;
+    font-size: var(--text-title);
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--ui-text-highlighted);
+  }
+
+  .adaptive-shell .reader-header-summary .reader-tags-button {
+    grid-area: tags;
+    justify-self: end;
+    max-width: 55vw;
+    overflow: hidden;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-sender-line {
+    display: flex;
+    grid-area: sender;
+    gap: 6px;
+    align-items: baseline;
+    align-self: end;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-sender-line > strong {
+    flex-shrink: 0;
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-sender-email {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--text-meta);
+    color: var(--muted);
+  }
+
+  .adaptive-shell .reader-header-summary time {
+    grid-area: time;
+    align-self: end;
+    font-size: var(--text-meta);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-address-toggle {
+    grid-area: to;
+    align-self: start;
+    min-height: 0;
+    font-size: var(--text-meta);
+  }
+
+  .adaptive-shell .reader-header-summary .reader-privacy-slot {
+    grid-area: privacy;
+    margin-top: 8px;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-privacy-slot:empty {
+    display: none;
+  }
+
+  /* The remote-content notice becomes one quiet line with its two choices. */
+  .adaptive-shell .mail-privacy-notice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: center;
+    padding: 6px 10px;
+    font-size: var(--text-meta);
+    color: var(--muted);
+    background: var(--ui-bg-elevated);
+    border-radius: 10px;
+  }
+
+  .adaptive-shell .mail-privacy-notice > p {
+    display: none;
+  }
+
+  .adaptive-shell .mail-privacy-actions {
+    display: flex;
+    gap: 6px;
+    margin-inline-start: auto;
+  }
+
+  .adaptive-shell .mail-render-controls .mail-text-view-toggle {
+    margin-top: 6px;
+    font-size: var(--text-meta);
+  }
+
+  /* The message runs edge to edge; the page scrolls, not the frame. */
+  .adaptive-shell .reader-body-content {
+    padding: 0 0 24px;
+  }
+
+  .adaptive-shell .reader-body-content .mail-html-frame {
+    width: 100%;
+    margin-inline: 0;
+    border-radius: 0;
+  }
+
+  .adaptive-shell .reader-body-content .message-text {
+    padding-inline: 16px;
   }
 }

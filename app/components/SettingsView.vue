@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { settingsGroups, settingsPath, settingsSections, settingsSection } from '../utils/settings-sections'
+import { useNavMotion } from '~/composables/useNavMotion'
 type SettingsStatus = {
   account?: { email?: string }
   embeddings?: { model?: string; dimensions?: number; provider?: string; error?: string | null }
@@ -24,27 +25,24 @@ const groups = computed(() =>
     .filter(group => group.sections.length),
 )
 const about = settingsSections.find(section => section.value === 'about')!
+/** At /settings a phone shows only the menu; a wider screen shows the first page beside it. */
+const atMenu = computed(() => !route.path.split('/')[2])
+const motion = useNavMotion(() => !atMenu.value)
 const active = computed({
   get: () => {
     const section = settingsSection(route.path.split('/')[2])
     return sections.value.includes(section) ? section : sections.value[0]!
   },
   set: section => {
-    void router.replace(settingsPath(section.value))
+    // Each section is a step in history, so Back returns to the previous section or the menu.
+    const path = settingsPath(section.value)
+    if (path !== route.path) void router.push(path)
   },
 })
-// The phone menu keeps the same groups, with About last.
-const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]>(() => [
-  ...groups.value.map(group => [
-    { type: 'label' as const, label: group.label },
-    ...group.sections.map(section => ({ label: section.label, value: section.value })),
-  ]),
-  [{ label: about.label, value: about.value }],
-])
 </script>
 
 <template>
-  <div class="pane-view">
+  <div :class="['pane-view', 'settings-view', { 'at-menu': atMenu }, motion && `nav-${motion}`]">
     <aside class="side-nav settings-nav" aria-label="Settings sections">
       <div class="side-nav-heading">
         <h2>Settings</h2>
@@ -61,6 +59,7 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
         >
           <UIcon :name="section.icon" />
           <span class="side-nav-name">{{ section.label }}</span>
+          <UIcon name="i-lucide-chevron-right" class="settings-nav-chevron" />
         </button>
       </nav>
       <nav class="settings-nav-group settings-nav-about" :aria-label="about.label">
@@ -71,6 +70,7 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
         >
           <UIcon :name="about.icon" />
           <span class="side-nav-name">{{ about.label }}</span>
+          <UIcon name="i-lucide-chevron-right" class="settings-nav-chevron" />
         </button>
       </nav>
     </aside>
@@ -83,13 +83,9 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
             <h1>{{ active.label }}</h1>
             <p>{{ active.description }}</p>
           </div>
-          <USelect
-            :model-value="active.value"
-            :items="menuItems"
-            aria-label="Settings section"
-            class="mobile-only settings-mobile-select"
-            @update:model-value="value => (active = sections.find(section => section.value === value)!)"
-          />
+          <NuxtLink to="/settings" class="settings-back"
+            ><UIcon name="i-lucide-chevron-left" />Settings</NuxtLink
+          >
         </header>
 
         <div :key="active.value" class="pane-scroll">
@@ -124,9 +120,8 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
               </div>
             </template>
             <template #fallback>
-              <div class="settings-body settings-loading" role="status">
-                <UIcon name="i-lucide-loader-circle" class="animate-spin" />
-                Loading {{ active.label.toLowerCase() }} settings…
+              <div class="settings-body settings-loading">
+                <RowSkeleton :rows="4" lead="none" :lines="2" class="setting-group-body" />
               </div>
             </template>
           </Suspense>
@@ -162,7 +157,7 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
 }
 
 .settings-header h1 {
-  font-size: 18px;
+  font-size: var(--text-title);
   font-weight: 650;
   color: var(--ui-text-highlighted);
   letter-spacing: -0.015em;
@@ -170,7 +165,7 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
 
 .settings-header p {
   margin-top: 2px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
 }
 
@@ -199,11 +194,8 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
   padding: 22px 24px 40px;
 }
 
-.settings-loading {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--muted);
+.settings-loading .row-skeleton-row {
+  padding-inline: 0;
 }
 
 @media (width <= 760px) {
@@ -217,13 +209,133 @@ const menuItems = computed<{ label: string; value?: string; type?: 'label' }[][]
     min-width: 0;
   }
 
-  .settings-mobile-select {
-    flex-basis: 100%;
-    margin-left: 0;
-  }
-
   .settings-body {
     padding: 12px 10px 28px;
+  }
+}
+
+.settings-nav-chevron,
+.settings-back {
+  display: none;
+}
+
+/* Phone: /settings is the menu, each section is its own page with a way back. */
+@media (width < 700px) {
+  .adaptive-shell .settings-view.at-menu {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .adaptive-shell .settings-view.at-menu > .settings-nav {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    width: 100%;
+    max-width: none;
+    padding: 12px 16px 32px;
+    overflow-y: auto;
+    background: transparent;
+    border: 0;
+  }
+
+  .adaptive-shell .settings-view.at-menu > .settings-panes,
+  .adaptive-shell .settings-view:not(.at-menu) > .settings-nav {
+    display: none;
+  }
+
+  .settings-view.at-menu .side-nav-heading {
+    padding: 4px 4px 0;
+  }
+
+  .settings-view.at-menu .side-nav-heading h2 {
+    font-size: var(--text-page);
+    font-weight: 700;
+  }
+
+  /* Each group is one rounded list with lines between its rows. */
+  .settings-view.at-menu .settings-nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .settings-view.at-menu .settings-nav-group > .side-nav-section {
+    padding: 0 4px 6px;
+  }
+
+  .settings-view.at-menu .settings-nav-group > .side-nav-item {
+    min-height: 52px;
+    padding: 0 14px;
+    margin: 0;
+    font-size: var(--text-lead);
+    background: var(--card-solid, var(--ui-bg-elevated));
+    border: 0;
+    border-radius: 0;
+  }
+
+  .settings-view.at-menu .settings-nav-group > .side-nav-item + .side-nav-item {
+    box-shadow: 0 -1px 0 var(--line);
+  }
+
+  .settings-view.at-menu .settings-nav-group > .side-nav-item:first-of-type {
+    border-top-left-radius: var(--radius-card);
+    border-top-right-radius: var(--radius-card);
+  }
+
+  .settings-view.at-menu .settings-nav-group > .side-nav-item:last-of-type {
+    border-bottom-right-radius: var(--radius-card);
+    border-bottom-left-radius: var(--radius-card);
+  }
+
+  .settings-view.at-menu .side-nav-item.active {
+    font-weight: inherit;
+    outline: 0;
+    background: var(--card-solid, var(--ui-bg-elevated));
+    box-shadow: none;
+  }
+
+  .settings-view.at-menu .settings-nav-group > .side-nav-item.active + .side-nav-item,
+  .settings-view.at-menu .settings-nav-group > .side-nav-item + .side-nav-item.active {
+    box-shadow: 0 -1px 0 var(--line);
+  }
+
+  .settings-view.at-menu .settings-nav-chevron {
+    display: block;
+    margin-left: auto;
+    color: var(--muted);
+  }
+
+  /* A section page: a back link, then its title and description. */
+  .adaptive-shell .settings-view:not(.at-menu) .settings-header {
+    flex-flow: column nowrap;
+    gap: 6px;
+    align-items: stretch;
+    padding: 10px 16px 12px;
+  }
+
+  .adaptive-shell .settings-view:not(.at-menu) .settings-header > div {
+    flex: none;
+  }
+
+  .settings-view .settings-header .settings-header-icon {
+    display: none;
+  }
+
+  .settings-view .settings-header h1 {
+    font-size: var(--text-page);
+    font-weight: 700;
+  }
+
+  .settings-back {
+    display: inline-flex;
+    gap: 2px;
+    align-items: center;
+    align-self: flex-start;
+    order: -1;
+    font-size: var(--text-body);
+    font-weight: 500;
+    color: var(--accent);
   }
 }
 </style>

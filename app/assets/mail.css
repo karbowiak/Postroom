@@ -58,8 +58,28 @@
   padding-left: 4px;
 }
 
-.side-nav > .side-nav-item {
+/* Every mail navigation row puts its icon on one edge: folder rows keep a 14px gutter for the
+   expand chevron, so the other rows and the section labels indent to match. */
+.side-nav > .side-nav-item,
+.drawer-app-links > .side-nav-item {
   padding-left: 18px;
+}
+
+.folder-section-heading,
+.drawer-mailboxes > .side-nav-section {
+  padding-left: 18px;
+}
+
+/* In the drawer the open mailbox carries the highlight; the current page is marked by colour only,
+   so two highlights never compete. */
+.drawer-app-links > .side-nav-item.active,
+.drawer-app-links > .side-nav-item.active .iconify {
+  color: var(--accent);
+}
+
+.drawer-app-links > .side-nav-item.active {
+  background: transparent;
+  box-shadow: none;
 }
 
 .folder-disclosure,
@@ -82,13 +102,18 @@
 
 .server-keyword-nav {
   margin-top: 14px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
+/* The disclosure marker hangs in the chevron gutter, like a folder's expand chevron. */
 .server-keyword-nav summary {
-  padding: 8px 10px;
+  padding: 8px 10px 8px 4px;
   cursor: pointer;
+}
+
+.server-keyword-nav > .side-nav-item {
+  padding-left: 18px;
 }
 
 /* ── Panes ────────────────────────────────────────────────────────────── */
@@ -98,23 +123,49 @@
 }
 
 .mail-list-pane .pane-subline .indexing-note {
-  font-size: 11px;
+  font-size: var(--text-label);
 }
 
 .mail-list-loading {
-  display: grid;
-  gap: 16px;
-  padding: 20px;
+  height: 100%;
+  padding: 8px;
+  background: var(--ui-bg);
 }
 
 /* ── Message list ─────────────────────────────────────────────────────── */
 
+/* Each message is its own card on the list background (docs/design.md: one item is one region). */
 .message-list {
-  padding: 6px;
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 6px;
+  padding: 8px;
   margin: 0;
   scrollbar-gutter: stable;
   list-style: none;
-  scroll-padding-block: 6px;
+  scroll-padding-block: 8px;
+  background: var(--ui-bg);
+}
+
+.message-list > .message-list-row {
+  overflow: clip;
+  border-radius: var(--radius-card);
+  box-shadow: var(--row-card-shadow);
+}
+
+.message-list > .message-list-row:not(.active, :hover) {
+  background: var(--row-card);
+}
+
+.message-list > .message-list-row::after {
+  display: none;
+}
+
+/* A selected card keeps its ring on top of the card shadow. */
+.message-list > .message-list-row.active {
+  box-shadow:
+    inset 0 0 0 1px var(--selected-ring),
+    var(--row-card-shadow);
 }
 
 .message-list-row {
@@ -153,7 +204,7 @@
   left: -2px;
   z-index: 1;
   opacity: 0;
-  transition: opacity 0.12s ease-out;
+  transition: opacity var(--duration-fast) var(--ease-out);
 }
 
 .unread-dot {
@@ -210,7 +261,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -226,7 +277,7 @@
   align-items: center;
   min-width: 0;
   max-width: 60%;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -247,7 +298,7 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 19px;
   white-space: nowrap;
 }
@@ -257,7 +308,7 @@
   height: 36px;
   overflow: hidden;
   -webkit-line-clamp: 2;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 18px;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -275,7 +326,7 @@
 
 .message-list-tags {
   display: inline-flex;
-  gap: 3px;
+  gap: 4px;
   justify-content: flex-end;
   min-width: 0;
   overflow: hidden;
@@ -283,7 +334,7 @@
 
 .message-list-tag {
   flex-shrink: 1;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   max-width: 120px;
   line-height: 16px;
@@ -379,7 +430,7 @@
 }
 
 .reader-header-topline > time {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -394,9 +445,9 @@
 }
 
 .reader-tag {
-  gap: 3px;
+  gap: 4px;
   max-width: 100%;
-  padding: 2px 3px 2px 7px;
+  padding: 2px 4px 2px 8px;
 }
 
 /* Chips wrap to a new line rather than squeezing their label; only a very long name truncates. */
@@ -473,7 +524,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -486,25 +537,25 @@
 
 .reader-suggestion-icon {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .reader-suggestion-score {
-  font-size: 11px;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
 }
 
 .reader-sender-line strong {
-  font-size: 15px;
+  font-size: var(--text-lead);
   font-weight: 650;
   color: var(--ui-text-highlighted);
   overflow-wrap: anywhere;
 }
 
 .reader-message-info h1 {
-  margin: 3px 0;
-  font-size: 17px;
+  margin: 4px 0;
+  font-size: var(--text-title);
   font-weight: 500;
   line-height: 1.4;
   color: var(--ui-text-highlighted);
@@ -518,7 +569,7 @@
   gap: 4px;
   align-items: center;
   max-width: 100%;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   cursor: pointer;
 }
@@ -548,7 +599,7 @@
   grid-template-columns: 42px 1fr;
   gap: 6px 12px;
   margin: 16px 0 0 52px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -558,7 +609,7 @@
 }
 
 .reader-body-content {
-  padding: 24px 28px 48px;
+  padding: 8px 28px 48px;
 }
 
 .reader-body-content .attachments {
@@ -602,22 +653,30 @@
 
 .original-text-toggle {
   display: inline-flex;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
   margin-bottom: 24px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   cursor: pointer;
 }
 
 .original-message-text {
   padding-top: 20px;
-  font-size: 13px;
+  font-size: var(--text-small);
   border-top: 1px solid var(--line);
 }
 
 .safe-mail-view {
   min-width: 0;
+}
+
+/* The message pads its text by 16px; the frame steps out by as much, so the text lines up with the
+   sender's avatar and the header above it. */
+.safe-mail-view .mail-html-frame {
+  width: calc(100% + 32px);
+  max-width: none;
+  margin-inline: -16px;
 }
 
 .mail-privacy-notice,
@@ -627,7 +686,7 @@
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -636,12 +695,12 @@
 }
 
 .mail-privacy-notice strong {
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
 }
 
 .mail-privacy-notice p {
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -653,10 +712,24 @@
   gap: 6px;
 }
 
+.privacy-short {
+  display: none;
+}
+
+.adaptive-shell .mail-privacy-notice .privacy-short {
+  display: inline;
+}
+
+@media (width >= 700px) {
+  .adaptive-shell .mail-privacy-notice .privacy-short {
+    display: none;
+  }
+}
+
 .mail-text-view-toggle {
   display: block;
   margin: 6px 0 0 auto;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
   cursor: pointer;
 }
@@ -677,7 +750,7 @@
 
 .mail-render-note {
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -769,7 +842,7 @@
   }
 
   .message-list-row {
-    padding-block: 11px;
+    padding-block: 12px;
   }
 }
 
@@ -840,7 +913,7 @@
   top: -100px;
   left: -100px;
   padding: 6px 12px;
-  font: 600 12px/1.2 var(--font-sans);
+  font: 600 var(--text-meta)/1.2 var(--font-sans);
   color: var(--on-accent);
   white-space: nowrap;
   background: var(--accent-fill);
@@ -854,4 +927,254 @@
   flex-shrink: 0;
   justify-content: center;
   padding: 8px 12px 2px;
+}
+
+/* A left swipe slides a touch row aside to show Archive and Junk behind it. */
+.message-list-row.swipe-row {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+}
+
+.swipe-row > :not(.swipe-actions) {
+  transform: translateX(var(--swipe-x, 0));
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.swipe-row.is-dragging > :not(.swipe-actions) {
+  transition: none;
+}
+
+.swipe-row.is-swiped > :not(.swipe-actions) {
+  position: relative;
+  z-index: 1;
+  background: var(--row-card);
+}
+
+.swipe-actions {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: 20px;
+  color: var(--muted);
+  background: var(--ui-bg-elevated);
+  transition:
+    background-color var(--duration-fast),
+    color var(--duration-fast);
+}
+
+.swipe-actions.is-archive {
+  color: #fff;
+  background: var(--ui-primary);
+}
+
+.swipe-actions.is-junk {
+  color: #fff;
+  background: #d97706;
+}
+
+.swipe-action {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  font-size: var(--text-meta);
+  font-weight: 600;
+}
+
+.swipe-action > span {
+  width: 22px;
+  height: 22px;
+  transition: transform var(--duration-fast);
+}
+
+.swipe-actions:is(.is-archive, .is-junk) .swipe-action > span {
+  transform: scale(1.15);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-row > :not(.swipe-actions) {
+    transition: none;
+  }
+}
+
+/* Pull to refresh: the whole workspace follows the finger and an activity spinner fills the gap. */
+html.is-pull-active .app-shell {
+  transform: translateY(var(--pull, 0));
+  transition: transform var(--duration-slow) var(--ease-spring);
+}
+
+html.is-pulling .app-shell {
+  transition: none;
+}
+
+.pull-spinner {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + var(--pull, 0px) / 2 - 14px);
+  left: 50%;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  opacity: calc(0.3 + var(--pull-progress, 0) * 0.7);
+  transform: translateX(-50%);
+}
+
+.pull-spinner > span {
+  position: absolute;
+  top: 0;
+  left: 12.5px;
+  width: 3px;
+  height: 8px;
+  background: var(--ui-text-muted, #8e8e93);
+  border-radius: 2px;
+
+  /* Bars appear one by one as the pull grows, like the platform activity indicator. */
+  opacity: clamp(0, calc(var(--pull-progress, 0) * 12 - var(--bar)), 1);
+  transform: rotate(calc(var(--bar) * 30deg));
+  transform-origin: 1.5px 14px;
+}
+
+.pull-spinner.is-refreshing > span {
+  opacity: 0.25;
+  animation: pull-bar 0.9s linear infinite;
+  animation-delay: calc(var(--bar) * 0.075s - 0.9s);
+}
+
+@keyframes pull-bar {
+  0% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-pull-active .app-shell {
+    transition: none;
+  }
+
+  .pull-spinner.is-refreshing > span {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Phone: the remote-content notice is one quiet row with its two choices. */
+@media (width < 700px) {
+  .adaptive-shell .mail-render-controls {
+    width: 100%;
+    margin: 0;
+  }
+
+  .adaptive-shell .mail-privacy-notice .privacy-long {
+    display: none;
+  }
+
+  .adaptive-shell .mail-privacy-notice {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+    padding: 4px 4px 4px 10px;
+    background: var(--ui-bg-elevated);
+    border-radius: 10px;
+  }
+
+  .adaptive-shell .mail-privacy-notice > .mail-privacy-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .adaptive-shell .mail-privacy-notice > p {
+    display: none;
+  }
+
+  .adaptive-shell .mail-privacy-actions {
+    gap: 2px;
+  }
+
+  .adaptive-shell .mail-privacy-actions > button {
+    min-height: 32px;
+    padding-inline: 8px;
+  }
+
+  .adaptive-shell .mail-text-view-toggle {
+    margin: 4px 0 0;
+  }
+}
+
+@media (width < 700px) {
+  .adaptive-shell .mail-privacy-summary {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .adaptive-shell .mail-privacy-summary > span:not(.iconify) {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .adaptive-shell .mail-privacy-summary > button {
+    flex-shrink: 0;
+    min-height: 32px;
+  }
+}
+
+/* Phone reader: Show text version and the sender's content choice live in the ⋯ menu. */
+@media (width < 700px) {
+  .adaptive-shell .mail-text-view-toggle,
+  .adaptive-shell .mail-privacy-actions > button + button,
+  .adaptive-shell .mail-privacy-summary > button {
+    display: none;
+  }
+
+  .adaptive-shell .mail-privacy-summary,
+  .adaptive-shell .mail-privacy-notice {
+    min-height: 32px;
+  }
+}
+
+@media (width < 700px) {
+  .adaptive-shell .reader-header-summary .reader-sender-line {
+    flex-flow: row nowrap;
+    gap: 6px;
+    align-items: baseline;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-privacy-slot {
+    margin-top: 4px;
+  }
+
+  .adaptive-shell .reader-header-summary :is(.mail-privacy-summary, .mail-privacy-notice) {
+    min-height: 28px;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-sender-line strong {
+    font-size: var(--text-body);
+  }
+
+  .adaptive-shell .reader-header-summary .reader-address-toggle {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-address-toggle > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .adaptive-shell .reader-header-summary .reader-tags-button .mail-tag {
+    font-size: var(--text-label);
+  }
 }

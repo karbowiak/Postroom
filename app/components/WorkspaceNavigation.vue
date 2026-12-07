@@ -74,7 +74,7 @@ defineExpose({
       <USlideover
         v-model:open="open"
         side="left"
-        title="Navigation"
+        title="Postroom"
         description="Switch pages or choose a mailbox."
         :ui="{
           content: dragged ? 'workspace-navigation-drawer is-dragged' : 'workspace-navigation-drawer',

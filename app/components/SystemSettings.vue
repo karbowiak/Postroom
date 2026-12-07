@@ -137,10 +137,10 @@ const storage = computed(() => {
                   {{ user.name || user.email
                   }}<span v-if="user.name" class="muted usage-email">{{ user.email }}</span>
                 </th>
-                <td>{{ number(user.mailAccounts + user.groupwareAccounts) }}</td>
-                <td>{{ number(user.messages) }}</td>
-                <td>{{ number(user.items) }}</td>
-                <td>{{ bytes(user.storage) }}</td>
+                <td data-label="Accounts">{{ number(user.mailAccounts + user.groupwareAccounts) }}</td>
+                <td data-label="Messages">{{ number(user.messages) }}</td>
+                <td data-label="Events &amp; contacts">{{ number(user.items) }}</td>
+                <td data-label="Storage">{{ bytes(user.storage) }}</td>
               </tr>
             </tbody>
           </table>
@@ -157,7 +157,14 @@ const storage = computed(() => {
           label="Mail index"
           :value="number(info?.counts.messages)"
           tone="emerald"
-          :detail="`messages in ${number(info?.counts.mailboxes)} folders`"
+          detail="messages indexed"
+        />
+        <StatTile
+          icon="i-lucide-folders"
+          label="Folders"
+          :value="number(info?.counts.mailboxes)"
+          tone="amber"
+          detail="synced from your mail"
         />
         <StatTile
           icon="i-lucide-brain-circuit"
@@ -350,7 +357,7 @@ const storage = computed(() => {
 
 .usage-table {
   width: 100%;
-  font-size: 13px;
+  font-size: var(--text-small);
   border-collapse: collapse;
 }
 
@@ -370,7 +377,7 @@ const storage = computed(() => {
 }
 
 .usage-table thead th {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 500;
   color: var(--muted);
 }
@@ -379,7 +386,7 @@ const storage = computed(() => {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 400;
 }
 
@@ -404,7 +411,7 @@ const storage = computed(() => {
   flex-wrap: wrap;
   gap: 8px 20px;
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .storage-legend div {
@@ -447,7 +454,7 @@ const storage = computed(() => {
 
 .postgres-grid h3 {
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
 }
 
@@ -460,7 +467,7 @@ const storage = computed(() => {
 .postgres-details summary {
   width: fit-content;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
 }
 
@@ -482,6 +489,46 @@ const storage = computed(() => {
 
 code {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-meta);
+}
+
+/* On a phone each user becomes a block: the name, then each figure on its own labelled line. */
+@media (width < 700px) {
+  .usage-table thead {
+    display: none;
+  }
+
+  .usage-table,
+  .usage-table tbody,
+  .usage-table tr {
+    display: block;
+  }
+
+  .usage-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .usage-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .usage-table :is(th, td) {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .usage-table th[scope='row'] {
+    flex-direction: column;
+    padding-bottom: 6px;
+    text-align: left;
+  }
+
+  .usage-table td::before {
+    color: var(--muted);
+    content: attr(data-label);
+  }
 }
 </style>

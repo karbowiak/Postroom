@@ -36,6 +36,7 @@ const id = useId()
     <h2 v-else :id="headingId || id" :class="titleHidden ? 'sr-only' : 'setting-group-title'">
       <slot name="title">{{ title }}</slot>
     </h2>
-    <slot />
+    <!-- The rows form one rounded list under the heading. -->
+    <div class="setting-group-body"><slot /></div>
   </section>
 </template>

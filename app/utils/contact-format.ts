@@ -138,3 +138,18 @@ export function fieldText(field: ContactField) {
 export function mailSearch(email: string) {
   return { path: '/mail/all', query: { q: email } }
 }
+
+/**
+ * A phone number for display: Danish numbers in pairs ("+45 12 34 56 78", "12 34 56 78"); other
+ * numbers as saved. The stored value is unchanged.
+ */
+export function formatPhone(value: string) {
+  const compact = value.replace(/[\s().-]/g, '')
+  const danish = /^(?:\+45|0045)?(\d{8})$/.exec(compact)
+  if (danish) {
+    const pairs = danish[1]!.match(/\d{2}/g)!.join(' ')
+    return compact.length > 8 ? `+45 ${pairs}` : pairs
+  }
+  // Country codes vary in length, so other numbers keep the form they were saved in.
+  return value.trim()
+}

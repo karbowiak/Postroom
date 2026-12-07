@@ -119,12 +119,8 @@ function attachmentIcon(type: string) {
     close
     title="Inspect message"
     description="Original source and the sanitized view. Source is shown as text."
-    :ui="{ content: 'mail-inspect-panel', header: 'mail-inspect-header', body: 'mail-inspect-body' }"
-    ><template #title
-      ><span class="mail-inspect-heading"
-        ><UIcon mode="svg" name="i-lucide-code-xml" />Inspect message</span
-      ></template
-    >
+    :ui="{ content: 'mail-inspect-panel', body: 'mail-inspect-body' }"
+  >
     <template #body>
       <div class="mail-inspect-tools">
         <div class="mail-inspect-tabs" role="tablist" aria-label="Source view" @keydown="tablistKeys">
@@ -236,29 +232,6 @@ function attachmentIcon(type: string) {
   max-width: 1100px;
 }
 
-.mail-inspect-header {
-  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
-}
-
-.mail-inspect-heading {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.mail-inspect-heading > .iconify {
-  box-sizing: content-box;
-  width: 19px;
-  height: 19px;
-  padding: 7px;
-  color: var(--on-accent);
-  background: var(--grad);
-  border-radius: 9px;
-  box-shadow: 0 6px 16px -8px var(--glow);
-}
-
 .mail-inspect-tools {
   display: flex;
   flex-wrap: wrap;
@@ -281,15 +254,15 @@ function attachmentIcon(type: string) {
   flex-shrink: 0;
   gap: 6px;
   align-items: center;
-  padding: 5px 11px;
-  font-size: 12px;
+  padding: 4px 12px;
+  font-size: var(--text-meta);
   font-weight: 500;
   color: var(--muted);
   cursor: pointer;
   border-radius: 999px;
   transition:
-    background 0.15s ease-out,
-    color 0.15s ease-out;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .mail-inspect-tabs button:hover {
@@ -310,7 +283,7 @@ function attachmentIcon(type: string) {
 
 .mail-inspect-count {
   padding: 0 6px;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   background: var(--subtle);
   border-radius: 999px;
@@ -324,7 +297,7 @@ function attachmentIcon(type: string) {
 /* Authentication verdicts: the first thing people inspect a message for. */
 .mail-inspect-reporter {
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -345,8 +318,8 @@ function attachmentIcon(type: string) {
   display: inline-flex;
   gap: 6px;
   align-items: center;
-  padding: 5px 11px 5px 8px;
-  font-size: 12px;
+  padding: 4px 12px 4px 8px;
+  font-size: var(--text-meta);
   color: var(--ui-text);
   background: color-mix(in oklab, var(--tone) 13%, transparent);
   border: 1px solid color-mix(in oklab, var(--tone) 30%, transparent);
@@ -380,7 +353,7 @@ function attachmentIcon(type: string) {
   max-height: 60vh;
   overflow: auto;
   font-family: ui-monospace, 'SF Mono', menlo, monospace;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.6;
   background: var(--subtle);
   border: 1px solid var(--line);
@@ -389,15 +362,16 @@ function attachmentIcon(type: string) {
 
 .mail-header-table dt,
 .mail-header-table dd {
-  padding: 7px 14px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--line);
 }
 
+/* Header names are quiet labels; the values are what you came to read. */
 .mail-header-table dt {
   position: sticky;
   left: 0;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--muted);
   white-space: nowrap;
   background: var(--subtle);
 }
@@ -418,7 +392,7 @@ function attachmentIcon(type: string) {
   padding: 16px 18px;
   overflow: auto;
   font-family: ui-monospace, 'SF Mono', menlo, monospace;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.65;
   color: var(--ui-text-highlighted);
   overflow-wrap: anywhere;
@@ -466,20 +440,20 @@ function attachmentIcon(type: string) {
 .mail-inspect-file strong {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .mail-inspect-file span {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .mail-inspect-empty {
   padding: 40px 16px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   text-align: center;
 }

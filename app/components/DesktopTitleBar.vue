@@ -158,8 +158,8 @@ const maximizeLabel = computed(() => (maximized.value ? 'Restore' : 'Maximize'))
   color: var(--muted);
   cursor: default;
   transition:
-    background 0.12s ease-out,
-    color 0.12s ease-out;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .window-button:hover {
@@ -179,7 +179,7 @@ const maximizeLabel = computed(() => (maximized.value ? 'Restore' : 'Maximize'))
 .window-controls-windows .window-button {
   width: 46px;
   height: 100%;
-  font-size: 16px;
+  font-size: var(--text-heading);
 }
 
 .window-controls-windows .window-button:hover {
@@ -209,7 +209,7 @@ const maximizeLabel = computed(() => (maximized.value ? 'Restore' : 'Maximize'))
 .window-controls-linux .window-button {
   width: 24px;
   height: 24px;
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--ui-text-highlighted);
   background: color-mix(in oklab, currentColor 10%, transparent);
   border-radius: 50%;

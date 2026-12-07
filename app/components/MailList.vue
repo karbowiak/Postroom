@@ -5,7 +5,7 @@ import { mailQueueState } from '../../shared/mail-queue'
 import type { MailQueueItem } from '../../shared/mail-queue'
 import { fileAttachments, type MailSummary } from '../../shared/mail'
 import {
-  mailSender,
+  mailParty,
   mailPreview,
   mailListDate,
   mailHeaderDate,
@@ -13,6 +13,8 @@ import {
 } from '~/utils/mail-presentation'
 import { useNativeMailSwipe, type SwipeMailAction } from '~/composables/useNativeMailSwipe'
 import { useMailListSelection } from '~/composables/useMailListSelection'
+import { useMailRowSwipe } from '~/composables/useMailRowSwipe'
+import MailRowActions from './MailRowActions.vue'
 const props = withDefaults(
   defineProps<{
     rows: (MailSummary | MailQueueItem)[]
@@ -23,6 +25,8 @@ const props = withDefaults(
     nativeSwipe?: boolean
     /** Names of the mail accounts, when a unified list mixes several. */
     accountLabels?: Record<number, string>
+    /** Sent mail names its recipients instead of the sender. */
+    sent?: boolean
   }>(),
   { current: undefined, selectable: true, accountLabels: undefined },
 )
@@ -35,10 +39,11 @@ const emit = defineEmits<{
   swipe: [action: SwipeMailAction, id: number]
 }>()
 const swipe = useNativeMailSwipe((action, id) => emit('swipe', action, id))
-const { hint, swipeActions } = swipe
 const swipeEnabled = ref(false)
+const coarse = ref(false)
 onMounted(() => {
   swipeEnabled.value = !!props.nativeSwipe && swipe.supported
+  coarse.value = window.matchMedia?.('(pointer: coarse)').matches ?? false
 })
 const list = ref<HTMLUListElement>()
 const dragging = ref<number[]>([])
@@ -52,7 +57,33 @@ const selection = useMailListSelection({
 })
 const { targets, checkboxClick, selectAll, navigate } = selection
 
+const rowSwipe = useMailRowSwipe({
+  act: (action, id) => emit('swipe', action, id),
+  longPress: id => props.selectable && toggleSelected(id),
+})
+/** Adds the row to the selection, or removes it when it is already selected. */
+function toggleSelected(id: number) {
+  const ids = props.selected.map(Number)
+  emit('select', ids.includes(id) ? ids.filter(other => other !== id) : [...ids, id])
+}
+function rowMenu(event: MouseEvent, row: { id: number | string }) {
+  if (rowSwipe.suppressMenu(event)) return
+  if (props.selectable) emit('context', targets(row))
+}
+function rowPointer(event: PointerEvent, id: number) {
+  if (event.type === 'pointerdown') rowSwipe.begin(event, id)
+  else if (event.type === 'pointermove') rowSwipe.move(event)
+  else if (event.type === 'pointerup') rowSwipe.finish(event)
+  else rowSwipe.cancel()
+}
+
 function rowClick(event: MouseEvent, row: { id: number | string }, index: number) {
+  if (rowSwipe.suppressClick(event, Number(row.id))) return
+  // With a selection on a touch screen, a tap adds or removes the row instead of opening it.
+  if (props.selectable && props.selected.length && coarse.value) {
+    toggleSelected(Number(row.id))
+    return
+  }
   if (swipeEnabled.value && swipe.suppressClick(event, Number(row.id))) return
   selection.rowClick(event, row, index)
 }
@@ -78,13 +109,17 @@ function dragStart(event: DragEvent, row: { id: number | string }) {
           active: current === row.id || selected.includes(row.id),
           unread: !row.flags.includes('\\Seen'),
           dragging: dragging.includes(Number(row.id)),
-          'native-swipe-row': swipeEnabled,
+          'swipe-row': nativeSwipe,
+          'is-dragging': rowSwipe.drag.value?.id === Number(row.id),
+          'is-swiped': rowSwipe.offset(Number(row.id)) !== 0,
         },
       ]"
+      :data-swipe-id="row.id"
+      :style="{ '--swipe-x': `${rowSwipe.offset(Number(row.id))}px` }"
       :draggable="selectable"
       @dragstart="dragStart($event, row)"
       @dragend="dragging = []"
-      @contextmenu="selectable && emit('context', targets(row))"
+      @contextmenu="rowMenu($event, row)"
     >
       <div
         class="message-select"
@@ -103,13 +138,13 @@ function dragStart(event: DragEvent, row: { id: number | string }) {
         :aria-current="current === row.id ? 'true' : undefined"
         @click="rowClick($event, row, index)"
         @keydown="navigate($event, index)"
-        @pointerdown="swipeEnabled && swipe.begin($event, Number(row.id))"
-        @pointermove="swipeEnabled && swipe.move($event)"
-        @pointerup="swipeEnabled && swipe.finish($event)"
-        @pointercancel="swipeEnabled && swipe.cancel()"
+        @pointerdown="nativeSwipe && rowPointer($event, Number(row.id))"
+        @pointermove="nativeSwipe && rowPointer($event, Number(row.id))"
+        @pointerup="nativeSwipe && rowPointer($event, Number(row.id))"
+        @pointercancel="nativeSwipe && rowPointer($event, Number(row.id))"
       >
         <span class="message-list-heading"
-          ><strong :title="mailSender(row.sender).name">{{ mailSender(row.sender).name }}</strong
+          ><strong :title="mailParty(row, sent)">{{ mailParty(row, sent) }}</strong
           ><span class="message-list-meta">
             <span
               v-if="'state' in row && !['draft', 'server'].includes(row.state)"
@@ -185,13 +220,7 @@ function dragStart(event: DragEvent, row: { id: number | string }) {
           >{{ mailPreview(row.snippet) || 'No preview available' }}</span
         >
       </button>
-      <span
-        v-if="hint?.id === row.id"
-        :class="['native-swipe-hint', { 'is-armed': hint.armed, 'is-right': hint.right }]"
-        aria-hidden="true"
-      >
-        <UIcon :name="swipeActions[hint.action].icon" />{{ swipeActions[hint.action].label }}
-      </span>
+      <MailRowActions v-if="rowSwipe.offset(Number(row.id)) !== 0" :action="rowSwipe.drag.value?.action" />
     </li>
   </ul>
 </template>

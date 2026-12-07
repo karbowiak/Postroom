@@ -71,7 +71,7 @@ const date = (value: number) => formatDateTime(value)
   display: grid;
   padding: 0;
   margin: 8px 0;
-  font-size: 13px;
+  font-size: var(--text-small);
   list-style: none;
 }
 
@@ -90,7 +90,7 @@ const date = (value: number) => formatDateTime(value)
 
 .admin-audit time {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 </style>

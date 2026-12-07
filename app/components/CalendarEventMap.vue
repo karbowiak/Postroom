@@ -30,6 +30,8 @@ const place = useAccountQuery<EventPlaceResult>(
 /** The map space is kept until the setting is known, so the links never jump. */
 const reserved = computed(() => kind.value === 'place' && mapsOn.value !== false)
 const found = computed(() => (place.data.value?.status === 'found' ? place.data.value.place : null))
+/** Once the lookup has settled without a place, the frame shrinks to its one-line note. */
+const settledEmpty = computed(() => !found.value && (!!place.error.value || !!place.data.value))
 const note = computed(() => {
   const status = place.error.value ? 'unavailable' : place.data.value?.status
   if (status === 'missing') return 'OpenStreetMap has no match for this place.'
@@ -41,7 +43,7 @@ const note = computed(() => {
 
 <template>
   <div v-if="links.length" class="event-map">
-    <div v-if="reserved" class="event-map-frame">
+    <div v-if="reserved" :class="['event-map-frame', { 'is-empty': settledEmpty }]">
       <iframe
         v-if="found"
         :src="osmEmbedUrl(found)"
@@ -57,8 +59,13 @@ const note = computed(() => {
     </div>
     <ul class="event-map-links">
       <li v-for="link in links" :key="link.href">
-        <a :href="link.href" target="_blank" rel="noopener noreferrer"
-          ><UIcon name="i-lucide-arrow-up-right" />{{ link.label }}</a
+        <a
+          :href="link.href"
+          target="_blank"
+          rel="noopener noreferrer"
+          :aria-label="link.label"
+          :title="link.label"
+          ><UIcon :name="link.icon" /><span>{{ link.name }}</span></a
         >
       </li>
     </ul>
@@ -81,6 +88,18 @@ const note = computed(() => {
   border-radius: 8px;
 }
 
+.event-map-frame.is-empty {
+  aspect-ratio: auto;
+  background: transparent;
+  border: 0;
+}
+
+.event-map-frame.is-empty .event-map-note {
+  position: static;
+  justify-content: flex-start;
+  padding: 0;
+}
+
 .event-map-frame iframe {
   display: block;
   width: 100%;
@@ -88,7 +107,7 @@ const note = computed(() => {
   border: 0;
 }
 
-/* OpenStreetMap only draws light tiles. Inverting them keeps the map from glaring in dark mode. */
+/* Dark mode turns the OpenStreetMap tiles dark; light mode shows them as they are. */
 .dark .event-map-frame iframe {
   filter: invert(0.9) hue-rotate(180deg) saturate(0.7);
 }
@@ -101,22 +120,48 @@ const note = computed(() => {
   align-items: center;
   justify-content: center;
   padding: 12px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   text-align: center;
 }
 
+/* Each map service is a small button with its logo: a comfortable touch target. */
 .event-map-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 12px;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
 }
 
 .event-map-links a {
   display: inline-flex;
-  gap: 3px;
+  gap: 6px;
   align-items: center;
-  color: var(--accent);
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: var(--text-meta);
+  font-weight: 550;
+  color: var(--ui-text);
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  transition: background-color var(--duration-fast);
+}
+
+.event-map-links a:hover {
+  background: var(--ui-bg-accented, var(--ui-bg-elevated));
+}
+
+.event-map-links a > span:first-child {
+  width: 15px;
+  height: 15px;
+}
+
+@media (pointer: coarse) {
+  .event-map-links a {
+    min-height: 40px;
+  }
 }
 </style>

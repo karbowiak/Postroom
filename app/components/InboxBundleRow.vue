@@ -149,11 +149,9 @@ const menu = computed<DropdownMenuItem[][]>(() => [
 
 <style scoped>
 @layer postroom {
+  /* The card itself comes from the inbox list: the bundle only fills it. */
   .inbox-bundle {
-    margin-block: 4px;
-    background: var(--ui-bg);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-card);
+    background: var(--row-card);
   }
 
   .inbox-bundle-head {
@@ -201,7 +199,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 14px;
+    font-size: var(--text-body);
     font-weight: 650;
     white-space: nowrap;
   }
@@ -209,7 +207,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
   .inbox-bundle-count {
     flex-shrink: 0;
     padding: 0 8px;
-    font-size: 12px;
+    font-size: var(--text-meta);
     font-variant-numeric: tabular-nums;
     line-height: 20px;
     color: var(--muted);
@@ -235,7 +233,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
 
   .inbox-bundle-time {
     flex-shrink: 0;
-    font-size: 12px;
+    font-size: var(--text-meta);
     font-variant-numeric: tabular-nums;
     color: var(--muted);
   }
@@ -254,7 +252,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
     min-width: 0;
     padding: 6px 10px;
     margin: 4px 10px 10px;
-    font-size: 13px;
+    font-size: var(--text-small);
     line-height: 19px;
     text-align: left;
     cursor: pointer;

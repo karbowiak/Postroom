@@ -96,11 +96,11 @@ function remove(index: number) {
 
 .composer-recipient {
   display: inline-flex;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
   max-width: 100%;
-  padding: 4px 7px;
-  font-size: 13px;
+  padding: 4px 8px;
+  font-size: var(--text-small);
   line-height: 1.4;
   color: var(--ui-text-highlighted);
   background: oklch(var(--avatar-l) var(--avatar-c) var(--avatar-h, 160) / 16%);
@@ -130,7 +130,7 @@ function remove(index: number) {
   width: 140px;
   min-width: 140px;
   padding: 4px 0;
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--ui-text-highlighted);
   outline: none;
   background: transparent;

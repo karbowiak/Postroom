@@ -23,6 +23,22 @@ export const mailKeyboardBridge = `(() => {
     if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return;
     send({ type: 'postroom:mail-link', token, href: url.href }, origin);
   }
+  // Report the content height so the reader can size the frame and scroll as one page.
+  let reported = 0;
+  function reportHeight() {
+    const body = document.body;
+    const height = Math.ceil(Math.max(document.documentElement.scrollHeight, body ? body.scrollHeight : 0));
+    if (height === reported) return;
+    reported = height;
+    // The reader sizes the frame to this height (up to 40000 px), so the frame itself never scrolls;
+    // a rounding pixel would otherwise draw a second scrollbar beside the reader's.
+    document.documentElement.style.overflowY = height <= 40000 ? 'hidden' : '';
+    send({ type: 'postroom:mail-height', token, height }, origin);
+  }
+  const sizes = new ResizeObserver(reportHeight);
+  sizes.observe(document.documentElement);
+  if (document.body) sizes.observe(document.body);
+  window.addEventListener('load', reportHeight);
   window.addEventListener('click', followLink);
   window.addEventListener('auxclick', followLink);
   window.addEventListener('keydown', event => {

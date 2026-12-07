@@ -184,41 +184,15 @@ async function destroy(occurrence: boolean) {
       content: 'cal-dialog-panel',
       header: 'cal-dialog-header',
       body: 'cal-dialog-body',
+      footer: 'cal-dialog-footer',
       description: 'sr-only',
       wrapper: 'cal-dialog-heading-wrap',
     }"
   >
     <template #title>
-      <span class="cal-dialog-heading" :style="{ '--cal-h': calendarHueValue }">
-        <UIcon mode="svg" :name="isNew ? 'i-lucide-calendar-plus' : 'i-lucide-calendar-days'" />
+      <span class="cal-dialog-heading">
         {{ isNew ? 'New event' : editable ? 'Edit event' : 'Event' }}
       </span>
-    </template>
-    <template #actions>
-      <div class="cal-dialog-actions">
-        <EventDeleteConfirm
-          v-if="open && event && editable"
-          :key="event.id"
-          :recurring="!!event.recurring"
-          :busy="busy"
-          @delete="destroy"
-        >
-          <template #trigger="{ begin }">
-            <UButton icon="i-lucide-trash-2" variant="ghost" color="error" :disabled="busy" @click="begin"
-              >Delete</UButton
-            >
-          </template>
-        </EventDeleteConfirm>
-        <UButton
-          v-if="editable"
-          icon="i-lucide-check"
-          :loading="busy"
-          :disabled="!!problem"
-          :title="problem || undefined"
-          @click="submit"
-          >{{ isNew ? 'Create' : 'Save' }}</UButton
-        >
-      </div>
     </template>
     <template #close
       ><UButton
@@ -348,6 +322,36 @@ async function destroy(occurrence: boolean) {
         <button type="submit" hidden />
       </form>
     </template>
+    <template #footer>
+      <div class="dialog-actions">
+        <EventDeleteConfirm
+          v-if="open && event && editable"
+          :key="event.id"
+          :recurring="!!event.recurring"
+          :busy="busy"
+          @delete="destroy"
+        >
+          <template #trigger="{ begin }">
+            <UButton icon="i-lucide-trash-2" variant="ghost" color="error" :disabled="busy" @click="begin"
+              >Delete</UButton
+            >
+          </template>
+        </EventDeleteConfirm>
+        <span class="dialog-actions-spacer" />
+        <UButton variant="ghost" color="neutral" :disabled="busy" @click="open = false">{{
+          editable ? 'Cancel' : 'Close'
+        }}</UButton>
+        <UButton
+          v-if="editable"
+          icon="i-lucide-check"
+          :loading="busy"
+          :disabled="!!problem"
+          :title="problem || undefined"
+          @click="submit"
+          >{{ isNew ? 'Create' : 'Save' }}</UButton
+        >
+      </div>
+    </template>
   </PostroomModal>
 </template>
 
@@ -361,25 +365,14 @@ async function destroy(occurrence: boolean) {
 /* The header wraps its actions to a second row on phones; it must not shrink under them. */
 .cal-dialog-header {
   flex-shrink: 0;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
 }
 
 .cal-dialog-heading {
   display: flex;
   gap: 12px;
   align-items: center;
-  font-size: 16px;
+  font-size: var(--text-heading);
   font-weight: 600;
-}
-
-.cal-dialog-heading > .iconify {
-  box-sizing: content-box;
-  width: 19px;
-  height: 19px;
-  padding: 7px;
-  color: oklch(25% 0.06 var(--cal-h));
-  background: linear-gradient(135deg, oklch(78% 0.15 var(--cal-h)), oklch(72% 0.14 calc(var(--cal-h) + 35)));
-  border-radius: 9px;
 }
 
 /* Title on the left, actions pushed to the right of the header. */
@@ -388,17 +381,10 @@ async function destroy(occurrence: boolean) {
   min-width: 0;
 }
 
-.cal-dialog-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
 .cal-dialog-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 250px;
-  gap: 16px;
+  gap: 24px;
 }
 
 .cal-dialog-main {
@@ -406,16 +392,13 @@ async function destroy(occurrence: boolean) {
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
 }
 
 .cal-dialog-title {
   width: 100%;
   padding: 6px 0 12px;
   margin-bottom: 8px;
-  font-size: 22px;
+  font-size: var(--text-page);
   font-weight: 650;
   color: var(--ui-text-highlighted);
   outline: none;
@@ -468,7 +451,7 @@ async function destroy(occurrence: boolean) {
   gap: 8px;
   align-items: center;
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-text);
 }
 
@@ -477,7 +460,7 @@ async function destroy(occurrence: boolean) {
   gap: 8px;
   align-items: center;
   padding-top: 6px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .cal-dialog-description {
@@ -501,17 +484,31 @@ async function destroy(occurrence: boolean) {
   border-color: var(--selected-ring);
 }
 
+/* When the dialog is too narrow for two columns, Details follows the form under a line. */
+@container (width < 720px) {
+  .cal-dialog-grid > .cal-dialog-aside {
+    padding: 16px 0 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+/* Every field in the form uses the same soft fill as the notes. */
+.cal-dialog-main :is(input, textarea, button[role='combobox'])[data-slot='base'] {
+  background: var(--subtle);
+}
+
+/* Details sit beside the form as a quiet column, not a second card. */
 .cal-dialog-aside {
-  align-self: start;
+  align-self: stretch;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  padding: 2px 0 2px 20px;
+  border-left: 1px solid var(--line);
 }
 
 .cal-dialog-aside h3 {
   margin-bottom: 10px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -521,12 +518,12 @@ async function destroy(occurrence: boolean) {
 .cal-dialog-aside dl {
   display: grid;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .cal-dialog-aside dt {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
 }
 
@@ -552,7 +549,7 @@ async function destroy(occurrence: boolean) {
   gap: 6px;
   align-items: flex-start;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -581,12 +578,6 @@ async function destroy(occurrence: boolean) {
 
   .cal-dialog-panel .cal-dialog-header > button {
     grid-area: 1 / 2;
-  }
-
-  .cal-dialog-panel .cal-dialog-actions {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-content: flex-end;
   }
 }
 </style>

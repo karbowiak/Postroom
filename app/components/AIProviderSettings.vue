@@ -247,13 +247,13 @@ const purposes: Record<string, string> = {
   display: grid;
   gap: 2px;
   padding: 12px 14px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   background: var(--subtle);
   border-radius: var(--radius-card);
 }
 
 .ai-usage-totals strong {
-  font-size: 22px;
+  font-size: var(--text-page);
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-highlighted);
 }
@@ -265,7 +265,7 @@ const purposes: Record<string, string> = {
 
 .ai-table {
   width: 100%;
-  font-size: 12.5px;
+  font-size: var(--text-small);
   border-collapse: collapse;
 }
 
@@ -277,7 +277,7 @@ const purposes: Record<string, string> = {
 }
 
 .ai-table td {
-  padding: 7px 8px;
+  padding: 8px;
   vertical-align: top;
   border-top: 1px solid var(--line);
 }
@@ -303,6 +303,6 @@ const purposes: Record<string, string> = {
 .ai-error {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 </style>

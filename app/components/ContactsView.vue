@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useNavMotion } from '~/composables/useNavMotion'
 import { createDragType } from '~/utils/drag'
 import { useDropTarget } from '~/composables/useDropTarget'
 import { useAccountQuery } from '~/composables/useAccountQuery'
 import PersonAvatar from './PersonAvatar.vue'
-import { mailSearch } from '~/utils/contact-format'
+import { formatPhone, mailSearch } from '~/utils/contact-format'
 import { useClipboardCopy } from '~/composables/useClipboardCopy'
 import { collectionSections, sectionMenuItems } from '~/utils/collections'
 import { personHue } from '~/utils/people'
@@ -64,6 +65,19 @@ const bookChoices = computed(() => [
     value: String(item.id),
   })),
 ])
+/** The phone title menu: every address book, with the number of people in each. */
+const bookMenu = computed(() => [
+  bookChoices.value.map(choice => ({
+    label: choice.label,
+    type: 'checkbox' as const,
+    checked: bookChoice.value === choice.value,
+    suffix:
+      choice.value === allBooks
+        ? all.value.length.toLocaleString('en-GB')
+        : books.value.find(item => String(item.id) === choice.value)?.count.toLocaleString('en-GB'),
+    onSelect: () => (bookChoice.value = choice.value),
+  })),
+])
 const bookChoice = computed({
   get: () => (book.value === null ? allBooks : String(book.value)),
   set: value => {
@@ -78,7 +92,7 @@ function displayName(contact: Contact) {
 }
 function subtitle(contact: Contact) {
   if (contact.name && contact.organization) return contact.organization
-  return contact.emails[0] || contact.phones[0] || contact.addressBook
+  return contact.emails[0] || (contact.phones[0] && formatPhone(contact.phones[0])) || contact.addressBook
 }
 function letterOf(contact: Contact) {
   const first = displayName(contact).normalize('NFD').replace(/\p{M}/gu, '').charAt(0).toUpperCase()
@@ -153,6 +167,8 @@ function dropContact(origin: DragEvent, target: { id: number; name: string }) {
 const editorOpen = ref(false)
 const editing = ref<number | null>(null)
 const activeCard = useContactCard(computed(() => active.value?.id))
+/** On a phone, a contact pushes in over the list and Back brings the list back. */
+const motion = useNavMotion(() => !!active.value)
 const confirmingDelete = ref(false)
 const deleting = ref(false)
 watch(
@@ -289,11 +305,23 @@ watch(
       </template>
     </aside>
 
-    <div ref="panes" :class="['pane-layout', 'ppl-panes', { 'has-active': !!active }]">
+    <div
+      ref="panes"
+      :class="['pane-layout', 'ppl-panes', { 'has-active': !!active }, motion && `nav-${motion}`]"
+    >
       <section class="pane ppl-list" aria-label="People">
         <header class="pane-header">
           <div class="pane-title">
             <h1>{{ books.find(item => item.id === book)?.name || 'All contacts' }}</h1>
+            <UDropdownMenu :items="bookMenu" :content="{ align: 'start' }" class="ppl-title-menu">
+              <UButton
+                variant="ghost"
+                color="neutral"
+                trailing-icon="i-lucide-chevron-down"
+                class="ppl-title-button"
+                >{{ books.find(item => item.id === book)?.name || 'All contacts' }}</UButton
+              >
+            </UDropdownMenu>
             <UButton icon="i-lucide-user-plus" size="sm" class="ppl-new" @click="edit(null)"
               >New contact</UButton
             >
@@ -338,7 +366,7 @@ watch(
           <UContextMenu :items="contactMenu">
             <div ref="scroller" class="pane-scroll ppl-scroll" @contextmenu="pickTarget">
               <div v-if="contactsQuery.isPending.value" class="ppl-loading">
-                <USkeleton v-for="n in 8" :key="n" class="h-12 w-full" />
+                <RowSkeleton :rows="8" :lines="2" />
               </div>
               <div v-else-if="!filtered.length" class="pane-empty">
                 <UIcon mode="svg" :name="filter ? 'i-lucide-search-x' : 'i-lucide-contact-round'" />
@@ -478,6 +506,64 @@ watch(
 </template>
 
 <style>
+.ppl-title-menu {
+  display: none;
+}
+
+/* Phone: one title row that opens the address books, then a slim filter field. */
+@media (width < 700px) {
+  .ppl-list > .pane-header {
+    gap: 6px;
+    padding: 6px 12px 8px 4px;
+  }
+
+  .ppl-list .pane-title > h1,
+  .ppl-list .pane-subline,
+  .ppl-list > .pane-header > .mobile-only {
+    display: none;
+  }
+
+  .ppl-title-menu {
+    display: inline-flex;
+  }
+
+  .ppl-title-button {
+    font-size: var(--text-title);
+    font-weight: 700;
+    color: var(--ui-text-highlighted);
+  }
+
+  .ppl-list > .pane-header > .w-full {
+    margin-left: 8px;
+  }
+
+  /* Edit and Delete float in the corner of the contact's head instead of taking a row. */
+  .ppl-detail {
+    position: relative;
+  }
+
+  .ppl-detail > .pane-toolbar {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 3;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+
+  .ppl-detail > .pane-toolbar :is(button, a) {
+    background: color-mix(in sRGB, var(--ui-bg) 70%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  .ppl-list > .pane-header input {
+    height: 36px;
+    font-size: var(--text-body);
+  }
+}
+
 .ppl-panes {
   grid-template-columns: clamp(320px, 26vw, 400px) minmax(0, 1fr);
 }
@@ -507,7 +593,7 @@ watch(
   z-index: 1;
   padding: 10px 10px 6px;
   margin: 0;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 700;
   color: var(--accent);
   letter-spacing: 0.08em;
@@ -532,7 +618,7 @@ watch(
 .ppl-row-copy strong {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--ui-text-highlighted);
   white-space: nowrap;
@@ -541,7 +627,7 @@ watch(
 .ppl-row-copy span {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -569,7 +655,7 @@ watch(
 .ppl-rail button {
   width: 20px;
   padding: 1px 0;
-  font-size: 9px;
+  font-size: var(--text-tiny);
   font-weight: 700;
   color: var(--muted);
   cursor: pointer;
@@ -593,7 +679,7 @@ watch(
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -604,10 +690,12 @@ watch(
 }
 
 .ppl-orbit .avatar {
-  width: 48px;
-  height: 48px;
-  margin: 0 -7px;
-  font-size: 15px;
+  --photo: 48px;
+
+  width: var(--photo);
+  height: var(--photo);
+  margin: 0 -8px;
+  font-size: calc(var(--photo) / 3);
   border: 3px solid var(--card-solid);
 }
 
@@ -657,7 +745,7 @@ watch(
 }
 
 .ppl-confirm {
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }

@@ -292,24 +292,8 @@ async function submit() {
   >
     <template #title>
       <span class="cal-dialog-heading contact-editor-heading">
-        <UIcon mode="svg" :name="isNew ? 'i-lucide-user-plus' : 'i-lucide-user-pen'" />
         {{ isNew ? 'New contact' : 'Edit contact' }}
       </span>
-    </template>
-    <template #actions>
-      <div class="cal-dialog-actions">
-        <UDropdownMenu :items="addMenu" :content="{ align: 'end' }">
-          <UButton icon="i-lucide-plus" variant="soft" color="neutral" :disabled="loading">Add field</UButton>
-        </UDropdownMenu>
-        <UButton
-          icon="i-lucide-check"
-          :loading="busy"
-          :disabled="!!problem"
-          :title="problem || undefined"
-          @click="submit"
-          >{{ isNew ? 'Create' : 'Save' }}</UButton
-        >
-      </div>
     </template>
     <template #close
       ><UButton
@@ -536,6 +520,25 @@ async function submit() {
         <button type="submit" hidden />
       </form>
     </template>
+    <template #footer>
+      <div class="dialog-actions">
+        <UDropdownMenu :items="addMenu" :content="{ align: 'start', side: 'top' }">
+          <UButton icon="i-lucide-plus" variant="ghost" color="neutral" :disabled="loading"
+            >Add field</UButton
+          >
+        </UDropdownMenu>
+        <span class="dialog-actions-spacer" />
+        <UButton variant="ghost" color="neutral" :disabled="busy" @click="open = false">Cancel</UButton>
+        <UButton
+          icon="i-lucide-check"
+          :loading="busy"
+          :disabled="!!problem"
+          :title="problem || undefined"
+          @click="submit"
+          >{{ isNew ? 'Create' : 'Save' }}</UButton
+        >
+      </div>
+    </template>
   </PostroomModal>
 </template>
 
@@ -564,14 +567,8 @@ async function submit() {
   display: flex;
   gap: 22px;
   align-items: flex-start;
-  padding: 18px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in oklab, oklch(65% 0.12 var(--avatar-h)) 14%, transparent),
-    transparent 70%
-  );
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  padding: 4px 0 18px;
+  border-bottom: 1px solid var(--line);
 }
 
 .contact-editor-photo-wrap {
@@ -581,11 +578,13 @@ async function submit() {
 }
 
 .contact-editor-photo {
+  --photo: 96px;
+
   position: relative;
-  width: 120px;
-  height: 120px;
+  width: var(--photo);
+  height: var(--photo);
   overflow: hidden;
-  font-size: 40px;
+  font-size: calc(var(--photo) / 3);
   cursor: pointer;
   border-radius: 32px;
   box-shadow: 0 16px 36px -16px oklch(30% 0.1 var(--avatar-h) / 80%);
@@ -603,11 +602,11 @@ async function submit() {
   display: grid;
   place-items: center;
   height: 30px;
-  font-size: 15px;
+  font-size: var(--text-lead);
   color: white;
   background: rgb(0 0 0 / 45%);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--duration-fast);
 }
 
 .contact-editor-photo:hover .contact-editor-photo-hint,
@@ -636,7 +635,7 @@ async function submit() {
 
 .contact-editor-hint {
   padding: 0 6px;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
 }
 
@@ -652,23 +651,22 @@ async function submit() {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
 }
 
 .contact-editor-section {
   display: grid;
   gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  padding: 4px 0 14px;
+  border-bottom: 1px solid var(--line);
 }
 
 .contact-editor-section h3 {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 650;
   color: var(--muted);
   text-transform: uppercase;
@@ -695,7 +693,7 @@ async function submit() {
   gap: 6px;
   align-items: center;
   min-height: 32px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
 }
 
@@ -731,7 +729,7 @@ async function submit() {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -742,7 +740,7 @@ async function submit() {
 }
 
 .contact-editor-problem {
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-error);
 }
 
@@ -761,12 +759,6 @@ async function submit() {
     grid-area: 1 / 2;
   }
 
-  .contact-editor-panel .cal-dialog-actions {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-content: flex-end;
-  }
-
   .contact-editor-identity {
     flex-direction: column;
     align-items: center;
@@ -783,5 +775,10 @@ async function submit() {
   .contact-editor-tag {
     grid-column: 1 / -1;
   }
+}
+
+/* The editor's fields share the soft fill of the other dialogs. */
+.contact-editor :is(input, textarea, button[role='combobox'])[data-slot='base'] {
+  background: var(--subtle);
 }
 </style>

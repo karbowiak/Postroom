@@ -351,10 +351,16 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
   white-space: nowrap;
 }
 
+/* The switch label matches the row's 13px text, not the switch's default size. */
+.tag-row-group :deep(label) {
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
 .tag-row-description {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -363,7 +369,7 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
@@ -447,22 +453,24 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
 }
 
 .tag-preset-copy strong {
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--tag-fg);
 }
 
 .tag-preset-copy p {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.45;
   color: var(--muted);
 }
 
+/* Narrow lists keep each tag on one line: handle, tag, its inbox switch, then order and Edit.
+   The switch keeps its name for assistive technology; the list intro explains it. */
 @container (width < 640px) {
   .tag-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 4px 8px;
-    padding-block: 8px;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 8px;
+    padding-block: 6px;
   }
 
   .tag-row-description,
@@ -471,12 +479,20 @@ const label = (value: string) => value[0]!.toUpperCase() + value.slice(1)
   }
 
   .tag-row-group {
-    grid-row: 2;
-    grid-column: 2 / -1;
+    grid-area: 1 / 3;
+  }
+
+  .tag-row-group :deep([data-slot='wrapper']),
+  .tag-row-group :deep(label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .tag-row-actions {
-    grid-area: 1 / 3;
+    grid-area: 1 / 4;
   }
 }
 </style>

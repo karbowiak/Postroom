@@ -199,6 +199,9 @@ function highlight(text: string) {
     </button>
     <template #content>
       <form class="spotlight-search" @submit.prevent="enter">
+        <button type="button" class="spotlight-back" aria-label="Close search" @click="open = false">
+          <UIcon name="i-lucide-arrow-left" />
+        </button>
         <UIcon
           :name="pending ? 'i-lucide-loader-circle' : 'i-lucide-search'"
           :class="['spotlight-search-icon', { 'animate-spin': pending, typing: query.trim() }]"
@@ -362,7 +365,7 @@ function highlight(text: string) {
           </div>
 
           <div v-else-if="pending && !matches.length" class="spotlight-loading">
-            <USkeleton v-for="n in 4" :key="n" class="h-11 w-full" />
+            <RowSkeleton :rows="4" lead="tile" :lines="2" />
             <span class="sr-only" role="status">Searching your archive</span>
           </div>
 
@@ -468,13 +471,6 @@ function highlight(text: string) {
   max-width: none;
   max-height: min(76dvh, 700px);
   overflow: hidden;
-  background: var(--card-solid);
-  border: 1px solid var(--line);
-  border-radius: calc(var(--radius-card) + 4px);
-  box-shadow:
-    0 30px 80px -20px rgb(0 0 0 / 55%),
-    0 0 0 1px rgb(255 255 255 / 3%) inset,
-    0 0 70px -24px var(--glow);
   translate: -50% 0;
 }
 
@@ -484,7 +480,10 @@ function highlight(text: string) {
   flex-shrink: 0;
   gap: 10px;
   align-items: center;
-  padding: 16px 18px 14px;
+
+  /* The search row is this dialog's header: the shared height and side spacing. */
+  min-height: 60px;
+  padding: 10px 24px;
 }
 
 .spotlight-search-icon {
@@ -492,7 +491,7 @@ function highlight(text: string) {
   width: 20px;
   height: 20px;
   color: var(--muted);
-  transition: color 0.15s ease-out;
+  transition: color var(--duration-fast) var(--ease-out);
 }
 
 .spotlight-search-icon.typing {
@@ -503,7 +502,7 @@ function highlight(text: string) {
   flex: 1;
   min-width: 0;
   font: inherit;
-  font-size: 18px;
+  font-size: var(--text-title);
   color: var(--ui-text-highlighted);
   outline: none;
   background: transparent;
@@ -547,7 +546,7 @@ function highlight(text: string) {
   gap: 8px;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 16px 14px;
+  padding: 4px 24px 14px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -575,14 +574,14 @@ function highlight(text: string) {
   gap: 6px;
   align-items: center;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 500;
   color: var(--muted);
   cursor: pointer;
   border-radius: 999px;
   transition:
-    background 0.15s ease-out,
-    color 0.15s ease-out;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .spotlight-scopes button:hover,
@@ -604,7 +603,7 @@ function highlight(text: string) {
 }
 
 .spotlight-modes button {
-  padding: 3px 9px;
+  padding: 4px 8px;
 }
 
 .spotlight-modes button.active {
@@ -621,7 +620,7 @@ function highlight(text: string) {
 
 .spotlight-count {
   padding: 0 6px;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -645,7 +644,7 @@ function highlight(text: string) {
   gap: 8px;
   align-items: center;
   padding: 12px 10px 6px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -663,7 +662,7 @@ function highlight(text: string) {
   gap: 4px;
   align-items: center;
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 500;
   color: var(--accent);
   text-transform: none;
@@ -695,7 +694,7 @@ function highlight(text: string) {
 .spotlight-avatar {
   width: 34px;
   height: 34px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .spotlight-date {
@@ -712,12 +711,12 @@ function highlight(text: string) {
 }
 
 .spotlight-date strong {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 700;
 }
 
 .spotlight-date small {
-  font-size: 9px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   text-transform: uppercase;
 }
@@ -736,13 +735,13 @@ function highlight(text: string) {
 }
 
 .spotlight-result-copy strong {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 550;
   color: var(--ui-text-highlighted);
 }
 
 .spotlight-result-copy span {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -757,7 +756,7 @@ function highlight(text: string) {
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
@@ -774,7 +773,7 @@ function highlight(text: string) {
   align-items: center;
   width: 100%;
   padding: 8px 10px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-text);
   text-align: left;
   cursor: pointer;
@@ -810,7 +809,7 @@ function highlight(text: string) {
   align-items: center;
   padding-bottom: 8px;
   margin: 0 8px 8px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 700;
   color: var(--accent);
   text-transform: uppercase;
@@ -829,13 +828,13 @@ function highlight(text: string) {
   gap: 8px;
   justify-items: center;
   padding: 14px 6px 12px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-text);
   cursor: pointer;
   border-radius: var(--radius-row);
   transition:
-    background 0.15s ease-out,
-    color 0.15s ease-out;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .spotlight-actions button:hover,
@@ -849,7 +848,7 @@ function highlight(text: string) {
   width: 22px;
   height: 22px;
   color: var(--accent);
-  transition: transform 0.15s ease-out;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .spotlight-actions button:hover .iconify,
@@ -869,7 +868,7 @@ function highlight(text: string) {
   align-items: center;
   width: 100%;
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-text-highlighted);
   text-align: left;
   cursor: pointer;
@@ -882,14 +881,14 @@ function highlight(text: string) {
 
 .spotlight-upcoming small {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .spotlight-quiet {
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -922,13 +921,13 @@ function highlight(text: string) {
 }
 
 .spotlight-empty p {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 550;
   color: var(--ui-text-highlighted);
 }
 
 .spotlight-empty > span {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -946,7 +945,7 @@ function highlight(text: string) {
   display: grid;
   gap: 4px;
   padding: 8px 18px;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
   border-top: 1px solid var(--line);
 }
@@ -963,7 +962,7 @@ function highlight(text: string) {
   gap: 14px;
   align-items: center;
   padding: 10px 18px;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
   background: color-mix(in oklab, var(--subtle) 50%, transparent);
   border-top: 1px solid var(--line);
@@ -1004,7 +1003,7 @@ function highlight(text: string) {
   }
 
   .spotlight-input {
-    font-size: 16px;
+    font-size: var(--text-heading);
   }
 
   /* Categories scroll on their own row; the search mode gets the row below. */
@@ -1041,7 +1040,7 @@ function highlight(text: string) {
 
   .spotlight-actions button {
     padding: 12px 2px 10px;
-    font-size: 11px;
+    font-size: var(--text-label);
   }
 
   .spotlight-columns {
@@ -1050,6 +1049,101 @@ function highlight(text: string) {
 
   .spotlight-result {
     padding-block: 10px;
+  }
+}
+
+.spotlight-back {
+  display: none;
+}
+
+/* A phone shows search as its own page: full screen, a back arrow, one row of filters. */
+@media (width < 700px) {
+  .spotlight-panel {
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    padding-top: env(safe-area-inset-top, 0);
+    padding-bottom: env(safe-area-inset-bottom, 0);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    translate: none;
+  }
+
+  .spotlight-panel[data-state='open'] {
+    animation: spotlight-page-in var(--duration-base) var(--ease-out);
+  }
+
+  .spotlight-panel[data-state='closed'] {
+    animation: spotlight-page-out var(--duration-fast) var(--ease-in);
+  }
+
+  .spotlight-search {
+    gap: 4px;
+    padding: 6px 12px 6px 4px;
+  }
+
+  .spotlight-back {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--ui-text);
+    border-radius: 12px;
+  }
+
+  .spotlight-back > span {
+    width: 20px;
+    height: 20px;
+  }
+
+  .spotlight-search-icon,
+  .spotlight-escape {
+    display: none;
+  }
+
+  .spotlight-filters {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 0 12px 8px;
+  }
+
+  .spotlight-scopes {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .spotlight-mail-filters {
+    flex-shrink: 0;
+  }
+
+  .spotlight-mode-label {
+    display: none;
+  }
+
+  .spotlight-results {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+}
+
+@keyframes spotlight-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes spotlight-page-out {
+  to {
+    opacity: 0;
+    transform: translateY(24px);
   }
 }
 

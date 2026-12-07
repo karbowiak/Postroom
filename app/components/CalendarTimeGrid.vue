@@ -223,7 +223,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
 .tg-week,
 .tg-allday-label {
   padding: 8px 4px;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   color: var(--muted);
   text-align: center;
@@ -241,7 +241,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
 }
 
 .tg-weekday {
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 500;
   color: var(--muted);
   text-transform: uppercase;
@@ -253,7 +253,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
   min-width: 26px;
   height: 26px;
   padding: 0 6px;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-highlighted);
@@ -274,7 +274,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   gap: 2px 0;
   max-height: 96px;
-  padding: 3px 0;
+  padding: 4px 0;
   overflow-y: auto;
 }
 
@@ -299,7 +299,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
   min-width: 0;
   padding: 0 6px 0 8px;
   margin: 0 2px;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--ui-text-highlighted);
   text-align: left;
   cursor: pointer;
@@ -347,7 +347,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
 .tg-hour {
   position: absolute;
   right: 6px;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   transform: translateY(-50%);
@@ -378,7 +378,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
   min-width: 0;
   padding: 2px 6px 2px 8px;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--text-label);
   line-height: 1.35;
   color: var(--ui-text-highlighted);
   text-align: left;
@@ -386,7 +386,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
   background: oklch(68% 0.15 var(--cal-h) / 18%);
   border-radius: var(--radius-row);
   box-shadow: inset 3px 0 0 oklch(68% 0.15 var(--cal-h));
-  transition: background 0.12s;
+  transition: background var(--duration-fast);
 }
 
 .tg-event:hover {
@@ -415,7 +415,7 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
 
 .tg-time,
 .tg-loc {
-  font-size: 10px;
+  font-size: var(--text-tiny);
   color: var(--muted);
 }
 

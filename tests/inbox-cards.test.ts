@@ -256,8 +256,10 @@ describe('InboxCardList', () => {
 
   it('offers Mark all done per day and Archive N from the bundle menu', async () => {
     const list = cardList()
-    await list.get('[aria-label="Mark all done for Yesterday: review Archive"]').trigger('click')
-    expect(list.emitted('markDay')?.[0]?.[0]).toMatchObject({ day: '2026-12-05' })
+    // A day with one message has nothing to mark in bulk.
+    expect(list.find('[aria-label="Mark all done for Yesterday: review Archive"]').exists()).toBe(false)
+    await list.get('[aria-label="Mark all done for Today: review Archive"]').trigger('click')
+    expect(list.emitted('markDay')?.[0]?.[0]).toMatchObject({ day: '2026-12-06' })
     const items = list.findAll('.menu-item')
     expect(items.map(item => item.text())).toContain('Archive 3…')
     await items.find(item => item.text() === 'Archive 3…')!.trigger('click')
@@ -268,6 +270,8 @@ describe('InboxCardList', () => {
 
   it('opens the bundle Archive review from a left swipe, never archiving by itself', async () => {
     swipeMode.real = true
+    // Bundle swipes work on any touch screen.
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
     try {
       const list = cardList()
       await flushPromises()
@@ -297,6 +301,7 @@ describe('InboxCardList', () => {
       expect(list.emitted('archiveBundle')).toHaveLength(1)
     } finally {
       swipeMode.real = false
+      vi.unstubAllGlobals()
     }
   })
 

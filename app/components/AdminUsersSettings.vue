@@ -466,13 +466,13 @@ const tiles = computed(() => {
   flex: 1;
   gap: 2px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .admin-user-copy > span {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -485,7 +485,7 @@ const tiles = computed(() => {
 }
 
 .admin-user-meta {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   text-align: right;
 }
@@ -523,7 +523,7 @@ const tiles = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: nowrap;
 }
 

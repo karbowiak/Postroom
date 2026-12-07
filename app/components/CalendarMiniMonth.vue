@@ -84,7 +84,7 @@ const weeks = computed(() => {
 }
 
 .mini-month header strong {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
@@ -98,14 +98,14 @@ const weeks = computed(() => {
 
 .mini-month-label {
   padding-bottom: 4px;
-  font-size: 10px;
+  font-size: var(--text-tiny);
   font-weight: 600;
   color: var(--muted);
 }
 
 .mini-month-week {
   align-self: center;
-  font-size: 9px;
+  font-size: var(--text-tiny);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   opacity: 0.6;
@@ -116,7 +116,7 @@ const weeks = computed(() => {
   justify-self: center;
   width: 24px;
   height: 24px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-highlighted);

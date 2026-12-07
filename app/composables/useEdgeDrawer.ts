@@ -26,6 +26,10 @@ export function dragFrame(offset: number, opening: boolean) {
   }
 }
 
+/** A rightward swipe anywhere opens the drawer, except on controls that use horizontal touch themselves. */
+const swipeExempt =
+  'input, textarea, select, [contenteditable], [data-swipe-exempt], .search-scope, .tag-strip, .swipe-row-open'
+
 type Track = { x: number; y: number; lastX: number; lastT: number; velocity: number; opening: boolean }
 
 /**
@@ -66,7 +70,10 @@ export function useEdgeDrawer(
     const target = event.target instanceof Element ? event.target : null
     if (open.value) {
       if (!target?.closest('.workspace-navigation-drawer')) return
-    } else if (touch.clientX > drawerEdge || document.querySelector('[role="dialog"]')) {
+    } else if (
+      document.querySelector('[role="dialog"]') ||
+      (touch.clientX > drawerEdge && target?.closest(swipeExempt))
+    ) {
       return
     }
     const now = event.timeStamp
@@ -96,8 +103,10 @@ export function useEdgeDrawer(
     const touch = event.touches[0]!
     const dx = touch.clientX - track.x
     const dy = touch.clientY - track.y
-    // Keep a sideways touch from the browser before the drag claims it, or it starts its own pan.
-    if (event.cancelable && Math.abs(dx) >= Math.abs(dy)) event.preventDefault()
+    // Keep a sideways touch in the drawer's direction from the browser before the drag claims it,
+    // or it starts its own pan. A swipe the other way stays free for the mail rows.
+    const toward = track.opening ? dx : -dx
+    if (event.cancelable && Math.abs(dx) >= Math.abs(dy) && toward > 0) event.preventDefault()
     if (!claimed) claim(dx, dy)
     if (!claimed || !track) return
     const elapsed = event.timeStamp - track.lastT

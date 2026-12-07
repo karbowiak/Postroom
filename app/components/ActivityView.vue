@@ -263,7 +263,7 @@ function runTone(run: SyncRun) {
   gap: 8px;
   align-items: center;
   min-height: 36px;
-  font-size: 13px;
+  font-size: var(--text-small);
   border-top: 1px solid var(--line);
 }
 
@@ -281,8 +281,8 @@ function runTone(run: SyncRun) {
 }
 
 .run-status {
-  padding: 1px 7px;
-  font-size: 11px;
+  padding: 1px 8px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--tone);
   text-transform: capitalize;
@@ -293,7 +293,7 @@ function runTone(run: SyncRun) {
 .run-detail {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -303,7 +303,7 @@ function runTone(run: SyncRun) {
 }
 
 .run-item time {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;

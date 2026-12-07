@@ -128,7 +128,7 @@ const principles = [
 }
 
 .about-hero h2 {
-  font-size: 24px;
+  font-size: var(--text-hero);
   font-weight: 700;
   color: var(--ui-text-highlighted);
   letter-spacing: -0.02em;
@@ -137,7 +137,7 @@ const principles = [
 .about-hero p {
   max-width: 56ch;
   margin-top: 4px;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.55;
   color: var(--muted);
 }
@@ -175,13 +175,13 @@ const principles = [
 }
 
 .about-feature strong {
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-text-highlighted);
 }
 
 .about-feature p {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -198,13 +198,13 @@ const principles = [
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.5;
 }
 
 .about-principles .iconify {
   flex-shrink: 0;
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--accent);
 }
 
@@ -219,17 +219,17 @@ const principles = [
   display: inline-flex;
   gap: 6px;
   align-items: center;
-  padding: 3px 10px;
-  font-size: 12px;
+  padding: 4px 10px;
+  font-size: var(--text-meta);
   background: var(--subtle);
   border: 1px solid var(--line);
   border-radius: 999px;
 }
 
 kbd {
-  padding: 0 5px;
+  padding: 0 4px;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
+  font-size: var(--text-label);
   border: 1px solid var(--line);
   border-radius: 4px;
 }

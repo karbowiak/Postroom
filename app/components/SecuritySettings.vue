@@ -408,7 +408,7 @@ const removePasskey = (id: string) =>
 
 .totp-secret {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 13px;
+  font-size: var(--text-small);
   word-break: break-all;
 }
 
@@ -428,7 +428,7 @@ const removePasskey = (id: string) =>
 
 .recovery-codes code {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .passkey-list {

@@ -144,7 +144,7 @@ const toggleLabel = computed(
   .mail-tool-count {
     min-width: 20px;
     padding: 0 6px;
-    font-size: 12px;
+    font-size: var(--text-meta);
     font-variant-numeric: tabular-nums;
     line-height: 18px;
     color: var(--muted);
@@ -200,7 +200,7 @@ const toggleLabel = computed(
   }
 
   .is-compact .mail-view-switch :deep(button) {
-    padding-inline: 7px;
+    padding-inline: 8px;
   }
 
   .is-compact .mail-view-switch {

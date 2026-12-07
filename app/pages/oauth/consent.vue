@@ -128,7 +128,7 @@ async function approve(event: SubmitEvent) {
   align-items: center;
   padding: 0;
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 650;
   color: var(--ui-text-highlighted);
 }
@@ -146,7 +146,7 @@ async function approve(event: SubmitEvent) {
   gap: 12px;
   align-items: flex-start;
   min-height: 44px;
-  padding: 11px 12px;
+  padding: 12px;
   cursor: pointer;
   border: 1px solid var(--line);
   border-radius: var(--radius-row, 10px);
@@ -218,7 +218,7 @@ async function approve(event: SubmitEvent) {
   display: grid;
   gap: 4px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 20px;
   color: var(--ui-text-highlighted);
 }
@@ -227,7 +227,7 @@ async function approve(event: SubmitEvent) {
   display: inline-block;
   padding: 0 6px;
   margin-left: 8px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   line-height: 18px;
   vertical-align: 1px;
@@ -246,17 +246,17 @@ async function approve(event: SubmitEvent) {
   display: flex;
   gap: 6px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 500;
   color: var(--consent-warning);
 }
 
 .consent-hint {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .consent-return {
-  font-size: 12px;
+  font-size: var(--text-meta);
   text-align: center;
 }
 

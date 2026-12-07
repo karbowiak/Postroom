@@ -2,6 +2,8 @@
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import InboxBundleRow from './InboxBundleRow.vue'
 import InboxMessageRow from './InboxMessageRow.vue'
+import MailRowActions from './MailRowActions.vue'
+import { useMailRowSwipe } from '~/composables/useMailRowSwipe'
 import type { GroupedMailMessage, GroupedMailPage } from '~/types/api'
 import type { BundleExpansion } from '~/composables/useInboxBundles'
 import { useMailListSelection } from '~/composables/useMailListSelection'
@@ -57,16 +59,37 @@ const selection = useMailListSelection({
   read: id => emit('read', Number(id)),
   list,
 })
-const swipe = useNativeMailSwipe((action, id) => emit('swipe', action, id))
-const { hint, swipeActions } = swipe
 const swipeEnabled = ref(false)
-onMounted(() => {
-  swipeEnabled.value = swipe.supported
+
+const rowSwipe = useMailRowSwipe({
+  act: (action, id) => emit('swipe', action, id),
+  longPress: id => toggleSelected(id),
 })
+/** Bindings that make one message row swipeable and long-pressable on a touch screen. */
+function swipeRow(id: number) {
+  const x = rowSwipe.offset(id)
+  return {
+    'data-swipe-id': id,
+    class: ['swipe-row', { 'is-dragging': rowSwipe.drag.value?.id === id, 'is-swiped': x !== 0 }],
+    style: { '--swipe-x': `${x}px` },
+  }
+}
+function rowMenu(event: MouseEvent, message: GroupedMailMessage) {
+  if (rowSwipe.suppressMenu(event)) return
+  emit('context', selection.targets(message))
+}
 
 const position = (message: GroupedMailMessage) => positions.value.get(message.id) ?? 0
+/** With a selection on a touch screen, a tap adds or removes the row instead of opening it. */
+function toggleSelected(id: number) {
+  emit(
+    'select',
+    props.selected.includes(id) ? props.selected.filter(other => other !== id) : [...props.selected, id],
+  )
+}
 function open(event: MouseEvent, message: GroupedMailMessage) {
-  if (swipeEnabled.value && swipe.suppressClick(event, message.id)) return
+  if (rowSwipe.suppressClick(event, message.id)) return
+  if (swipeEnabled.value && props.selected.length) return toggleSelected(message.id)
   selection.rowClick(event, message, position(message))
 }
 // A bundle swipe only opens the same Archive review as its menu; no gesture moves a group by itself.
@@ -78,6 +101,9 @@ const bundleSwipe = useNativeMailSwipe(
   },
 )
 const bundleHint = bundleSwipe.hint
+onMounted(() => {
+  swipeEnabled.value = window.matchMedia?.('(pointer: coarse)').matches ?? false
+})
 function bundlePointer(event: PointerEvent, day: InboxDay, bundle: InboxBundle) {
   if (!swipeEnabled.value || !props.triage) return
   if (event.type === 'pointerdown') {
@@ -95,11 +121,10 @@ function bundleClick(event: MouseEvent, bundle: InboxBundle) {
   if (swipeEnabled.value && bundleSwipe.suppressClick(event, bundle.tag.id)) event.stopPropagation()
 }
 function pointer(event: PointerEvent, message: GroupedMailMessage) {
-  if (!swipeEnabled.value) return
-  if (event.type === 'pointerdown') swipe.begin(event, message.id)
-  else if (event.type === 'pointermove') swipe.move(event)
-  else if (event.type === 'pointerup') swipe.finish(event)
-  else swipe.cancel()
+  if (event.type === 'pointerdown') rowSwipe.begin(event, message.id)
+  else if (event.type === 'pointermove') rowSwipe.move(event)
+  else if (event.type === 'pointerup') rowSwipe.finish(event)
+  else rowSwipe.cancel()
 }
 function dragStart(event: DragEvent, message: GroupedMailMessage) {
   dragging.value = selection.targets(message)
@@ -183,13 +208,20 @@ function dayCount(day: InboxDay) {
               :dragging="dragging.includes(message.id)"
               :account-label="accountLabels?.[message.mailAccountId]"
               draggable="true"
+              v-bind="swipeRow(message.id)"
               @dragstart="dragStart($event, message)"
               @dragend="dragging = []"
-              @contextmenu="emit('context', selection.targets(message))"
+              @contextmenu="rowMenu($event, message)"
               @open="open($event, message)"
               @check="selection.checkboxClick($event, message, position(message))"
               @navigate="selection.navigate($event, position(message))"
-            />
+              @pointer="pointer($event, message)"
+            >
+              <MailRowActions
+                v-if="rowSwipe.offset(message.id) !== 0"
+                :action="rowSwipe.drag.value?.action"
+              />
+            </InboxMessageRow>
           </InboxBundleRow>
           <InboxMessageRow
             v-else
@@ -199,23 +231,20 @@ function dayCount(day: InboxDay) {
             :selectable="true"
             :dragging="dragging.includes(row.message.id)"
             :account-label="accountLabels?.[row.message.mailAccountId]"
-            :class="{ 'native-swipe-row': swipeEnabled }"
             draggable="true"
+            v-bind="swipeRow(row.message.id)"
             @dragstart="dragStart($event, row.message)"
             @dragend="dragging = []"
-            @contextmenu="emit('context', selection.targets(row.message))"
+            @contextmenu="rowMenu($event, row.message)"
             @open="open($event, row.message)"
             @check="selection.checkboxClick($event, row.message, position(row.message))"
             @navigate="selection.navigate($event, position(row.message))"
             @pointer="pointer($event, row.message)"
           >
-            <span
-              v-if="hint?.id === row.message.id"
-              :class="['native-swipe-hint', { 'is-armed': hint.armed, 'is-right': hint.right }]"
-              aria-hidden="true"
-            >
-              <UIcon :name="swipeActions[hint.action].icon" />{{ swipeActions[hint.action].label }}
-            </span>
+            <MailRowActions
+              v-if="rowSwipe.offset(row.message.id) !== 0"
+              :action="rowSwipe.drag.value?.action"
+            />
           </InboxMessageRow>
         </li>
       </ul>
@@ -225,14 +254,16 @@ function dayCount(day: InboxDay) {
 
 <style scoped>
 @layer postroom {
+  /* The list sits a step below the pane, so each mail and bundle rises from it as its own card. */
   .inbox-cards {
-    padding: 0 6px 6px;
+    padding: 0 8px 10px;
     scrollbar-gutter: stable;
     scroll-padding-block: 44px 6px;
+    background: var(--ui-bg);
   }
 
   .inbox-day + .inbox-day {
-    margin-top: 6px;
+    margin-top: 10px;
   }
 
   /* The day header stays visible while its rows scroll beneath it. */
@@ -245,7 +276,7 @@ function dayCount(day: InboxDay) {
     align-items: center;
     min-height: 40px;
     padding: 6px 8px 4px;
-    background: var(--card-solid, var(--ui-bg));
+    background: var(--ui-bg);
   }
 
   .inbox-day-header h2 {
@@ -253,7 +284,7 @@ function dayCount(day: InboxDay) {
     gap: 6px;
     align-items: baseline;
     min-width: 0;
-    font-size: 12px;
+    font-size: var(--text-meta);
     font-weight: 650;
     color: var(--muted);
     text-transform: uppercase;
@@ -261,7 +292,7 @@ function dayCount(day: InboxDay) {
   }
 
   .inbox-day-continued {
-    font-size: 12px;
+    font-size: var(--text-meta);
     font-weight: 500;
     color: var(--muted);
   }
@@ -271,7 +302,7 @@ function dayCount(day: InboxDay) {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 12px;
+    font-size: var(--text-meta);
     font-variant-numeric: tabular-nums;
     color: var(--muted);
     white-space: nowrap;
@@ -285,6 +316,7 @@ function dayCount(day: InboxDay) {
   .inbox-day-rows {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
     padding: 0;
     margin: 0;
     list-style: none;
@@ -338,5 +370,27 @@ function dayCount(day: InboxDay) {
       flex: 1;
     }
   }
+}
+
+/* Outside the layer: these must beat the shared row rules in the unlayered mail.css. */
+.inbox-day-row {
+  overflow: clip;
+  background: var(--row-card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--row-card-shadow);
+}
+
+.inbox-day-row > .inbox-message {
+  padding: 12px 12px 12px 8px;
+  border-radius: var(--radius-card);
+}
+
+/* A card needs no divider below it. */
+.inbox-day-row > .inbox-message::after {
+  display: none;
+}
+
+.inbox-day-row > .inbox-message:not(.active, :hover) {
+  background: var(--row-card);
 }
 </style>

@@ -149,6 +149,12 @@ const comingUp = computed(() => {
 
 // ── Event popover and dialog ────────────────────────────────────────────
 const peek = ref<{ event: CalendarEvent; anchor: HTMLElement } | null>(null)
+const phone = ref(false)
+onMounted(() => {
+  const query = window.matchMedia('(width < 700px)')
+  phone.value = query.matches
+  query.addEventListener('change', event => (phone.value = event.matches))
+})
 const peekOpen = computed({
   get: () => !!peek.value,
   set: value => {
@@ -370,6 +376,29 @@ const modes: { value: CalendarMode; label: string; class?: string }[] = [
   { value: 'month', label: 'Month' },
 ]
 const mode = ref<CalendarMode>('month')
+/** The phone header's title menu: the view, then the calendars to show. */
+const titleMenu = computed(() => [
+  modes
+    .filter(item => item.value !== 'week')
+    .map(item => ({
+      label: item.label,
+      type: 'checkbox' as const,
+      checked: mode.value === item.value,
+      onSelect: () => (mode.value = item.value),
+    })),
+  ...sections.value.map(section => [
+    ...(section.label ? [{ label: section.label, type: 'label' as const }] : []),
+    ...section.items.map(calendar => ({
+      label: calendar.name,
+      type: 'checkbox' as const,
+      checked: !hidden.value.includes(calendar.id),
+      onSelect: (event: Event) => {
+        event.preventDefault()
+        toggleCalendar(calendar.id)
+      },
+    })),
+  ]),
+])
 /** The days of the time grid; the month query always covers the selected day. */
 const spanned = computed(() => (mode.value === 'month' ? [] : spanDays(mode.value, selectedDay.value)))
 const heading = computed(() => {
@@ -470,6 +499,15 @@ useHotkeys(
           <header class="pane-header">
             <div class="pane-title">
               <h1>{{ heading }}</h1>
+              <UDropdownMenu :items="titleMenu" :content="{ align: 'start' }" class="cal-title-menu">
+                <UButton
+                  variant="ghost"
+                  color="neutral"
+                  trailing-icon="i-lucide-chevron-down"
+                  class="cal-title-button"
+                  >{{ heading }}</UButton
+                >
+              </UDropdownMenu>
               <div class="cal-nav">
                 <UPopover>
                   <UButton
@@ -592,31 +630,40 @@ useHotkeys(
             :today="today"
             :active-id="peek?.event.id"
             :hue-of="hueOf"
+            data-swipe-exempt
             @touchstart.passive="swipeStart"
             @touchend="swipeEnd"
             @peek="peekAt"
             @open="expand"
             @create="(day, time) => create(day, !time, time)"
           />
-          <CalendarMonthGrid
+          <!-- The grid has no single root, so the swipe that pages months listens on this wrapper. -->
+          <div
             v-else
-            :grid="grid"
-            :month="month"
-            :today="today"
-            :selected-day="selectedDay"
-            :events="visible"
-            :by-day="byDay"
-            :busy="eventsQuery.isPlaceholderData.value"
-            :active-id="peek?.event.id"
-            :open-id="dialogOpen ? dialogEvent?.id : undefined"
-            :hue="hue"
-            :writable="writable"
-            @select="selectDay"
-            @peek="peekAt"
-            @open="expand"
-            @create="create"
-            @drag="dragEvent"
-          />
+            class="cal-month-swipe"
+            data-swipe-exempt
+            @touchstart.passive="swipeStart"
+            @touchend="swipeEnd"
+          >
+            <CalendarMonthGrid
+              :grid="grid"
+              :month="month"
+              :today="today"
+              :selected-day="selectedDay"
+              :events="visible"
+              :by-day="byDay"
+              :busy="eventsQuery.isPlaceholderData.value"
+              :active-id="peek?.event.id"
+              :open-id="dialogOpen ? dialogEvent?.id : undefined"
+              :hue="hue"
+              :writable="writable"
+              @select="selectDay"
+              @peek="peekAt"
+              @open="expand"
+              @create="create"
+              @drag="dragEvent"
+            />
+          </div>
         </section>
 
         <CalendarAgenda
@@ -636,7 +683,28 @@ useHotkeys(
 
     <!-- prioritizePosition lets the card shift sideways: on a phone the agenda row spans the screen, so
          neither side has room and the card would otherwise stay off screen. -->
+    <!-- A phone shows the event as a sheet from the bottom instead of a card beside the row. -->
+    <UDrawer
+      v-if="phone"
+      v-model:open="peekOpen"
+      :title="peek?.event.summary || 'Event'"
+      :ui="{ content: 'cal-sheet postroom-sheet' }"
+    >
+      <template #content>
+        <CalendarEventCard
+          v-if="peek"
+          :event="peek.event"
+          :range="eventTimeRange(peek.event)"
+          :editable="writable(peek.event)"
+          :hue-of="hueOf"
+          @expand="expand(peek.event)"
+          @close="peek = null"
+          @delete="deleteFromPeek"
+        />
+      </template>
+    </UDrawer>
     <UPopover
+      v-else
       v-model:open="peekOpen"
       :reference="peek?.anchor"
       :content="{
@@ -685,8 +753,8 @@ useHotkeys(
   background: oklch(68% 0.15 var(--cal-h));
   border-radius: 4px;
   transition:
-    background 0.15s ease-out,
-    box-shadow 0.15s ease-out;
+    background var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .cal-toggle.off {
@@ -765,5 +833,62 @@ useHotkeys(
 .cal-month > .cal-time-grid {
   flex: 1;
   min-height: 0;
+}
+
+.cal-title-menu {
+  display: none;
+}
+
+.cal-month-swipe {
+  display: contents;
+}
+
+.cal-sheet .cal-card {
+  width: 100%;
+  border-top: 0;
+}
+
+/* Phone: one header row. The title opens the view and calendar choices; swipes page the grid. */
+@media (width < 700px) {
+  .cal-month > .pane-header {
+    gap: 0;
+    padding: 6px 8px 4px 4px;
+  }
+
+  .cal-month .pane-title > h1,
+  .cal-month .pane-subline,
+  .cal-nav .calendar-filter-trigger,
+  .cal-nav .cal-modes,
+  .cal-step > button:not(:nth-child(2)) {
+    display: none;
+  }
+
+  .cal-title-menu {
+    display: inline-flex;
+  }
+
+  .cal-title-button {
+    font-size: var(--text-title);
+    font-weight: 700;
+    color: var(--ui-text-highlighted);
+  }
+
+  .cal-nav {
+    margin-left: auto;
+  }
+
+  .adaptive-shell .cal-month .pane-title {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+
+  .adaptive-shell .cal-month .cal-nav {
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  .cal-upcoming-list {
+    padding-bottom: 96px;
+  }
 }
 </style>

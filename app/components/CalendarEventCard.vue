@@ -95,7 +95,7 @@ const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event
 .cal-card-head h2 {
   flex: 1;
   min-width: 0;
-  font-size: 16px;
+  font-size: var(--text-heading);
   font-weight: 650;
   line-height: 1.35;
   color: var(--ui-text-highlighted);
@@ -108,7 +108,7 @@ const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event
   gap: 8px 10px;
   align-items: start;
   padding: 0 16px 12px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .cal-card-facts dt {
@@ -137,9 +137,9 @@ const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  padding: 0 7px;
+  padding: 0 8px;
   margin-left: 6px;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
   background: var(--subtle);
   border-radius: 999px;
@@ -152,7 +152,7 @@ const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event
   overflow: hidden;
   -webkit-line-clamp: 4;
   font-family: var(--reading-font);
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.55;
   color: var(--muted);
   white-space: pre-wrap;
@@ -172,7 +172,7 @@ const hue = computed(() => props.hueOf?.(props.event) ?? calendarHue(props.event
 
 .cal-card-confirm {
   margin-right: auto;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }

@@ -104,7 +104,7 @@ const tiles = computed(() => [
 .queue-table {
   display: grid;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .queue-row {
@@ -127,7 +127,7 @@ const tiles = computed(() => [
 
 .queue-head {
   min-height: 32px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -153,7 +153,7 @@ const tiles = computed(() => [
 .queue-job small {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -176,7 +176,7 @@ const tiles = computed(() => [
   .queue-row > span:nth-child(4) {
     grid-column: 1 / -1;
     padding-left: 26px;
-    font-size: 12px;
+    font-size: var(--text-meta);
   }
 }
 </style>

@@ -36,6 +36,8 @@ const linkError = ref('')
 const textView = ref(false)
 const navigated = ref(false)
 const frame = ref<HTMLIFrameElement | null>(null)
+/** The content height the frame reports; until then the frame keeps its default height. */
+const frameHeight = ref<number>()
 const frameSource = computed(() => {
   const url = rendered.value?.frameUrl ?? undefined
   return url && native.openMailLinksInSystemBrowser ? url + nativeMailLinksFragment : url
@@ -67,6 +69,12 @@ function onFrameMessage(event: MessageEvent) {
   ) {
     return
   }
+  const data = event.data as { type?: unknown; token?: unknown; height?: unknown } | null
+  if (data?.type === 'postroom:mail-height' && data.token === token && typeof data.height === 'number') {
+    // Clamp: a message cannot make the reader absurdly tall or collapse it.
+    frameHeight.value = Math.min(40000, Math.max(80, Math.round(data.height)))
+    return
+  }
   const link = mailFrameLink(event, frameWindow, token)
   if (link) {
     const draft = mailtoDraft(link)
@@ -83,6 +91,42 @@ function onFrameMessage(event: MessageEvent) {
   const key = document.activeElement === frame.value ? mailShortcutKey(event.data, token) : null
   if (key) emit('shortcut', key)
 }
+/** Entries for the reader's ⋯ menu; on a phone they replace the buttons in the header. */
+const menuItems = computed(() => {
+  const view = rendered.value
+  if (!view?.frameUrl || navigated.value) return []
+  const items = [
+    {
+      label: textView.value ? 'Show formatted email' : 'Show text version',
+      icon: textView.value ? 'i-lucide-file-image' : 'i-lucide-file-text',
+      onSelect: () => void toggleText(),
+    },
+  ]
+  if (view.externalCount && !view.externalAllowed) {
+    items.push({
+      label: 'Allow external content once',
+      icon: 'i-lucide-image',
+      onSelect: () => void allowOnce(),
+    })
+  }
+  if (view.externalCount && view.senderAddress) {
+    items.push(
+      view.alwaysAllowed
+        ? {
+            label: 'Block sender’s external content',
+            icon: 'i-lucide-shield-off',
+            onSelect: () => void senderPolicy(false),
+          }
+        : {
+            label: 'Always allow this sender',
+            icon: 'i-lucide-shield-check',
+            onSelect: () => void senderPolicy(true),
+          },
+    )
+  }
+  return items
+})
+defineExpose({ menuItems })
 let stopped = false
 let generation = 0
 let lastMode: 'default' | 'once' = 'default'
@@ -102,6 +146,7 @@ async function load(external: 'default' | 'once' = 'default') {
       retry: 0,
     })
     if (!stopped && current === generation) {
+      frameHeight.value = undefined
       rendered.value = result
       lastMode = external
       return true
@@ -186,7 +231,10 @@ onBeforeUnmount(() => {
           class="mail-privacy-notice"
           role="status"
         >
-          <UIcon name="i-lucide-shield" /><span>External content blocked</span>
+          <UIcon name="i-lucide-shield" /><span class="mail-privacy-label"
+            ><span class="privacy-long">External content blocked</span
+            ><span class="privacy-short">Content blocked</span></span
+          >
           <div class="mail-privacy-actions">
             <UButton
               variant="soft"
@@ -271,7 +319,8 @@ onBeforeUnmount(() => {
       referrerpolicy="no-referrer"
       credentialless
       title="Formatted email"
-      class="mail-html-frame"
+      :class="['mail-html-frame', { 'is-sized': frameHeight }]"
+      :style="frameHeight ? { height: `${frameHeight}px` } : undefined"
       @load="onFrameLoad"
     />
     <template v-else>

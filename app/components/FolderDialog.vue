@@ -152,7 +152,7 @@ async function submit() {
 .folder-dialog {
   display: grid;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.5;
 }
 
@@ -160,7 +160,7 @@ async function submit() {
   display: flex;
   gap: 6px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   word-break: break-all;
 }
 

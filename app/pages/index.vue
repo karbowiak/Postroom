@@ -2,7 +2,9 @@
 import { useCalendarList, useMailPreferences } from '~/composables/useAccountQuery'
 import { useMailMenus } from '~/composables/useMailMenus'
 import { useScrollChrome } from '~/composables/useScrollChrome'
+import { useNavMotion } from '~/composables/useNavMotion'
 import type { DropdownMenuItem } from '@nuxt/ui'
+import type { MailListEmptyKind } from '~/components/MailListEmpty.vue'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
 import { mailUndoFailed } from '../../shared/mail'
 import type { MailShortcutKey } from '../../shared/mail-shortcuts'
@@ -10,6 +12,7 @@ import type { MailtoDraft } from '../../shared/mail-links'
 import { mailActionFeedback } from '~/utils/mail-action-feedback'
 import { useCalendarHues } from '../composables/useCalendarHues'
 import type { FolderDialogMode } from '~/components/FolderDialog.vue'
+import { pullThreshold, usePullToRefresh } from '~/composables/usePullToRefresh'
 import '~/assets/responsive.css'
 import { requestErrorMessage } from '~/utils/request-error'
 import { useInboxTriage } from '~/composables/useInboxTriage'
@@ -93,6 +96,13 @@ const {
   workspacePath,
 } = workspace
 const toast = useToast()
+const mailListPane = ref<HTMLElement>()
+const mailHtmlView = ref<{ menuItems: { label: string; icon: string; onSelect: () => void }[] }>()
+const coarsePointer = ref(false)
+const pullRefresh = usePullToRefresh(mailListPane, () => load())
+onMounted(() => {
+  coarsePointer.value = window.matchMedia('(pointer: coarse)').matches
+})
 const { data: session } = useNuxtData<{ user?: { mailConnected: boolean } }>('auth-session')
 /** A new user without a mailbox sees how to connect one instead of an empty folder. */
 const mailConnected = computed(() => session.value?.user?.mailConnected !== false)
@@ -158,6 +168,13 @@ const listTools = computed(() => ({
       ? inboxView.view.value
       : undefined,
 }))
+/** Why the open list is empty: an empty inbox with no filter is inbox zero. */
+const emptyKind = computed<MailListEmptyKind>(() => {
+  if (search.value) return 'search'
+  if (mailTab.value !== 'all') return 'filter'
+  if (tagFilter.value || keywordFilter.value) return 'tag'
+  return !queue.value && !collection.value && folder.value.toLowerCase() === 'inbox' ? 'inbox-zero' : 'folder'
+})
 const inspectorOpen = ref(false)
 const renderedId = ref<number | null>(null)
 const readerActive = computed(
@@ -343,6 +360,17 @@ const activeMailbox = computed(() =>
   status.value?.mail.mailboxes.find(
     box => box.path === folder.value && (!mailAccount.value || box.mail_account_id === mailAccount.value),
   ),
+)
+/** On a phone, opening a message pushes the reader in and closing it brings the list back. */
+const readerMotion = useNavMotion(() => !!readerId.value)
+/** Sent mail lists its recipients, whether Sent was opened as the shortcut or as its folder. */
+const sentList = computed(
+  () =>
+    collection.value === 'sent' ||
+    (!!activeMailbox.value &&
+      !!status.value?.mail.collections
+        .find(group => group.role === 'sent')
+        ?.ids.includes(activeMailbox.value.id)),
 )
 const messageIndex = computed(
   () => result.value?.messages.findIndex(row => row.id === readerMessage.value?.id) ?? -1,
@@ -630,7 +658,13 @@ const folderNav = computed(() => ({
       <span class="toolbar-spacer" />
     </div>
 
-    <div :class="['workspace', { 'with-folders': view === 'mail', 'reading-message': !!readerId }]">
+    <div
+      :class="[
+        'workspace',
+        { 'with-folders': view === 'mail', 'reading-message': !!readerId },
+        readerMotion && `nav-${readerMotion}`,
+      ]"
+    >
       <MailFolderRail
         v-if="view === 'mail'"
         :folder="folder"
@@ -686,11 +720,23 @@ const folderNav = computed(() => ({
         ></MailQueueView>
         <div v-else-if="view === 'mail'" ref="mailPanes" class="pane-layout mail-panes">
           <section
+            ref="mailListPane"
             class="pane mail-list-pane"
             aria-label="Message list"
             :aria-busy="loading"
             @contextmenu.capture="pickMessage"
           >
+            <Teleport to="body">
+              <div
+                v-if="pullRefresh.pull.value > 0 || pullRefresh.refreshing.value"
+                :class="['pull-spinner', { 'is-refreshing': pullRefresh.refreshing.value }]"
+                :style="{ '--pull-progress': Math.min(1, pullRefresh.pull.value / pullThreshold) }"
+                role="status"
+                :aria-label="pullRefresh.refreshing.value ? 'Refreshing' : 'Pull to refresh'"
+              >
+                <span v-for="bar in 12" :key="bar" :style="{ '--bar': bar - 1 }" />
+              </div>
+            </Teleport>
             <header class="pane-header">
               <div class="pane-title">
                 <h1>{{ collectionTitle }}</h1>
@@ -799,10 +845,14 @@ const folderNav = computed(() => ({
                 {{ heldMessages === 1 ? 'message' : 'messages' }}</UButton
               >
             </div>
-            <div v-if="loading && !result" class="mail-list-loading" aria-label="Loading messages">
-              <USkeleton v-for="n in 6" :key="n" class="h-16 w-full" />
+            <div v-if="loading && !result" class="mail-list-loading">
+              <RowSkeleton card />
             </div>
-            <UContextMenu v-else-if="cardPage?.days.length" :items="mailContextItems">
+            <UContextMenu
+              v-else-if="cardPage?.days.length"
+              :items="mailContextItems"
+              :disabled="coarsePointer"
+            >
               <InboxCardList
                 :page="cardPage"
                 :expansions="inboxBundles.open.value"
@@ -822,13 +872,18 @@ const folderNav = computed(() => ({
                 @view-tag="chooseBundle"
               />
             </UContextMenu>
-            <UContextMenu v-else-if="!cardPage && result?.messages?.length" :items="mailContextItems">
+            <UContextMenu
+              v-else-if="!cardPage && result?.messages?.length"
+              :items="mailContextItems"
+              :disabled="coarsePointer"
+            >
               <MailList
                 :rows="result.messages"
                 :selected="selected"
                 :current="readerMessage?.id"
                 :reference-time="mailClock"
                 :account-labels="unifiedAccountLabels"
+                :sent="sentList"
                 native-swipe
                 @read="read(Number($event))"
                 @select="selected = $event"
@@ -842,13 +897,7 @@ const folderNav = computed(() => ({
               <p class="muted">Connect a mailbox to bring in your mail. Postroom indexes it here.</p>
               <UButton to="/settings/accounts" icon="i-lucide-plus">Connect mailbox</UButton>
             </div>
-            <div v-else-if="!loading && !loadError" class="pane-empty">
-              <UIcon mode="svg" name="i-lucide-inbox" />
-              <h2>{{ search ? 'No matches found' : 'No messages' }}</h2>
-              <p class="muted">
-                {{ search ? 'Try fewer words or another search mode.' : 'Try another folder or filter.' }}
-              </p>
-            </div>
+            <MailListEmpty v-else-if="!loading && !loadError" :kind="emptyKind" @show-all="mailTab = 'all'" />
             <ListPager
               v-if="cardPage && (cardPage.nextCursor || inboxCursorDepth)"
               :offset="inboxCursorDepth"
@@ -885,6 +934,7 @@ const folderNav = computed(() => ({
                 :mail-account-id="readerMessage.mailAccountId ?? undefined"
                 :tags="tagData?.tags || []"
                 :busy="readerBusy || composeBusy"
+                :extra-items="mailHtmlView?.menuItems"
                 @action="act"
                 @compose="compose"
                 @inspect="inspectorOpen = true"
@@ -924,6 +974,7 @@ const folderNav = computed(() => ({
               <div v-if="message" class="reader-body-content">
                 <MailAttachments :message-id="message.id" :files="message.attachments" />
                 <MailHtmlView
+                  ref="mailHtmlView"
                   :key="message.id"
                   :message-id="message.id"
                   :text="message.text"
@@ -933,7 +984,7 @@ const folderNav = computed(() => ({
                 />
               </div>
               <UAlert v-else-if="readerError" color="error" :description="readerError" />
-              <div v-else class="pane-empty" role="status">Loading message…</div>
+              <ReaderSkeleton v-else />
             </article>
 
             <div v-else-if="readerError" class="pane-empty" role="alert">

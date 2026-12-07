@@ -105,14 +105,14 @@ const at = (row: QueueJobRow) =>
 
 .queue-feed-totals {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 400;
   color: var(--muted);
 }
 
 .queue-feed-heading {
   margin: 14px 0 2px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -124,6 +124,6 @@ const at = (row: QueueJobRow) =>
   gap: 8px;
   align-items: center;
   padding: 10px 0;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 </style>

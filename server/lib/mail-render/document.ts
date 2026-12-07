@@ -49,7 +49,7 @@ export type MailSchemes = {
 export function canvasStyles(schemes: MailSchemes = {}) {
   const light = canvasColors(schemes.light, 'light')
   const dark = canvasColors(schemes.dark, 'dark')
-  return `html{color-scheme:light dark;--postroom-canvas:${light.canvas};--postroom-ink:${light.ink};--postroom-link:${light.link};background:var(--postroom-canvas)}body{margin:0;padding:16px;color:var(--postroom-ink);background:var(--postroom-canvas);font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:var(--postroom-link);overflow-wrap:anywhere}@media(max-width:600px){body{padding:8px}table{width:100%!important;max-width:100%!important}table,td,th,div{min-width:0!important}img{max-width:100%!important;height:auto!important}}@media(prefers-color-scheme:dark){html{--postroom-canvas:${dark.canvas};--postroom-ink:${dark.ink};--postroom-link:${dark.link}}}`
+  return `html{color-scheme:light dark;--postroom-canvas:${light.canvas};--postroom-ink:${light.ink};--postroom-link:${light.link};background:var(--postroom-canvas)}body{margin:0;padding:16px;color:var(--postroom-ink);background:var(--postroom-canvas);font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:var(--postroom-link);overflow-wrap:anywhere}@media(max-width:600px){table{width:100%!important;max-width:100%!important}table,td,th,div{min-width:0!important}img{max-width:100%!important;height:auto!important}}@media(prefers-color-scheme:dark){html{--postroom-canvas:${dark.canvas};--postroom-ink:${dark.ink};--postroom-link:${dark.link}}}`
 }
 type Resource = {
   marker: string

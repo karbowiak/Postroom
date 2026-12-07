@@ -28,7 +28,7 @@ export const shortcuts = [
   { id: 'inbox', keys: 'g i', description: 'Go to Inbox', group: 'Navigation' },
   { id: 'all-mail', keys: 'g a', description: 'Go to All mail', group: 'Navigation' },
   { id: 'calendar', keys: 'g c', description: 'Go to Calendar', group: 'Navigation' },
-  { id: 'contacts', keys: 'g p', description: 'Go to People', group: 'Navigation' },
+  { id: 'contacts', keys: 'g p', description: 'Go to Contacts', group: 'Navigation' },
   { id: 'settings', keys: 'g s', description: 'Go to Settings', group: 'Navigation' },
   { id: 'next-message', keys: 'j', description: 'Next message', group: 'Mail' },
   { id: 'next-message-arrow', keys: 'shift+ArrowDown', description: 'Next message', group: 'Mail' },

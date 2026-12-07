@@ -2,6 +2,7 @@
 import { nextTick } from 'vue'
 import type { MailDraft } from '~/types/api'
 import { requestErrorMessage } from '~/utils/request-error'
+import { mailSendingTitle } from '~/utils/mail-presentation'
 import type { MailtoDraft } from '../../shared/mail-links'
 type SendingAccount = { id: number; label: string; email: string }
 const props = defineProps<{
@@ -209,6 +210,7 @@ async function close() {
 async function send() {
   sending.value = true
   error.value = ''
+  const sentTo = [form.to, form.cc, form.bcc].filter(Boolean).join(', ')
   try {
     await save()
     const result = await $fetch(`/api/mail/drafts/${activeId.value}/send`, {
@@ -218,9 +220,11 @@ async function send() {
     row.value = result
     emit('changed')
     open.value = false
+    // The end of writing a mail: name who it goes to, and keep the way back in reach.
     toast.add({
-      title: 'Message queued in Outbox',
-      description: 'It will send after your undo window.',
+      icon: 'i-lucide-send-horizontal',
+      title: mailSendingTitle(sentTo),
+      description: 'It waits in the Outbox until your undo window ends.',
       duration: 12000,
       actions: [
         {
@@ -434,45 +438,8 @@ onBeforeUnmount(() => {
   >
     <template #title
       ><span id="compose-heading" class="composer-heading" tabindex="-1"
-        ><UIcon mode="svg" name="i-lucide-square-pen" /><span>New message</span
-        ><span
-          class="composer-heading-status"
-          :data-state="creating || saving ? 'saving' : saved ? 'saved' : 'dirty'"
-          role="status"
-          ><UIcon
-            :name="
-              creating || saving ? 'i-lucide-loader-circle' : saved ? 'i-lucide-check' : 'i-lucide-pencil'
-            "
-            :class="{ 'animate-spin': creating || saving }"
-          />{{
-            creating ? 'Creating draft…' : saving ? 'Saving…' : saved ? 'Draft saved' : 'Unsaved edits'
-          }}</span
-        ></span
+        ><span>New message</span></span
       ></template
-    >
-    <template #actions
-      ><div class="composer-header-actions">
-        <template v-if="editable"
-          ><UButton
-            icon="i-lucide-paperclip"
-            variant="ghost"
-            color="neutral"
-            class="composer-attach"
-            :loading="uploading"
-            :disabled="sending"
-            @click="fileInput?.click()"
-            >Attach</UButton
-          ><UButton
-            icon="i-lucide-send"
-            :loading="sending"
-            :disabled="loading || uploading || (!form.to.trim() && !form.cc.trim() && !form.bcc.trim())"
-            @click="send"
-            >Send</UButton
-          ></template
-        ><UButton v-else-if="row?.state === 'queued'" variant="soft" :disabled="sending" @click="cancel"
-          >Undo send</UButton
-        >
-      </div></template
     >
     <template #close
       ><UButton
@@ -638,13 +605,39 @@ onBeforeUnmount(() => {
           aria-label="Discard draft"
           :disabled="sending || uploading"
           @click="confirmDiscard = true"
-          >Discard draft</UButton
-        >
+        />
         <span class="composer-save-status" role="status"
           ><UIcon
-            :name="saving ? 'i-lucide-loader-circle' : saved ? 'i-lucide-check' : 'i-lucide-pencil'"
-            :class="{ 'animate-spin': saving }"
-          />{{ saving ? 'Saving changes…' : saved ? 'All changes saved' : 'Unsaved edits' }}</span
+            :name="
+              creating || saving ? 'i-lucide-loader-circle' : saved ? 'i-lucide-check' : 'i-lucide-pencil'
+            "
+            :class="{ 'animate-spin': creating || saving }"
+          />{{
+            creating ? 'Creating draft…' : saving ? 'Saving…' : saved ? 'Draft saved' : 'Unsaved edits'
+          }}</span
+        >
+        <span class="composer-footer-spacer" />
+        <template v-if="editable"
+          ><UButton
+            icon="i-lucide-paperclip"
+            variant="ghost"
+            color="neutral"
+            class="composer-attach"
+            title="Attach files"
+            aria-label="Attach files"
+            :loading="uploading"
+            :disabled="sending"
+            @click="fileInput?.click()"
+          /><UButton
+            icon="i-lucide-send"
+            class="composer-send"
+            :loading="sending"
+            :disabled="loading || uploading || (!form.to.trim() && !form.cc.trim() && !form.bcc.trim())"
+            @click="send"
+            >Send</UButton
+          ></template
+        ><UButton v-else-if="row?.state === 'queued'" variant="soft" :disabled="sending" @click="cancel"
+          >Undo send</UButton
         >
       </div>
     </template>
@@ -656,14 +649,10 @@ onBeforeUnmount(() => {
   max-width: 1100px;
   height: min(820px, calc(100dvh - 48px));
   max-height: calc(100dvh - 48px);
-  background: var(--card-solid);
 }
 
 .mail-compose-header {
   gap: 14px;
-  min-height: 72px;
-  padding: 16px 24px;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 9%, transparent), transparent);
 }
 
 .composer-heading-wrap {
@@ -675,7 +664,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 12px;
   align-items: center;
-  font-size: 16px;
+  font-size: var(--text-heading);
   font-weight: 600;
 }
 
@@ -683,7 +672,7 @@ onBeforeUnmount(() => {
   box-sizing: content-box;
   width: 19px;
   height: 19px;
-  padding: 7px;
+  padding: 8px;
   color: var(--on-accent);
   background: var(--grad);
   border-radius: 9px;
@@ -695,7 +684,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   align-items: center;
   margin-left: 20px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 400;
   color: var(--muted);
 }
@@ -738,7 +727,10 @@ onBeforeUnmount(() => {
   padding: 16px 24px;
 }
 
+/* From on top, light labels, actions in the footer. */
 .composer-envelope {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   padding-inline: 24px;
 }
@@ -747,32 +739,30 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 16px;
   align-items: center;
-  min-height: 52px;
-  padding: 9px 0;
+  min-height: 44px;
+  padding: 4px 0;
   border-bottom: 1px solid var(--line);
 }
 
 .composer-field > label,
 .composer-field-label {
-  flex: 0 0 64px;
-  font-size: 11px;
-  font-weight: 600;
+  flex: 0 0 56px;
+  font-size: var(--text-small);
+  font-weight: 500;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 
 .composer-copy-actions {
   display: flex;
-  gap: 3px;
+  gap: 4px;
   align-items: center;
 }
 
 .composer-subject {
   flex: 1;
   min-width: 0;
-  padding: 5px 0;
-  font-size: 14px;
+  padding: 4px 0;
+  font-size: var(--text-body);
   color: var(--ui-text-highlighted);
   background: transparent;
   border: 0;
@@ -794,14 +784,14 @@ onBeforeUnmount(() => {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-text);
   white-space: nowrap;
 }
 
 .composer-signature,
 .composer-format {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -817,7 +807,7 @@ onBeforeUnmount(() => {
   min-height: 280px;
   padding: 28px;
   font-family: var(--reading-font);
-  font-size: max(15px, var(--reading-size));
+  font-size: max(var(--text-lead), var(--reading-size));
   line-height: 1.75;
   color: var(--ui-text-highlighted);
   resize: none;
@@ -850,7 +840,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: flex-end;
   min-width: 80px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -876,7 +866,7 @@ onBeforeUnmount(() => {
 
   .composer-heading {
     gap: 8px;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .composer-heading-status,
@@ -906,7 +896,7 @@ onBeforeUnmount(() => {
   }
 
   .composer-save-status {
-    font-size: 11px;
+    font-size: var(--text-label);
   }
 
   .mail-compose-footer-shell {
@@ -934,14 +924,6 @@ onBeforeUnmount(() => {
   color: var(--c-yellow, #eab308);
 }
 
-.composer-attach .iconify {
-  color: var(--c-cyan, #06b6d4);
-}
-
-.composer-header-actions .iconify[class*='send'] {
-  filter: drop-shadow(0 0 6px var(--glow));
-}
-
 .composer-recipient-dot {
   flex-shrink: 0;
   width: 8px;
@@ -952,5 +934,41 @@ onBeforeUnmount(() => {
 
 .composer-file .iconify {
   color: var(--c-cyan, #06b6d4);
+}
+
+.composer-envelope .composer-from {
+  order: -1;
+}
+
+.composer-field :is(input, .mail-recipients) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.composer-footer-spacer {
+  flex: 1;
+}
+
+.composer-footer .composer-save-status {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+}
+
+/* A focused field lights its row's line instead of drawing a box. */
+.composer-field:focus-within {
+  border-bottom-color: color-mix(in oklab, var(--accent) 70%, transparent);
+}
+
+.composer-field .composer-recipients:focus-within {
+  outline: none;
+}
+
+.composer-send {
+  padding-inline: 16px;
+}
+
+.composer-footer .composer-attach {
+  color: var(--ui-text-muted);
 }
 </style>

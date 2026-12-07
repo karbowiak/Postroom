@@ -301,7 +301,7 @@ function size(bytes?: number) {
 }
 
 .model-picker-count {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .model-list {
@@ -319,7 +319,7 @@ function size(bytes?: number) {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 12px;
   align-items: center;
-  padding: 9px 12px;
+  padding: 8px 12px;
   text-align: left;
   border-top: 1px solid var(--line);
 }
@@ -341,7 +341,7 @@ function size(bytes?: number) {
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
+  font-size: var(--text-small);
   color: var(--ui-text-highlighted);
   white-space: nowrap;
 }
@@ -351,7 +351,7 @@ function size(bytes?: number) {
   flex-wrap: wrap;
   gap: 4px;
   justify-content: flex-end;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .model-option-price .muted {
@@ -360,21 +360,21 @@ function size(bytes?: number) {
 
 .model-option-price {
   grid-column: 1 / -1;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .model-list-empty {
   padding: 16px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .model-detail {
   display: grid;
   gap: 6px;
   padding: 12px 14px;
-  font-size: 13px;
+  font-size: var(--text-small);
   background: var(--subtle);
   border-radius: var(--radius-card);
 }

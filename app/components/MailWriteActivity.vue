@@ -167,7 +167,7 @@ const tone = (action: Action) =>
   display: flex;
   gap: 6px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;

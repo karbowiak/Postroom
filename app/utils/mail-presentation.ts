@@ -14,6 +14,33 @@ export function mailSender(value = '') {
   }
 }
 
+/** The names in an address list, such as "Adam, Ann <ann@example.test>", split outside quotes. */
+export function mailRecipientNames(value = '') {
+  const parts = value.match(/(?:"(?:[^"\\]|\\.)*"|<[^<>]*>|[^,"<])+/g) ?? []
+  return parts
+    .map(part => part.trim())
+    .filter(Boolean)
+    .map(part => mailSender(part).name)
+}
+
+/**
+ * The other party of a list row: the sender, or in Sent the recipients, as other mail clients
+ * show them.
+ */
+export function mailParty(row: { sender?: string; recipients?: string | null }, sent = false) {
+  if (!sent) return mailSender(row.sender).name
+  const names = mailRecipientNames(row.recipients ?? '')
+  return names.length ? `To: ${names.join(', ')}` : 'No recipients'
+}
+
+/** The confirmation after Send: "Sending to Adam", "Sending to Adam and Ann", "Sending to Adam and 2 more". */
+export function mailSendingTitle(recipients: string) {
+  const names = mailRecipientNames(recipients)
+  if (!names.length) return 'Sending your message'
+  if (names.length > 2) return `Sending to ${names[0]} and ${names.length - 1} more`
+  return `Sending to ${names.join(' and ')}`
+}
+
 // Display cleanup never changes the cached body or searchable content.
 export function mailPreview(value = '') {
   return value

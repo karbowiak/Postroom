@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   mailSender,
+  mailParty,
+  mailSendingTitle,
+  mailRecipientNames,
   mailPreview,
   mailListDate,
   mailHeaderDate,
@@ -9,6 +12,28 @@ import {
 } from '../app/utils/mail-presentation'
 
 describe('Mail presentation', () => {
+  it('names the recipients of sent mail and the sender of other mail', () => {
+    expect(mailRecipientNames('"Nielsen, Louis" <louis@example.test>, ann@example.test')).toEqual([
+      'Nielsen, Louis',
+      'ann@example.test',
+    ])
+    const row = {
+      sender: 'Me <me@example.test>',
+      recipients: 'Adam <adam@example.test>, Ann <ann@example.test>',
+    }
+    expect(mailParty(row)).toBe('Me')
+    expect(mailParty(row, true)).toBe('To: Adam, Ann')
+    expect(mailParty({ sender: 'Me <me@example.test>', recipients: '' }, true)).toBe('No recipients')
+    expect(mailSendingTitle('Adam <adam@example.test>')).toBe('Sending to Adam')
+    expect(mailSendingTitle('Adam <adam@example.test>, ann@example.test')).toBe(
+      'Sending to Adam and ann@example.test',
+    )
+    expect(mailSendingTitle('a@example.test, b@example.test, c@example.test')).toBe(
+      'Sending to a@example.test and 2 more',
+    )
+    expect(mailSendingTitle('')).toBe('Sending your message')
+  })
+
   it('keeps display names, address fallbacks and quoted commas readable', () => {
     expect(mailSender('"Nielsen, Louis" <louis@example.test>')).toEqual({
       name: 'Nielsen, Louis',

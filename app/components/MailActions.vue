@@ -15,6 +15,8 @@ const props = defineProps<{
   busy?: boolean
   bulk?: boolean
   tags: { id: number; name: string; color: string }[]
+  /** Reader-specific entries for the ⋯ menu, such as the text version or the sender's external content. */
+  extraItems?: { label: string; icon: string; onSelect: () => void }[]
 }>()
 const emit = defineEmits<{
   action: [kind: MailActionKind, ids: number[], folder?: string, mailAccountId?: number]
@@ -25,6 +27,8 @@ const emit = defineEmits<{
 }>()
 const destination = ref('')
 const moving = ref(false)
+/** A narrow bar folds Move into More; the folder picker then opens as a sheet from the bottom. */
+const movingSheet = ref(false)
 const seen = computed(() => props.flags?.includes('\\Seen'))
 const flagged = computed(() => props.flags?.includes('\\Flagged'))
 const inJunk = computed(() => /junk|spam/i.test(props.folder || ''))
@@ -155,11 +159,20 @@ const secondary = computed<Action[]>(() => [
       ]),
 ])
 /** Shown only once the bar is too narrow: the actions that fold away, then the less-used ones. */
-const overflow = computed(() =>
-  [[...replies.value.slice(1), ...filing.value.slice(2), ...readState.value], secondary.value].map(group =>
-    group.map(action => ({ label: action.label, icon: action.icon, onSelect: action.run })),
-  ),
-)
+const moveAction = {
+  label: 'Move to folder…',
+  icon: 'i-lucide-folder-input',
+  run: () => {
+    movingSheet.value = true
+  },
+}
+const overflow = computed(() => [
+  ...[
+    [...replies.value.slice(1), ...filing.value.slice(2), moveAction, ...readState.value],
+    secondary.value,
+  ].map(group => group.map(action => ({ label: action.label, icon: action.icon, onSelect: action.run }))),
+  ...(props.extraItems?.length ? [props.extraItems] : []),
+])
 
 // Items carry the account and path together; the same path can exist in several accounts.
 const separator = '\u0000'
@@ -177,6 +190,7 @@ function move() {
   const [account, path] = destination.value.split(separator)
   act('move', path, account ? Number(account) : undefined)
   moving.value = false
+  movingSheet.value = false
   destination.value = ''
 }
 </script>
@@ -221,7 +235,7 @@ function move() {
             icon="i-lucide-folder-input"
             variant="ghost"
             color="neutral"
-            class="mail-action"
+            class="mail-action mail-action-collapsible"
             data-tone="cyan"
             title="Move to folder"
             aria-label="Move to folder"
@@ -290,6 +304,24 @@ function move() {
         </UDropdownMenu>
       </div>
     </div>
+    <UDrawer v-model:open="movingSheet" title="Move to folder" :ui="{ content: 'postroom-sheet' }">
+      <template #body>
+        <form class="mail-move-menu" @submit.prevent="move">
+          <UFormField label="Move to">
+            <USelectMenu
+              v-model="destination"
+              :items="moveItems"
+              value-key="value"
+              placeholder="Find a folder"
+              class="w-full"
+            />
+          </UFormField>
+          <UButton type="submit" icon="i-lucide-folder-input" :disabled="!destination">
+            Move {{ messageIds.length > 1 ? `${messageIds.length} messages` : 'message' }}
+          </UButton>
+        </form>
+      </template>
+    </UDrawer>
   </div>
 </template>
 
@@ -357,7 +389,7 @@ function move() {
   }
 
   .mail-actions .mail-action {
-    padding-inline: 5px;
+    padding-inline: 4px;
   }
 
   .mail-actions .mail-action-group + .mail-action-group {
@@ -438,6 +470,12 @@ function move() {
   gap: 14px;
   width: 300px;
   padding: 16px;
+}
+
+/* In the phone sheet the picker and its button use the full width. */
+.postroom-sheet .mail-move-menu {
+  width: auto;
+  padding: 0 0 8px;
 }
 
 @media (width <= 760px) {

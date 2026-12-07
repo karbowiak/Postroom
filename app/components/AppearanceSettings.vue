@@ -404,10 +404,12 @@ function reset() {
 
 <style>
 /* Scheme gallery: each card previews its own palette, independent of the current theme. */
+
+/* Two themes per row on a phone, more as the page widens. */
 .scheme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr));
+  gap: 10px;
 }
 
 .scheme-card {
@@ -420,9 +422,9 @@ function reset() {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   transition:
-    border-color 0.15s ease-out,
-    transform 0.15s ease-out,
-    box-shadow 0.15s ease-out;
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .scheme-card:hover {
@@ -439,7 +441,7 @@ function reset() {
   display: flex;
   gap: 6px;
   height: 84px;
-  padding: 7px;
+  padding: 8px;
   overflow: hidden;
   background: var(--pv-canvas);
   border-radius: calc(var(--radius-card) - 5px);
@@ -448,7 +450,7 @@ function reset() {
 .scheme-preview-rail {
   display: grid;
   flex: 0 0 26%;
-  gap: 5px;
+  gap: 4px;
   align-content: start;
   padding-top: 2px;
 }
@@ -456,7 +458,7 @@ function reset() {
 .scheme-preview-card {
   display: grid;
   flex: 1;
-  gap: 5px;
+  gap: 4px;
   align-content: start;
   padding: 8px;
   background: var(--pv-surface);
@@ -498,7 +500,7 @@ function reset() {
 
 .scheme-preview-palette {
   display: flex;
-  gap: 3px;
+  gap: 4px;
   margin-top: 2px;
 }
 
@@ -516,9 +518,9 @@ function reset() {
 
 .scheme-label strong {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
@@ -528,7 +530,7 @@ function reset() {
 }
 
 .scheme-label span {
-  font-size: 11px;
+  font-size: var(--text-label);
   line-height: 1.4;
   color: var(--muted);
 }
@@ -537,7 +539,7 @@ function reset() {
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -570,8 +572,8 @@ function reset() {
   border-radius: 50%;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%);
   transition:
-    transform 0.15s ease-out,
-    box-shadow 0.15s ease-out;
+    transform var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .accent-swatch:hover {
@@ -615,7 +617,7 @@ function reset() {
 
 .range-value {
   min-width: 40px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -628,12 +630,24 @@ function reset() {
 }
 
 .font-grid.reading {
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr));
+}
+
+/* On a phone the sample is two short lines, so two fonts fit side by side. */
+@media (width < 700px) {
+  .font-reading-sample {
+    display: -webkit-box;
+    min-height: 0;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    font-size: var(--text-body);
+    -webkit-box-orient: vertical;
+  }
 }
 
 .font-card {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   align-content: start;
   padding: 12px 14px;
   text-align: left;
@@ -642,8 +656,8 @@ function reset() {
   border: 1px solid var(--line);
   border-radius: var(--radius-row);
   transition:
-    border-color 0.15s ease-out,
-    box-shadow 0.15s ease-out;
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .font-card:hover {
@@ -656,7 +670,7 @@ function reset() {
 }
 
 .font-glyph {
-  font-size: 30px;
+  font-size: var(--text-display);
   font-weight: 600;
   line-height: 1.15;
   color: var(--ui-text-highlighted);
@@ -665,9 +679,9 @@ function reset() {
 
 .font-card strong {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
@@ -680,14 +694,14 @@ function reset() {
 }
 
 .font-sample {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--ui-text);
 }
 
 .font-note {
   margin-top: 2px;
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--muted);
 }
 

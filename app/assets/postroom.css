@@ -50,6 +50,11 @@
   --card-solid: #fff;
   --card-shadow: 0 1px 2px rgb(16 30 26 / 5%), 0 8px 28px -12px rgb(16 30 26 / 14%);
 
+  /* A small card in a list: a hairline edge and a short contact shadow. */
+  --row-card: var(--card-solid);
+  --row-card-shadow:
+    0 0 0 1px rgb(16 30 26 / 6%), 0 1px 2px rgb(16 30 26 / 6%), 0 4px 12px -6px rgb(16 30 26 / 12%);
+
   /* Text and lines */
   --muted: oklch(from var(--accent) 50% 0.015 h);
   --line: oklch(from var(--accent) 91.5% 0.006 h);
@@ -67,6 +72,11 @@
   --radius-card: 14px;
   --radius-row: 10px;
   --radius-control: 8px;
+  --radius-dialog: 18px;
+
+  /* Dialog depth without a coloured halo: a close contact shadow, a long soft one, a faint top edge. */
+  --dialog-shadow:
+    0 2px 6px rgb(0 0 0 / 20%), 0 24px 64px -16px rgb(0 0 0 / 50%), 0 1px 0 rgb(255 255 255 / 5%) inset;
   --pane-gap: 12px;
   --sidebar-width: 236px;
   --row-pad: 9px;
@@ -74,6 +84,29 @@
   --reading-font: inherit;
   --ui-zoom: 1;
   --touch-target: 44px;
+
+  /* Type scale (docs/design.md). Each font size in the app is one of these. */
+  --text-tiny: 10px;
+  --text-label: 11px;
+  --text-meta: 12px;
+  --text-small: 13px;
+  --text-body: 14px;
+  --text-lead: 15px;
+  --text-heading: 16px;
+  --text-title: 18px;
+  --text-page: 22px;
+  --text-hero: 24px;
+  --text-display: 32px;
+
+  /* Motion: hover and press, a change of state, a sheet or a page. */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+
+  /* Only pull to refresh springs back past its rest point. */
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
 
 .dark {
@@ -95,6 +128,9 @@
   --card: oklch(from var(--accent) 21.5% 0.01 h);
   --card-solid: oklch(from var(--accent) 21.5% 0.01 h);
   --card-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset, 0 18px 40px -20px rgb(0 0 0 / 70%);
+  --row-card: color-mix(in oklab, var(--card-solid) 95%, white);
+  --row-card-shadow:
+    0 0 0 1px rgb(255 255 255 / 6%), 0 1px 0 rgb(255 255 255 / 4%) inset, 0 6px 14px -8px rgb(0 0 0 / 60%);
   --muted: oklch(from var(--accent) 74% 0.012 h);
   --line: oklch(from var(--accent) 29% 0.012 h);
   --subtle: oklch(from var(--accent) 24.5% 0.01 h);
@@ -120,7 +156,7 @@
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--ui-text);
   background: var(--ui-bg);
 }
@@ -210,7 +246,7 @@ a {
   display: inline-flex;
   gap: 10px;
   align-items: center;
-  font-size: 16px;
+  font-size: var(--text-heading);
   font-weight: 650;
   color: var(--ui-text-highlighted);
   letter-spacing: -0.02em;
@@ -258,15 +294,15 @@ a {
   display: flex;
   gap: 8px;
   align-items: center;
-  padding: 7px 12px;
-  font-size: 13px;
+  padding: 8px 12px;
+  font-size: var(--text-small);
   font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
   border-radius: var(--radius-control);
   transition:
-    background 0.15s ease-out,
-    color 0.15s ease-out;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .nav-link .iconify {
@@ -294,7 +330,7 @@ a {
   min-width: 0;
   height: 34px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   text-align: left;
   cursor: pointer;
@@ -302,8 +338,8 @@ a {
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   transition:
-    border-color 0.15s ease-out,
-    box-shadow 0.15s ease-out;
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .nav-search:hover {
@@ -325,7 +361,7 @@ a {
 
 .search-shortcut {
   display: inline-flex;
-  gap: 3px;
+  gap: 4px;
   align-items: center;
   margin-left: auto;
 }
@@ -340,7 +376,7 @@ a {
 }
 
 .toolbar-label {
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--ui-text-highlighted);
   white-space: nowrap;
@@ -376,7 +412,7 @@ a {
   min-height: 30px;
   padding: 2px 16px;
   overflow-x: auto;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   background: var(--glass);
   border-top: 1px solid var(--line);
@@ -385,7 +421,7 @@ a {
 
 .status-item {
   display: inline-flex;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
   color: var(--muted);
   white-space: nowrap;
@@ -440,7 +476,7 @@ a {
 }
 
 .side-nav-heading h2 {
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 650;
   color: var(--ui-text-highlighted);
 }
@@ -448,7 +484,7 @@ a {
 .side-nav-heading > span {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -456,7 +492,7 @@ a {
 .side-nav-section {
   padding: 6px 10px;
   margin-top: 14px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -467,7 +503,7 @@ a {
 .side-nav-note {
   padding: 6px 10px;
   margin-top: 14px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.45;
   color: var(--muted);
 }
@@ -475,17 +511,17 @@ a {
 .side-nav-item {
   position: relative;
   display: flex;
-  gap: 9px;
+  gap: 8px;
   align-items: center;
   width: 100%;
   min-height: 34px;
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--ui-text);
   text-align: left;
   cursor: pointer;
   border-radius: var(--radius-control);
-  transition: background 0.15s ease-out;
+  transition: background var(--duration-fast) var(--ease-out);
 }
 
 .side-nav-item > .iconify {
@@ -515,7 +551,7 @@ a {
 
 .side-nav-count {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -590,7 +626,7 @@ a {
 .pane-title h1 {
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 18px;
+  font-size: var(--text-title);
   font-weight: 650;
   color: var(--ui-text-highlighted);
   letter-spacing: -0.015em;
@@ -602,7 +638,7 @@ a {
   gap: 8px;
   justify-content: space-between;
   margin-top: -8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -642,14 +678,14 @@ a {
 }
 
 .pane-empty h2 {
-  font-size: 17px;
+  font-size: var(--text-title);
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
 
 .pane-empty p {
   max-width: 34ch;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.6;
   color: var(--muted);
 }
@@ -657,18 +693,18 @@ a {
 .pane-footer {
   display: flex;
   flex-shrink: 0;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  font-size: 11px;
+  font-size: var(--text-label);
   border-top: 1px solid var(--line);
 }
 
 .segmented {
   display: flex;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   overflow-x: auto;
   background: var(--subtle);
   border-radius: var(--radius-control);
@@ -682,13 +718,13 @@ a {
   justify-content: center;
   min-height: 26px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   cursor: pointer;
   border-radius: 6px;
   transition:
-    background 0.15s ease-out,
-    color 0.15s ease-out;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .segmented button:hover {
@@ -710,7 +746,7 @@ a {
 .list-row {
   position: relative;
   border-radius: var(--radius-row);
-  transition: background 0.12s ease-out;
+  transition: background var(--duration-fast) var(--ease-out);
 }
 
 .list-row:hover {
@@ -729,8 +765,8 @@ a {
   justify-self: start;
   min-width: 0;
   max-width: 260px;
-  padding: 4px 9px;
-  font-size: 11px;
+  padding: 4px 8px;
+  font-size: var(--text-label);
   color: var(--accent);
   cursor: pointer;
   background: var(--active);
@@ -777,7 +813,7 @@ a {
   justify-content: center;
   width: 36px;
   height: 36px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 650;
   color: #fff;
   letter-spacing: 0.02em;
@@ -796,7 +832,7 @@ a {
 .avatar-lg {
   width: 40px;
   height: 40px;
-  font-size: 14px;
+  font-size: var(--text-body);
   border-radius: 12px;
 }
 
@@ -805,7 +841,7 @@ a {
 }
 
 h1 {
-  font-size: 26px;
+  font-size: var(--text-hero);
   font-weight: 600;
   line-height: 1.3;
   color: var(--ui-text-highlighted);
@@ -840,7 +876,7 @@ h1 {
 .settings-section-heading p {
   max-width: 65ch;
   margin-top: 8px;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.6;
 }
 
@@ -864,12 +900,12 @@ h1 {
 }
 
 .settings-actions > .muted {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .settings-note {
   max-width: 75ch;
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.7;
 }
 
@@ -880,7 +916,7 @@ h1 {
   gap: 6px;
   align-items: center;
   min-height: 24px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -901,7 +937,7 @@ h1 {
 
 .classification-progress {
   display: grid;
-  gap: 15px;
+  gap: 16px;
   padding-block: 24px;
   margin-top: 28px;
   border-block: 1px solid var(--line);
@@ -935,13 +971,13 @@ h1 {
 .server-keyword {
   display: inline-flex;
   flex-shrink: 0;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
   max-width: 150px;
   padding: 2px 6px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 500;
   line-height: 1.5;
   vertical-align: middle;
@@ -953,7 +989,7 @@ h1 {
   --tag-fill: color-mix(in sRGB, var(--tag-fg, var(--accent)) 12%, transparent);
   --tag-ink: var(--tag-fg, var(--accent));
 
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--tag-ink, var(--accent));
   background: var(--tag-fill, var(--active));
 }
@@ -1089,7 +1125,7 @@ h1 {
 
 .tag-menu-title {
   padding: 4px 6px 10px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -1097,14 +1133,14 @@ h1 {
   display: block;
   padding: 12px 6px 4px;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
   border-top: 1px solid var(--line);
 }
 
 .embedding-prefixes summary {
   padding-block: 8px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
   cursor: pointer;
 }
@@ -1124,7 +1160,7 @@ h1 {
 }
 
 .error-text {
-  margin-top: 9px;
+  margin-top: 8px;
   color: var(--c-red, #e15353) !important;
 }
 
@@ -1145,7 +1181,7 @@ h1 {
 }
 
 .login-form h1 {
-  font-size: 32px;
+  font-size: var(--text-display);
   color: transparent;
   background: linear-gradient(100deg, var(--ui-text-highlighted) 35%, var(--accent));
   background-clip: text;
@@ -1157,7 +1193,7 @@ h1 {
 }
 
 .login-note {
-  font-size: 11px;
+  font-size: var(--text-label);
   line-height: 1.7;
   color: var(--muted);
   text-align: center;
@@ -1177,7 +1213,7 @@ h1 {
 
 @media (width <= 760px) {
   h1 {
-    font-size: 24px;
+    font-size: var(--text-hero);
   }
 }
 
@@ -1314,7 +1350,7 @@ h1 {
   }
 
   .nav-link {
-    padding: 7px 10px;
+    padding: 8px 10px;
   }
 
   .secondary-nav .nav-label,
@@ -1367,7 +1403,7 @@ h1 {
     min-width: 32px;
     max-width: 32px;
     height: 32px;
-    padding: 7px;
+    padding: 8px;
     margin-right: 0;
     margin-left: auto;
   }
@@ -1427,6 +1463,7 @@ h1 {
 
 :root[data-corners='soft'] {
   --ui-radius: 0.375rem;
+  --radius-dialog: 12px;
   --radius-card: 10px;
   --radius-row: 7px;
   --radius-control: 6px;
@@ -1434,6 +1471,7 @@ h1 {
 
 :root[data-corners='square'] {
   --ui-radius: 0.125rem;
+  --radius-dialog: 4px;
   --radius-card: 4px;
   --radius-row: 3px;
   --radius-control: 3px;
@@ -1456,11 +1494,11 @@ h1 {
 
 [data-density='compact'] .pane-toolbar {
   min-height: 42px;
-  padding-block: 5px;
+  padding-block: 4px;
 }
 
 [data-density='compact'] .ppl-row {
-  padding-block: 5px;
+  padding-block: 4px;
 }
 
 [data-density='compact'] .cal-grid {
@@ -1497,10 +1535,10 @@ h1 {
 
 .card-title {
   display: flex;
-  gap: 9px;
+  gap: 8px;
   align-items: center;
   margin-bottom: 14px;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 650;
   color: var(--ui-text-highlighted);
 }
@@ -1527,13 +1565,13 @@ h1 {
 }
 
 .dashboard-header h1 {
-  font-size: 24px;
+  font-size: var(--text-hero);
   font-weight: 650;
 }
 
 .dashboard-header p {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: var(--text-small);
   color: var(--muted);
 }
 
@@ -1549,10 +1587,10 @@ h1 {
 
 .status-pill {
   display: inline-flex;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
-  padding: 3px 10px;
-  font-size: 12px;
+  padding: 4px 10px;
+  font-size: var(--text-meta);
   font-weight: 600;
   color: var(--accent);
   background: var(--active);
@@ -1602,7 +1640,7 @@ h1 {
 
 .setting-group-title {
   padding: 14px 0 4px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -1658,13 +1696,13 @@ h1 {
 }
 
 .setting-copy strong {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
 
 .setting-copy span {
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -1715,12 +1753,12 @@ h1 {
   display: grid;
   grid-template-columns: minmax(120px, 180px) 1fr;
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .setting-facts dt,
 .setting-facts dd {
-  padding: 11px 0;
+  padding: 12px 0;
   overflow-wrap: anywhere;
   border-top: 1px solid var(--line);
 }
@@ -1739,7 +1777,7 @@ h1 {
   gap: 12px;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .setting-group .settings-section-heading {
@@ -1774,7 +1812,7 @@ h1 {
 
 .account-card .account-confirm {
   padding-top: 10px;
-  font-size: 13px;
+  font-size: var(--text-small);
   border-top: 1px solid var(--line);
 }
 
@@ -1785,7 +1823,7 @@ h1 {
 }
 
 .account-list-copy span {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
@@ -1807,13 +1845,13 @@ h1 {
   display: grid;
   gap: 4px;
   align-content: start;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted);
 }
 
 .stat-tile:not(.stat-card) {
   padding: 14px 16px;
-  background: color-mix(in oklab, var(--subtle) 40%, transparent);
+  background: var(--card-solid);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
 }
@@ -1830,7 +1868,7 @@ h1 {
 
 .stat-label {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
   font-weight: 600;
 }
@@ -1840,7 +1878,7 @@ h1 {
 }
 
 .stat-value {
-  font-size: 24px;
+  font-size: var(--text-hero);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-highlighted);
@@ -1853,7 +1891,7 @@ h1 {
 }
 
 .stat-compact .stat-value {
-  font-size: 20px;
+  font-size: var(--text-page);
   letter-spacing: normal;
 }
 
@@ -1862,7 +1900,7 @@ h1 {
 }
 
 .stat-card .stat-value {
-  font-size: 28px;
+  font-size: var(--text-hero);
 }
 
 .stat-card .stat-detail {
@@ -1874,8 +1912,8 @@ h1 {
 
 .stat-link {
   transition:
-    border-color 0.15s ease-out,
-    transform 0.15s ease-out;
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .stat-link:hover {
@@ -1908,7 +1946,7 @@ h1 {
 }
 
 .stat-card .meter span {
-  transition: transform 0.4s ease-out;
+  transition: transform var(--duration-slow) var(--ease-out);
 }
 
 .legend-dot {
@@ -1916,4 +1954,137 @@ h1 {
   height: 8px;
   background: var(--tone);
   border-radius: 50%;
+}
+
+/* Squircle corners everywhere: the smooth curve of a superellipse instead of a circular arc.
+   Browsers without corner-shape keep ordinary rounded corners. Circles stay circles. */
+:root:not([data-corners='square']) *,
+:root:not([data-corners='square']) *::before,
+:root:not([data-corners='square']) *::after {
+  corner-shape: squircle;
+}
+
+/* As specific as the rule above and after it, so these always win. */
+:root:not(#no-id)
+  :is(
+    .avatar,
+    .unread-dot,
+    .rounded-full,
+    [class*='-dot'],
+    [data-slot='thumb'],
+    .mail-compose-fab,
+    .cal-day-number
+  ) {
+  corner-shape: round;
+}
+
+/* A squircle reads tighter than a circular arc of the same radius, so the radii grow with it. */
+@supports (corner-shape: squircle) {
+  :root:not([data-corners]),
+  :root[data-corners='rounded'] {
+    --radius-dialog: 24px;
+    --radius-card: 18px;
+    --radius-row: 13px;
+    --radius-control: 10px;
+  }
+
+  :root[data-corners='soft'] {
+    --radius-dialog: 16px;
+    --radius-card: 13px;
+    --radius-row: 9px;
+    --radius-control: 8px;
+  }
+}
+
+/* Settings read like a platform settings list: the heading sits above a rounded list whose rows
+   are divided by thin lines. Groups built by SettingsGroup have the body element this targets. */
+.setting-group:has(> .setting-group-body),
+.settings-body .setting-group:has(> .setting-group-body) {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.setting-group-body {
+  padding: 0 16px;
+  background: var(--card-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.setting-group:has(> .setting-group-body)
+  > :is(.setting-group-title, .settings-section-heading, .setting-group-head) {
+  padding: 0 4px 8px;
+}
+
+.setting-group-body > .setting-row:first-child,
+.setting-group-body > :first-child > .setting-row:first-child {
+  border-top: 0;
+}
+
+.setting-group-padded > .setting-group-body {
+  padding: 16px;
+}
+
+/* On a phone a row's field or dropdown uses the list's full width; switches keep their size. */
+@media (width < 700px) {
+  .setting-group-body
+    .setting-row
+    > :is(
+      input,
+      textarea,
+      select,
+      :has(input:not([type='checkbox'], [type='radio']), textarea, select, button[role='combobox'])
+    ) {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+/* Text that opens or closes a list gets the breathing room a row has. */
+.setting-group-body > :not(.setting-row, form, ul, ol, table, [class*='rows']):first-child {
+  margin-top: 12px;
+}
+
+.setting-group-body > :not(.setting-row, form, ul, ol, table, [class*='rows']):last-child {
+  margin-bottom: 12px;
+}
+
+/* A sheet from the bottom of a phone (UDrawer, which draws the grab handle and closes on a drag
+   down): rounded top, clear of the home indicator. */
+.postroom-sheet {
+  max-height: 85dvh;
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  overflow-y: auto;
+  border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+}
+
+/* Phone page motion (docs/design.md: Motion). A page pushes in from the right when you go deeper
+   and the page below slides back in from the left when you return. useNavMotion sets the class. */
+@keyframes postroom-push-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes postroom-pop-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(-20px);
+  }
+}
+
+@media (width < 700px) {
+  .nav-push.reading-message .mail-reader-pane,
+  .settings-view.nav-push > .settings-panes,
+  .ppl-panes.nav-push .ppl-detail {
+    animation: postroom-push-in var(--duration-slow) var(--ease-out);
+  }
+
+  .nav-pop:not(.reading-message) .mail-list-pane,
+  .settings-view.nav-pop > .settings-nav,
+  .ppl-panes.nav-pop .ppl-list {
+    animation: postroom-pop-in var(--duration-slow) var(--ease-out);
+  }
 }

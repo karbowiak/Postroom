@@ -24,7 +24,7 @@ const score = (value?: number | null) => `${Math.round((value ?? 0) * 100)}%`
     v-model:open="open"
     title="Tags"
     description="Accept, remove or add tags for this message."
-    :ui="{ content: 'tag-sheet', body: 'tag-sheet-body', description: 'sr-only' }"
+    :ui="{ content: 'tag-sheet postroom-sheet', body: 'tag-sheet-body', description: 'sr-only' }"
   >
     <template #body>
       <section v-if="suggested.length" class="tag-sheet-section" aria-labelledby="tag-sheet-suggested">
@@ -82,11 +82,6 @@ const score = (value?: number | null) => `${Math.round((value ?? 0) * 100)}%`
 </template>
 
 <style>
-.tag-sheet {
-  max-height: 85dvh;
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
 .tag-sheet-body {
   display: grid;
   gap: 16px;
@@ -111,7 +106,7 @@ const score = (value?: number | null) => `${Math.round((value ?? 0) * 100)}%`
 }
 
 .tag-sheet-score {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
