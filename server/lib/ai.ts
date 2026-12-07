@@ -499,7 +499,7 @@ export async function classificationStatus() {
 export async function enqueueClassification(messageIds: number[], settings?: AISettings) {
   settings ??= await aiSettings()
   if (!settings.enabled) {
-    throw createError({ statusCode: 409, message: 'Enable AI classification in Settings first.' })
+    throw createError({ statusCode: 409, message: 'Turn on AI tagging in Settings → AI tagging first.' })
   }
   const revision = await classifierRevision(settings)
   const now = Date.now()
