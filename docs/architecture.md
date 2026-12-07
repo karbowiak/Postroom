@@ -130,6 +130,7 @@ The scheduled task `maintenance` runs each hour. It removes expired sessions, OA
 - A database change sends a PostgreSQL notification. The server sends an event to the browser connections of that user.
 - The browser then loads the changed data again. It does not poll while the connection works.
 - A hidden tab keeps its connection and delays its data requests.
+- When a desktop notification is ready, the live WebSocket asks that device to claim it, even while the workspace is hidden. The desktop app also checks every 12 seconds for missed events.
 - Revoking a session closes its connection.
 
 See [PostgreSQL](database.md#live-updates).

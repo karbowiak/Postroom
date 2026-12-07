@@ -33,7 +33,9 @@ To switch instances, select **Change server** from the tray menu. Sign in and en
 
 If you turned notifications off in the desktop app, it leaves them off. Select **Enable notifications** on the same page to turn them on again.
 
-The tray keeps the signed-in workspace running after you close its window. The shell asks the workspace to claim pending alerts about every 12 seconds. Postroom waits up to 30 seconds for AI tagging and skips mail that you read or moved. Keep the desktop app running to receive notifications. Pending alerts expire one hour after arrival.
+The tray keeps the signed-in workspace running after you close its window. Alerts usually arrive within a second or two after new mail is ready. Postroom waits up to 30 seconds for AI tagging and skips mail that you read or moved. If the live connection misses an alert, the app checks for pending alerts every 12 seconds. Pending mail alerts expire one hour after arrival.
+
+To test another installation, select **Send test** in its row under **Devices**. Keep the signed-in desktop app running to receive the test within five minutes.
 
 By default, the alert says new mail arrived. Turn on **Show sender and message preview** to include the sender, subject and snippet. Turn on **Notify while I’m using Postroom** to receive alerts while the window has focus. Signing out disables delivery for the current desktop session.
 
