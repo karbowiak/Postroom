@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLongPress } from '~/composables/useLongPress'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { type CalendarEvent, calendarHue, eventMoment, isoWeek, shortDay, weekdayOf } from '~/utils/calendar'
 import {

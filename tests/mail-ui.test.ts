@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import MailList from '../app/components/MailList.vue'
 import MailMessageHeader from '../app/components/MailMessageHeader.vue'
 import MailMessageBody from '../app/components/MailMessageBody.vue'
 import type { MailSummary, MailTag } from '../shared/mail'
+// The reader header looks up the sender's contact; no contact is found here.
+vi.mock('../app/composables/useAccountQuery', () => ({ useAccountQuery: () => ({ data: ref(null) }) }))
 
 const Checkbox = defineComponent({
   props: ['modelValue'],

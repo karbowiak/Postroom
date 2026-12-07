@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLongPress } from '~/composables/useLongPress'
 import { computed } from 'vue'
 import {
   dayLabel,
