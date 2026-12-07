@@ -183,7 +183,7 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 
 ### Notifications
 
-Turn on notifications for each device in **Settings → Mail → Notifications**. The settings show the route in use. See [Android](android.md) and [desktop](desktop.md) for native setup.
+Turn on notifications for each browser in **Settings → Notifications**. The Android and desktop apps turn them on by themselves when you open them, unless you turned them off on that device. The settings show the route in use. See [Android](android.md) and [desktop](desktop.md) for native setup.
 
 The **Devices** group in the same settings lists each device that gets your notifications: browsers, Android phones and desktop apps. Each row shows the route, the last alert and the last delivery error. Select **Send test** to test one device. Select **Remove** to stop notifications on a lost or unused device. A removed device gets no alerts until you enable notifications on it again. Test the desktop app from the desktop app itself. To stop notifications on the device in your hand, select **Disable notifications**.
 
@@ -224,7 +224,7 @@ The **Devices** group in the same settings lists each device that gets your noti
 | Signature                    | Empty           | **Settings → Mail → Composing** |
 | SMTP port                    | 465, TLS        | **Edit** form of a mail service |
 | Full reconciliation          | Each 5 minutes  | Fixed                           |
-| Notifications                | Off             | **Settings → Mail**             |
+| Notifications                | Off             | **Settings → Notifications**    |
 
 The Inbox opens in Cards when AI tagging is on and in Classic when it is off. Your saved view choice takes precedence.
 

@@ -77,7 +77,6 @@ describe('Private page metadata', () => {
       ['groupware', 'calendar'],
       ['contacts', 'calendar'],
       ['sessions', 'security'],
-      ['notifications', 'mail'],
       ['privacy', 'mail'],
       ['tokens', 'mcp'],
       ['account', 'profile'],
@@ -131,10 +130,10 @@ describe('Private page metadata', () => {
     app.use(head)
     await renderToString(app)
     const html = head.render().headTags
-    expect(html).toContain('<title>Mail · Settings</title>')
+    expect(html).toContain('<title>Notifications · Settings</title>')
     expect(html).toContain(`name="robots" content="${privateRobots}"`)
-    expect(html).toContain('property="og:title" content="Mail · Settings"')
-    expect(html).toContain('name="twitter:title" content="Mail · Settings"')
+    expect(html).toContain('property="og:title" content="Notifications · Settings"')
+    expect(html).toContain('name="twitter:title" content="Notifications · Settings"')
     expect(html).not.toContain('Postroom')
   })
 

@@ -27,11 +27,11 @@ To switch instances, select **Change server** from the tray menu. Sign in and en
 
 ### Turn on Inbox notifications
 
-1. Open **Settings → Mail** and find **Notifications**.
-2. Select **Enable notifications**.
-3. Allow Postroom notifications in the system prompt if it appears.
-4. Check that **Notification route** shows **Postroom desktop**.
-5. Select **Send test notification**.
+1. Open Postroom and sign in. It turns notifications on by itself; allow Postroom notifications in the system prompt if it appears.
+2. Open **Settings → Notifications** and check that **Notification route** shows **Postroom desktop**.
+3. Select **Send test notification**.
+
+If you turned notifications off in the desktop app, it leaves them off. Select **Enable notifications** on the same page to turn them on again.
 
 The tray keeps the signed-in workspace running after you close its window. The shell asks the workspace to claim pending alerts about every 12 seconds. Postroom waits up to 30 seconds for AI tagging and skips mail that you read or moved. Keep the desktop app running to receive notifications. Pending alerts expire one hour after arrival.
 

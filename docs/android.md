@@ -42,11 +42,11 @@ Postroom checks the downloaded APK against the signing certificate of the instal
 
 1. Install and open a UnifiedPush distributor such as ntfy.
 2. If the distributor supports a custom server, select its public HTTPS push service in the distributor.
-3. Open **Settings → Mail** and find **Notifications**.
-4. Tap **Enable notifications**.
-5. Allow Android notifications when prompted.
-6. If Android asks, choose a UnifiedPush distributor.
-7. Tap **Send test notification**.
+3. Open Postroom. It turns notifications on by itself: allow Android notifications when prompted, and choose a UnifiedPush distributor if Android asks.
+4. Open **Settings → Notifications** and check that **This device** shows notifications on.
+5. Tap **Send test notification**.
+
+If you turned notifications off on this phone, Postroom leaves them off. Tap **Enable notifications** on the same page to turn them on again.
 
 The distributor receives an encrypted Web Push payload. Both Postroom and the phone need to reach the push service. Postroom requires a public address and HTTPS on port 443 for push endpoints. See [ntfy’s UnifiedPush configuration](https://docs.ntfy.sh/config/#example-unifiedpush) for topic access on a self-hosted ntfy service.
 
