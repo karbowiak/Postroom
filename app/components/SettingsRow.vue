@@ -16,8 +16,10 @@ function toggleSwitch(event: MouseEvent) {
 
 <template>
   <div class="setting-row" :class="{ 'setting-row-stacked': stacked }" @click="toggleSwitch">
-    <div v-if="title !== undefined || description || $slots.description" class="setting-copy">
-      <strong>{{ title }}</strong>
+    <div v-if="title !== undefined || description || $slots.title || $slots.description" class="setting-copy">
+      <strong
+        ><slot name="title">{{ title }}</slot></strong
+      >
       <slot name="description"
         ><span v-if="description">{{ description }}</span></slot
       >

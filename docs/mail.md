@@ -185,6 +185,8 @@ A **tag** marks messages. A **bundle** groups messages with the same winning tag
 
 Turn on notifications for each device in **Settings → Mail → Notifications**. The settings show the route in use. See [Android](android.md) and [desktop](desktop.md) for native setup.
 
+The **Devices** group in the same settings lists each device that gets your notifications: browsers, Android phones and desktop apps. Each row shows the route, the last alert and the last delivery error. Select **Send test** to test one device. Select **Remove** to stop notifications on a lost or unused device. A removed device gets no alerts until you enable notifications on it again. Test the desktop app from the desktop app itself. To stop notifications on the device in your hand, select **Disable notifications**.
+
 - Web Push uses keys that Postroom creates. Desktop alerts use the signed-in workspace in the tray.
 - Only new, unread Inbox mail causes a notification. A first import, an old message or a move does not.
 - A notification has no sender or preview text unless you turn on **Show sender and message preview**.

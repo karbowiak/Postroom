@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
+import NotificationDevices from './NotificationDevices.vue'
 import type { AuthSession } from '~/types/api'
 const { data: session } = useNuxtData<AuthSession>('auth-session')
 const {
@@ -105,5 +106,6 @@ onMounted(() => {
         up when you return. Existing mail, read-state changes and reindexing don’t trigger alerts.
       </p>
     </SettingsGroup>
+    <NotificationDevices :current-id="state.id" />
   </div>
 </template>
