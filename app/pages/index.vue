@@ -3,6 +3,7 @@ import { useCalendarList, useMailPreferences } from '~/composables/useAccountQue
 import { useMailMenus } from '~/composables/useMailMenus'
 import { useScrollChrome } from '~/composables/useScrollChrome'
 import { useNavMotion } from '~/composables/useNavMotion'
+import { usePaneWidths } from '~/composables/usePaneWidths'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { MailListEmptyKind } from '~/components/MailListEmpty.vue'
 import type { MailActionKind, MailActionResult } from '../../shared/mail'
@@ -371,6 +372,9 @@ const activeMailbox = computed(() =>
 )
 /** The toast of the latest mail action, which the next action replaces. */
 let actionToast: string | number | undefined
+/** Folder list and message list widths the person dragged to, on desktop layouts. */
+const paneWidths = usePaneWidths()
+const mailSidebar = ref<HTMLElement | null>(null)
 /** On a phone, opening a message pushes the reader in and closing it brings the list back. */
 const readerMotion = useNavMotion(() => !!readerId.value)
 /** Sent mail lists its recipients, whether Sent was opened as the shortcut or as its folder. */
@@ -674,6 +678,7 @@ const folderNav = computed(() => ({
         { 'with-folders': view === 'mail', 'reading-message': !!readerId },
         readerMotion && `nav-${readerMotion}`,
       ]"
+      :style="paneWidths.style.value"
     >
       <MailFolderRail
         v-if="view === 'mail'"
@@ -688,9 +693,17 @@ const folderNav = computed(() => ({
         @files="chooseFiles"
         @folders="navigationPanel?.show()"
       />
-      <aside v-if="view === 'mail'" class="side-nav" aria-label="Mail folders">
+      <aside v-if="view === 'mail'" ref="mailSidebar" class="side-nav" aria-label="Mail folders">
         <MailFolderNav v-bind="folderNav" />
       </aside>
+      <PaneResizer
+        v-if="view === 'mail'"
+        pane="sidebar"
+        label="Resize the folder list"
+        :target="mailSidebar"
+        @resize="paneWidths.set('sidebar', $event)"
+        @reset="paneWidths.reset('sidebar')"
+      />
 
       <main
         :class="['main-content', { 'has-panes': ['mail', 'calendar', 'contacts'].includes(view) }]"
@@ -729,6 +742,13 @@ const folderNav = computed(() => ({
             ><MailComposeButton v-if="mailConnected" :busy="composeBusy" @compose="compose()" /></template
         ></MailQueueView>
         <div v-else-if="view === 'mail'" ref="mailPanes" class="pane-layout mail-panes">
+          <PaneResizer
+            pane="list"
+            label="Resize the message list"
+            :target="mailListPane"
+            @resize="paneWidths.set('list', $event)"
+            @reset="paneWidths.reset('list')"
+          />
           <section
             ref="mailListPane"
             class="pane mail-list-pane"

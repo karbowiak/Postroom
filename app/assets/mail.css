@@ -118,8 +118,29 @@
 
 /* ── Panes ────────────────────────────────────────────────────────────── */
 
+/* --mail-list-width is set when the person drags the list edge (usePaneWidths). */
 .mail-panes {
-  grid-template-columns: clamp(340px, 25vw, 420px) minmax(0, 1fr);
+  grid-template-columns: var(--mail-list-width, clamp(340px, 25vw, 420px)) minmax(0, 1fr);
+}
+
+/* The list and reader keep their columns, so the list's drag handle can share the list's cell and
+   sit over the gap to the reader. */
+.mail-panes > .mail-list-pane {
+  grid-area: 1 / 1;
+}
+
+.mail-panes > .mail-reader-pane {
+  grid-area: 1 / 2;
+}
+
+.mail-panes > .pane-resizer {
+  grid-area: 1 / 1;
+  justify-self: end;
+  margin-right: calc(var(--pane-gap) / -2 - 4px);
+}
+
+.workspace > .pane-resizer {
+  margin-inline: -4px;
 }
 
 .mail-list-pane .pane-subline .indexing-note {
