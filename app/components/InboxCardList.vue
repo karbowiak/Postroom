@@ -256,8 +256,8 @@ function dayCount(day: InboxDay) {
 @layer postroom {
   /* The list sits a step below the pane, so each mail and bundle rises from it as its own card. */
   .inbox-cards {
-    padding: 0 8px 10px;
-    scrollbar-gutter: stable;
+    padding: 0 0 10px;
+    scrollbar-gutter: stable both-edges;
     scroll-padding-block: 44px 6px;
     background: var(--ui-bg);
   }
@@ -381,8 +381,53 @@ function dayCount(day: InboxDay) {
 }
 
 .inbox-day-row > .inbox-message {
-  padding: 12px 12px 12px 8px;
+  padding: 12px;
   border-radius: var(--radius-card);
+}
+
+/* The avatar carries the unread dot, and the checkbox takes its place on hover or in select mode,
+   so a card has the same gutter on both sides. */
+.inbox-day-row > :deep(.inbox-message > .message-select) {
+  position: absolute;
+  top: 14px;
+  left: 12px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+}
+
+.inbox-day-row > :deep(.inbox-message > .message-select .unread-dot) {
+  top: -2px;
+  left: -2px;
+  box-shadow: 0 0 0 2px var(--row-card);
+}
+
+.inbox-day-row > :deep(.inbox-message > .message-select .message-checkbox) {
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+}
+
+.inbox-day-row > :deep(.inbox-message > .inbox-message-avatar) {
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.has-selection .inbox-day-row > :deep(.inbox-message > .inbox-message-avatar) {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .inbox-day-row > :deep(.inbox-message:is(:hover, :focus-within) > .inbox-message-avatar) {
+    opacity: 0;
+  }
+}
+
+/* Touch screens show the checkbox only in select mode, over the avatar. */
+@media (hover: none) {
+  .inbox-cards:not(.has-selection) .inbox-day-row > :deep(.inbox-message .message-checkbox) {
+    opacity: 0;
+  }
 }
 
 /* A card needs no divider below it. */

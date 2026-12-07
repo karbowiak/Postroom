@@ -11,6 +11,7 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Changed
 
 - After you archive, delete or junk the open message, Postroom opens the message above it, the newer one, instead of the one below. Filing the top message closes the reader.
+- Mail lists have the same gap on both sides, and an inbox card shows its unread dot on the sender's avatar. The selection checkbox takes the avatar's place on hover and in select mode.
 
 ## [0.1.9] - 2026-12-07
 
