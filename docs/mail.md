@@ -99,6 +99,20 @@ The footer shows the listener state, the indexed message count and the semantic 
 - Other attachments download. The preview supports PNG, JPEG, GIF, WebP and AVIF images. SVG files always download.
 - Inline images show in the message body and get no attachment button.
 
+### Inbox highlights
+
+The Cards view shows one highlight per message when Postroom finds enough evidence. A collapsed bundle can show the highlight of its newest message.
+
+- Orders can show the merchant, first item and total. Shipments can show the carrier, delivery state and expected date.
+- Bills can show the issuer, amount and due date. Events and reservations can show the name, date and place.
+- Travel cards can show the route and times. A file card shows indexed attachments and their count.
+- Postroom reads sender markup from cached HTML, calendar facts captured during sync, and attachment metadata.
+- Older mail may lack cached HTML or calendar parts. The card job uses the local index and skips missing sources.
+- A highlight reports what the message claims. A shipment can use the sender's link to a reviewed carrier tracking page when the parcel number matches.
+- Postroom keeps passcodes and private action links in the reader.
+
+With AI tagging enabled and a chat model selected, Postroom can also extract highlights from message text. See [Search and AI](search-and-ai.md#ai-highlights).
+
 ### Files
 
 **Files** lists the attachments of your mail across all mail accounts. Select **Files** in the mail sidebar, below the standard mailboxes. Its address is `/mail/files`; the old address `/files` redirects there and keeps its filters. It uses the attachment names, types and sizes from the local index. It downloads a file only when you preview or download it.

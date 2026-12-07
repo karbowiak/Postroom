@@ -90,12 +90,24 @@ AI tagging has two engines:
 
 **Learn from your tagging, per sender** uses your own decisions. After you tag a sender the same way several times, Postroom applies that tag with no model request. A tag that you often remove for a sender is blocked for that sender.
 
+### AI highlights
+
+With **AI tagging** enabled and the **Chat** engine selected, Postroom can use that model for inbox highlights. The **Decision** engine uses the local highlight sources only. Turning off AI tagging hides AI highlights as soon as the list refreshes.
+
+Postroom sends short text snippets with evidence IDs to your selected endpoint. These can contain purchase details such as product names, prices, dates and places. The extractor skips junk, security messages, marketing lists without a transaction, and mail with complete local facts.
+
+The model selects evidence IDs. Postroom validates the selected values, dates and currency before it saves a highlight. A qualifying new arrival can share one chat request for tags and highlights. Already-tagged mail can get a separate highlight request.
+
 ### Cost and pace
 
 - Each model request is recorded with its purpose, model, tokens, cost and duration.
 - **Activity** shows **AI spend · 30 days**. **Settings → AI provider** shows requests by model.
 - Postroom keeps request records for 90 days.
 - One AI tagging run makes three model requests at most. The scheduler checks for queued archive work once a minute.
+- An inbox highlight run checks up to 25 messages and makes up to two model requests. Tagging and extraction share one model request at a time for each user.
+- Postroom allows up to two highlight requests per minute and 25 per UTC day. Each request can generate up to 512 output tokens.
+- The extraction request includes up to 1,200 bytes of evidence. Input tokens also include the schema, prompt and tag definitions for a combined request.
+- Local extraction makes no model request. Remote extraction uses your chat provider's prices. Usage appears as **Inbox highlights**.
 - Semantic indexing runs until its queue is empty.
 
 ### Local models with Ollama

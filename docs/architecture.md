@@ -103,6 +103,7 @@ The scheduled task `queue:schedule` runs each minute. It queues each job that is
 | `dav:sync`           | Calendars & contacts | A groupware service reaches its sync interval                                     | Syncs calendars and address books                                       |
 | `embeddings:process` | Semantic indexing    | Embedding work items wait                                                         | Creates vectors until the queue is empty                                |
 | `ai:classify`        | AI tagging           | New Inbox arrivals or the minute scheduler                                        | Makes three model requests at most                                      |
+| `mail:cards`         | Inbox highlights     | New Inbox copies or when recent Inbox copies need catch-up                        | Checks up to 25 copies and makes up to two chat requests                |
 | `mail:keywords`      | Tag mirroring        | Tag changes wait                                                                  | Writes tag keywords to the mail server                                  |
 | `mail:outbox`        | Outbox               | A queued message reaches its send time                                            | Sends mail and files the Sent copy                                      |
 | `mail:inline`        | Inline image check   | Older mail has image attachments with no inline mark, one run each minute at most | Reads the BODYSTRUCTURE of 500 messages at most and marks inline images |
@@ -119,10 +120,13 @@ Queue rules:
 | ---------- | -------------------- | -------- | ----------------------------------------- |
 | `embed`    | Semantic index       | 5        | One vector for one part of a message      |
 | `classify` | AI tagging           | 3        | Tag suggestions for one message           |
+| `card`     | Inbox highlights     | 3        | Highlight facts for one message copy      |
 | `mirror`   | Tag mirroring        | 5        | One tag keyword change on the mail server |
 | `notify`   | Push notifications   | 5        | One notification for one device           |
 
 The scheduled task `maintenance` runs each hour. It removes expired sessions, OAuth codes, invites and reset links. It also recovers expired jobs and removes old history.
+
+The inbox highlight job checks the newest 100 eligible Inbox copies from the last 30 days. It refreshes missing or stale results. Sync queues new Inbox copies directly. Both paths use the local index and saved calendar facts. The grouped Inbox and MCP read the saved results.
 
 ### Live updates
 
