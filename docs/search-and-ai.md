@@ -78,7 +78,7 @@ AI tagging suggests [tags](mail.md#tags-and-bundles) for new mail. Configure it 
 - AI tagging skips junk mail.
 - New mail is queued automatically. For older mail, use **Queue archive batch** with 25, 100 or 250 messages.
 - New Inbox arrivals start AI tagging promptly and go before the archive queue.
-- Mail lists, counts and notifications wait for tagging for up to 30 seconds. When the wait ends, the message shows the tags that Postroom has applied.
+- Mail lists, counts and notifications wait for tagging and eligible arrival highlights for up to 30 seconds. The message shows the tags applied so far when the wait ends.
 - A change of tags, model or settings cancels queued work for the old settings.
 
 AI tagging has two engines:
@@ -92,11 +92,16 @@ AI tagging has two engines:
 
 ### AI highlights
 
-With **AI tagging** enabled and the **Chat** engine selected, Postroom can use that model for inbox highlights. The **Decision** engine uses the local highlight sources only. Turning off AI tagging hides AI highlights as soon as the list refreshes.
+In **Settings → AI tagging → Inbox highlights**, turn on **Use a separate Chat model**. Choose a model with structured output and select **Save highlights**. The extraction model uses the same provider or local Ollama host as the tagging model. Turning off AI tagging hides AI highlights as soon as the list refreshes.
 
-Postroom sends short text snippets with evidence IDs to your selected endpoint. These can contain purchase details such as product names, prices, dates and places. The extractor skips junk, security messages, marketing lists without a transaction, and mail with complete local facts.
+- With **Decision**, Postroom applies the tagging decision before it asks the extraction model for highlights. With the separate model off, Decision uses local sources for highlights.
+- With **Chat**, a qualifying arrival can use the tagging model for tags and highlights in one request. This works with the separate model on or off.
+- For already-tagged mail and catch-up, Postroom uses the separate model when enabled. Otherwise, it uses the tagging model if the engine is Chat.
+- A separate extraction uses one small request per eligible Inbox message. If extraction is slow or needs a retry, the highlight can appear after the message.
 
-The model selects evidence IDs. Postroom validates the selected values, dates and currency before it saves a highlight. A qualifying new arrival can share one chat request for tags and highlights. Already-tagged mail can get a separate highlight request.
+Postroom sends short text snippets with evidence IDs to your selected endpoint. These can contain purchase details such as product names, prices, dates and places. The extractor skips junk, security messages, sensitive mail, marketing lists without a transaction, and mail with complete local facts.
+
+The model selects evidence IDs. Postroom validates the selected values, dates and currency before it saves a highlight.
 
 ### Cost and pace
 
@@ -134,6 +139,7 @@ A new user gets these settings:
 | Tags                                | Purchases, Finance, Travel, Newsletters, Personal, Work |
 | AI tagging                          | On, with local Ollama                                   |
 | AI tagging engine and model         | Decision, `postroom-d3:4k`                              |
+| Separate extraction model           | Off                                                     |
 | Automatically apply matching tags   | Off                                                     |
 | Minimum model score                 | 90%                                                     |
 | Message text                        | 6,000 characters                                        |
