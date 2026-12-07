@@ -10,7 +10,9 @@ import {
   saveAISettings,
 } from '../server/lib/ai'
 import { ollama } from '../server/lib/ollama'
-import { db } from '../server/lib/db'
+import { db, hash, transaction } from '../server/lib/db'
+import { getMailAccount } from '../server/lib/mail-accounts'
+import { recordInboundReporter } from '../server/lib/mail-render/reporter-observations'
 import { buildCardCandidates, cardPromptEvidence, selectedCardFacts } from '../server/lib/mail-card-evidence'
 import { extractMarkupHighlights } from '../server/lib/mail-card-markup'
 import { captureCardSources, extractDocumentHighlight } from '../server/lib/mail-card-mime'
@@ -282,13 +284,16 @@ it('publishes the queued card in grouped and bundle pages and exposes only the o
       .run(shipment, 'orders@bramble.example.test', JSON.stringify(senderReport), Date.now())
     await saveCardResult((await readCardInput(shipment))!, 'local', shipmentFacts)
     expect((await mailHighlights([shipment])).get(shipment)).not.toHaveProperty('trackingUrl')
+    const mailAccount = await getMailAccount(await testMailAccountId())
     for (let n = 0; n < 5; n++) {
-      const recent = await copy(box, 5 + n)
-      await db()
-        .prepare(
-          'INSERT INTO mail_render_cache(message_id,sender_address,sender_verdict,cached_at) VALUES(?,?,?::text::jsonb,?)',
-        )
-        .run(recent, `orders@store-${n}.example.test`, JSON.stringify(senderReport), Date.now())
+      const sender = `orders@store-${n}.example.test`
+      await transaction(() =>
+        recordInboundReporter(
+          mailAccount,
+          { digest: hash(sender), received: new Date(), flags: new Set() },
+          { sender, reporter: senderReport.authservId },
+        ),
+      )
     }
     expect((await mailHighlights([shipment])).get(shipment)).toMatchObject({ trackingUrl })
     return id

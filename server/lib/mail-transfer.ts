@@ -4,6 +4,7 @@ import { db, transaction } from './db'
 import { accountForMessage, inMailAccountScope, inOtherMailAccount, mailboxScope } from './mail-accounts'
 import { mailFolder } from './mail-preferences'
 import { folderLease, mailLocation, verifyMailbox } from './mail-actions'
+import { recordReporterImport } from './mail-render/reporter-observations'
 import type { MailActionChange, MailCopy } from '../../shared/mail'
 
 /**
@@ -72,6 +73,7 @@ async function upload(
       throw new Error('The destination folder changed. Synchronize before moving mail.')
     }
     let stored
+    await recordReporterImport(mailAccountId, message.source)
     try {
       stored = await client.append(folder, message.source, message.flags, message.date)
     } catch (error) {

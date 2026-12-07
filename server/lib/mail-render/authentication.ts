@@ -13,14 +13,6 @@ const domainOf = (value: string | undefined) => {
   const domain = value?.slice(value.lastIndexOf('@') + 1).replace(/\.$/, '')
   return domain ? domainToASCII(domain).toLowerCase() || null : null
 }
-/**
- * Approximates DMARC relaxed alignment, which compares organizational domains. Without a public
- * suffix list, two domains align only when they are equal or one is a subdomain of the other, so
- * sibling subdomains of one organization (mail.example.com and news.example.com) do not align.
- */
-export function aligned(a: string | null, b: string | null) {
-  return !!a && !!b && (a === b || a.endsWith('.' + b) || b.endsWith('.' + a))
-}
 /** Comments are whitespace. A semicolon separates clauses only outside comments and quoted strings. */
 function reportClauses(value: string) {
   const clauses: string[] = []
@@ -60,13 +52,13 @@ function resultOf(clause: string, fromDomain: string | null): AuthResult | null 
   )
   const method = match[1]!.toLowerCase() as AuthMethod
   const identity = {
-    dkim: properties.get('header.d') || properties.get('header.i'),
+    dkim: properties.get('header.d'),
     dmarc: properties.get('header.from'),
     spf: properties.get('smtp.mailfrom') || properties.get('smtp.helo'),
   }[method]
   const domain = domainOf(identity)
   // A DMARC result is about the From domain by definition; header.from only names it.
-  const isAligned = method === 'dmarc' && !domain ? !!fromDomain : aligned(domain, fromDomain)
+  const isAligned = !!fromDomain && (domain === fromDomain || (method === 'dmarc' && identity === undefined))
   return { method, result: match[2]!.toLowerCase(), domain, aligned: isAligned }
 }
 /**
@@ -85,7 +77,9 @@ export function authenticationReport(
   // RFC 8601 allows a token or quoted id followed by an optional numeric version.
   const id = /^(?:"((?:[^"\\]|\\.)+)"|([^\s()<>@,;:\\"/[\]?=]+))(?:\s+\d+)?$/.exec(authserv?.trim() || '')
   const reporter = (id?.[1]?.replace(/\\(.)/g, '$1') || id?.[2])?.toLowerCase()
-  if (!reporter || !clauses.length) return noReport
+  if (!reporter || reporter.length > 255 || /\p{Cc}/u.test(reporter) || !clauses.length) {
+    return noReport
+  }
   const fromDomain = address ? domainOf(address) : null
   const results = clauses.map(clause => resultOf(clause, fromDomain)).filter(result => !!result)
   return { authservId: reporter, results }
@@ -94,12 +88,17 @@ export function authenticationReport(
 export function senderVerdict(report: AuthenticationReport | null, trustedId: string | null): SenderVerdict {
   if (!trustedId || report?.authservId !== trustedId) return { reporter: null, results: [], verified: false }
   const { results } = report
+  const ambiguous = results.filter(result => result.method === 'dmarc').length > 1
   return {
     reporter: trustedId,
     results,
-    verified: results.some(
-      result =>
-        result.result === 'pass' && result.aligned && (result.method === 'dmarc' || result.method === 'dkim'),
-    ),
+    verified:
+      !ambiguous &&
+      results.some(
+        result =>
+          result.result === 'pass' &&
+          result.aligned &&
+          (result.method === 'dmarc' || result.method === 'dkim'),
+      ),
   }
 }
