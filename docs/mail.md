@@ -118,7 +118,7 @@ Files never lists the attachments of mail in a Junk folder or with a junk flag. 
 
 Actions are read, unread, star, archive, trash, junk, not junk, move and tag. They work on the open message or on a selection.
 
-- After an action on the open message, Postroom opens the next message in the list.
+- After you archive, delete or junk the open message, Postroom opens the message above it in the list. After the top message, the reader closes.
 - A notification names the action and offers **Undo**. **Activity** keeps the action history.
 - Undo does not overwrite a newer change.
 - Postroom has no permanent delete. Trash is a move that you can reverse.

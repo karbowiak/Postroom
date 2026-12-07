@@ -6,6 +6,10 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Changed
+
+- After you archive, delete or junk the open message, Postroom opens the message above it, the newer one, instead of the one below. Filing the top message closes the reader.
+
 ## [0.1.9] - 2026-12-07
 
 ### Added

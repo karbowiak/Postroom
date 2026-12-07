@@ -694,7 +694,6 @@ export async function useWorkspace() {
         { id, messageIds: reader.messageIds },
         rows.messages.map(row => row.id),
         moved,
-        previousPage,
       )
       // Replace the filed message so Back cannot immediately reopen it.
       await router.replace(
