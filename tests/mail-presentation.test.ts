@@ -71,5 +71,6 @@ describe('Mail presentation', () => {
       'urgent',
     ])
     expect(previewKeywords(['$Junk'])).toEqual([])
+    expect(previewKeywords(['NotJunk', 'Junk', 'NonJunk', 'Invoices'])).toEqual(['Invoices'])
   })
 })

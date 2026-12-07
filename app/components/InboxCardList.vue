@@ -132,13 +132,14 @@ function dayCount(day: InboxDay) {
         </h2>
         <span class="inbox-day-count">{{ dayCount(day) }}</span>
         <UButton
-          v-if="triage"
+          v-if="triage && day.total > 1"
           variant="link"
           size="sm"
+          icon="i-lucide-check-check"
           class="inbox-day-done"
           :aria-label="`Mark all done for ${inboxDayLabel(day.day, referenceTime)}: review Archive`"
           @click="emit('markDay', day)"
-          >Mark all done</UButton
+          ><span class="inbox-day-done-label">Mark all done</span></UButton
         >
       </header>
       <ul class="inbox-day-rows" aria-label="Messages">
@@ -252,9 +253,11 @@ function dayCount(day: InboxDay) {
     gap: 6px;
     align-items: baseline;
     min-width: 0;
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 650;
-    color: var(--ui-text-highlighted);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   .inbox-day-continued {
@@ -312,6 +315,18 @@ function dayCount(day: InboxDay) {
   .native-swipe-hint.is-armed {
     color: var(--ui-text-highlighted);
     background: var(--active);
+  }
+
+  /* In a narrow list the day separator stays one quiet line: the action keeps only its icon. */
+  @container (width < 480px) {
+    .inbox-day-header {
+      min-height: 32px;
+      padding-block: 2px;
+    }
+
+    .inbox-day-done-label {
+      display: none;
+    }
   }
 
   @container (width < 360px) {

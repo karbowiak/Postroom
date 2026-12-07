@@ -970,13 +970,34 @@
     min-width: var(--touch-target);
   }
 
+  /* Live updates keep the list current on a phone, and selection starts from a long-press. */
+  .adaptive-shell .mail-list-pane .list-refresh,
+  .adaptive-shell .mail-list-pane:not(:has(.has-selection)) .list-select {
+    display: none;
+  }
+
+  /* A phone row shows only its unread dot. Long-press opens Select; then every row shows its checkbox. */
   .adaptive-shell .message-checkbox {
     top: 4px;
     left: 4px;
+    display: none;
+  }
+
+  .adaptive-shell .message-select .unread-dot {
+    display: block;
     opacity: 1;
   }
 
-  .adaptive-shell .message-select {
+  .adaptive-shell .has-selection .message-checkbox {
+    display: block;
+    opacity: 1;
+  }
+
+  .adaptive-shell .has-selection .message-select .unread-dot {
+    display: none;
+  }
+
+  .adaptive-shell .has-selection .message-select {
     flex-basis: 32px;
     min-height: var(--touch-target);
   }

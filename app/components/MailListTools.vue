@@ -166,8 +166,8 @@ const toggleLabel = computed(
     display: none;
   }
 
-  /* The list column at its narrowest: one view button in place of the two-part switch. */
-  @container (width < 380px) {
+  /* A phone-width list column: one view button in place of the two-part switch. */
+  @container (width < 520px) {
     .is-compact .mail-view-switch {
       display: none;
     }

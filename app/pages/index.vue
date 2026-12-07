@@ -705,6 +705,7 @@ const folderNav = computed(() => ({
                 />
                 <UButton
                   v-if="mailConnected"
+                  class="list-refresh"
                   icon="i-lucide-refresh-cw"
                   variant="ghost"
                   color="neutral"

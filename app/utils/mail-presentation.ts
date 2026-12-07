@@ -35,12 +35,15 @@ export function mailPreview(value = '') {
     .trim()
 }
 
+// Junk-filter keywords that some clients and servers set without the `$` prefix.
+const systemKeywords = new Set(['junk', 'notjunk', 'nonjunk'])
+
 /**
  * Server keywords worth naming in the preview line. Keywords that start with `$` ($NotJunk, $Forwarded,
- * $hasnoattachment, …) are set by mail servers and clients, not by people.
+ * $hasnoattachment, …) and the junk-filter keywords without it are set by mail software, not by people.
  */
 export function previewKeywords(keywords: readonly string[]) {
-  return keywords.filter(keyword => !keyword.startsWith('$'))
+  return keywords.filter(keyword => !keyword.startsWith('$') && !systemKeywords.has(keyword.toLowerCase()))
 }
 
 function daySerial(parts: NonNullable<ReturnType<typeof zonedParts>>) {

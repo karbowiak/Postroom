@@ -115,6 +115,15 @@ export function useMailMenus(
     return [
       ids.length === 1
         ? [
+            {
+              label: selected.value.includes(first) ? 'Deselect' : 'Select',
+              icon: 'i-lucide-circle-check',
+              onSelect: () => {
+                selected.value = selected.value.includes(first)
+                  ? selected.value.filter(id => id !== first)
+                  : [...selected.value, first]
+              },
+            },
             { label: 'Open', icon: 'i-lucide-mail-open', onSelect: () => void read(first) },
             { label: 'Reply', icon: 'i-lucide-reply', onSelect: () => void replyTo(first, 'reply') },
             {
