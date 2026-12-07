@@ -322,6 +322,14 @@ export async function listContacts(query = '', limit = 50, offset = 0) {
   }
 }
 
+/** The contact that holds this exact email address, for linking a mail's sender to their card. */
+export async function contactByEmail(email: string) {
+  const address = email.trim().toLowerCase()
+  const { contacts } = await listContacts(address, 500)
+  const match = contacts.find(contact => contact.emails.some(item => item.toLowerCase() === address))
+  return match ? { id: match.id, name: match.name } : null
+}
+
 // Nextcloud names its default task list with an untranslated placeholder.
 const placeholderNames: Record<string, string> = { DEFAULT_TASK_CALENDAR_NAME: 'Tasks' }
 /** The collection's display name, with server placeholders replaced. */

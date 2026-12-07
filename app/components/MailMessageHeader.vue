@@ -3,6 +3,7 @@ import PersonAvatar from './PersonAvatar.vue'
 import MailTagSheet, { type TagSheetAction } from './MailTagSheet.vue'
 import { computed, ref, watch } from 'vue'
 import { mailSender, mailHeaderDate, previewKeywords } from '~/utils/mail-presentation'
+import { useAccountQuery } from '~/composables/useAccountQuery'
 import type { MailSummary } from '../../shared/mail'
 const props = defineProps<{
   message: Pick<
@@ -16,6 +17,16 @@ const emit = defineEmits<{ review: [id: number, action: TagSheetAction] }>()
 const expanded = ref(false)
 const sheetOpen = ref(false)
 const sender = computed(() => mailSender(props.message.sender))
+// A sender who is in the address book links to their contact card.
+const senderContact = useAccountQuery(
+  () => ['contact-by-email', sender.value.email.toLowerCase()],
+  request =>
+    request<{ contact: { id: number; name: string } | null }>('/api/contacts/lookup', {
+      query: { email: sender.value.email },
+    }),
+  { enabled: () => sender.value.email.includes('@'), staleTime: 5 * 60_000 },
+)
+const contact = computed(() => senderContact.data.value?.contact ?? null)
 const tags = computed(() => props.message.tags || [])
 const acceptedTags = computed(() => tags.value.filter(tag => tag.state === 'accepted'))
 const suggestedTags = computed(() => tags.value.filter(tag => tag.state === 'suggested'))
@@ -46,7 +57,14 @@ watch(
             v-if="sender.email && sender.email !== sender.name"
             class="reader-sender-email"
             >{{ sender.email }}</span
-          >
+          ><NuxtLink
+            v-if="contact"
+            :to="`/contacts/${contact.id}`"
+            class="reader-sender-contact"
+            :title="`Open ${contact.name || sender.name} in Contacts`"
+            :aria-label="`Open ${contact.name || sender.name} in Contacts`"
+            ><UIcon name="i-lucide-contact-round"
+          /></NuxtLink>
         </div>
         <h1>{{ message.subject || '(No subject)' }}</h1>
         <button
