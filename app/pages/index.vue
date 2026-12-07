@@ -204,6 +204,7 @@ function mailSubject(id: number) {
     ? readerMessage.value.subject
     : result.value?.messages.find(row => row.id === id)?.subject
 }
+const phoneToast = () => window.matchMedia('(width < 700px)').matches
 /** The latest mail action's toast; a new action replaces it, so Undo is always for the latest. */
 function showActionToast(action: MailActionKind, result: MailActionResult, subject?: string) {
   const feedback = mailActionFeedback(action, result, subject)
@@ -213,7 +214,8 @@ function showActionToast(action: MailActionKind, result: MailActionResult, subje
     description: feedback.description,
     icon: feedback.icon,
     progress: false,
-    duration: feedback.canUndo ? 12000 : 4000,
+    // A phone shows the toast as a brief bar; a desktop keeps Undo in reach longer.
+    duration: phoneToast() ? (feedback.canUndo ? 5000 : 2500) : feedback.canUndo ? 12000 : 4000,
     actions: feedback.canUndo
       ? [
           {
