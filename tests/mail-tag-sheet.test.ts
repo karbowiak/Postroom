@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import MailMessageHeader from '../app/components/MailMessageHeader.vue'
 import MailTagSheet from '../app/components/MailTagSheet.vue'
 import type { MailTag } from '../shared/mail'
+
+// The reader header looks up the sender's contact; no contact is found here.
+vi.mock('../app/composables/useAccountQuery', () => ({ useAccountQuery: () => ({ data: ref(null) }) }))
 
 const Drawer = defineComponent({
   props: ['open', 'title'],
