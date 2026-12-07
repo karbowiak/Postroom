@@ -43,7 +43,16 @@ const routes = [
     handler: (await import('../server/api/settings/ai.put')).default,
     delegate: vi.spyOn(ai, 'saveAISettings').mockImplementation(vi.fn()),
     valid: aiBody,
-    expected: [{ ...aiBody, provider: 'ollama', engine: 'decision', senderMemory: true, senderMemoryMin: 3 }],
+    expected: [
+      {
+        ...aiBody,
+        provider: 'ollama',
+        engine: 'decision',
+        extraction: { enabled: false, model: null },
+        senderMemory: true,
+        senderMemoryMin: 3,
+      },
+    ],
     invalid: { ...aiBody, threshold: 2 },
     issue: 'threshold',
   },
