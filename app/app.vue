@@ -16,7 +16,9 @@ onBeforeUnmount(() => stopExternalLinks?.())
 </script>
 
 <template>
-  <UApp>
+  <!-- Toasts stack behind the newest one and fan out on hover; at most three exist at once. They sit
+       at the bottom centre, clear of the compose button and the status bar. -->
+  <UApp :toaster="{ position: 'bottom-center', expand: false, max: 3, class: 'postroom-toaster' }">
     <DesktopTitleBar v-if="route.meta.key !== 'workspace'" floating />
     <NuxtPage />
     <NativeUpdateDialog />

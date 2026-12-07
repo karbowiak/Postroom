@@ -52,6 +52,12 @@
 
   /* A small card in a list: a hairline edge and a short contact shadow. */
   --row-card: var(--card-solid);
+
+  /* Toasts are dark on a light interface, so they never blend into the page. */
+  --toast-bg: oklch(from var(--accent) 24% 0.012 h);
+  --toast-ink: oklch(98% 0 0deg);
+  --toast-muted: oklch(98% 0 0deg / 70%);
+  --toast-edge: transparent;
   --row-card-shadow:
     0 0 0 1px rgb(16 30 26 / 6%), 0 1px 2px rgb(16 30 26 / 6%), 0 4px 12px -6px rgb(16 30 26 / 12%);
 
@@ -129,6 +135,8 @@
   --card-solid: oklch(from var(--accent) 21.5% 0.01 h);
   --card-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset, 0 18px 40px -20px rgb(0 0 0 / 70%);
   --row-card: color-mix(in oklab, var(--card-solid) 95%, white);
+  --toast-bg: oklch(from var(--accent) 32% 0.014 h);
+  --toast-edge: rgb(255 255 255 / 10%);
   --row-card-shadow:
     0 0 0 1px rgb(255 255 255 / 6%), 0 1px 0 rgb(255 255 255 / 4%) inset, 0 6px 14px -8px rgb(0 0 0 / 60%);
   --muted: oklch(from var(--accent) 74% 0.012 h);
@@ -2086,5 +2094,46 @@ h1 {
   .settings-view.nav-pop > .settings-nav,
   .ppl-panes.nav-pop .ppl-list {
     animation: postroom-pop-in var(--duration-slow) var(--ease-out);
+  }
+}
+
+.postroom-toaster {
+  bottom: 44px;
+}
+
+.postroom-toaster [data-slot='close'] {
+  color: var(--toast-muted);
+}
+
+/* The accent icon lightens to read on the dark surface; warning and error icons keep their colour. */
+.postroom-toaster [data-slot='icon'].text-primary {
+  color: oklch(from var(--accent) 80% 0.12 h);
+}
+
+/* On a phone a toast is a small pill above the bottom bar: the title and its action, no more. */
+@media (width < 700px) {
+  .postroom-toaster {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    width: min(360px, calc(100% - 32px));
+  }
+
+  .postroom-toaster [data-slot='root'] {
+    align-items: center;
+    padding: 8px 8px 8px 14px;
+    border-radius: 999px;
+  }
+
+  .postroom-toaster [data-slot='description'] {
+    display: none;
+  }
+
+  .postroom-toaster [data-slot='wrapper'] {
+    flex-direction: row;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .postroom-toaster [data-slot='actions'] {
+    margin-top: 0;
   }
 }
