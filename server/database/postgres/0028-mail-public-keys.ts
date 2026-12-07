@@ -11,7 +11,7 @@ export const mailPublicKeysMigration = {
    FOREIGN KEY (account_id,mail_account_id) REFERENCES app.mail_accounts(account_id,id) ON DELETE CASCADE
  );
  CREATE TABLE app.mail_public_key_bindings (
-   account_id uuid NOT NULL DEFAULT app.current_account(),
+   account_id uuid NOT NULL DEFAULT app.current_account() REFERENCES auth.accounts ON DELETE CASCADE,
    mail_account_id bigint NOT NULL,
    fingerprint text NOT NULL,
    email text NOT NULL CHECK (length(email) BETWEEN 3 AND 254),
