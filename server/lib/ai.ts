@@ -62,6 +62,9 @@ export const aiSettingsSchema = z
     engine: z.enum(['chat', 'decision']).default('decision'),
     baseUrl: ollamaUrlSchema,
     model: modelNameSchema,
+    extraction: z
+      .object({ enabled: z.boolean(), model: modelNameSchema.nullable() })
+      .default({ enabled: false, model: null }),
     autoApply: z.boolean(),
     threshold: z.number().min(0.5).max(1),
     /** Ollama's chat path runs with an 8k-token context, so local models stay at 12k characters. */
@@ -73,6 +76,13 @@ export const aiSettingsSchema = z
   })
   .superRefine((value, ctx) => {
     rejectOllamaCloud(value, ctx)
+    const extraction = value.extraction
+    if (extraction.enabled && !extraction.model) {
+      ctx.addIssue({ code: 'custom', path: ['extraction', 'model'], message: 'Choose a Chat model.' })
+    }
+    if (extraction.enabled && extraction.model) {
+      rejectOllamaCloud({ provider: value.provider, model: extraction.model }, ctx, ['extraction', 'model'])
+    }
     if (value.provider === 'ollama' && value.maxCharacters > 12000) {
       ctx.addIssue({
         code: 'custom',
@@ -95,11 +105,11 @@ export async function saveAISettings(input: AISettings) {
   return settings
 }
 export async function classifierRevision(settings?: AISettings) {
-  settings ??= await aiSettings()
+  const { extraction: _extraction, ...classification } = settings ?? (await aiSettings())
   return hash(
     JSON.stringify({
       prompt: 'mail-tags-v2',
-      settings,
+      settings: classification,
       tags: (await tagDefinitions()).map(({ id, name, description }) => ({ id, name, description })),
     }),
   )
@@ -355,14 +365,24 @@ const jointSchema = z.strictObject({
   entities: cardSelectionsSchema.shape.entities,
 })
 
+export function cardModelSettings(settings: AISettings): AISettings | undefined {
+  if (!settings.enabled) return
+  if (settings.extraction.enabled && settings.extraction.model) {
+    return { ...settings, engine: 'chat', model: settings.extraction.model }
+  }
+  if (settings.engine === 'chat') return settings
+}
+
 export async function cardModelAvailable() {
   const now = Date.now()
   const day = new Date(now).setUTCHours(0, 0, 0, 0)
+  const minute = now - 60_000
   const counts = await db()
     .prepare(
-      "SELECT count(*) AS total,count(*) FILTER (WHERE created_at>=?) AS recent FROM ai_requests WHERE purpose='extract' AND created_at>=?",
+      `SELECT count(*) FILTER (WHERE created_at>=?) AS total,count(*) FILTER (WHERE created_at>=?) AS recent
+       FROM ai_requests WHERE purpose='extract' AND created_at>=?`,
     )
-    .get<{ total: number; recent: number }>(now - 60_000, day)
+    .get<{ total: number; recent: number }>(day, minute, Math.min(day, minute))
   return !!counts && counts.total < 25 && counts.recent < 2
 }
 
@@ -567,48 +587,69 @@ export async function finishClassification(
   card?: ArrivalCard,
 ) {
   return await transaction(async () => {
-    const live = await db()
-      .prepare("SELECT 1 FROM work_items WHERE id=? AND state='running' AND lease_token=? AND lease_until>?")
-      .get(job.id, job.lease_token, Date.now())
-    if (!live) return false
-    const eligible = await classificationEligibility()
-    const indexed = await db()
-      .prepare(`SELECT m.id FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`)
-      .get<{ id: number }>(job.identity, ...eligible.params)
-    if (!indexed || !(await aiSettings()).enabled || (await classifierRevision()) !== job.revision) {
-      await finishWork([job], 'cancelled')
-      return false
-    }
-    const tags = await tagDefinitions()
-    // Old suggestions are superseded; accepted manual decisions and rejected tags always win.
-    await db()
-      .prepare("DELETE FROM mail_annotations WHERE identity=? AND source='ai' AND state='suggested'")
-      .run(job.identity)
-    for (const suggestion of output.tags) {
-      const tag = tags.find(tag => tag.id === suggestion.tagId)
-      if (!tag) throw new Error('Classification contains an unknown tag')
-      const current = await db()
-        .prepare('SELECT source,state FROM mail_annotations WHERE identity=? AND tag_id=?')
-        .get<Pick<MailAnnotation, 'source' | 'state'>>(job.identity, tag.id)
-      if (current?.source === 'manual' || current?.state === 'rejected') continue
-      // Sender memory repeats your own consistent choice, so it applies the tag rather than suggesting it.
-      const accepted = via === 'memory' || (settings.autoApply && suggestion.score >= settings.threshold)
-      await recordAnnotation(
-        job.identity,
-        tag,
-        'ai',
-        accepted ? 'accepted' : 'suggested',
-        via === 'memory' ? SENDER_MEMORY_MODEL : settings.model,
-        suggestion.score,
-        suggestion.reason,
-      )
-    }
-    if (card) await transaction(() => finishClassificationCard(card)).catch(() => {})
-    await finishWork([job])
-    await announceReadyArrivals({ identity: job.identity })
-    await publishEvent('classification', { state: 'done', ids: [indexed.id] })
+    const indexed = await applyClassification(job, output, settings, via)
+    if (!indexed) return false
+    await settleClassification(job, indexed.id, card)
     return true
   })
+}
+
+async function lockClassification(job: ClassificationJob) {
+  return await db()
+    .prepare(
+      "SELECT 1 FROM work_items WHERE id=? AND state='running' AND lease_token=? AND lease_until>? FOR UPDATE",
+    )
+    .get(job.id, job.lease_token, Date.now())
+}
+
+async function applyClassification(
+  job: ClassificationJob,
+  output: Classification,
+  settings: AISettings,
+  via: 'model' | 'memory',
+) {
+  if (!(await lockClassification(job))) return
+  const eligible = await classificationEligibility()
+  const indexed = await db()
+    .prepare(`SELECT m.id FROM messages m WHERE ${identitySQL()}=? AND ${eligible.sql} LIMIT 1`)
+    .get<{ id: number }>(job.identity, ...eligible.params)
+  const currentSettings = await aiSettings()
+  if (!indexed || !currentSettings.enabled || (await classifierRevision(currentSettings)) !== job.revision) {
+    await finishWork([job], 'cancelled')
+    return
+  }
+  const tags = await tagDefinitions()
+  // Old suggestions are superseded; accepted manual decisions and rejected tags always win.
+  await db()
+    .prepare("DELETE FROM mail_annotations WHERE identity=? AND source='ai' AND state='suggested'")
+    .run(job.identity)
+  for (const suggestion of output.tags) {
+    const tag = tags.find(tag => tag.id === suggestion.tagId)
+    if (!tag) throw new Error('Classification contains an unknown tag')
+    const current = await db()
+      .prepare('SELECT source,state FROM mail_annotations WHERE identity=? AND tag_id=?')
+      .get<Pick<MailAnnotation, 'source' | 'state'>>(job.identity, tag.id)
+    if (current?.source === 'manual' || current?.state === 'rejected') continue
+    // Sender memory repeats your own consistent choice, so it applies the tag rather than suggesting it.
+    const accepted = via === 'memory' || (settings.autoApply && suggestion.score >= settings.threshold)
+    await recordAnnotation(
+      job.identity,
+      tag,
+      'ai',
+      accepted ? 'accepted' : 'suggested',
+      via === 'memory' ? SENDER_MEMORY_MODEL : settings.model,
+      suggestion.score,
+      suggestion.reason,
+    )
+  }
+  return indexed
+}
+
+async function settleClassification(job: ClassificationJob, id: number, card?: ArrivalCard) {
+  if (card) await transaction(() => finishClassificationCard(card)).catch(() => {})
+  await finishWork([job])
+  await announceReadyArrivals({ identity: job.identity })
+  await publishEvent('classification', { state: 'done', ids: [id] })
 }
 
 async function finishClassificationCard({ input, local, facts }: ArrivalCard) {
@@ -631,28 +672,54 @@ async function arrivalCardInput(mailId: number): Promise<ArrivalCard | undefined
   if (input) return { input, local: extractLocalCardFacts(input) }
 }
 
-async function classifyArrivalCard(settings: AISettings, card: ArrivalCard) {
+async function requestArrivalCard(settings: AISettings, card: ArrivalCard, combined = false) {
   const { input, local } = card
-  if (!input.settingsGeneration || input.aiDone || input.aiBlocked || completeCardFacts(local)) return
+  if (!input.settingsGeneration || input.aiDone || input.aiBlocked || completeCardFacts(local)) return 0
   const candidates = buildCardCandidates(input)
-  if (!(await cardModelAvailable())) return
-  if (!candidates.length) return
-  const tags = (await tagDefinitions()).map(({ id, name, description }) => ({ id, name, description }))
+  if (!candidates.length || !(await cardModelAvailable())) return 0
   const live = await readCardInput(input.id)
   if (
     live?.sourceKey !== input.sourceKey ||
     live.settingsGeneration !== input.settingsGeneration ||
+    live.aiDone ||
     live.aiBlocked
   ) {
-    return
+    return 0
   }
+  const tags = combined
+    ? (await tagDefinitions()).map(({ id, name, description }) => ({ id, name, description }))
+    : undefined
   const result = await extractCardFactsWithModel(candidates, settings, tags).catch(() => ({
     facts: undefined,
     tags: undefined,
   }))
   if (result) Object.assign(card, result)
-  return !!result
+  return Number(result !== null)
 }
+
+async function finishWithArrivalExtraction(
+  job: ClassificationJob,
+  output: Classification,
+  settings: AISettings,
+  via: 'model' | 'memory',
+  card: ArrivalCard | undefined,
+  canCall: boolean,
+) {
+  const model = canCall && card?.input.settingsGeneration ? cardModelSettings(settings) : undefined
+  if (!card || !model) {
+    await finishClassification(job, output, settings, via, card)
+    return 0
+  }
+  // Commit tags before sending evidence and keep the classification work item active for the arrival hold.
+  const indexed = await transaction(() => applyClassification(job, output, settings, via))
+  if (!indexed) return 0
+  const calls = await requestArrivalCard(model, card).catch(() => 0)
+  await transaction(async () => {
+    if (await lockClassification(job)) await settleClassification(job, indexed.id, card)
+  })
+  return calls
+}
+
 export const SENDER_MEMORY_MODEL = 'sender-memory'
 /**
  * Tags one message: from your own history with its sender when that is decisive, otherwise with the
@@ -672,21 +739,22 @@ async function classifyJob(
       score: 1,
       reason: `You tagged ${rule.count} earlier messages from ${memory.address} as ${rule.name}.`,
     }))
-    await finishClassification(job, { tags }, settings, 'memory', card)
-    return 0
+    return await finishWithArrivalExtraction(job, { tags }, settings, 'memory', card, remaining >= 1)
   }
-  const combined = remaining >= 2 && card ? await classifyArrivalCard(settings, card) : false
+  const combined =
+    settings.engine === 'chat' && remaining >= 2 && card ? await requestArrivalCard(settings, card, true) : 0
   const output = card?.tags ?? (await classifyMail(mail, settings))
   if (memory?.block.size) output.tags = output.tags.filter(tag => !memory.block.has(tag.tagId))
-  await finishClassification(job, output, settings, 'model', card)
-  return combined && !card?.tags ? 2 : 1
+  const calls = combined + Number(!card?.tags)
+  const separate = settings.engine === 'decision' && calls < remaining
+  return calls + (await finishWithArrivalExtraction(job, output, settings, 'model', card, separate))
 }
 export async function processClassifications() {
   return await withLease('ai:classification', async () => {
     // Work for an older classifier (other tags, model or instructions) no longer applies.
     await cancelWork('classify', "scope<>? AND state<>'running'", [await classifierRevision()], null)
     const started = Date.now()
-    // Model calls are slow and may cost money, so a run makes at most three; memory hits are free.
+    // Model calls are slow and may cost money, so a run makes at most three, including extraction.
     let processed = 0
     let modelCalls = 0
     while (Date.now() - started < 45000 && modelCalls < 3 && processed < 500) {

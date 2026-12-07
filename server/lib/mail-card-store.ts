@@ -37,7 +37,8 @@ export const cardInputJoins = `JOIN mailboxes b ON b.account_id=m.account_id AND
 export const cardSourceKey = `encode(sha256(convert_to(concat_ws('|',
   m.content_hash,m.attachments::text,coalesce(c.cached_at,0),coalesce(s.input_digest,'')), 'UTF8')), 'hex')`
 export const cardSettingsGen = `CASE WHEN (a.value::jsonb->>'enabled')='true' AND
-  (a.value::jsonb->>'engine')='chat' THEN a.updated_at ELSE 0 END`
+  ((a.value::jsonb->>'engine')='chat' OR (a.value::jsonb#>>'{extraction,enabled}')='true')
+  THEN a.updated_at ELSE 0 END`
 const aiBlocked = `EXISTS(SELECT 1 FROM mail_annotations n JOIN mail_tags t
   ON t.account_id=n.account_id AND t.id=n.tag_id
   WHERE n.account_id=m.account_id AND n.identity=m.identity AND n.state='accepted'

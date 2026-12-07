@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useId } from 'vue'
 import { useAccountId, useAccountQuery } from '~/composables/useAccountQuery'
 import { requestErrorMessage } from '~/utils/request-error'
 import { useQueryCache } from '@pinia/colada'
@@ -23,6 +24,7 @@ const props = defineProps<{
 }>()
 const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ info: [model: ProviderModel | null] }>()
+const suggestionId = useId()
 
 const search = ref('')
 const scored = computed(() => props.kind === 'embedding' || props.kind === 'decision')
@@ -217,8 +219,8 @@ function size(bytes?: number) {
           ? `This provider does not list ${kind} models. Enter one, for example ${suggestions[0]}.`
           : 'Enter the model ID exactly as the provider names it.'
       "
-      ><UInput v-model="model" :list="`model-suggestions-${kind}`" required class="w-full" />
-      <datalist :id="`model-suggestions-${kind}`">
+      ><UInput v-model="model" :list="suggestionId" required class="w-full" />
+      <datalist :id="suggestionId">
         <option v-for="option in suggestions" :key="option" :value="option" /></datalist
     ></UFormField>
 

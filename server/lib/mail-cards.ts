@@ -1,7 +1,8 @@
-import { aiSettings, cardModelAvailable, extractCardFactsWithModel } from './ai'
+import { aiSettings, cardModelAvailable, cardModelSettings, extractCardFactsWithModel } from './ai'
 import type { ParsedMail } from 'mailparser'
 import { db, transaction, withLease } from './db'
 import { publishEvent } from './events'
+import { arrivalHoldCutoff, heldArrivals } from './mail-arrival-readiness'
 import { buildCardCandidates } from './mail-card-evidence'
 import { captureCardSources } from './mail-card-mime'
 import { completeCardFacts } from './mail-card-validation'
@@ -139,14 +140,18 @@ async function extractCardWork(
   candidates: ReturnType<typeof buildCardCandidates>,
 ) {
   const result = await withLease('ai:classification', async () => {
+    const awaitingTags = await db()
+      .prepare(`${heldArrivals} AND m.id=? LIMIT 1`)
+      .get(arrivalHoldCutoff(), input.id)
+    if (awaitingTags) return null
     if (!(await cardModelAvailable())) return null
-    const settings = await aiSettings()
+    const settings = cardModelSettings(await aiSettings())
     const live = await readCardInput(input.id)
     if (!live || live.sourceKey !== input.sourceKey || live.settingsGeneration !== input.settingsGeneration) {
       await finishWork([job], 'cancelled')
       return 0
     }
-    if (live.aiDone || live.aiBlocked || !settings.enabled || settings.engine !== 'chat') {
+    if (live.aiDone || live.aiBlocked || !settings) {
       await persistWorkResult(job, input, 'ai', [], true)
       return 0
     }

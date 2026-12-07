@@ -87,7 +87,8 @@ export const settingsSections = [
     label: 'AI tagging',
     icon: 'i-lucide-sparkles',
     tone: 'amber',
-    description: 'A model suggests tags, locally or through your AI provider. Manual choices always win.',
+    description:
+      'Choose models for tag suggestions and Inbox highlights, locally or through your AI provider.',
   },
   {
     value: 'search',

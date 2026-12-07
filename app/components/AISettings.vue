@@ -40,6 +40,7 @@ const fallback: Settings = {
   engine: 'decision',
   baseUrl: 'http://127.0.0.1:11434',
   model: 'postroom-d3:4k',
+  extraction: { enabled: false, model: null },
   autoApply: false,
   threshold: 0.9,
   maxCharacters: 6000,
@@ -49,17 +50,24 @@ const fallback: Settings = {
 const stored = computed<Settings>(() => settingsData.value?.settings || fallback)
 const pick = <K extends keyof Settings>(value: Settings, keys: readonly K[]) =>
   Object.fromEntries(keys.map(key => [key, value[key]])) as Pick<Settings, K>
+// Every section writes the same settings row. Merge each edit after the preceding save refreshes it.
+let pendingSave = Promise.resolve<unknown>(undefined)
+function saveSettings(changes: Partial<Settings>) {
+  const saving = pendingSave.then(async () => {
+    const result = await $fetch('/api/settings/ai', { method: 'PUT', body: { ...stored.value, ...changes } })
+    await refresh()
+    return result.settings
+  })
+  pendingSave = saving.catch(() => {})
+  return saving
+}
 // How tags are applied saves as it changes; the model choice waits for Save, which is checked.
 const ruleKeys = ['enabled', 'autoApply', 'threshold', 'senderMemory', 'senderMemoryMin'] as const
 const modelKeys = ['provider', 'engine', 'baseUrl', 'model', 'maxCharacters'] as const
 const rules = useAutosave(
   computed(() => pick(stored.value, ruleKeys)),
   {
-    save: async value => {
-      const result = await $fetch('/api/settings/ai', { method: 'PUT', body: { ...stored.value, ...value } })
-      await refresh()
-      return pick(result.settings, ruleKeys)
-    },
+    save: async value => pick(await saveSettings(value), ruleKeys),
     fallback: 'Could not save tagging settings. Try again.',
   },
 )
@@ -68,6 +76,25 @@ const draft = ref(pick(stored.value, modelKeys))
 const saved = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== saved.value)
 const { busy, error, act } = useSettingsAction()
+const highlights = useSettingsAction()
+const storedExtraction = computed(() => stored.value.extraction ?? fallback.extraction)
+const extractionEnabled = ref(storedExtraction.value.enabled)
+const extractionModel = ref(storedExtraction.value.model ?? '')
+const extractionDirty = computed(
+  () =>
+    extractionEnabled.value !== storedExtraction.value.enabled ||
+    (extractionModel.value.trim() || null) !== storedExtraction.value.model,
+)
+watch(storedExtraction, (value, previous) => {
+  if (
+    extractionEnabled.value !== previous.enabled ||
+    (extractionModel.value.trim() || null) !== previous.model
+  ) {
+    return
+  }
+  extractionEnabled.value = value.enabled
+  extractionModel.value = value.model ?? ''
+})
 const testResult = ref('')
 const runtime = ref<{ version: string; context: number; allocatedMiB: number; gpuMiB: number } | null>(null)
 const batch = ref(25)
@@ -119,17 +146,22 @@ const save = () =>
   act(
     'save',
     async () => {
-      const result = await $fetch('/api/settings/ai', {
-        method: 'PUT',
-        body: { ...stored.value, ...draft.value },
-      })
-      draft.value = pick(result.settings, modelKeys)
+      draft.value = pick(await saveSettings(draft.value), modelKeys)
       saved.value = JSON.stringify(draft.value)
       testResult.value = ''
       toast.add({ title: 'Model saved' })
-      await refresh()
     },
     'Could not save AI settings. Try again.',
+  )
+const saveExtraction = () =>
+  highlights.act(
+    'save',
+    async () => {
+      const extraction = { enabled: extractionEnabled.value, model: extractionModel.value.trim() || null }
+      await saveSettings({ extraction })
+      return 'Inbox highlights saved'
+    },
+    'Could not save Inbox highlights. Try again.',
   )
 const test = () =>
   act(
@@ -409,6 +441,65 @@ const retryFailed = () =>
       </form>
     </SettingsGroup>
 
+    <SettingsGroup
+      class="setting-group-padded"
+      title="Inbox highlights"
+      description="A separate Chat model uses one small request per eligible Inbox message."
+    >
+      <form class="setting-rows-form" @submit.prevent="saveExtraction">
+        <SettingsRow
+          title="Use a separate Chat model"
+          :description="
+            stored.engine === 'chat'
+              ? 'New mail can share one request for tags and highlights. Use this model for separate requests.'
+              : 'Extract highlights from message text after the tagging decision.'
+          "
+        >
+          <USwitch
+            v-model="extractionEnabled"
+            aria-label="Use a separate Chat model"
+            :disabled="!!highlights.busy.value"
+          />
+        </SettingsRow>
+        <SettingsRow
+          v-if="extractionEnabled"
+          stacked
+          title="Extraction model"
+          :description="
+            stored.provider === 'openai'
+              ? `Use a model with structured output from ${connection?.host || 'your AI provider'}.`
+              : 'Choose a Chat model installed on the same Ollama host as your tagging model.'
+          "
+        >
+          <AIModelPicker
+            v-model="extractionModel"
+            :provider="stored.provider"
+            kind="chat"
+            :base-url="stored.baseUrl"
+          />
+        </SettingsRow>
+        <UAlert
+          v-if="highlights.error.value"
+          color="error"
+          variant="soft"
+          :description="highlights.error.value"
+        />
+        <div class="settings-actions setting-row-actions">
+          <UButton
+            type="submit"
+            variant="soft"
+            :loading="highlights.busy.value === 'save'"
+            :disabled="!!busy || !extractionDirty || (extractionEnabled && !extractionModel.trim())"
+            >Save highlights</UButton
+          >
+          <span v-if="extractionDirty" class="muted" role="status">Unsaved changes</span>
+          <span v-else-if="highlights.notice.value" class="success-text" role="status">{{
+            highlights.notice.value
+          }}</span>
+        </div>
+      </form>
+    </SettingsGroup>
+
     <SettingsGroup title="Classification queue">
       <p class="muted">
         {{ data?.queue.done.toLocaleString('en-GB') }} processed ·
@@ -435,7 +526,7 @@ const retryFailed = () =>
         >
       </div>
       <p class="settings-note muted">
-        Newest unprocessed messages first. The worker processes up to three messages per run and checks for
+        Newest unprocessed messages first. The worker makes up to three model requests per run and checks for
         work every minute. Pausing takes effect at once.
       </p>
       <UButton

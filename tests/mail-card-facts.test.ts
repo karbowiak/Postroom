@@ -2,7 +2,13 @@ import { simpleParser } from 'mailparser'
 import { afterAll, expect, it, vi } from 'vitest'
 import { authDb } from '../server/lib/accounts'
 import { setRequestAccountResolver } from '../server/lib/account-context'
-import { aiSettings, enqueueClassification, processClassifications, saveAISettings } from '../server/lib/ai'
+import {
+  aiSettings,
+  classifierRevision,
+  enqueueClassification,
+  processClassifications,
+  saveAISettings,
+} from '../server/lib/ai'
 import { ollama } from '../server/lib/ollama'
 import { db } from '../server/lib/db'
 import { buildCardCandidates, cardPromptEvidence, selectedCardFacts } from '../server/lib/mail-card-evidence'
@@ -11,6 +17,8 @@ import { captureCardSources, extractDocumentHighlight } from '../server/lib/mail
 import { mailHighlights, readCardInput, saveCardResult, saveCardSources } from '../server/lib/mail-card-store'
 import { cardDate, cardMoney } from '../server/lib/mail-card-validation'
 import { processMailCards, queueCardCopy } from '../server/lib/mail-cards'
+import { announceReadyArrivals } from '../server/lib/mail-arrivals'
+import { MAIL_ARRIVAL_HOLD_MS } from '../server/lib/mail-arrival-readiness'
 import { listBundleMembers, listGroupedMail } from '../server/lib/mail-grouped'
 import { changeTags, listTags } from '../server/lib/tags'
 import { createTestAccount, testMailAccountId } from './helpers/accounts'
@@ -32,8 +40,9 @@ const user = (name: string) =>
   })
 const alice = await user('cards-bramble')
 const bob = await user('cards-hawthorn')
+const decisionUser = await user('cards-decision')
 afterAll(async () => {
-  for (const account of [alice, bob]) {
+  for (const account of [alice, bob, decisionUser]) {
     await authDb().prepare('DELETE FROM accounts WHERE id=?').run(account.id)
   }
 })
@@ -68,6 +77,29 @@ const pickup = {
   reference: 'BRAMBLE-42',
   total: { amount: '24.00', currency: 'DKK' },
 } as const
+
+const orderSelection = {
+  kind: 'order',
+  facts: [
+    { field: 'merchant', candidate: 0 },
+    { field: 'item', candidate: 1 },
+    { field: 'total', candidate: 2 },
+  ],
+}
+
+async function orderCopy(box: number, uid: number) {
+  const id = await copy(box, uid)
+  await db()
+    .prepare('UPDATE messages SET subject=?,sender=?,text=?,date=CURRENT_TIMESTAMP WHERE id=?')
+    .run('Order confirmed', 'Bramble Shop <orders@example.test>', 'Item: Notebook\nTotal: 24.00 DKK', id)
+  return id
+}
+
+async function recordArrival(id: number, now: number) {
+  await db()
+    .prepare('INSERT INTO mail_arrivals(id,message_id,created_at,expires_at) VALUES(?,?,?,?)')
+    .run(`fictional-arrival-${id}`, id, now, now + 60_000)
+}
 
 it('extracts schema.org graph references, scoped microdata and MIME evidence without dereferencing links', async () => {
   const html = `<script type="application/ld+json">${JSON.stringify({
@@ -289,10 +321,7 @@ it('publishes the queued card in grouped and bundle pages and exposes only the o
 it('uses one structured chat request to publish tags and grounded facts for an Inbox arrival', async () => {
   await bob.run(async () => {
     const tag = (await listTags()).find(item => item.name === 'Purchases')!
-    const id = await copy(await inbox(), 1)
-    await db()
-      .prepare('UPDATE messages SET subject=?,sender=?,text=? WHERE id=?')
-      .run('Order confirmed', 'Bramble Shop <orders@example.test>', 'Item: Notebook\nTotal: 24.00 DKK', id)
+    const id = await orderCopy(await inbox(), 1)
     const settings = await saveAISettings({
       ...(await aiSettings()),
       engine: 'chat',
@@ -300,10 +329,7 @@ it('uses one structured chat request to publish tags and grounded facts for an I
       senderMemory: false,
       autoApply: true,
     })
-    const now = Date.now()
-    await db()
-      .prepare('INSERT INTO mail_arrivals(id,message_id,created_at,expires_at) VALUES(?,?,?,?)')
-      .run('fictional-arrival', id, now, now + 60_000)
+    await recordArrival(id, Date.now())
     await enqueueClassification([id], settings)
     vi.mocked(ollama).mockResolvedValue({
       done: true,
@@ -313,16 +339,7 @@ it('uses one structured chat request to publish tags and grounded facts for an I
       message: {
         content: JSON.stringify({
           tags: [{ tagId: tag.id, score: 0.99, reason: 'Order confirmation.' }],
-          entities: [
-            {
-              kind: 'order',
-              facts: [
-                { field: 'merchant', candidate: 0 },
-                { field: 'item', candidate: 1 },
-                { field: 'total', candidate: 2 },
-              ],
-            },
-          ],
+          entities: [orderSelection],
         }),
       },
     })
@@ -343,5 +360,118 @@ it('uses one structured chat request to publish tags and grounded facts for an I
         highlight: { kind: 'order', source: 'ai', confidence: 'supported', item: 'Notebook' },
       },
     })
+  })
+})
+
+it('applies Decision tags before extracting, releases a slow arrival and retries highlights through card work', async () => {
+  await decisionUser.run(async () => {
+    const defaultSettings = await aiSettings()
+    expect(defaultSettings.extraction).toEqual({ enabled: false, model: null })
+    const id = await orderCopy(await inbox(), 1)
+    expect((await readCardInput(id))?.settingsGeneration).toBe(0)
+    const settings = await saveAISettings({
+      ...defaultSettings,
+      model: 'fixture-decision',
+      senderMemory: false,
+      autoApply: true,
+      extraction: { enabled: true, model: 'fixture-extraction' },
+    })
+    expect(await classifierRevision(settings)).toBe(
+      await classifierRevision({ ...settings, extraction: defaultSettings.extraction }),
+    )
+    const tags = await listTags()
+    const started = Date.now()
+    await recordArrival(id, started)
+    await enqueueClassification([id], settings)
+    vi.mocked(ollama).mockClear()
+    expect(await processMailCards()).toMatchObject({ modelCalls: 0 })
+    expect(ollama).not.toHaveBeenCalled()
+
+    const extractionStarted = Promise.withResolvers<undefined>()
+    let failExtraction = () => {}
+    vi.mocked(ollama).mockImplementation(async path => {
+      if (path === '/v1/systemone') {
+        return {
+          answers: Object.fromEntries(
+            tags.map(tag => [`tag_${tag.id}`, { type: 'noul', noul: tag.name === 'Purchases' ? 0.99 : 0 }]),
+          ),
+        }
+      }
+      const extraction = Promise.withResolvers<never>()
+      failExtraction = () => extraction.reject(new Error('Fixture model timeout'))
+      extractionStarted.resolve(undefined)
+      return await extraction.promise
+    })
+    const processing = processClassifications()
+    let restoreClock = () => {}
+    try {
+      await Promise.race([extractionStarted.promise, processing])
+      expect(ollama).toHaveBeenNthCalledWith(1, '/v1/systemone', settings, expect.anything())
+      expect(ollama).toHaveBeenNthCalledWith(
+        2,
+        '/api/chat',
+        expect.objectContaining({ engine: 'chat', model: 'fixture-extraction' }),
+        expect.objectContaining({ model: 'fixture-extraction', format: expect.anything() }),
+      )
+      expect(await db().prepare("SELECT 1 FROM mail_annotations WHERE state='accepted'").get()).toBeTruthy()
+      await announceReadyArrivals()
+      const arrival = () => db().prepare('SELECT announced_at FROM mail_arrivals WHERE message_id=?').get(id)
+      expect(await arrival()).toEqual({ announced_at: null })
+
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(started + MAIL_ARRIVAL_HOLD_MS)
+      restoreClock = () => clock.mockRestore()
+      await announceReadyArrivals()
+      expect(await arrival()).toEqual({ announced_at: started + MAIL_ARRIVAL_HOLD_MS })
+      expect((await mailHighlights([id])).has(id)).toBe(false)
+    } finally {
+      failExtraction()
+      restoreClock()
+      await processing
+    }
+    expect(await db().prepare("SELECT state FROM work_items WHERE kind='classify'").get()).toEqual({
+      state: 'done',
+    })
+
+    vi.mocked(ollama)
+      .mockReset()
+      .mockResolvedValue({
+        done: true,
+        message: { content: JSON.stringify({ entities: [orderSelection] }) },
+      })
+    await db().prepare("UPDATE work_items SET available_at=0 WHERE kind='card'").run()
+    expect(await processMailCards()).toMatchObject({ modelCalls: 1 })
+    expect(ollama).toHaveBeenCalledExactlyOnceWith(
+      '/api/chat',
+      expect.objectContaining({ model: 'fixture-extraction' }),
+      expect.objectContaining({ model: 'fixture-extraction' }),
+    )
+    expect((await mailHighlights([id])).get(id)).toMatchObject({ kind: 'order', source: 'ai' })
+  })
+})
+
+it('shares the rolling-minute and UTC-day extraction budgets across arrivals and catch-up', async () => {
+  await decisionUser.run(async () => {
+    const box = (await db().prepare("SELECT id FROM mailboxes WHERE path='INBOX'").one<{ id: number }>()).id
+    const id = await orderCopy(box, 2)
+    vi.mocked(ollama).mockClear()
+    expect(await processMailCards()).toMatchObject({ modelCalls: 0 })
+    expect(ollama).not.toHaveBeenCalled()
+
+    const timestamp = new Date().setUTCHours(1, 0, 0, 0)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(timestamp + 60_000)
+    try {
+      await db().prepare('DELETE FROM ai_requests').run()
+      await db()
+        .prepare(
+          `INSERT INTO ai_requests(created_at,purpose,provider,model,items,duration_ms,ok)
+           SELECT ?,'extract','ollama','fixture-extraction',1,1,1 FROM generate_series(1,25)`,
+        )
+        .run(timestamp - 5000)
+      await db().prepare("UPDATE work_items SET available_at=0 WHERE kind='card' AND ref=?").run(id)
+      expect(await processMailCards()).toMatchObject({ modelCalls: 0 })
+      expect(ollama).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
   })
 })

@@ -39,9 +39,10 @@ export function rejectOllamaCloud(
     model: string
   },
   ctx: z.RefinementCtx,
+  path = ['model'],
 ) {
   if (value.provider === 'ollama' && /(?:cloud|https?:)/i.test(value.model)) {
-    ctx.addIssue({ code: 'custom', path: ['model'], message: 'Choose a locally installed model.' })
+    ctx.addIssue({ code: 'custom', path, message: 'Choose a locally installed model.' })
   }
 }
 const controllers = new Set<AbortController>()
