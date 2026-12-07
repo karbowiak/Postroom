@@ -6,6 +6,30 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-07
+
+### Added
+
+- Inbox cards can use a separate Chat model for highlights, so mail tagged by a Decision model also gets AI-filled cards. Turn it on in **Settings → AI tagging → Inbox highlights**.
+- Inbox cards show up to three photo thumbnails from a message's attachments, and a small map picture for events with a known place. Postroom makes the pictures itself: the browser never contacts the sender or OpenStreetMap.
+- **Track package** on a shipment card opens the carrier's tracking page.
+- **Settings → MCP access** lists each connected app with its scopes and last use. Revoke an app or your personal token there. The audit log names these actions.
+- Postroom checks OpenPGP signatures on received mail on request, against public keys you add to a mail account in **Edit mailbox**. The reader shows which parts the signature covers.
+- The reader shows a contact link next to a sender who is in your address book. **Email** on a contact opens the composer.
+- On a phone, the calendar shows a week strip above the Day and 3 days views. Press and hold an empty time to create an event.
+- A toast says when the mail import is finished.
+
+### Changed
+
+- The reader says why remote content stays blocked. Postroom learns which server checks your mail from Archive and other folders too, so an empty Inbox no longer stops automatic loading. Review that server in **Edit mailbox**. A new **Authentication** tab in the inspector shows the checks, and the reader marks a Reply-To that differs from From.
+- Contacts hide internal Apple fields, and keep them on the server unchanged.
+- Toasts on a phone are a thin bar along the bottom that closes on its own.
+- Error messages about AI tagging name the settings page.
+
+### Database
+
+- Migrations 0026 to 0029: MCP credential details, the mail server that checks your mail, OpenPGP public keys, and inbox card pictures.
+
 ## [0.1.11] - 2026-12-07
 
 ### Changed
