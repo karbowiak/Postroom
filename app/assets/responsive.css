@@ -437,6 +437,11 @@
 }
 
 @media (width < 700px) {
+  /* A density step: the whole phone shell draws about 8% smaller; touch targets keep 44 px. */
+  .app-shell {
+    --shell-zoom: calc(var(--ui-zoom) * 0.92);
+  }
+
   /* One 48 px bar: menu, title, Mail, Calendar and Contacts, search. It hides on scroll down. */
   .adaptive-shell .adaptive-topbar {
     display: flex;

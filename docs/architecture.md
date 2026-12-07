@@ -142,7 +142,7 @@ See [PostgreSQL](database.md#live-updates).
 - Pages render in their final layout on the server. Visible content does not wait for the browser.
 - The address is the state: each mailbox, message, event, contact and settings page has an address.
 - The interface adapts to phones, tablets and foldable screens with container queries.
-- The interface scale zooms the workspace shell. Touch targets (`--touch-target`) and safe-area insets (`--safe-top` and the other sides) divide by the zoom, so they keep 44 px and the real inset.
+- The interface scale zooms the workspace shell. A phone adds a density step: the shell draws 8% smaller. Touch targets (`--touch-target`) and safe-area insets (`--safe-top` and the other sides) divide by the zoom, so they keep 44 px and the real inset.
 
 ## Defaults
 
