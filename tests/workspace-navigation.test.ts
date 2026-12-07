@@ -131,7 +131,7 @@ async function create(path = '/contacts', initialMessages?: FixtureMessage[], ca
   }
 }
 describe('Workspace navigation and history', () => {
-  it('advances after a move to another account even when the destination has the same folder name', async () => {
+  it('closes the reader after moving the top message to another account with the same folder name', async () => {
     const app = await create('/mail/inbox', [
       { id: 1, subject: 'Moving', folder: 'INBOX', flags: [] },
       { id: 2, subject: 'Following', folder: 'INBOX', flags: [] },
@@ -153,8 +153,8 @@ describe('Workspace navigation and history', () => {
       reader,
     )
     await flushPromises()
-    expect(app.state.message.value?.id).toBe(2)
-    expect(app.router.currentRoute.value.path).toBe('/mail/2')
+    expect(app.state.message.value).toBeNull()
+    expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
   })
   it('pauses recovery before signing out and resumes if the request fails', async () => {
     const app = await create('/mail/inbox')
@@ -427,11 +427,11 @@ describe('Reader after mail actions', () => {
     }
     await flushPromises()
     expect(signal).toHaveProperty('aborted', true)
-    expect(app.router.currentRoute.value.path).toBe('/mail/3')
+    expect(app.router.currentRoute.value.path).toBe('/mail/1')
 
     body.resolve(rows[1]!)
     await flushPromises()
-    expect(app.state.message.value?.id).toBe(3)
+    expect(app.state.message.value?.id).toBe(1)
     expect(app.state.result.value?.messages.map(row => row.id)).toEqual([1, 3])
   })
 
@@ -457,19 +457,19 @@ describe('Reader after mail actions', () => {
   })
 
   it.each(['Deleted Items', 'Junk Mail', 'Archive', 'Projects/Postroom'])(
-    'opens the following message after filing to %s',
+    'opens the message above after filing to %s',
     async destination => {
       const app = await create('/mail/inbox', incoming('LinkedIn', 'Wolt', 'Receipt'))
-      await app.state.read(1)
+      await app.state.read(2)
       await flushPromises()
       const reader = app.state.captureReader()
-      app.moveMessageTo(destination)
-      await app.state.reconcileMailAction({ changes: [moved(1, destination)] }, reader)
+      app.moveMessageTo(destination, 2)
+      await app.state.reconcileMailAction({ changes: [moved(2, destination)] }, reader)
       await flushPromises()
-      expect(app.state.message.value?.subject).toBe('Wolt')
-      expect(app.router.currentRoute.value.path).toBe('/mail/2')
+      expect(app.state.message.value?.subject).toBe('LinkedIn')
+      expect(app.router.currentRoute.value.path).toBe('/mail/1')
       expect(app.state.folder.value).toBe('INBOX')
-      expect(app.state.result.value?.messages.map(row => row.id)).toEqual([2, 3])
+      expect(app.state.result.value?.messages.map(row => row.id)).toEqual([1, 3])
       app.router.back()
       await flushPromises()
       expect(app.router.currentRoute.value.path).toBe('/mail/inbox')
@@ -478,14 +478,14 @@ describe('Reader after mail actions', () => {
 
   it('continues through consecutive filing actions without skipping a message', async () => {
     const app = await create('/mail/inbox', incoming('LinkedIn', 'Wolt', 'Receipt'))
-    await app.state.read(1)
+    await app.state.read(3)
     await flushPromises()
-    for (const id of [1, 2]) {
+    for (const id of [3, 2]) {
       const reader = app.state.captureReader()
       app.moveMessageTo('Archive', id)
       await app.state.reconcileMailAction({ changes: [moved(id, 'Archive')] }, reader)
       await flushPromises()
-      expect(app.state.message.value?.id).toBe(id + 1)
+      expect(app.state.message.value?.id).toBe(id - 1)
     }
   })
 
@@ -502,15 +502,15 @@ describe('Reader after mail actions', () => {
   })
 
   it('skips other messages filed in the same bulk action', async () => {
-    const app = await create('/mail/inbox', incoming('Previous', 'LinkedIn', 'Also filed', 'Wolt'))
-    await app.state.read(2)
+    const app = await create('/mail/inbox', incoming('Previous', 'Also filed', 'LinkedIn', 'Wolt'))
+    await app.state.read(3)
     await flushPromises()
     const reader = app.state.captureReader()
-    app.moveMessageTo('Deleted Items', 2)
     app.moveMessageTo('Deleted Items', 3)
-    await app.state.reconcileMailAction({ changes: [moved(2), moved(3)] }, reader)
+    app.moveMessageTo('Deleted Items', 2)
+    await app.state.reconcileMailAction({ changes: [moved(3), moved(2)] }, reader)
     await flushPromises()
-    expect(app.state.message.value?.subject).toBe('Wolt')
+    expect(app.state.message.value?.subject).toBe('Previous')
   })
 
   it('keeps the bundle and mailbox scope while advancing', async () => {
@@ -518,17 +518,17 @@ describe('Reader after mail actions', () => {
     rows[2]!.tags = []
     rows[3]!.folder = 'Archive'
     const app = await create('/mail/bundle/3/inbox', rows)
-    await app.state.read(1)
+    await app.state.read(2)
     await flushPromises()
     const reader = app.state.captureReader()
-    app.moveMessageTo('Deleted Items')
-    await app.state.reconcileMailAction({ changes: [moved()] }, reader)
+    app.moveMessageTo('Deleted Items', 2)
+    await app.state.reconcileMailAction({ changes: [moved(2)] }, reader)
     await flushPromises()
-    expect(app.state.message.value?.subject).toBe('Wolt')
-    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/2')
+    expect(app.state.message.value?.subject).toBe('LinkedIn')
+    expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/1')
     expect(app.state.tagFilter.value).toBe(3)
     expect(app.state.folder.value).toBe('INBOX')
-    expect(app.state.result.value?.messages.map(row => row.id)).toEqual([2])
+    expect(app.state.result.value?.messages.map(row => row.id)).toEqual([1])
     await app.state.closeMessage()
     await flushPromises()
     expect(app.router.currentRoute.value.path).toBe('/mail/bundle/3/inbox')
@@ -543,7 +543,7 @@ describe('Reader after mail actions', () => {
     await app.state.refreshAnnotations()
     await app.state.reconcileMailAction({ changes: [moved(2, 'Archive')] }, reader)
     await flushPromises()
-    expect(app.state.message.value?.subject).toBe('Wolt')
+    expect(app.state.message.value?.subject).toBe('Previous')
   })
 
   it('holds new mail from a live refresh while messages are selected', async () => {
@@ -571,7 +571,7 @@ describe('Reader after mail actions', () => {
     expect(app.state.result.value?.messages[0]?.id).toBe(11)
   })
 
-  it('opens the following page item pulled into the last visible slot', async () => {
+  it('opens the message above when filing the last message on a page', async () => {
     const app = await create(
       '/mail/inbox',
       incoming(...Array.from({ length: 51 }, (_value, index) => `Message ${index + 1}`)),
@@ -582,11 +582,11 @@ describe('Reader after mail actions', () => {
     app.moveMessageTo('Archive', 50)
     await app.state.reconcileMailAction({ changes: [moved(50, 'Archive')] }, reader)
     await flushPromises()
-    expect(app.state.message.value?.id).toBe(51)
+    expect(app.state.message.value?.id).toBe(49)
     expect(app.state.offset.value).toBe(0)
   })
 
-  it('backs up a page if filing its final message leaves that page empty', async () => {
+  it('backs up a page and closes the reader if filing its only message leaves that page empty', async () => {
     const app = await create(
       '/mail/inbox',
       incoming(...Array.from({ length: 51 }, (_value, index) => `Message ${index + 1}`)),
@@ -598,7 +598,7 @@ describe('Reader after mail actions', () => {
     app.moveMessageTo('Archive', 51)
     await app.state.reconcileMailAction({ changes: [moved(51, 'Archive')] }, reader)
     await flushPromises()
-    expect(app.state.message.value?.id).toBe(50)
+    expect(app.state.message.value).toBeNull()
     expect(app.state.offset.value).toBe(0)
   })
 
@@ -633,13 +633,13 @@ describe('Reader after mail actions', () => {
     app.state.mailTab.value = 'unread'
     await flushPromises()
     app.state.offset.value = 50
-    await app.state.read(51)
+    await app.state.read(52)
     await flushPromises()
     const reader = app.state.captureReader()
-    app.moveMessageTo('Archive', 51)
-    await app.state.reconcileMailAction({ changes: [moved(51, 'Archive')] }, reader)
+    app.moveMessageTo('Archive', 52)
+    await app.state.reconcileMailAction({ changes: [moved(52, 'Archive')] }, reader)
     await flushPromises()
-    expect(app.state.message.value?.id).toBe(52)
+    expect(app.state.message.value?.id).toBe(51)
     await app.state.closeMessage()
     await flushPromises()
     expect(app.router.currentRoute.value.fullPath).toBe('/mail/inbox?q=receipt&mode=hybrid')
