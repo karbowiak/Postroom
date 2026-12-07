@@ -6,15 +6,20 @@ import { mailLocation, verifyMailbox } from './mail-actions'
 import { inMessageScope } from './mail-accounts'
 
 /** Shared read-only MIME fetch for rendering, inspection, attachments and MCP, from the message's own account. */
-export async function mailSource(id: number) {
-  return await inMessageScope(id, async () => await fetchSource(id))
+export async function mailSource(id: number, byteLimit?: number) {
+  return await inMessageScope(id, async () => await fetchSource(id, byteLimit))
 }
-async function fetchSource(id: number) {
+async function fetchSource(id: number, byteLimit?: number) {
   const row = await mailLocation(id)
   const metadata = await db().prepare('SELECT size FROM messages WHERE id=?').one<{ size: number }>(id)
-  const maxBytes = 50 * 1024 * 1024
+  const maxBytes = byteLimit ?? 50 * 1024 * 1024
+  const tooLarge = () =>
+    createError({
+      statusCode: 413,
+      message: `This message exceeds the ${maxBytes / 1024 / 1024} MB inspection limit.`,
+    })
   if (metadata.size > maxBytes) {
-    throw createError({ statusCode: 413, message: 'This message exceeds the 50 MB inspection limit.' })
+    throw tooLarge()
   }
   const client = await imapClient()
   const timer = setTimeout(() => client.close(), 25000)
@@ -24,12 +29,13 @@ async function fetchSource(id: number) {
     const lock = await client.getMailboxLock(row.path, { readOnly: true })
     try {
       verifyMailbox(client, row)
-      const item = await client.fetchOne(row.uid, { source: true }, { uid: true })
+      const source = byteLimit === undefined ? true : { start: 0, maxLength: maxBytes + 1 }
+      const item = await client.fetchOne(row.uid, { source }, { uid: true })
       if (!item || !item.source) {
         throw createError({ statusCode: 404, message: 'Original message is no longer available.' })
       }
       if (item.source.length > maxBytes) {
-        throw createError({ statusCode: 413, message: 'This message exceeds the 50 MB inspection limit.' })
+        throw tooLarge()
       }
       return item.source
     } finally {
