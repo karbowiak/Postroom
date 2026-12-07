@@ -11,13 +11,18 @@ import {
 import type { EventDraft } from '~/composables/useCalendarEditing'
 import { useCalendarHues } from '../composables/useCalendarHues'
 
-/** `allDay` and `time` only shape a new event: an all-day event, or one starting at that HH:MM. */
+type EventFields = Pick<CalendarEvent, 'summary' | 'location' | 'description' | 'allDay' | 'start' | 'end'>
+/**
+ * `allDay` and `time` only shape a new event: an all-day event, or one starting at that HH:MM.
+ * `prefill` starts a new event from known fields, such as an invitation in a mail.
+ */
 const props = defineProps<{
   event: CalendarEvent | null
   day: string
   allDay?: boolean
   time?: string
   calendarId?: number
+  prefill?: EventFields
 }>()
 const emit = defineEmits<{ saved: [event: CalendarEvent]; deleted: [] }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -80,7 +85,7 @@ function plusHour(clock: string) {
   const [hours, minutes] = clock.split(':').map(Number) as [number, number]
   return `${String(Math.min(hours + 1, 23)).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
 }
-function fromEvent(event: CalendarEvent): Form {
+function fromEvent(event: EventFields & { calendarId?: number }): Form {
   const start = eventMoment(event.start)
   const end = eventMoment(event.end)
   return {
@@ -97,10 +102,11 @@ function fromEvent(event: CalendarEvent): Form {
   }
 }
 watch(
-  () => [open.value, props.event?.id, props.day, props.allDay, props.time],
+  () => [open.value, props.event?.id, props.day, props.allDay, props.time, props.prefill],
   () => {
     if (!open.value) return
-    form.value = props.event ? fromEvent(props.event) : blank()
+    const prefill = props.prefill && { ...props.prefill, calendarId: preferredCalendar.value?.id }
+    form.value = props.event ? fromEvent(props.event) : prefill ? fromEvent(prefill) : blank()
   },
   { immediate: true },
 )
