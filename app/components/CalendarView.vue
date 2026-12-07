@@ -150,9 +150,11 @@ const comingUp = computed(() => {
 // ── Event popover and dialog ────────────────────────────────────────────
 const peek = ref<{ event: CalendarEvent; anchor: HTMLElement } | null>(null)
 const phone = ref(false)
+const coarsePointer = ref(false)
 onMounted(() => {
   const query = window.matchMedia('(width < 700px)')
   phone.value = query.matches
+  coarsePointer.value = window.matchMedia('(pointer: coarse)').matches
   query.addEventListener('change', event => (phone.value = event.matches))
 })
 const peekOpen = computed({
@@ -493,7 +495,8 @@ useHotkeys(
       />
     </aside>
 
-    <UContextMenu :items="contextItems">
+    <!-- A touch screen holds a finger to create an event instead; the right-click menu stays off there. -->
+    <UContextMenu :items="contextItems" :disabled="coarsePointer">
       <div ref="panes" class="pane-layout cal-panes">
         <section class="pane cal-month" aria-label="Month">
           <header class="pane-header">
@@ -622,6 +625,13 @@ useHotkeys(
             />
           </header>
 
+          <CalendarWeekStrip
+            v-if="mode !== 'month' && phone"
+            :selected="selectedDay"
+            :today="today"
+            :busy-days="busyDays"
+            @select="selectDay"
+          />
           <CalendarTimeGrid
             v-if="mode !== 'month'"
             class="cal-time-grid"

@@ -1981,7 +1981,8 @@ h1 {
     [class*='-dot'],
     [data-slot='thumb'],
     .mail-compose-fab,
-    .cal-day-number
+    .cal-day-number,
+    .cal-strip-number
   ) {
   corner-shape: round;
 }

@@ -31,6 +31,8 @@ const emit = defineEmits<{
   create: [day: string]
   drag: [origin: DragEvent, event: CalendarEvent]
 }>()
+/** A finger held on a day creates an event on it, as a double-click does. */
+const press = useLongPress()
 const weekNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 /** Multi-day events become bars spanning their days within each week, stacked in lanes. */
@@ -111,6 +113,10 @@ function chipLimit(index: number) {
       :data-day="day"
       @click.self="emit('select', day)"
       @dblclick.self="emit('create', day)"
+      @pointerdown="press.start($event, () => emit('create', day))"
+      @pointermove="press.move"
+      @pointerup="press.cancel"
+      @pointercancel="press.cancel"
     >
       <div class="cal-day-head" @click.self="emit('select', day)" @dblclick.self="emit('create', day)">
         <span v-if="index % 7 === 0" class="cal-week-number" :title="`Week ${isoWeek(day)}`">{{

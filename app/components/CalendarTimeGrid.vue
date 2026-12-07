@@ -78,6 +78,12 @@ function slotTime(event: MouseEvent) {
   const minutes = Math.floor(((event.clientY - rect.top) / hourHeight) * 2) * 30
   return clockLabel(Math.min(Math.max(minutes, 0), dayMinutes - 30))
 }
+/** A finger held on an empty slot creates an event there, as a double-click does. */
+const press = useLongPress()
+function pressSlot(event: PointerEvent, day: string) {
+  const time = slotTime(event)
+  press.start(event, () => emit('create', day, time))
+}
 function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
   const time = slotTime(event)
   if (kind === 'create') emit('create', day, time)
@@ -154,6 +160,10 @@ function onSlot(event: MouseEvent, day: string, kind: 'create' | 'context') {
             :data-time="'00:00'"
             @dblclick="onSlot($event, column.day, 'create')"
             @contextmenu.prevent="onSlot($event, column.day, 'context')"
+            @pointerdown.self="pressSlot($event, column.day)"
+            @pointermove="press.move"
+            @pointerup="press.cancel"
+            @pointercancel="press.cancel"
           >
             <button
               v-for="segment in column.segments"
