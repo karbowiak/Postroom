@@ -6,6 +6,19 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-07
+
+### Changed
+
+- Desktop alerts arrive as soon as new mail is ready, over the workspace's live connection. The check every 12 seconds remains as a fallback.
+- **Send test** works for desktop devices in **Settings → Notifications → Devices**.
+- Two errors now name the page to open: Settings → AI tagging and Settings → Semantic search.
+
+### Added
+
+- `POSTROOM_APPLY_MIGRATIONS=false` keeps a development server that shares a deployed database from changing its schema. Docker Compose also passes `POSTROOM_MCP_REQUEST_LOGS` and this setting to the container.
+- Database migrations for inbox card facts and MCP credential details, used by the next releases.
+
 ## [0.1.10] - 2026-12-07
 
 ### Changed
