@@ -34,6 +34,8 @@ export interface ShipmentHighlight extends HighlightEvidence {
   item?: string
   status?: string
   trackingNumber?: string
+  /** Sender-supplied public HTTPS tracking link validated against the carrier and parcel number. */
+  trackingUrl?: string
   expectedAt?: HighlightDate
   deliveredAt?: HighlightDate
 }
