@@ -149,7 +149,7 @@ const button = computed<Button | null>(() => {
   }
 
   /* On a narrow card the action keeps only its icon and the facts keep the width. */
-  @container (width < 360px) {
+  @container (width < 440px) {
     .mail-highlight-action-label {
       display: none;
     }
