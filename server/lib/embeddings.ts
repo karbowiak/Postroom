@@ -83,7 +83,7 @@ export async function embed(
   settings?: EmbeddingSettings,
 ): Promise<number[][]> {
   settings ??= await embeddingSettings()
-  if (!settings.enabled) throw new Error('Embeddings are paused in Settings.')
+  if (!settings.enabled) throw new Error('Embeddings are paused in Settings → Semantic search.')
   const prefix = purpose === 'query' ? settings.queryPrefix : settings.passagePrefix
   const input = texts.map(text => prefix + text)
   const { vectors } = await tracked(
