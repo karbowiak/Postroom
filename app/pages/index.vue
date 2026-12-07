@@ -183,6 +183,11 @@ const emptyKind = computed<MailListEmptyKind>(() => {
   return !queue.value && !collection.value && folder.value.toLowerCase() === 'inbox' ? 'inbox-zero' : 'folder'
 })
 const inspectorOpen = ref(false)
+const inspectorTab = ref<'headers' | 'authentication'>('headers')
+function openInspector(tab: 'headers' | 'authentication') {
+  inspectorTab.value = tab
+  inspectorOpen.value = true
+}
 const renderedId = ref<number | null>(null)
 const readerActive = computed(
   () => view.value === 'mail' && !composerOpen.value && !inspectorOpen.value && !readerBusy.value,
@@ -379,6 +384,24 @@ const activeMailbox = computed(() =>
 )
 /** The toast of the latest mail action, which the next action replaces. */
 let actionToast: string | number | undefined
+// The end of an import is worth marking: when indexing that was running during this visit finishes,
+// say so once. A page that opens on a complete index stays quiet.
+let indexingSeen = false
+watch(isIncomplete, incomplete => {
+  if (incomplete) {
+    indexingSeen = true
+    return
+  }
+  if (!indexingSeen) return
+  indexingSeen = false
+  const total = status.value?.mail.messages ?? 0
+  toast.add({
+    title: 'All your mail is in',
+    description: `${total.toLocaleString('en-GB')} messages indexed and ready to search.`,
+    icon: 'i-lucide-circle-check',
+    progress: false,
+  })
+})
 /** Folder list and message list widths the person dragged to, on desktop layouts. */
 const paneWidths = usePaneWidths()
 const mailSidebar = ref<HTMLElement | null>(null)
@@ -635,7 +658,11 @@ const folderNav = computed(() => ({
       @confirm="triage.confirm"
       @resume="triage.resume"
     />
-    <MailInspector v-model:open="inspectorOpen" :message-id="readerMessage?.id || null" />
+    <MailInspector
+      v-model:open="inspectorOpen"
+      :message-id="readerMessage?.id || null"
+      :initial-tab="inspectorTab"
+    />
     <ShortcutHelp v-model:open="helpOpen" />
 
     <AccountNotices :view="view" />
@@ -974,7 +1001,7 @@ const folderNav = computed(() => ({
                 :extra-items="mailHtmlView?.menuItems"
                 @action="act"
                 @compose="compose"
-                @inspect="inspectorOpen = true"
+                @inspect="openInspector('headers')"
                 @changed="tagsChanged"
                 @suggest="suggestTags([readerMessage.id])"
               />
@@ -1015,7 +1042,9 @@ const folderNav = computed(() => ({
                   :key="message.id"
                   :message-id="message.id"
                   :text="message.text"
+                  with-authentication
                   @shortcut="onMailShortcut"
+                  @authentication="openInspector('authentication')"
                   @compose-link="composeLink"
                   @ready="renderedId = $event"
                 />
