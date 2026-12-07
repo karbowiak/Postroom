@@ -62,7 +62,7 @@ async function copy() {
 </script>
 
 <template>
-  <div>
+  <div class="personal-token-rows">
     <SettingsRow
       v-if="loadError"
       title="Token status could not be loaded"

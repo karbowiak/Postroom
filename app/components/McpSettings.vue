@@ -96,7 +96,7 @@ function revoke() {
         </UButton>
       </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup class="setting-group-padded" title="Personal token">
+    <SettingsGroup title="Personal token">
       <PersonalToken />
     </SettingsGroup>
     <p v-if="data?.grants.length" class="settings-note muted">
