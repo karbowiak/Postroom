@@ -134,11 +134,7 @@ These rules come from Postel's law and the peak-end rule.
 
 ## Failure modes
 
-These problems break the rules above. Fix them when you change the area, or as their own task.
-
-| Problem                                               | Rule                              |
-| ----------------------------------------------------- | --------------------------------- |
-| Some views load visible content after the page shows. | Speed: final layout on the server |
+No known part of the interface breaks these rules. Content that only the device can know, such as push permission, passkey support, a mail frame or desktop window controls, loads after the page shows and keeps its space reserved.
 
 ## Enforcement
 
