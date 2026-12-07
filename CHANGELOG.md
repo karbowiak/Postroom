@@ -6,6 +6,34 @@ Both changelogs follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-07
+
+### Added
+
+- Swipe a message left on a phone to archive it, or further to mark it as junk. Long press a message to select it, and pull the list down to refresh.
+- Opening a message, a settings section or a contact on a phone slides it in, and Back slides the list back. Reduced motion turns this off.
+- An empty inbox shows that you are all caught up. Other empty lists say why they are empty and offer the next step.
+- Contacts show a map for each address. Events show OpenStreetMap, Google and Apple Maps buttons and the time until the event.
+
+### Changed
+
+- Each message, file and agenda event sits on its own card, and the interface uses one type, spacing and motion scale throughout.
+- Settings on a phone opens as a menu, and each section is its own page. Settings pages fit a phone width.
+- The phone tabs fold into a compact top bar that hides while you scroll, and the phone workspace is drawn 8% smaller.
+- The phone reader shows the subject first and keeps five actions in its bottom bar. Move opens a sheet.
+- Sent lists the recipients instead of your own name, and the confirmation after Send names them too.
+- Loading placeholders have the shape of the content that replaces them.
+- Dialogs share one surface with their actions in the footer.
+- Postroom devices stay signed in across visits.
+- The folder sidebar and the phone drawer put every icon on one edge, and only the open mailbox is highlighted.
+- Event places are found from looser addresses, without the floor or room.
+
+### Fixed
+
+- Back from a settings section returns to the previous section, not to the page before Settings.
+- The mail body lines up with the sender, and the message no longer shows a second scrollbar.
+- The default Nextcloud task list is named Tasks instead of `DEFAULT_TASK_CALENDAR_NAME`.
+
 ## [0.1.6] - 2026-12-06
 
 ### Fixed
