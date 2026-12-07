@@ -77,6 +77,8 @@ AI tagging suggests [tags](mail.md#tags-and-bundles) for new mail. Configure it 
 - Your own decisions always have priority. AI tagging does not apply a tag that you removed.
 - AI tagging skips junk mail.
 - New mail is queued automatically. For older mail, use **Queue archive batch** with 25, 100 or 250 messages.
+- New Inbox arrivals start AI tagging promptly and go before the archive queue.
+- Mail lists, counts and notifications wait for tagging for up to 30 seconds. When the wait ends, the message shows the tags that Postroom has applied.
 - A change of tags, model or settings cancels queued work for the old settings.
 
 AI tagging has two engines:
@@ -93,7 +95,7 @@ AI tagging has two engines:
 - Each model request is recorded with its purpose, model, tokens, cost and duration.
 - **Activity** shows **AI spend · 30 days**. **Settings → AI provider** shows requests by model.
 - Postroom keeps request records for 90 days.
-- One AI tagging run makes three model requests at most, and runs start one time each minute. This limits the cost.
+- One AI tagging run makes three model requests at most. The scheduler checks for queued archive work once a minute.
 - Semantic indexing runs until its queue is empty.
 
 ### Local models with Ollama

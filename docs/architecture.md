@@ -102,7 +102,7 @@ The scheduled task `queue:schedule` runs each minute. It queues each job that is
 | `mail:folders`       | Folder updates       | An IMAP listener reports a change                                                 | Syncs the changed folder                                                |
 | `dav:sync`           | Calendars & contacts | A groupware service reaches its sync interval                                     | Syncs calendars and address books                                       |
 | `embeddings:process` | Semantic indexing    | Embedding work items wait                                                         | Creates vectors until the queue is empty                                |
-| `ai:classify`        | AI tagging           | Tagging work items wait, one run each minute at most                              | Makes three model requests at most                                      |
+| `ai:classify`        | AI tagging           | New Inbox arrivals or the minute scheduler                                        | Makes three model requests at most                                      |
 | `mail:keywords`      | Tag mirroring        | Tag changes wait                                                                  | Writes tag keywords to the mail server                                  |
 | `mail:outbox`        | Outbox               | A queued message reaches its send time                                            | Sends mail and files the Sent copy                                      |
 | `mail:inline`        | Inline image check   | Older mail has image attachments with no inline mark, one run each minute at most | Reads the BODYSTRUCTURE of 500 messages at most and marks inline images |

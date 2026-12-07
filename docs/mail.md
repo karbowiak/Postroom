@@ -189,6 +189,8 @@ The **Devices** group in the same settings lists each device that gets your noti
 
 - Web Push uses keys that Postroom creates. Desktop alerts use the signed-in workspace in the tray.
 - Only new, unread Inbox mail causes a notification. A first import, an old message or a move does not.
+- Postroom indexes new Inbox mail and gives AI tagging up to 30 seconds to finish. Then it shows the message in lists and counts and sends eligible notifications.
+- With no AI tagging work, the message appears as soon as Postroom indexes it. Search and direct message links can show mail during the wait.
 - A notification has no sender or preview text unless you turn on **Show sender and message preview**.
 - Postroom skips a notification while you use Postroom in a focused tab on that device.
 - On an iPhone or iPad, install Postroom on the Home Screen first.

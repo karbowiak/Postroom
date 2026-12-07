@@ -85,7 +85,7 @@ Use the same signing key for upgrades. Local builds can use the debug key. See [
 
 ## Verification
 
-Send a test notification and tap it to open the Inbox. When unread mail arrives in the Inbox after classification, tap its notification to open the message.
+Send a test notification and tap it to open the Inbox. When you get an alert for new Inbox mail, tap it to open the message. Postroom gives AI tagging up to 30 seconds before it releases the alert.
 
 Start on a mail row and swipe partway left to archive or partway right to mark as read. Swipe farther left for Trash or farther right for Junk. The phone pulses as the row reaches a new action and again when you release to run it.
 
