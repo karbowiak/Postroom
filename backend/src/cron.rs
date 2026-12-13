@@ -49,6 +49,13 @@ pub async fn run_once(store: &Store, queue: &Client, console: Console) -> Result
 }
 
 async fn schedule_jobs(store: &Store, queue: &Client, console: Console) -> Result<()> {
+    // A due backup goes to the queue whatever else fails. Settings → System shows one that is
+    // late as missed.
+    if let Err(error) = crate::backup::enqueue_due(store, queue).await {
+        console.error(format_args!("cron: backups: {}", Failure::of(&error)));
+    }
+    // Expired data exports go, with their keys, within a minute of their expiry.
+    let exports = crate::export::clean_up(store).await;
     let (
         imap,
         dav,
@@ -87,6 +94,7 @@ async fn schedule_jobs(store: &Store, queue: &Client, console: Console) -> Resul
     );
     purges.context("recover account purges")?;
     sign_ins.context("recover sign-in jobs")?;
+    exports.context("clean up data exports")?;
     maintenance
 }
 

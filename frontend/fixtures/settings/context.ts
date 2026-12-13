@@ -11,6 +11,11 @@ export const minute = 60_000
 export const hour = 60 * minute
 export const day = 24 * hour
 
+/** The archive name a backup started at `at` gets: postroom-<UTC time>.tar.age. */
+export function backupArchive(at: number) {
+  return `postroom-${new Date(at).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}.tar.age`
+}
+
 export const tagColors: S['TagColor'][] = ['emerald', 'lime', 'teal', 'sky', 'blue', 'indigo', 'violet', 'fuchsia', 'rose', 'red', 'orange', 'amber', 'neutral']
 
 export function settingsContext(store: FixtureStore) {

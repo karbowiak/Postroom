@@ -51,6 +51,7 @@ export const jobLooks: Record<string, { label: string; tone: string }> = {
   search_classify: { label: 'AI tagging', tone: 'amber' },
   mail_outbox: { label: 'Outbox', tone: 'emerald' },
   mail_outbox_followup: { label: 'Outbox follow-up', tone: 'emerald' },
+  account_export: { label: 'Data export', tone: 'violet' },
 }
 export const jobLook = (kind: string) => jobLooks[kind] ?? { label: kind, tone: 'neutral' }
 

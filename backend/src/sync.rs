@@ -26,6 +26,7 @@ pub fn queue_with_concurrency(
 ) -> Result<Client> {
     let pool = store.server.clone();
     let mut workers = Workers::new();
+    crate::backup::register_worker(&mut workers, store.clone(), shutdown.clone())?;
     workers.add(Logged(ImapWorker {
         store: store.clone(),
         shutdown,
@@ -34,6 +35,7 @@ pub fn queue_with_concurrency(
     crate::outbox::register_workers(&mut workers, store.clone())?;
     crate::search_ai::register_workers(&mut workers, store.clone())?;
     crate::mail_grouped::highlights::register_worker(&mut workers, store.clone())?;
+    crate::export::register_worker(&mut workers, store.clone())?;
     Ok(Client::builder(pool)
         .workers(workers)
         .queue("default", QueueConfig::new(concurrency))

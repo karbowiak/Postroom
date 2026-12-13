@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A running server backs itself up on a schedule: to a directory (`POSTROOM_BACKUP_DIR`), to S3-compatible storage (`POSTROOM_BACKUP_S3_URL`), or to both.
+  - Each backup is one `postroom-<time>.tar` archive.
+  - Every 24 hours by default; each destination keeps the newest 7, and prunes only after a new archive arrives.
+  - The server keeps serving while it backs up, and encrypted databases stay encrypted in the archive. [Back up and restore a server](docs/backup.md)
+- `POSTROOM_BACKUP_AGE_RECIPIENT` encrypts backup archives with age, to a key pair you keep off the server. Without it, the server warns at start that whoever gets an archive can read it.
+- Settings → System shows the backups: destinations, encryption, the last success and failure, and the next run. **Back up now** runs one, after a confirmation.
+- `database:backup --to-configured` backs up a running server at once. `database:restore` restores `.tar` and `.tar.age` archives, with `--identity` for an encrypted one.
+- Export your data. Settings → Profile builds one ZIP archive of your mail, calendars and contacts.
+  - Mail is one mbox file per folder, with the original messages and their attachments. Calendars are iCalendar, contacts are vCard.
+  - Its README lists messages whose body Postroom has not downloaded.
+  - Starting an export asks you to confirm it's you.
+  - The server keeps the archive encrypted, with a key of its own, for 7 days.
+  - The desktop and Android apps save an export of up to 8 MB; download a larger one in a browser. [Export your data](docs/export.md)
+
 ## [0.3.1] - 2026-12-13
 
 The rest of the security review: sessions that end, a confirmation before changes that grant access, a stronger password rule, logs without provider text, and a release pipeline that installs only pinned tools. A session from before the upgrade ends if it was last used more than 30 days ago, or signed in more than 180 days ago.

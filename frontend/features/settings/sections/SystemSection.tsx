@@ -3,13 +3,13 @@
 import { effect, View } from 'nsh'
 import { Text } from '../../../ui/text'
 import type { Schemas } from '../../../api/client'
-import { dateTime, duration, fileSize, formatCount, plural } from '../../../data/format'
+import { dateTime, duration, fileSize, formatCount, plural, relativeTime } from '../../../data/format'
 import { useWorkspace } from '../../../state/workspace'
-import { Alert } from '../../../ui/controls'
+import { Alert, Button } from '../../../ui/controls'
 import { StatTile } from '../../../ui/layout'
 import { isPhone } from '../../../ui/theme'
 import { si } from '../icons'
-import { Facts, LoadError, Note, SettingsGroup } from '../kit'
+import { Facts, LoadError, Note, SettingsGroup, useSettingsAction } from '../kit'
 
 const number = (value?: number | null) => value == null ? '—' : formatCount(value)
 
@@ -99,6 +99,64 @@ function UserFigures() {
   </>
 }
 
+/** Where backups go, whether they are encrypted, how the last ones went and when the next runs,
+ * with Back up now (GET and POST /api/admin/backups). */
+function Backups() {
+  const { api, queries, toasts, now } = useWorkspace()
+  const backups = queries.query(() => ['settings', 'admin', 'backups'], () => api.get('/api/admin/backups'), { staleTime: 0 })
+  const refresh = () => Promise.all([backups.refetch(), queries.invalidate(['settings', 'admin', 'audit'])])
+  const { busy, error, act } = useSettingsAction(refresh)
+  // A backup that runs or waits finishes on its own: look again until it has.
+  effect(() => {
+    const b = backups.data()
+    if (!b?.running && !b?.queued) return
+    const again = setTimeout(() => void backups.refetch(), 3000)
+    return () => clearTimeout(again)
+  })
+  const b = () => backups.data()
+  const configured = () => (b()?.destinations.length ?? 0) > 0
+  const destination = (d: Schemas['BackupDestination']) => (d.kind === 's3' ? 'S3 ' : 'Directory ') + d.location
+  const run = (r: Schemas['BackupRun'] | null | undefined, none: string) => r
+    ? [relativeTime(r.startedAt, now()), r.size != null ? fileSize(r.size) : null, r.failure ?? r.archive].filter(Boolean).join(' · ')
+    : none
+  // A failure newer than the last success, or a schedule more than an hour late, is an error.
+  const failing = () => {
+    const last = b()?.lastFailure
+    return last && (!b()?.lastSuccess || last.id > b()!.lastSuccess!.id) ? last : null
+  }
+  const next = () => {
+    if (b()?.running) return 'Running now'
+    if (b()?.queued) return 'Waiting in the queue'
+    const at = b()?.nextRunAt
+    return at == null ? '—' : at <= now() ? 'Due now' : `${dateTime(at)} · ${relativeTime(at, now())}`
+  }
+  const backUp = () => act('backup', async () => {
+    await api.post('/api/admin/backups')
+    toasts.notify({ title: 'Backup started' })
+  }, 'Could not start a backup.')
+  return <SettingsGroup title="Backups" testID="system-backups"
+    actions={configured() ? <Button testID="backup-now" label="Back up now" icon={si['cloud-upload']} size="sm" variant="soft"
+      loading={busy() === 'backup' || !!b()?.running} disabled={!!b()?.queued} press={() => void backUp()} /> : null}
+    lead={<>
+      {backups.error() && !b() ? <LoadError title="The backup state could not be loaded." error={backups.error()} retry={() => void backups.refetch()} /> : null}
+      {error() ? <Alert testID="backup-error" tone="error" title={error()} /> : null}
+      {failing() ? <Alert testID="backup-failed" tone="error" icon={si['triangle-alert']} title="The last backup failed"
+        description={`${dateTime(failing()!.startedAt)} · ${failing()!.failure ?? 'The backup stopped before it finished.'}`} /> : null}
+      {b()?.overdue ? <Alert testID="backup-overdue" tone="error" icon={si['triangle-alert']} title="The scheduled backup is late"
+        description="Check that the scheduler and the queue worker run: serve --all, or cron:run and queue:work." /> : null}
+    </>}>
+    {b() && !configured() ? <View class="py-3"><Note>Backups are off. Set POSTROOM_BACKUP_DIR or POSTROOM_BACKUP_S3_URL on the server to back it up on a schedule.</Note></View> : null}
+    {b() && configured() ? <Facts items={[
+      { label: 'Destinations', value: b()!.destinations.map(destination).join('\n') },
+      { label: 'Encryption', value: b()!.encrypted ? `age · ${plural(b()!.recipients.length, 'recipient')}` : 'Off · whoever gets an archive can read it' },
+      { label: 'Schedule', value: `Every ${plural(b()!.intervalHours, 'hour')} · keeps ${b()!.keep}` },
+      { label: 'Last backup', value: run(b()!.lastSuccess, 'None yet') },
+      { label: 'Last failure', value: run(b()!.lastFailure, 'None') },
+      { label: 'Next backup', value: next() },
+    ]} /> : null}
+  </SettingsGroup>
+}
+
 function AdminFigures() {
   const { api, queries, status, now } = useWorkspace()
   const sys = queries.query(() => ['system'], () => api.get('/api/system'))
@@ -142,6 +200,7 @@ function AdminFigures() {
           { label: 'Failed', value: number(overview.data()?.queue.failed) },
         ]} />
       </SettingsGroup>
+      <Backups />
       <SettingsGroup title="Server">
         <Facts items={[
           { label: 'Version', value: status.data()?.version ?? '—' },

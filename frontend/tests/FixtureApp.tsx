@@ -9,6 +9,7 @@ import { connect } from '../connect'
 import { serverUrl } from '../features/auth/server'
 import { endFixtureSession, setFixtureAuth } from '../fixtures/auth'
 import { createFixtureServer } from '../fixtures/server'
+import { fixtureDataExport } from '../fixtures/settings/account'
 import { createFixtureStore } from '../fixtures/store'
 import { AppWindow } from '../shell/AppWindow'
 import { Root } from '../shell/Root'
@@ -35,6 +36,8 @@ interface FixtureParams {
   signIn?: 'default' | 'server' | 'two-step' | 'setup'
   /** Attachments fetched with the session, as a native host's are: every one a synthetic PDF. */
   files?: boolean
+  /** A data export in Settings → Profile (fixtures/settings/account.ts). */
+  dataExport?: Schemas['ExportState'] | 'large'
 }
 
 /** A one-page synthetic PDF (PDFKit rebuilds the cross-reference table it leaves out). */
@@ -68,6 +71,7 @@ if (p.aiOn) store.settings.classifier = { ...store.settings.classifier, enabled:
 if (p.totpOff) store.settings.profile.totp = { enabled: false, enabledAt: null, recoveryCodesLeft: 0 }
 if (p.unverified) setFixtureAuth(store, { verified: false })
 if (p.quickRead) store.settings.reading.markReadDelay = 0
+if (p.dataExport) store.settings.dataExport = fixtureDataExport(store, p.dataExport)
 if (p.noMailbox) {
   store.mail.accounts = []
   store.mail.folders = []

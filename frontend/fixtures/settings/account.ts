@@ -1,12 +1,44 @@
-// Settings fixture routes: the account (profile, sign-in, sessions). Passkeys and two-step sign-in
-// changes need a recent proof of identity, as on the server (fixtures/auth.ts).
+// Settings fixture routes: the account (profile, sign-in, sessions, the data export). Passkeys,
+// two-step sign-in changes and starting an export need a recent proof of identity, as on the server
+// (fixtures/auth.ts).
+import type { Schemas } from '../../api/client'
 import { checkFixturePassword, fixtureSecondFactor, passwordMinimum, requireProof } from '../auth'
-import { FixtureError } from '../server/router'
+import { clone, FixtureError } from '../server/router'
 import type { Routes } from '../server/router'
 import { fixtureQrSvg } from '../settings'
 import type { FixtureStore } from '../store'
-import { recoveryCodes } from './context'
+import { day, recoveryCodes } from './context'
 import type { SettingsContext } from './context'
+
+/** Messages, calendar items and contacts in the synthetic export. */
+const exportItems = 5210
+
+const exportName = (at: number) => `postroom-export-${new Date(at).toISOString().slice(0, 10)}.zip`
+
+/**
+ * A synthetic data export in `state`, as GET /api/account/export shows it (`tests/FixtureApp.tsx`
+ * seeds one). `large` is a ready export bigger than a native host saves.
+ */
+export function fixtureDataExport(store: FixtureStore, state: Schemas['ExportState'] | 'large'): Schemas['DataExport'] {
+  const createdAt = store.now - (state === 'expired' ? 9 : 1) * day
+  const finishedAt = createdAt + 4 * 60_000
+  const base = {
+    id: '5f3c1a9e2b7d4c6a8e0f1b2c3d4e5f60', createdAt, finishedAt, expiresAt: finishedAt + 7 * day,
+    downloadedAt: null, fileName: exportName(finishedAt), progress: null, size: null, error: null,
+  }
+  switch (state) {
+    case 'building':
+      return { ...base, state, finishedAt: null, fileName: exportName(createdAt), progress: { phase: 'mail', done: 1840, total: exportItems } }
+    case 'failed':
+      return { ...base, state, error: 'The server ran out of disk space while it wrote the export.' }
+    case 'expired':
+      return { ...base, state }
+    case 'large':
+      return { ...base, state: 'ready', size: 412_000_000 }
+    case 'ready':
+      return { ...base, state, size: 3_412_000 }
+  }
+}
 
 export function accountRoutes(store: FixtureStore, context: SettingsContext): Routes {
   const { s, audit } = context
@@ -85,6 +117,40 @@ export function accountRoutes(store: FixtureStore, context: SettingsContext): Ro
       s().profile.passkeys = s().profile.passkeys.filter(p => p.id !== params.id)
       if (s().profile.passkeys.length === before) throw new FixtureError(404, 'Passkey not found')
       return { ok: true }
+    },
+    // An export started here moves on with each read: half the items, the rest, then ready. A
+    // seeded one (fixtureDataExport) stays as it is.
+    'GET /api/account/export': () => {
+      const current = s().dataExport
+      const shown = clone(current)
+      if (current?.state === 'building' && current.progress && current.id !== fixtureDataExport(store, 'building').id) {
+        const done = Math.min(current.progress.total, current.progress.done + Math.ceil(current.progress.total / 2))
+        if (current.progress.done >= current.progress.total) {
+          s().dataExport = {
+            ...current, state: 'ready', progress: null, size: 3_412_000, finishedAt: store.now,
+            expiresAt: store.now + 7 * day, fileName: exportName(store.now),
+          }
+        } else {
+          current.progress = { phase: done >= current.progress.total ? 'finishing' : 'mail', done, total: current.progress.total }
+        }
+      }
+      return shown
+    },
+    'POST /api/account/export': () => {
+      requireProof(store)
+      if (s().dataExport?.state === 'building') throw new FixtureError(409, 'An export is already being built. Wait for it, or cancel it.')
+      audit('account.export', '')
+      s().dataExport = {
+        id: (s().nextId++).toString(16).padStart(32, '0'), state: 'building', progress: { phase: 'mail', done: 0, total: exportItems },
+        size: null, error: null, createdAt: store.now, finishedAt: null, expiresAt: store.now + 7 * day, downloadedAt: null,
+        fileName: exportName(store.now),
+      }
+      return s().dataExport!
+    },
+    'DELETE /api/account/export/{id}': ({ params }) => {
+      if (s().dataExport?.id !== params.id) throw new FixtureError(404, 'Export not found.')
+      s().dataExport = null
+      return { removed: true }
     },
     'GET /api/account/sessions': () => s().sessions,
     'DELETE /api/account/sessions/{id}': ({ params }) => {

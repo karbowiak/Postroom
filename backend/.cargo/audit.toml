@@ -9,4 +9,7 @@ ignore = [
   # chrono and pin-utils are unmaintained, via async-imap 0.12, its latest release.
   "RUSTSEC-2026-0543",
   "RUSTSEC-2026-0441",
+  # basic-toml is unmaintained, via age 0.13's i18n-embed-fl and i18n-config, their latest
+  # releases. It runs only at build time, in proc macros that read age's own i18n.toml.
+  "RUSTSEC-2026-0374",
 ]

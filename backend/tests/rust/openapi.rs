@@ -132,6 +132,7 @@ fn check_responses(operation: &Value, method: &str, path: &str) {
         ("get", "/docs/scalar.js") => ("200", Some("application/javascript")),
         ("get", "/oauth/consent/sign-in.js") => ("200", Some("text/javascript")),
         ("get", "/api/messages/{id}/source") => ("200", Some("message/rfc822")),
+        ("get", "/api/account/export/{id}/download") => ("200", Some("application/zip")),
         ("get", "/api/messages/{id}/attachments/{part}") => {
             ("200", Some("application/octet-stream"))
         }
@@ -141,7 +142,13 @@ fn check_responses(operation: &Value, method: &str, path: &str) {
             | "/api/messages/{id}/card-images/{image}"
             | "/api/contacts/{id}/photo",
         ) => ("200", Some("image/webp")),
-        ("post", "/api/accounts/{id}/dav-sync-runs" | "/api/sync") => ("202", Some(JSON)),
+        (
+            "post",
+            "/api/accounts/{id}/dav-sync-runs"
+            | "/api/sync"
+            | "/api/account/export"
+            | "/api/admin/backups",
+        ) => ("202", Some(JSON)),
         (
             "post",
             "/api/events" | "/api/calendars/{id}/events" | "/api/contacts" | "/oauth/register",

@@ -6,6 +6,9 @@ publish = false
 
 [dependencies]
 aes-gcm = "0.11"
+# Backup archives encrypted to the operator's age recipients, as a stream. `legacy` keeps the
+# classic X25519 recipients that `age-keygen` makes by default.
+age = { version = "0.13", default-features = false, features = ["legacy"] }
 # Pinned: the 0.16 line is the one on schemars 1 and is still in alpha.
 aide = { version = "=0.16.0-alpha.4", features = ["axum", "axum-json", "axum-query", "axum-ws", "axum-multipart", "macros"] }
 ammonia = "4.2"
@@ -15,7 +18,10 @@ async-imap = { version = "0.12", default-features = false, features = ["runtime-
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.23"
 clap = { version = "4.6.10", features = ["derive", "env", "wrap_help"] }
+# The data export's ZIP archive: each entry's checksum, and its deflated data.
+crc32fast = "1.5"
 data-encoding = "2.11"
+flate2 = "1.1"
 futures-util = "0.3.34"
 getrandom = "0.4"
 hkdf = "0.13"
@@ -28,6 +34,8 @@ jiff = { version = "1.1", features = ["tzdb-bundle-always"] }
 libsqlite3-sys = { version = "0.40.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 log = "0.4"
 mail-parser = "1.0"
+# Backups to S3-compatible storage: SigV4, multipart uploads, retries. On the same reqwest.
+object_store = { version = "0.14", default-features = false, features = ["aws"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 quick-xml = "0.42"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json", "query", "form"] }
@@ -46,6 +54,8 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 # The vector index of semantic search (vec0 tables), registered on every connection.
 sqlite-vec = "=0.1.9"
 subtle = "2.6"
+# The backup archive: a tar stream of the backup tree.
+tar = { version = "0.4", default-features = false }
 tempfile = "3.27"
 tokio = { version = "1.54", features = ["full"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }

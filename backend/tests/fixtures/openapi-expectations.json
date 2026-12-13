@@ -1,5 +1,6 @@
 {
   "session": [
+    "DELETE /api/account/export/{id}",
     "DELETE /api/account/notifications",
     "DELETE /api/account/passkeys/{id}",
     "DELETE /api/account/sessions/{id}",
@@ -16,6 +17,8 @@
     "DELETE /api/mcp/token",
     "DELETE /api/tags/{id}",
     "GET /api/account",
+    "GET /api/account/export",
+    "GET /api/account/export/{id}/download",
     "GET /api/account/notifications",
     "GET /api/account/notifications/devices",
     "GET /api/account/sessions",
@@ -29,6 +32,7 @@
     "GET /api/actions/{id}/transfers/{placement_id}",
     "GET /api/address-books",
     "GET /api/admin/audit",
+    "GET /api/admin/backups",
     "GET /api/admin/invites",
     "GET /api/admin/overview",
     "GET /api/admin/settings",
@@ -108,6 +112,7 @@
     "PATCH /api/events/{id}",
     "PATCH /api/folders/{id}",
     "PATCH /api/mcp/access",
+    "POST /api/account/export",
     "POST /api/account/notifications/desktop",
     "POST /api/account/notifications/test",
     "POST /api/account/passkeys",
@@ -128,6 +133,7 @@
     "POST /api/accounts/{id}/test",
     "POST /api/actions",
     "POST /api/actions/{id}/undo",
+    "POST /api/admin/backups",
     "POST /api/admin/invites",
     "POST /api/admin/users/{id}/reset",
     "POST /api/ai/embeddings/rebuild",
@@ -225,11 +231,13 @@
     "POST /oauth/token"
   ],
   "bodylessPosts": [
+    "/api/account/export",
     "/api/account/passkeys/options",
     "/api/account/sessions/others",
     "/api/account/totp/setup",
     "/api/account/verify/passkey/options",
     "/api/accounts/{id}/dav-sync-runs",
+    "/api/admin/backups",
     "/api/accounts/{id}/sync",
     "/api/accounts/{id}/test",
     "/api/ai/embeddings/rebuild",

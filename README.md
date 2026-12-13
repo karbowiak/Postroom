@@ -51,6 +51,6 @@ The server needs Rust and Make. The app needs [Native Shell](https://nsh.dev). [
 - [Overview](docs/index.md): features, limits and every guide
 - [Accounts and security](docs/index.md#accounts-and-security) · [Server data directory](docs/configuration.md#data-directory)
 - [Run a Postroom server](docs/installation.md) · [Back up and restore](docs/backup.md) · [Encrypt the databases](docs/encryption.md) · [Upgrade](docs/upgrade.md) · [Configuration](docs/configuration.md)
-- [Install and set up the apps](docs/apps.md)
+- [Install and set up the apps](docs/apps.md) · [Export your data](docs/export.md)
 - [Development](docs/development.md) · [Publish a release](docs/releases.md) · [Documentation style](docs/STYLE.md)
 - [Changelog](CHANGELOG.md)

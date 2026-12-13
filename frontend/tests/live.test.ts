@@ -17,7 +17,9 @@ const tick = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 test('maps topics to query prefixes and refreshes everything for unknown ones', () => {
   expect(affectedQueries(['mail'])).toEqual([['mail', 'list'], ['mail', 'files'], ['mail', 'message'], ['mail', 'drafts'], ['mail', 'folders'], ['tags', 'summary'], ['status']])
-  expect(affectedQueries(['queue', 'activity']).length).toBe(4)
+  expect(affectedQueries(['queue', 'activity']).length).toBe(6)
+  // The data export's progress comes as `activity`, its job's state as `queue`.
+  for (const topic of ['queue', 'activity']) expect(affectedQueries([topic])).toContainEqual(['settings', 'export'])
   expect(affectedQueries(['something-new'])).toEqual([[]])
 })
 

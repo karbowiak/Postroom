@@ -8,7 +8,7 @@ This reference lists the Postroom server's settings, its data directory and its 
 
 `postroom-server serve --all` runs HTTP, the queue worker and the scheduler in one process. To run them apart, start `serve`, `queue:work` and `cron:run` on the same data directory. The queue worker also keeps the IMAP IDLE connections.
 
-Axum serves HTTP. River runs durable jobs in SQLite. The scheduler queues the syncs that are due, and fires calendar alerts when they are due.
+Axum serves HTTP. River runs durable jobs in SQLite. The scheduler queues the syncs and backups that are due, and fires calendar alerts when they are due.
 
 SQLite is SQLCipher's build, with the sqlite-vec extension for the search index. Databases are ordinary SQLite files until `POSTROOM_ENCRYPT_DATABASES` encrypts them. [Encrypt the databases](encryption.md)
 
@@ -37,9 +37,23 @@ A new password needs at least 15 characters, or 8 when the account has a passkey
 | --- | --- |
 | `server.sqlite` | Users, sign-in and session state, notification devices, Activity and the shared job queue. |
 | `users/<user-id>/postroom.sqlite` | One user's accounts, mail and search index, sync state, calendars, contacts and alarm schedule. |
+| `users/<user-id>/exports/` | The user's data export while it waits for download, encrypted with a key of its own. The user's database holds that key, encrypted with the master key. The server deletes the export 7 days after it is ready. Backups leave it out. [Export your data](export.md) |
 | `master.key` | The key that encrypts stored credentials and, when they are encrypted, the databases. A restore needs it, and backups leave it out. `POSTROOM_MASTER_KEY_FILE` keeps it elsewhere. |
 
 The server applies its migrations when it opens a database. [Back up and restore a server](backup.md)
+
+### Backups
+
+Backups run when `POSTROOM_BACKUP_DIR`, `POSTROOM_BACKUP_S3_URL` or both are set. Give every process the same backup settings: the scheduler queues a backup when one is due, and the queue worker runs it. `database:backup --to-configured` runs one at once, while the server runs or not. One backup runs at a time, which `backup.lock` in the data directory holds.
+
+A backup copies each database with SQLite's `VACUUM INTO`, in one read transaction, while the server serves. The copies wait in `.postroom-backup-*` in the data directory, private to the server's user. The data directory needs free space as large as the databases. They become one archive, `postroom-<UTC time>.tar`, with `.age` when `POSTROOM_BACKUP_AGE_RECIPIENT` encrypts it. The archive holds `manifest.json`, `server.sqlite` and `users/<user-id>/postroom.sqlite`. Its manifest records the archive and backup formats, the encryption and its recipients, the master key's ID and each file's SHA-256. It never holds `master.key`, database keys, age identities or storage credentials.
+
+- The directory gets the archive as a temporary file, synced and read back against its SHA-256, then renamed into place.
+- S3 gets the archive in 8 MiB parts when it is larger, a few at a time. Each request carries its body's SHA-256 in its SigV4 signature, and a failed request is tried up to 4 more times. A failure aborts the upload. Afterwards the server checks the stored object's size. The object's `x-amz-meta-sha256` holds the archive's SHA-256.
+- S3 needs HTTPS with a certificate that the public roots or `POSTROOM_PROVIDER_CA_FILE` trust. Plain HTTP works only to a loopback address.
+- After a destination has the new archive, it drops all but its newest `POSTROOM_BACKUP_KEEP` archives. It keeps every other file or object.
+
+A failed backup is tried again an hour later, or after the interval when it is shorter. Settings → System shows each failure by its category, as the log does.
 
 ### Logs
 
@@ -75,6 +89,14 @@ The one exception is the setup code, which a server without users prints. An err
 | `POSTROOM_WEB_DIR` | Not set: no web app. The output directory of `nsh package --target web ApiApp.tsx`, served at the origin behind the API. The container sets it. |
 | `POSTROOM_ENCRYPT_DATABASES` | Not set: each database stays as it is. `true` encrypts the databases with SQLCipher before the server starts, and `false` decrypts them. New mailboxes follow the server database. [Encrypt the databases](encryption.md) |
 | `POSTROOM_MASTER_KEY_FILE` | `master.key` in the data directory. The master key's file, such as a mounted secret, to keep the key off the data volume. |
+| `POSTROOM_BACKUP_DIR` | Not set. A directory for backup archives, outside the data directory, as an absolute path. The first backup makes it. [Back up and restore a server](backup.md) |
+| `POSTROOM_BACKUP_S3_URL` | Not set. A bucket and prefix for backup archives, such as `s3://my-bucket/postroom`. Needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |
+| `POSTROOM_BACKUP_S3_ENDPOINT` | Not set: AWS. The HTTPS origin of another S3-compatible service, such as MinIO or Cloudflare R2. It takes the bucket in the path. |
+| `POSTROOM_BACKUP_S3_REGION` | `us-east-1`. The bucket's region. Cloudflare R2 takes `auto`. |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Not set. The S3 access key. It needs to put, list and delete objects under the prefix. `AWS_SESSION_TOKEN` adds a session token. The log and the app never show them. |
+| `POSTROOM_BACKUP_AGE_RECIPIENT` | Not set: archives are not encrypted, and each start logs a warning. A comma-separated list of age public keys (`age1…`) that archives are encrypted to. Post-quantum keys (`age1pq1…`) work too, but not mixed with others. |
+| `POSTROOM_BACKUP_INTERVAL_HOURS` | 24. Hours from one scheduled backup to the next. A whole number from 1 to 8760. |
+| `POSTROOM_BACKUP_KEEP` | 7. How many archives each destination keeps. A whole number from 1 to 1000. |
 | `POSTROOM_QUEUE_CONCURRENCY` | 4 jobs at a time per worker. |
 | `POSTROOM_PRIVATE_SERVERS` | Not set. A comma-separated list of provider hosts or IP addresses that may use private addresses. |
 | `POSTROOM_PROVIDER_CA_FILE` | Not set. A PEM bundle of more trusted roots for providers. Give the CLI and the worker the same one. |
@@ -101,6 +123,10 @@ Each user sets their own preferences in the app, such as default calendars, defa
 | The server stops with "POSTROOM_SESSION_IDLE_DAYS must be a whole number of days from 1 to 3650." | Set the setting to a whole number of days in that range, or remove it. The same applies to `POSTROOM_SESSION_MAX_DAYS`. |
 | The server stops with "The master key does not open this database" | Put back the master key that encrypted the databases, or set `POSTROOM_MASTER_KEY_FILE` to it. |
 | The server stops with "Another Postroom process has the data directory open" | Stop the other server, worker or command, so the databases can be converted. |
+| The server stops with "POSTROOM_BACKUP_DIR must be outside the data directory." | Choose a directory on another path, such as a separate volume. The same applies when the data directory is inside it. |
+| The server stops with "POSTROOM_BACKUP_S3_ENDPOINT must use HTTPS, except on a loopback address." | Give the endpoint's `https://` origin. For a private certificate authority, set `POSTROOM_PROVIDER_CA_FILE`. |
+| Settings → System shows "The scheduled backup is late" | Run the scheduler and the queue worker, with the backup settings: `serve --all`, or `cron:run` and `queue:work`. |
+| A backup fails with "S3 returned HTTP 403" | Check the access key, its permissions on the prefix, and `POSTROOM_BACKUP_S3_REGION`. |
 | In Kubernetes, the pod restarts during the first start after an upgrade | Give the server time for its data migrations with a startup probe on `/health`, such as `periodSeconds: 2` and `failureThreshold: 150`. The log shows them with `upgrade`. |
 | In Kubernetes, the server stops with "invalid value 'tcp://…' for '--port <PORT>'" | A Service named `postroom` sets `POSTROOM_PORT` in its namespace's pods. Set `enableServiceLinks: false` in the pod spec. |
 
@@ -109,4 +135,5 @@ Each user sets their own preferences in the app, such as default calendars, defa
 - Settings and commands: [CLI](../backend/src/cli.rs), [server entry point](../backend/src/main.rs)
 - Logs and request IDs: [logging](../backend/src/logging.rs), [failure categories](../backend/src/logging/failure.rs)
 - Data directory and migrations: [storage](../backend/src/storage.rs), [migrations](../backend/migrations/)
+- Backups: [backup and restore](../backend/src/backup.rs), [backup settings](../backend/src/backup/settings.rs), [online backups](../backend/src/backup/online.rs), [S3](../backend/src/backup/s3.rs)
 - Image: [Dockerfile](../Dockerfile)

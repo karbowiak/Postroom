@@ -8,6 +8,8 @@ mod auth;
 mod auth_security;
 #[path = "rust/backup.rs"]
 mod backup;
+#[path = "rust/backup_online.rs"]
+mod backup_online;
 #[path = "rust/cli.rs"]
 mod cli;
 #[path = "rust/connected.rs"]
@@ -22,6 +24,10 @@ mod dav_settings;
 mod dav_writable;
 #[path = "rust/dav_writes.rs"]
 mod dav_writes;
+#[path = "rust/export.rs"]
+mod export;
+#[path = "rust/fake_s3.rs"]
+mod fake_s3;
 #[path = "rust/highlights.rs"]
 mod highlights;
 #[path = "rust/imap_fixture.rs"]

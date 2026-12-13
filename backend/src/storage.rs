@@ -110,6 +110,28 @@ pub async fn lock_role(root: &Path, role: &str) -> Result<std::fs::File> {
     Ok(file)
 }
 
+/// Takes `role`'s lock unless another holder has it: `None` then, without waiting.
+pub(crate) fn try_lock_role(root: &Path, role: &str) -> Result<Option<File>> {
+    private_dir(root)?;
+    let file = lock_file(root, role)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+/// Whether a process holds `role`'s lock now. Checks with a shared lock, released at once.
+pub(crate) fn role_locked(root: &Path, role: &str) -> Result<bool> {
+    private_dir(root)?;
+    let file = lock_file(root, role)?;
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
 fn lock_file(root: &Path, role: &str) -> Result<std::fs::File> {
     let mut options = File::options();
     options.create(true).truncate(false).read(true).write(true);

@@ -7945,6 +7945,198 @@
         }
       }
     },
+    "/api/admin/backups": {
+      "get": {
+        "tags": [
+          "Administration"
+        ],
+        "summary": "Read the backup state.",
+        "description": "Returns where backups go, whether archives are encrypted with age, the schedule, whether a backup runs or waits in the queue, the last success with its archive's size, the last failure with its category, the next scheduled run and the latest runs. The answer names no credential. Only administrators can call this operation. Other users receive 403.",
+        "operationId": "getAdminBackups",
+        "responses": {
+          "200": {
+            "description": "The backup settings and state. All times are Unix milliseconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Administration"
+        ],
+        "summary": "Back up the server now.",
+        "description": "Queues a backup to the configured destinations and answers with 202 and the job's ID. When a backup already waits in the queue, the answer names that job. The audit log records the request. Only administrators can call this operation. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 409 when no backup destination is set, or when a backup runs now.",
+        "operationId": "postAdminBackups",
+        "responses": {
+          "202": {
+            "description": "A queued backup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupQueued"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/accounts": {
       "get": {
         "tags": [
@@ -11372,6 +11564,421 @@
                   "$ref": "#/components/schemas/DavGroupwarePreferences"
                 }
               }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/account/export": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Read your data export.",
+        "description": "Returns the signed-in user's data export: while it is built, its progress; once it is ready, its size and when it expires; or why it failed. Returns null when the user has no export. An export expires 7 days after it is ready, and the server then deletes it.",
+        "operationId": "getAccountExport",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DataExport"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Export your data.",
+        "description": "Starts building one ZIP archive of the signed-in user's mail (one mbox file per folder), calendars (iCalendar) and contacts (vCard), with a README that says what it holds and what it leaves out. Only messages whose body Postroom stores are included. The archive holds no passwords, tokens or settings, and no other user's data. A finished, failed or expired export is replaced. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Answers 202 with the new export. Returns 403 with the code `verification-required` without a recent proof, and 409 while another export is being built.",
+        "operationId": "postAccountExport",
+        "responses": {
+          "202": {
+            "description": "The signed-in user's data export.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/account/export/{id}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Cancel or delete your data export.",
+        "description": "Cancels the signed-in user's export while it is built, or deletes it once it is ready, failed or expired. The server deletes the archive and its key at once. Returns 404 when the user has no export with this ID.",
+        "operationId": "deleteAccountExportById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "description": "Export ID: 32 hexadecimal digits.",
+            "required": true,
+            "schema": {
+              "description": "Export ID: 32 hexadecimal digits.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A data export deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportRemoved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/account/export/{id}/download": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Download your data export.",
+        "description": "Streams the signed-in user's finished export as a ZIP archive, decrypted as it is sent, with `Content-Disposition: attachment; filename=\"postroom-export-<date>.zip\"`. The user can download it again until it expires. Returns 404 when the user has no export with this ID, and 409 while it is built, or once it failed or expired.",
+        "operationId": "getAccountExportByIdDownload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "description": "Export ID: 32 hexadecimal digits.",
+            "required": true,
+            "schema": {
+              "description": "Export ID: 32 hexadecimal digits.",
+              "type": "string"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export's ZIP archive.",
+            "content": {
+              "application/zip": {}
             }
           },
           "400": {
@@ -24271,6 +24878,251 @@
           "code_challenge_method"
         ]
       },
+      "BackupDestination": {
+        "description": "Where archives go.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`local` for `POSTROOM_BACKUP_DIR`, `s3` for `POSTROOM_BACKUP_S3_URL`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BackupDestinationKind"
+              }
+            ]
+          },
+          "location": {
+            "description": "The directory, or `s3://bucket/prefix` with the endpoint's host when one is set. Never a\ncredential.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "location"
+        ]
+      },
+      "BackupDestinationKind": {
+        "description": "A kind of backup destination.",
+        "type": "string",
+        "enum": [
+          "local",
+          "s3"
+        ]
+      },
+      "BackupOutcome": {
+        "description": "How a backup ended: `succeeded` when every destination has the archive, else `failed`.",
+        "type": "string",
+        "enum": [
+          "succeeded",
+          "failed"
+        ]
+      },
+      "BackupQueued": {
+        "description": "A queued backup.",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "description": "The River job ID of the backup.",
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "jobId"
+        ]
+      },
+      "BackupRun": {
+        "description": "One backup run. All times are Unix milliseconds.",
+        "type": "object",
+        "properties": {
+          "archive": {
+            "description": "The archive's file name, such as `postroom-20261213T020000Z.tar.age`. Null when the\nbackup made no archive.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure": {
+            "description": "What failed, by its category, such as `Could not upload the archive to S3: S3 returned\nHTTP 403`. It never quotes a provider's answer or a credential. Null unless it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "description": "When the backup ended. Null while it runs, or when its process stopped during it.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "description": "Run ID. Higher IDs are newer.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "outcome": {
+            "description": "How the backup ended. Null while it runs, or when its process stopped during it.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sha256": {
+            "description": "The archive's SHA-256 in hexadecimal, to check a downloaded copy with. Null when the\nbackup made no archive.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "The archive's size in bytes. Null when the backup made no archive.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "startedAt": {
+            "description": "When the backup started.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "trigger": {
+            "description": "What started the backup.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BackupTrigger"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "trigger",
+          "startedAt"
+        ]
+      },
+      "BackupStatus": {
+        "description": "The backup settings and state. All times are Unix milliseconds.",
+        "type": "object",
+        "properties": {
+          "destinations": {
+            "description": "Where archives go. Empty when no destination is set: then no backups run.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupDestination"
+            }
+          },
+          "encrypted": {
+            "description": "Whether archives are encrypted with age. Encrypted databases stay encrypted inside an\narchive either way.",
+            "type": "boolean"
+          },
+          "intervalHours": {
+            "description": "Hours between scheduled backups.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "keep": {
+            "description": "How many archives each destination keeps.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "lastFailure": {
+            "description": "The last backup that failed, whether or not a success followed it. Null when none failed.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastSuccess": {
+            "description": "The last backup that reached every destination. Null before the first.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextRunAt": {
+            "description": "When the next scheduled backup is due. Null when no destination is set.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "overdue": {
+            "description": "Whether the scheduled backup is more than an hour late: the scheduler or the queue worker\nmay not run.",
+            "type": "boolean"
+          },
+          "queued": {
+            "description": "Whether a backup waits in the queue.",
+            "type": "boolean"
+          },
+          "recent": {
+            "description": "The latest runs, newest first, up to 10.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupRun"
+            }
+          },
+          "recipients": {
+            "description": "The age public keys that archives are encrypted to. Empty without encryption.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "running": {
+            "description": "Whether a backup runs now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "destinations",
+          "encrypted",
+          "recipients",
+          "intervalHours",
+          "keep",
+          "running",
+          "queued",
+          "overdue",
+          "recent"
+        ]
+      },
+      "BackupTrigger": {
+        "description": "What started a backup.",
+        "oneOf": [
+          {
+            "description": "The schedule, every `POSTROOM_BACKUP_INTERVAL_HOURS`.",
+            "type": "string",
+            "const": "scheduled"
+          },
+          {
+            "description": "An administrator, with Back up now.",
+            "type": "string",
+            "const": "requested"
+          },
+          {
+            "description": "`postroom-server database:backup --to-configured`.",
+            "type": "string",
+            "const": "command"
+          }
+        ]
+      },
       "BillHighlight": {
         "description": "An ordinary invoice or receipt with a supported payment role and amount or due date.",
         "type": "object",
@@ -27310,6 +28162,82 @@
           "everforest-dark",
           "kanagawa-wave",
           "github-dark"
+        ]
+      },
+      "DataExport": {
+        "description": "The signed-in user's data export.",
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "description": "When the export started, in Unix milliseconds.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "downloadedAt": {
+            "description": "When the user last downloaded it, in Unix milliseconds.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "error": {
+            "description": "Why the export failed, written for the user. Null unless it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "description": "When the export expires, in Unix milliseconds: 7 days after it is ready.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "fileName": {
+            "description": "The name the download saves under: `postroom-export-<date>.zip`.",
+            "type": "string"
+          },
+          "finishedAt": {
+            "description": "When the archive was ready or the build failed, in Unix milliseconds.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "description": "Export ID: 32 hexadecimal digits.",
+            "type": "string"
+          },
+          "progress": {
+            "description": "While the export is built: its progress. Null otherwise.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size": {
+            "description": "The archive's size in bytes, once it is ready.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExportState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "createdAt",
+          "expiresAt",
+          "fileName"
         ]
       },
       "DavAddressData": {
@@ -31601,6 +32529,81 @@
           "limit",
           "malformed",
           "key-store"
+        ]
+      },
+      "ExportPath": {
+        "description": "The export in this route.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "Export ID: 32 hexadecimal digits.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ExportPhase": {
+        "description": "What a build is doing: reading `mail`, `calendars` or `contacts`, or `finishing` the archive.",
+        "type": "string",
+        "enum": [
+          "mail",
+          "calendars",
+          "contacts",
+          "finishing"
+        ]
+      },
+      "ExportProgress": {
+        "description": "The progress of an export that is being built.",
+        "type": "object",
+        "properties": {
+          "done": {
+            "description": "Messages, calendar items and contacts done.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "phase": {
+            "description": "What the build is doing.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExportPhase"
+              }
+            ]
+          },
+          "total": {
+            "description": "Messages, calendar items and contacts in all. 0 until the build counted them.",
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "phase",
+          "done",
+          "total"
+        ]
+      },
+      "ExportRemoved": {
+        "description": "A data export deleted.",
+        "type": "object",
+        "properties": {
+          "removed": {
+            "description": "True: the export, its archive and its key are gone.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "ExportState": {
+        "description": "Where an export is: `building`, `ready` to download, `failed`, or `expired` and deleted.",
+        "type": "string",
+        "enum": [
+          "building",
+          "ready",
+          "failed",
+          "expired"
         ]
       },
       "External": {

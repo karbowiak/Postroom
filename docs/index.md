@@ -10,7 +10,8 @@ This page describes what Postroom does and what it does not do yet, and links to
 | --- | --- |
 | [Run a Postroom server](installation.md) | Start the server in a container and connect your accounts. |
 | [Install and set up the apps](apps.md) | Install an app, sign in and turn on notifications. |
-| [Back up and restore a server](backup.md) | Copy the data, and restore it. |
+| [Export your data](export.md) | Download your mail, calendars and contacts as mbox, iCalendar and vCard files. |
+| [Back up and restore a server](backup.md) | Back up the data on a schedule, to a directory or S3, and restore it. |
 | [Encrypt the databases](encryption.md) | Encrypt the data at rest, and keep the key apart. |
 | [Upgrade a server](upgrade.md) | Move to a new release. |
 | [Server configuration](configuration.md) | Look up a setting, the data directory or a process. |
@@ -102,11 +103,13 @@ Postroom has 12 color schemes, such as Catppuccin, Nord and Solarized, each with
 - A session ends after 30 days without use, and 180 days after its sign-in. The apps then ask you to sign in again.
 - Changes to passkeys, two-step sign-in, MCP access and other users' access ask you to confirm it's you, unless you signed in or confirmed in the last 10 minutes.
 - Settings → Security lists the signed-in browsers, and signs them out.
+- Settings → Profile exports your mail, calendars and contacts as one archive of mbox, iCalendar and vCard files. The server keeps it encrypted for 7 days.
 - The administrator manages users and invites, reads the audit log, and watches the server in Settings → System.
 - **Activity**, in the account menu, lists the server's syncs and other jobs.
 - Stored passwords and keys are encrypted with the server's master key. The databases can be encrypted whole with SQLCipher, and backups leave the master key out.
+- The server backs itself up on a schedule, to a directory or to S3-compatible storage. age can encrypt the archives.
 
-[Sessions](configuration.md#sessions) · [Server data directory](configuration.md#data-directory) · [Back up and restore a server](backup.md) · [Encrypt the databases](encryption.md)
+[Sessions](configuration.md#sessions) · [Server data directory](configuration.md#data-directory) · [Back up and restore a server](backup.md) · [Encrypt the databases](encryption.md) · [Export your data](export.md)
 
 ![The account menu](images/account-menu.webp)
 

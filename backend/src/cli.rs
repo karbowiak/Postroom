@@ -85,22 +85,31 @@ pub enum Command {
     #[command(name = "database:migrate", display_order = 5)]
     Migrate,
 
-    /// Back up an offline data directory to a new directory.
+    /// Back up an offline data directory to a new directory, or a running one to the configured
+    /// destinations.
     #[command(name = "database:backup", display_order = 6)]
     Backup {
         /// New backup directory. Its parent must exist.
-        destination: PathBuf,
+        #[arg(required_unless_present = "to_configured")]
+        destination: Option<PathBuf>,
+        /// Back up now to POSTROOM_BACKUP_DIR and POSTROOM_BACKUP_S3_URL, as an archive, while
+        /// the server runs or not.
+        #[arg(long, conflicts_with = "destination")]
+        to_configured: bool,
     },
 
     /// Verify a backup and restore it to a new --data-dir.
     #[command(name = "database:restore", display_order = 7)]
     Restore {
-        /// Directory created by database:backup.
+        /// Directory created by database:backup, or an archive file: .tar or .tar.age.
         backup: PathBuf,
         /// The master key the backup needs, which backups leave out. Without it, the key at
         /// POSTROOM_MASTER_KEY_FILE.
         #[arg(long, value_name = "FILE")]
         master_key: Option<PathBuf>,
+        /// The age identity file that opens an encrypted archive (.tar.age).
+        #[arg(long, value_name = "FILE")]
+        identity: Option<PathBuf>,
     },
 
     /// Show the version, data directory and database engine.

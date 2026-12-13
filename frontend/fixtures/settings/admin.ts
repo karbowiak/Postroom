@@ -1,10 +1,11 @@
 // Settings fixture routes: administration. Changes that hand over or take away access need a recent
 // proof of identity, as on the server (fixtures/auth.ts).
+import type { Schemas } from '../../api/client'
 import { requireProof } from '../auth'
 import { FixtureError } from '../server/router'
 import type { Routes } from '../server/router'
 import type { FixtureStore } from '../store'
-import { day } from './context'
+import { backupArchive, day } from './context'
 import type { SettingsContext } from './context'
 
 export function adminRoutes(store: FixtureStore, context: SettingsContext): Routes {
@@ -83,5 +84,24 @@ export function adminRoutes(store: FixtureStore, context: SettingsContext): Rout
       })),
     }),
     'GET /api/admin/audit': () => s().audit,
+    'GET /api/admin/backups': () => s().backups,
+    'POST /api/admin/backups': () => {
+      // A backup copies every user's data, as on the server.
+      requireProof(store)
+      const backups = s().backups
+      if (!backups.destinations.length) throw new FixtureError(409, 'Set a backup destination first: POSTROOM_BACKUP_DIR or POSTROOM_BACKUP_S3_URL.')
+      if (backups.running) throw new FixtureError(409, 'A backup runs now.')
+      // The fixture's queue runs it at once.
+      const id = Math.max(0, ...backups.recent.map(run => run.id)) + 1
+      const run: Schemas['BackupRun'] = {
+        id, trigger: 'requested', startedAt: store.now, finishedAt: store.now + 90_000, outcome: 'succeeded',
+        archive: backupArchive(store.now), size: 186_000_000, sha256: 'a'.repeat(64), failure: null,
+      }
+      backups.lastSuccess = run
+      backups.recent = [run, ...backups.recent].slice(0, 10)
+      backups.nextRunAt = store.now + day
+      audit('backup.request', '', '')
+      return { jobId: 9000 + id }
+    },
   }
 }

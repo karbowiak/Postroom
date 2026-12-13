@@ -8,6 +8,7 @@ mod cron;
 mod dav;
 mod db;
 mod encryption;
+mod export;
 mod imap;
 mod live;
 mod logging;
@@ -172,6 +173,7 @@ async fn serve(root: &Path, args: ServeArgs, console: Console) -> Result<()> {
         .context("bind HTTP listener")?;
     let address = socket.local_addr()?;
     auth::validate_config(address)?;
+    backup::announce(root, console)?;
     let store = open_store(root, console).await?;
     let shutdown = shutdown_signal()?;
     let queue = if run_queue {
@@ -273,6 +275,7 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
         Some(Command::Serve(args)) => serve(&root, args, console).await?,
         Some(Command::Work(args)) => {
             let _lock = storage::lock_role(&root, "queue").await?;
+            backup::announce(&root, console)?;
             let store = open_store(&root, console).await?;
             let shutdown = shutdown_signal()?;
             let queue = sync::queue_with_concurrency(
@@ -284,6 +287,7 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
         }
         Some(Command::Cron { once }) => {
             let _lock = storage::lock_role(&root, "cron").await?;
+            backup::announce(&root, console)?;
             let store = Store::open(root).await?;
             let queue = Client::builder(store.server.clone()).build()?;
             if once {
@@ -316,12 +320,23 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
                 format_args!("Server and {count} user databases up to date"),
             );
         }
-        Some(Command::Backup { destination }) => {
-            let users = backup::create(&root, &destination).await?;
-            console.success("backup", format_args!("Saved · {users} user databases"));
-        }
-        Some(Command::Restore { backup, master_key }) => {
-            let users = backup::restore(&backup, &root, master_key.as_deref()).await?;
+        Some(Command::Backup {
+            destination,
+            to_configured,
+        }) => match destination {
+            Some(destination) if !to_configured => {
+                let users = backup::create(&root, &destination).await?;
+                console.success("backup", format_args!("Saved · {users} user databases"));
+            }
+            _ => backup::run_configured(&root, console).await?,
+        },
+        Some(Command::Restore {
+            backup,
+            master_key,
+            identity,
+        }) => {
+            let users =
+                backup::restore(&backup, &root, master_key.as_deref(), identity.as_deref()).await?;
             console.success("restore", format_args!("Complete · {users} user databases"));
         }
         Some(Command::CreateAdmin {

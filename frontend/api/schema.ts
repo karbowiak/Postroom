@@ -1320,6 +1320,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the backup state.
+         * @description Returns where backups go, whether archives are encrypted with age, the schedule, whether a backup runs or waits in the queue, the last success with its archive's size, the last failure with its category, the next scheduled run and the latest runs. The answer names no credential. Only administrators can call this operation. Other users receive 403.
+         */
+        get: operations["getAdminBackups"];
+        put?: never;
+        /**
+         * Back up the server now.
+         * @description Queues a backup to the configured destinations and answers with 202 and the job's ID. When a backup already waits in the queue, the answer names that job. The audit log records the request. Only administrators can call this operation. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 409 when no backup destination is set, or when a backup runs now.
+         */
+        post: operations["postAdminBackups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/accounts": {
         parameters: {
             query?: never;
@@ -1706,6 +1730,70 @@ export interface paths {
          * @description Applies the supplied changes together and returns the saved preferences. A new refresh interval reschedules the DAV services that use the default interval. Returns 400 for a collection that is not writable or an unsupported interval.
          */
         patch: operations["patchConfigurationCalendar"];
+        trace?: never;
+    };
+    "/api/account/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read your data export.
+         * @description Returns the signed-in user's data export: while it is built, its progress; once it is ready, its size and when it expires; or why it failed. Returns null when the user has no export. An export expires 7 days after it is ready, and the server then deletes it.
+         */
+        get: operations["getAccountExport"];
+        put?: never;
+        /**
+         * Export your data.
+         * @description Starts building one ZIP archive of the signed-in user's mail (one mbox file per folder), calendars (iCalendar) and contacts (vCard), with a README that says what it holds and what it leaves out. Only messages whose body Postroom stores are included. The archive holds no passwords, tokens or settings, and no other user's data. A finished, failed or expired export is replaced. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Answers 202 with the new export. Returns 403 with the code `verification-required` without a recent proof, and 409 while another export is being built.
+         */
+        post: operations["postAccountExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/export/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel or delete your data export.
+         * @description Cancels the signed-in user's export while it is built, or deletes it once it is ready, failed or expired. The server deletes the archive and its key at once. Returns 404 when the user has no export with this ID.
+         */
+        delete: operations["deleteAccountExportById"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/export/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download your data export.
+         * @description Streams the signed-in user's finished export as a ZIP archive, decrypted as it is sent, with `Content-Disposition: attachment; filename="postroom-export-<date>.zip"`. The user can download it again until it expires. Returns 404 when the user has no export with this ID, and 409 while it is built, or once it failed or expired.
+         */
+        get: operations["getAccountExportByIdDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/live": {
@@ -4031,6 +4119,120 @@ export interface components {
             /** @description Opaque client value, returned unchanged in the redirect. */
             state?: string | null;
         };
+        /** @description Where archives go. */
+        BackupDestination: {
+            /** @description `local` for `POSTROOM_BACKUP_DIR`, `s3` for `POSTROOM_BACKUP_S3_URL`. */
+            kind: components["schemas"]["BackupDestinationKind"];
+            /**
+             * @description The directory, or `s3://bucket/prefix` with the endpoint's host when one is set. Never a
+             *     credential.
+             */
+            location: string;
+        };
+        /**
+         * @description A kind of backup destination.
+         * @enum {string}
+         */
+        BackupDestinationKind: "local" | "s3";
+        /**
+         * @description How a backup ended: `succeeded` when every destination has the archive, else `failed`.
+         * @enum {string}
+         */
+        BackupOutcome: "succeeded" | "failed";
+        /** @description A queued backup. */
+        BackupQueued: {
+            /**
+             * Format: int64
+             * @description The River job ID of the backup.
+             */
+            jobId: number;
+        };
+        /** @description One backup run. All times are Unix milliseconds. */
+        BackupRun: {
+            /**
+             * @description The archive's file name, such as `postroom-20261213T020000Z.tar.age`. Null when the
+             *     backup made no archive.
+             */
+            archive?: string | null;
+            /**
+             * @description What failed, by its category, such as `Could not upload the archive to S3: S3 returned
+             *     HTTP 403`. It never quotes a provider's answer or a credential. Null unless it failed.
+             */
+            failure?: string | null;
+            /**
+             * Format: int64
+             * @description When the backup ended. Null while it runs, or when its process stopped during it.
+             */
+            finishedAt?: number | null;
+            /**
+             * Format: int64
+             * @description Run ID. Higher IDs are newer.
+             */
+            id: number;
+            /** @description How the backup ended. Null while it runs, or when its process stopped during it. */
+            outcome?: components["schemas"]["BackupOutcome"] | null;
+            /**
+             * @description The archive's SHA-256 in hexadecimal, to check a downloaded copy with. Null when the
+             *     backup made no archive.
+             */
+            sha256?: string | null;
+            /**
+             * Format: int64
+             * @description The archive's size in bytes. Null when the backup made no archive.
+             */
+            size?: number | null;
+            /**
+             * Format: int64
+             * @description When the backup started.
+             */
+            startedAt: number;
+            /** @description What started the backup. */
+            trigger: components["schemas"]["BackupTrigger"];
+        };
+        /** @description The backup settings and state. All times are Unix milliseconds. */
+        BackupStatus: {
+            /** @description Where archives go. Empty when no destination is set: then no backups run. */
+            destinations: components["schemas"]["BackupDestination"][];
+            /**
+             * @description Whether archives are encrypted with age. Encrypted databases stay encrypted inside an
+             *     archive either way.
+             */
+            encrypted: boolean;
+            /**
+             * Format: uint32
+             * @description Hours between scheduled backups.
+             */
+            intervalHours: number;
+            /**
+             * Format: uint32
+             * @description How many archives each destination keeps.
+             */
+            keep: number;
+            /** @description The last backup that failed, whether or not a success followed it. Null when none failed. */
+            lastFailure?: components["schemas"]["BackupRun"] | null;
+            /** @description The last backup that reached every destination. Null before the first. */
+            lastSuccess?: components["schemas"]["BackupRun"] | null;
+            /**
+             * Format: int64
+             * @description When the next scheduled backup is due. Null when no destination is set.
+             */
+            nextRunAt?: number | null;
+            /**
+             * @description Whether the scheduled backup is more than an hour late: the scheduler or the queue worker
+             *     may not run.
+             */
+            overdue: boolean;
+            /** @description Whether a backup waits in the queue. */
+            queued: boolean;
+            /** @description The latest runs, newest first, up to 10. */
+            recent: components["schemas"]["BackupRun"][];
+            /** @description The age public keys that archives are encrypted to. Empty without encryption. */
+            recipients: string[];
+            /** @description Whether a backup runs now. */
+            running: boolean;
+        };
+        /** @description What started a backup. */
+        BackupTrigger: "scheduled" | "requested" | "command";
         /** @description An ordinary invoice or receipt with a supported payment role and amount or due date. */
         BillHighlight: {
             /** @description Amount due, paid or refunded. */
@@ -5266,6 +5468,43 @@ export interface components {
          * @enum {string}
          */
         DarkScheme: "postroom-dark" | "midnight" | "catppuccin-mocha" | "catppuccin-macchiato" | "catppuccin-frappe" | "tokyo-night" | "tokyo-storm" | "tokyo-moon" | "nord-dark" | "rose-pine" | "rose-pine-moon" | "gruvbox-dark" | "dracula" | "solarized-dark" | "everforest-dark" | "kanagawa-wave" | "github-dark";
+        /** @description The signed-in user's data export. */
+        DataExport: {
+            /**
+             * Format: int64
+             * @description When the export started, in Unix milliseconds.
+             */
+            createdAt: number;
+            /**
+             * Format: int64
+             * @description When the user last downloaded it, in Unix milliseconds.
+             */
+            downloadedAt?: number | null;
+            /** @description Why the export failed, written for the user. Null unless it failed. */
+            error?: string | null;
+            /**
+             * Format: int64
+             * @description When the export expires, in Unix milliseconds: 7 days after it is ready.
+             */
+            expiresAt: number;
+            /** @description The name the download saves under: `postroom-export-<date>.zip`. */
+            fileName: string;
+            /**
+             * Format: int64
+             * @description When the archive was ready or the build failed, in Unix milliseconds.
+             */
+            finishedAt?: number | null;
+            /** @description Export ID: 32 hexadecimal digits. */
+            id: string;
+            /** @description While the export is built: its progress. Null otherwise. */
+            progress?: components["schemas"]["ExportProgress"] | null;
+            /**
+             * Format: int64
+             * @description The archive's size in bytes, once it is ready.
+             */
+            size?: number | null;
+            state: components["schemas"]["ExportState"];
+        };
         /** @description One vCard format that an address book accepts. */
         DavAddressData: {
             /** @description Media type, such as `text/vcard`. */
@@ -7061,6 +7300,41 @@ export interface components {
          * @enum {string}
          */
         EvidenceProblem: "unavailable" | "limit" | "malformed" | "key-store";
+        /** @description The export in this route. */
+        ExportPath: {
+            /** @description Export ID: 32 hexadecimal digits. */
+            id: string;
+        };
+        /**
+         * @description What a build is doing: reading `mail`, `calendars` or `contacts`, or `finishing` the archive.
+         * @enum {string}
+         */
+        ExportPhase: "mail" | "calendars" | "contacts" | "finishing";
+        /** @description The progress of an export that is being built. */
+        ExportProgress: {
+            /**
+             * Format: int64
+             * @description Messages, calendar items and contacts done.
+             */
+            done: number;
+            /** @description What the build is doing. */
+            phase: components["schemas"]["ExportPhase"];
+            /**
+             * Format: int64
+             * @description Messages, calendar items and contacts in all. 0 until the build counted them.
+             */
+            total: number;
+        };
+        /** @description A data export deleted. */
+        ExportRemoved: {
+            /** @description True: the export, its archive and its key are gone. */
+            removed: boolean;
+        };
+        /**
+         * @description Where an export is: `building`, `ready` to download, `failed`, or `expired` and deleted.
+         * @enum {string}
+         */
+        ExportState: "building" | "ready" | "failed" | "expired";
         /**
          * @description Remote image policy for one render. `default` follows the allowed-sender list. `once` loads
          *     remote images for this render only.
@@ -19927,6 +20201,172 @@ export interface operations {
             };
         };
     };
+    getAdminBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup settings and state. All times are Unix milliseconds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStatus"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postAdminBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A queued backup. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupQueued"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getAccounts: {
         parameters: {
             query?: never;
@@ -22503,6 +22943,343 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DavGroupwarePreferences"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAccountExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExport"] | null;
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postAccountExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in user's data export. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExport"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAccountExportById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Export ID: 32 hexadecimal digits. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A data export deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportRemoved"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAccountExportByIdDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Export ID: 32 hexadecimal digits. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export's ZIP archive. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
                 };
             };
             /** @description The request is invalid. */

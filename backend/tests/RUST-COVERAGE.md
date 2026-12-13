@@ -11,6 +11,7 @@
 | [auth](rust/auth.rs) | Bootstrap CLI, sign-up and invites, passwords, sessions, rotation races, rate limits, two-step sign-in, recovery and resumable purge. |
 | [auth_security](rust/auth_security.rs), [passkey unit tests](../src/auth/passkeys/tests.rs) | Idle and absolute session limits, renewal without extension, the recent proof of identity for sensitive changes by password, code and passkey, and the length and common-password rule for new passwords. |
 | [backup](rust/backup.rs) | CLI WAL backup, manifest and digests, clean/live destination checks, provider credentials and restored HTTP, queue and cron behavior. |
+| [backup_online](rust/backup_online.rs), [fake S3](rust/fake_s3.rs), [backup unit tests](../src/backup/online.rs) | Scheduled and requested backups of a serving server, plain and SQLCipher databases, tar and age archives, the manifest, Back up now's proof and audit entry, restores refused for a wrong identity, a truncated archive, a link or `..` entry and a wrong master key, retention after success only, and S3 multipart uploads, aborts and credential redaction. |
 | [connected](rust/connected.rs), [preset fixture](rust/preset_fixture.rs), [preset unit tests](../src/connected_accounts/presets/tests.rs) | Published catalogue, protocol verification order, rejected setup, atomic storage, eligible refresh and recovery. |
 | [connected](rust/connected.rs) | Legacy migration, grouping and ungrouping, stored credentials, cache stability and tenant scope. |
 | [dav](rust/dav.rs) | Cached contact pages, cursors, filters and account boundaries. |

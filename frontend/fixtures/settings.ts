@@ -14,7 +14,7 @@ import { notificationsRoutes } from './settings/notifications'
 import { tagsRoutes } from './settings/tags'
 import { davRoutes } from './settings/dav'
 import { presetRoutes } from './settings/presets'
-import { settingsContext } from './settings/context'
+import { backupArchive, settingsContext } from './settings/context'
 
 type S = Schemas
 
@@ -50,6 +50,8 @@ export interface SettingsFixture {
   users: S['UserSummary'][]
   invites: S['Invitation'][]
   admin: S['Settings']
+  /** The server's backups (fixtures/settings/admin.ts): Back up now queues one. */
+  backups: S['BackupStatus']
   audit: S['AuditEntry'][]
   classifier: S['ClassifierSettings']
   highlights: S['HighlightSettings']
@@ -75,12 +77,31 @@ export interface SettingsFixture {
   appearance: S['Appearance']
   reading: S['MailReadingSettings']
   totpPending: string | null
+  /** The user's data export (fixtures/settings/account.ts): each read of one being built moves it on. */
+  dataExport: S['DataExport'] | null
   nextId: number
 }
 
 const minute = 60_000
 const hour = 60 * minute
 const day = 24 * hour
+
+/** Daily backups to a directory and a bucket: last night's succeeded, the one before failed at S3. */
+function seedBackups(now: number): S['BackupStatus'] {
+  const run = (id: number, startedAt: number, failure: string | null): S['BackupRun'] => ({
+    id, trigger: 'scheduled', startedAt, finishedAt: startedAt + 94_000, outcome: failure ? 'failed' : 'succeeded',
+    archive: backupArchive(startedAt), size: 184_320_000 + id * 1_000_000, sha256: (id.toString(16) + 'f').repeat(64).slice(0, 64), failure,
+  })
+  const success = run(12, now - 5 * hour, null)
+  const failure = run(11, now - 29 * hour, 'Could not upload the archive to S3: S3 returned HTTP 503')
+  return {
+    destinations: [{ kind: 'local', location: '/backups' }, { kind: 's3', location: 's3://postroom-backups/nightly at s3.postroom.example' }],
+    encrypted: true, recipients: ['age1fixture7backup0recipient0synthetic0key0for0tests0only0qqqq'],
+    intervalHours: 24, keep: 7, running: false, queued: false,
+    lastSuccess: success, lastFailure: failure, nextRunAt: success.startedAt + day, overdue: false,
+    recent: [success, failure],
+  }
+}
 
 export function seedSettings(now: number): SettingsFixture {
   const ago = (ms: number) => now - ms
@@ -126,6 +147,7 @@ export function seedSettings(now: number): SettingsFixture {
       { id: 'invite-1', email: 'jordan@postroom.example', note: 'Studio intern', role: 'user', created_at: ago(2 * day), expires_at: now + 5 * day, used_at: null, used_by_email: null },
     ],
     admin: { signup: 'invite' },
+    backups: seedBackups(now),
     audit: [
       { id: 8, action: 'user.disable', actor_email: 'alex@postroom.example', target_email: 'sam@postroom.example', detail: '', created_at: ago(4 * day) },
       { id: 7, action: 'invite.create', actor_email: 'alex@postroom.example', target_email: 'jordan@postroom.example', detail: 'Member, 7 days', created_at: ago(2 * day) },
@@ -186,6 +208,7 @@ export function seedSettings(now: number): SettingsFixture {
     appearance: { ...appearanceDefaults },
     reading: { markReadDelay: 3 },
     totpPending: null,
+    dataExport: null,
     nextId: 100,
   }
 }

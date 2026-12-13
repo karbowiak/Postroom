@@ -22,8 +22,9 @@ export const topicQueries: Record<string, QueryKey[]> = {
   settings: [['settings'], ['configuration'], ['tags'], ['accounts'], ['calendar'], ['contacts'], ['mcp']],
   // A sync finishing or IDLE changing state changes account health, not settings.
   connection: [['status'], ['accounts']],
-  activity: [['activity'], ['mail', 'actions']],
-  queue: [['activity'], ['status']],
+  // The data export's progress and state come as `activity`; its job's state as `queue`.
+  activity: [['activity'], ['mail', 'actions'], ['settings', 'export']],
+  queue: [['activity'], ['status'], ['settings', 'export']],
   // Every model request records usage: the AI status panels and Activity change. Settings and the
   // provider's model catalogue don't.
   'ai-usage': [['ai', 'tagging'], ['ai', 'embeddings'], ['activity']],

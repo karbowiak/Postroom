@@ -14,16 +14,29 @@ use sqlx::{ConnectOptions, Connection, SqliteConnection, sqlite::SqliteConnectOp
 use tempfile::{Builder, TempDir};
 
 use crate::{
+    cli::Console,
     encryption::{self, DatabaseKey, State},
     secrets::{self, KEY_FILE},
     storage,
 };
+
+mod archive;
+mod online;
+mod routes;
+mod s3;
+mod scheduled;
+mod settings;
+
+pub(crate) use routes::routes;
+pub(crate) use scheduled::{enqueue_due, register_worker};
 
 const SERVER: &str = "server.sqlite";
 const MAILBOX: &str = "postroom.sqlite";
 const MANIFEST: &str = "manifest.json";
 /// Format 2 leaves the master key out and names it (`key`); format 1 held it as one of its files.
 const FORMAT: u32 = 2;
+/// The archive of a backup: a tar stream of a format 2 tree, age-encrypted or not.
+const ARCHIVE_FORMAT: u32 = 1;
 const KEY_SIZE: u64 = 32;
 
 #[derive(Serialize, Deserialize)]
@@ -33,7 +46,23 @@ struct Manifest {
     /// Which master key the backup's data needs (`secrets::key_id`): a restore is given it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<String>,
+    /// How the backup was archived, when it was: a backup directory has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    archive: Option<ArchiveInfo>,
     files: Vec<Entry>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveInfo {
+    version: u32,
+    /// When the backup was made, in UTC (RFC 3339).
+    created: String,
+    /// Whether the archive is encrypted with age.
+    encrypted: bool,
+    /// The age public keys that it is encrypted to, which name the identities that open it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recipients: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -87,6 +116,7 @@ pub(crate) async fn create(source: &Path, destination: &Path) -> Result<usize> {
     let manifest = Manifest {
         version: FORMAT,
         key: master.map(secrets::key_id),
+        archive: None,
         files,
     };
     let mut file = private_file(&staged.join(MANIFEST))?;
@@ -98,27 +128,43 @@ pub(crate) async fn create(source: &Path, destination: &Path) -> Result<usize> {
     Ok(count)
 }
 
-/// Restores backup `source` into a new data directory `destination`. A backup that names a master
-/// key needs it: `key_file`, else `POSTROOM_MASTER_KEY_FILE`. A key given as `key_file` goes into
-/// the new data directory, unless `POSTROOM_MASTER_KEY_FILE` keeps it elsewhere: then that file
-/// must hold the same key.
+/// Restores backup `source` into a new data directory `destination`. The backup is a directory
+/// (`database:backup`), or an archive file: `.tar`, or `.tar.age` opened with the age identity
+/// file `identity`. An archive unpacks into private staging and is checked there like a directory.
+/// A backup that names a master key needs it: `key_file`, else `POSTROOM_MASTER_KEY_FILE`. A key
+/// given as `key_file` goes into the new data directory, unless `POSTROOM_MASTER_KEY_FILE` keeps it
+/// elsewhere: then that file must hold the same key.
 pub(crate) async fn restore(
     source: &Path,
     destination: &Path,
     key_file: Option<&Path>,
+    identity: Option<&Path>,
 ) -> Result<usize> {
-    let source = source_directory(source)?;
+    let source = source.canonicalize().context("Open the backup")?;
     let destination = new_destination(&source, destination)?;
-    let manifest: Manifest =
-        serde_json::from_reader(BufReader::new(open_regular(&source.join(MANIFEST))?))
-            .map_err(|_| anyhow::anyhow!("The backup manifest is invalid."))?;
-    manifest.validate_tree(&source)?;
     let stage = stage_at(&destination)?;
+    let manifest = if source.is_dir() {
+        let manifest = read_manifest(&source)?;
+        manifest.validate_tree(&source)?;
+        for expected in &manifest.files {
+            copy_file(
+                &source.join(&expected.path),
+                &stage.path().join(&expected.path),
+            )?;
+        }
+        manifest
+    } else {
+        ensure!(
+            source.is_file(),
+            "The backup must be a directory or an archive file."
+        );
+        archive::unpack(&source, identity, stage.path())?;
+        let manifest = read_manifest(stage.path())?;
+        manifest.validate_tree(stage.path())?;
+        fs::remove_file(stage.path().join(MANIFEST))?;
+        manifest
+    };
     for expected in &manifest.files {
-        copy_file(
-            &source.join(&expected.path),
-            &stage.path().join(&expected.path),
-        )?;
         let actual = entry(stage.path(), &expected.path)?;
         ensure!(
             actual.size == expected.size && actual.sha256 == expected.sha256,
@@ -177,6 +223,100 @@ fn given_key(stage: &Path, id: &str, key_file: Option<&Path>) -> Result<[u8; 32]
         (None, _) => {}
     }
     Ok(master)
+}
+
+fn read_manifest(root: &Path) -> Result<Manifest> {
+    serde_json::from_reader(BufReader::new(open_regular(&root.join(MANIFEST))?))
+        .map_err(|_| anyhow::anyhow!("The backup manifest is invalid."))
+}
+
+/// The UTC time in an archive's name, `postroom-20261213T020000Z.tar` or `….tar.age`: `None` for
+/// any other name, which pruning leaves alone.
+fn archive_time(name: &str) -> Option<&str> {
+    let time = name
+        .strip_prefix("postroom-")?
+        .strip_suffix(".tar.age")
+        .or_else(|| name.strip_prefix("postroom-")?.strip_suffix(".tar"))?;
+    let bytes = time.as_bytes();
+    (bytes.len() == 16
+        && bytes[8] == b'T'
+        && bytes[15] == b'Z'
+        && bytes[..8]
+            .iter()
+            .chain(&bytes[9..15])
+            .all(u8::is_ascii_digit))
+    .then_some(time)
+}
+
+/// Checks the backup settings before a process that serves, works or schedules starts, and says
+/// where backups go. Without age recipients, warns once that archives are readable by whoever
+/// gets them.
+pub(crate) fn announce(root: &Path, console: Console) -> Result<()> {
+    let settings = settings::Settings::from_env(root)?;
+    if !settings.configured() {
+        return Ok(());
+    }
+    let mut destinations = Vec::new();
+    if let Some(dir) = &settings.local {
+        destinations.push(dir.display().to_string());
+    }
+    if let Some(s3) = &settings.s3 {
+        destinations.push(s3.location());
+    }
+    console.info(
+        "backup",
+        format_args!(
+            "To {} · every {} h · keeping {}",
+            destinations.join(" and "),
+            settings.interval_hours,
+            settings.keep
+        ),
+    );
+    if settings.recipients.is_empty() {
+        tracing::warn!(
+            "Backups are not encrypted: whoever gets an archive can read it. Set \
+             POSTROOM_BACKUP_AGE_RECIPIENT to encrypt them. Encrypted databases stay encrypted \
+             inside an archive."
+        );
+    }
+    Ok(())
+}
+
+/// `database:backup --to-configured`: backs up the data directory `root`, served or not, to the
+/// configured destinations now, and records the run as the scheduled ones are.
+pub(crate) async fn run_configured(root: &Path, console: Console) -> Result<()> {
+    announce(root, console)?;
+    let store = storage::Store::open(root.to_path_buf()).await?;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let stop = cancel.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            stop.cancel();
+        }
+    });
+    match scheduled::run(&store, scheduled::Trigger::Command, &cancel).await? {
+        scheduled::Ran::Off => anyhow::bail!(
+            "No backup destination is set: set POSTROOM_BACKUP_DIR or POSTROOM_BACKUP_S3_URL."
+        ),
+        scheduled::Ran::Busy => anyhow::bail!("Another backup runs now. Try again after it."),
+        scheduled::Ran::Done(run) => match (run.outcome, run.failure) {
+            (Some(scheduled::Outcome::Succeeded), _) => {
+                console.success(
+                    "backup",
+                    format_args!(
+                        "Saved {} · {} bytes",
+                        run.archive.unwrap_or_default(),
+                        run.size.unwrap_or_default()
+                    ),
+                );
+                Ok(())
+            }
+            (_, failure) => anyhow::bail!(
+                "The backup failed: {}",
+                failure.unwrap_or_else(|| "unknown error".into())
+            ),
+        },
+    }
 }
 
 fn source_directory(path: &Path) -> Result<PathBuf> {
@@ -300,8 +440,13 @@ async fn snapshot(
             copy_file(&source.join(&companion), &destination.join(&companion))?;
         }
     }
-
     // Recover the copied journal in staging. The source database stays untouched.
+    consolidate(destination, name, master).await
+}
+
+/// Puts the staged copy `name` under `destination` in DELETE journal mode, which a restore checks:
+/// a journal or WAL beside it is folded in, and none is left.
+async fn consolidate(destination: &Path, name: &str, master: Option<&[u8; 32]>) -> Result<()> {
     let key = database_key(destination, name, master)?;
     let mut db = encryption::connect(&options(&destination.join(name)), key.as_ref())
         .await
@@ -376,6 +521,12 @@ impl Manifest {
     fn validate_tree(&self, root: &Path) -> Result<()> {
         ensure!(
             self.version == FORMAT || (self.version == 1 && self.key.is_none()),
+            "Unsupported backup format."
+        );
+        ensure!(
+            self.archive
+                .as_ref()
+                .is_none_or(|archive| archive.version == ARCHIVE_FORMAT && self.version == FORMAT),
             "Unsupported backup format."
         );
         let mut expected = HashMap::from([(PathBuf::from(MANIFEST), false)]);
@@ -672,7 +823,7 @@ mod tests {
 
         // Without the key, or with another, nothing is restored.
         let none = scratch.path().join("none");
-        let refused = restore(&backup, &none, None)
+        let refused = restore(&backup, &none, None, None)
             .await
             .err()
             .map(|e| e.to_string());
@@ -680,12 +831,12 @@ mod tests {
         let other = scratch.path().join("other.key");
         fs::write(&other, [9_u8; 32])?;
         let wrong = scratch.path().join("wrong");
-        assert!(restore(&backup, &wrong, Some(&other)).await.is_err());
+        assert!(restore(&backup, &wrong, Some(&other), None).await.is_err());
         assert!(!none.exists() && !wrong.exists());
 
         let restored = scratch.path().join("restored");
         let key = source.join(KEY_FILE);
-        assert_eq!(restore(&backup, &restored, Some(&key)).await?, 1);
+        assert_eq!(restore(&backup, &restored, Some(&key), None).await?, 1);
         assert_eq!(fs::read(restored.join(KEY_FILE))?, fs::read(&key)?);
         let store = storage::Store::open(restored.clone()).await?;
         assert_eq!(encryption::state(&restored.join(SERVER))?, State::Encrypted);

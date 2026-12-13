@@ -1,10 +1,11 @@
-// Profile: the reference's ProfileSettings (name, sign-in email, role) above SystemSettings in its
-// user scope (your index, storage, AI and groupware figures).
+// Profile: the reference's ProfileSettings (name, sign-in email, role), then the export of your
+// data, above SystemSettings in its user scope (your index, storage, AI and groupware figures).
 import { signal, View } from 'nsh'
 import { loadFailed } from '../../../state/query'
 import { useWorkspace } from '../../../state/workspace'
 import { Alert, Badge, Button, Field, TextField } from '../../../ui/controls'
 import { LoadError, Note, SettingsGroup, SettingsRow, useAutosave, useSettingsAction } from '../kit'
+import { DataExportSettings } from './DataExportSettings'
 import { SystemFigures } from './SystemSection'
 
 export function useProfile() {
@@ -83,6 +84,7 @@ function ProfileSettings() {
 export function ProfileSection() {
   return <View testID="settings-section-profile" class="gap-4">
     <ProfileSettings />
+    <DataExportSettings />
     <SystemFigures scope="user" />
   </View>
 }

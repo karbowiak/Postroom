@@ -185,6 +185,23 @@ test('shows the admin system usage and about', async () => {
   await app.waitFor('text:Version 0.1.0-fixture')
 })
 
+test('System shows the backups, and Back up now starts one that the audit log records', async () => {
+  const app = await openSection('system')
+  await app.waitFor('id:system-backups')
+  expect(app.texts()).toContain('age · 1 recipient')
+  expect(app.texts()).toContain('Every 24 hours · keeps 7')
+  expect(app.texts().some(text => text.includes('S3 s3://postroom-backups/nightly'))).toBe(true)
+  expect(app.texts().some(text => text.includes('Could not upload the archive to S3: S3 returned HTTP 503'))).toBe(true)
+  // That failure came before the last success, so it is no longer an error.
+  expect(app.shows('id:backup-failed')).toBe(false)
+  await app.press('id:backup-now')
+  await app.waitFor('text:Backup started')
+  await app.waitUntil(() => app.texts().some(text => text.startsWith('just now · ')))
+  await app.press('id:settings-nav-audit')
+  await app.waitFor('id:audit-log')
+  await app.waitFor('text:alex@postroom.example started a backup')
+})
+
 test('Profile shows what the account stores, by kind', async () => {
   const app = await openSection('profile')
   await app.waitFor('id:storage-mail')
