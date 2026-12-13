@@ -19,6 +19,17 @@ test('Android back closes the open message, then the other mailbox, then leaves 
   expect(app.texts()).toContain('/mail/inbox')
 })
 
+test('Android back closes a sheet over the message, and leaves the message open', async () => {
+  const app = await openAndroid('id:message-1', { cards: false })
+  await app.press('id:message-1')
+  await app.waitFor('id:reader')
+  await app.press('id:action-more')
+  await app.waitFor('id:action-more-item-flag')
+  await app.back()
+  await app.waitFor('id:action-more-item-flag', { state: 'gone' })
+  expect(app.shows('id:reader')).toBe(true)
+})
+
 test('Android back clears a selection before it closes anything', async () => {
   const app = await openAndroid('id:message-1', { cards: false })
   await app.longPress('id:message-1')
