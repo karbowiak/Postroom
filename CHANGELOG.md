@@ -8,7 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- The macOS app is signed with Postroom's own certificate, not ad hoc. Its signature stays the same from release to release, so macOS keeps the app's keychain items through updates. Opening it the first time still needs the `xattr` step, until an Apple Developer ID signs it.
+- The macOS app is signed with Postroom's own certificate, with Hardened Runtime, not ad hoc. Opening it the first time still needs the `xattr` step, until an Apple Developer ID signs it.
+
+### Fixed
+
+- The desktop and Android apps keep you signed in when you quit and open them again. They keep the session in the system's secure store: the Keychain, the Credential Manager, the Secret Service or the Android Keystore. Signing out, or a session that ends on the server, removes it. Before, they forgot it at every start.
+  - On macOS, you sign in once more after each update, until an Apple Developer ID signs the app: the Keychain ties a saved sign-in to the exact build.
+  - On Linux without a Secret Service, and in the Flatpak, the app still asks you to sign in at each start.
+  - Development builds no longer keep the session in a plain-text file, and a start removes the copy earlier builds left.
 
 ## [0.4.0] - 2026-12-13
 

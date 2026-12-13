@@ -44,6 +44,11 @@ export interface CoreOptions {
   passkeys?: boolean
   /** Session-backed sign-out handler supplied by `Root`. */
   onSignOut?: () => Promise<void>
+  /**
+   * Forgets the session this device saved (native hosts in API mode, platform/savedSession.ts): at
+   * sign-out, and when the server no longer knows it.
+   */
+  forgetSession?: () => void
 }
 
 export function createCore(options: CoreOptions) {

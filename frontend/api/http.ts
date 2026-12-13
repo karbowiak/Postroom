@@ -1,10 +1,11 @@
 // The HTTP transport: requests go to a running Postroom backend. On the web, the browser session
-// cookie authenticates same-origin requests. A native host passes `cookies` (memoryCookies): the
-// transport tracks the active session cookie in memory and sends it as an explicit Cookie header,
-// which overrides the platform jar's, and every write carries the server's origin as `Origin`, which
-// the backend checks against POSTROOM_PUBLIC_URL (NOTES.md, API mode follow-ups). The session is
-// not memory-only: nsh's native fetch still saves each Set-Cookie to the platform cookie jar, on
-// macOS on disk, despite `credentials: 'omit'` (see NOTES.md for the repro).
+// cookie authenticates same-origin requests. A native host passes `cookies` (memoryCookies, saved
+// in the platform's secure store by platform/savedSession.ts): the transport tracks the active
+// session cookie and sends it as an explicit Cookie header, which overrides the platform jar's, and
+// every write carries the server's origin as `Origin`, which the backend checks against
+// POSTROOM_PUBLIC_URL (NOTES.md, API mode follow-ups). nsh's native fetch also saves each Set-Cookie
+// to the platform cookie jar, on macOS on disk, despite `credentials: 'omit'` (see NOTES.md for the
+// repro); the explicit header decides what is sent.
 //
 // Each request has a time limit. A request that cannot reach the server fails as ApiError(0) with
 // a message the UI can show, not a bare TypeError. A GET (idempotent) is sent once more after a
@@ -20,7 +21,8 @@ export interface HttpOptions {
   /** The longest Retry-After, in ms, a GET waits for before it is sent again (default 10 s); longer ones fail at once. */
   maxRetryAfter?: number
   /**
-   * The active session cookie, tracked in memory (native hosts): sent as an explicit Cookie header
+   * The active session cookie, tracked in memory (native hosts; platform/savedSession.ts keeps it
+   * between launches): sent as an explicit Cookie header
    * (overriding the platform jar's) and updated from each response's Set-Cookie. The platform still
    * stores that Set-Cookie in its jar (nsh ignores `credentials: 'omit'`), so this decides what is
    * sent, not what is kept. Writes also carry `Origin` (the origin of `baseUrl`).
@@ -51,8 +53,11 @@ export interface SessionCookies {
   /** Takes the Set-Cookie lines of a response; one with `Max-Age=0`, a past `Expires` or no value removes its cookie. */
   capture(setCookies: readonly string[]): void
   clear(): void
-  /** Settles once a saved session is restored (platform/devSession.ts); requests wait for it. */
-  ready?: Promise<void>
+  /**
+   * Settles once the session saved for `baseUrl` is restored (platform/savedSession.ts); each request
+   * waits for it.
+   */
+  restore?(baseUrl: string): Promise<void>
 }
 
 export function memoryCookies(now: () => number = Date.now): SessionCookies & {
@@ -131,7 +136,7 @@ export function httpTransport(options: HttpOptions): Transport {
     const headers: Record<string, string> = { accept: 'application/json' }
     if (request.body !== undefined) headers['content-type'] = 'application/json'
     if (cookies) {
-      await cookies.ready
+      await cookies.restore?.(base)
       const scoped = cookies as SessionCookies & { scope?: (b: string) => void; matches?: (b: string) => boolean }
       if (scoped.scope) prepareCookies(cookies, base)
       else if (cookieBase !== null && cookieBase !== base) { cookies.clear(); cookieBase = base }
@@ -197,7 +202,7 @@ export function httpBytes(options: Pick<HttpOptions, 'baseUrl' | 'cookies' | 'ti
   return async (path: string) => {
     const headers: Record<string, string> = {}
     if (options.cookies) {
-      await options.cookies.ready
+      await options.cookies.restore?.(options.baseUrl)
       prepareCookies(options.cookies, options.baseUrl)
       headers.cookie = options.cookies.header() || noSessionCookie
     }

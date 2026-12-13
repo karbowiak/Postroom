@@ -13,7 +13,7 @@ import { setCardImageSource } from './data/mailHighlight'
 import { serverUrl } from './features/auth/server'
 import { fixtureNow } from './fixtures/clock'
 import type { FixtureStore } from './fixtures/store'
-import { persistedCookies } from './platform/devSession'
+import { forgetPlaintextSession, persistedCookies, secureStore, sessionKey } from './platform/savedSession'
 import { browserSocket, nativeSocket } from './platform/live'
 import type { CoreOptions } from './state/core'
 
@@ -33,8 +33,9 @@ export type DataMode =
     baseUrl: string
     timeout?: number
     /**
-     * Native transport (default: off the web): the session cookie lives in memory, goes out as an
-     * explicit Cookie header with `Origin` on writes, and /live opens through nsh's `websocket` module.
+     * Native transport (default: off the web): the session cookie lives in memory and in the
+     * platform's secure store, goes out as an explicit Cookie header with `Origin` on writes, and
+     * /live opens through nsh's `websocket` module.
      */
     native?: boolean
   }
@@ -58,8 +59,10 @@ function transportOptions(options: Extract<DataMode, { mode: 'api' }>, cookies?:
 export function connect(options: DataMode & { initialPath?: string }): CoreOptions {
   if (options.mode === 'api') {
     const native = options.native ?? platform.os !== 'web'
-    // Development builds keep the session across restarts (platform/devSession.ts).
-    const cookies = native ? (appInfo().development ? persistedCookies(memoryCookies()) : memoryCookies()) : undefined
+    // The session survives a restart in the platform's secure store (platform/savedSession.ts).
+    const development = native && appInfo().development
+    const cookies = native ? persistedCookies(memoryCookies(), secureStore(), base => sessionKey(base, development)) : undefined
+    if (native) forgetPlaintextSession()
     // Card thumbnails come from the backend's image route: on the web as a URL, on a native host as
     // bytes fetched with the session cookie, which its `Image` would not send (kept per image).
     const dataUrl = native ? httpDataUrl(transportOptions(options, cookies)) : undefined
@@ -74,6 +77,7 @@ export function connect(options: DataMode & { initialPath?: string }): CoreOptio
       // The global WebSocket of a native host sends no session cookie; nsh's websocket module takes
       // the in-memory one and the exact Origin the backend checks.
       openLive: cookies ? url => nativeSocket(url, { cookie: cookies.header() || noSessionCookie, origin: origin() }) : browserSocket,
+      forgetSession: cookies ? () => cookies.clear() : undefined,
     }
   }
   const { store, latency, onRequest } = options

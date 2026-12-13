@@ -12,8 +12,14 @@
 //! On Android, `Push` registers with a UnifiedPush distributor (ntfy) for Postroom's server. The
 //! Java in `android/src` keeps the subscription, and decrypts and shows each message, also while
 //! the app is not running; a press opens the app, and `Push.opened` names the path it opens.
+//!
+//! `SecureStore` keeps the native app's session between launches in the platform's secure store
+//! (`secure_store.rs`): the Keychain, the Credential Manager, the Secret Service, or a key in the
+//! Android Keystore.
 
 use nsh_core::prelude::*;
+
+mod secure_store;
 
 #[native_module("postroom-native")]
 fn native(registry: &mut Registry) {
@@ -25,7 +31,39 @@ fn native(registry: &mut Registry) {
         .register::<HistorySwipes>()
         .module::<Trackpad>()
         .module::<Files>()
-        .module::<Push>();
+        .module::<Push>()
+        .module::<SecureStore>();
+}
+
+/// Secrets kept in the platform's secure store: the Keychain on macOS, the Credential Manager on
+/// Windows, the Secret Service on Linux, and on Android values encrypted with a key in the Android
+/// Keystore. The web and iOS have none (`available` is false).
+#[module]
+pub struct SecureStore;
+
+#[module]
+impl SecureStore {
+    /// Whether this device has a secure store: false on the web, on iOS, and on Linux while no
+    /// Secret Service runs.
+    pub async fn available() -> bool {
+        secure_store::available().await
+    }
+
+    /// The value saved under `key`, or null when there is none. Rejects when the store cannot read
+    /// it, as macOS refuses an item an earlier build of the app saved.
+    pub async fn get(key: String) -> Result<Option<String>, String> {
+        secure_store::get(key).await
+    }
+
+    /// Saves `value` under `key`, replacing what was there, also an item this build may not read.
+    pub async fn set(key: String, value: String) -> Result<(), String> {
+        secure_store::set(key, value).await
+    }
+
+    /// Forgets the value under `key`. Resolves when nothing was saved.
+    pub async fn delete(key: String) -> Result<(), String> {
+        secure_store::delete(key).await
+    }
 }
 
 /// Push notifications through UnifiedPush on Android: the distributor apps installed, the
@@ -99,21 +137,32 @@ mod android {
     use nsh::jni::objects::{JClass, JObject, JString, JValue};
     use std::sync::Mutex;
 
-    const CLASS: &str = "io.github.karbowiak.postroom.push.UnifiedPush";
+    const PUSH: &str = "io.github.karbowiak.postroom.push.UnifiedPush";
 
     /// The path of the last pressed push notification, until `Push.opened` takes it.
     pub static OPENED: Mutex<Option<String>> = Mutex::new(None);
 
-    /// Calls `UnifiedPush.<method>(Context[, String])`, which answers with a string. The class is
-    /// the app's, so it loads through the application's class loader, from any thread.
+    /// Calls `UnifiedPush.<method>(Context[, String])`.
     pub fn call(method: &str, argument: Option<&str>) -> Result<String, String> {
+        java(PUSH, method, argument.as_slice())
+            .map_err(|error| format!("Push notifications are not available: {error}"))
+    }
+
+    /// Calls the static `<class>.<method>(Context, String…)` of the app's own Java, which answers
+    /// with a string. The class is the app's, so it loads through the application's class loader,
+    /// from any thread.
+    pub fn java(
+        class: &str,
+        method: &str,
+        arguments: &[&str],
+    ) -> Result<String, nsh::jni::errors::Error> {
         nsh::with_env(|env| {
             // SAFETY: NSH keeps the application Context as a global reference for the process's life.
             let context = unsafe { JObject::from_raw(ndk_context::android_context().context().cast()) };
             let loader = env
                 .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
                 .l()?;
-            let name = env.new_string(CLASS)?;
+            let name = env.new_string(class)?;
             let class = JClass::from(
                 env.call_method(
                     &loader,
@@ -123,28 +172,22 @@ mod android {
                 )?
                 .l()?,
             );
-            let answer = match argument {
-                None => env.call_static_method(
-                    &class,
-                    method,
-                    "(Landroid/content/Context;)Ljava/lang/String;",
-                    &[JValue::Object(&context)],
-                )?,
-                Some(value) => {
-                    let value = env.new_string(value)?;
-                    env.call_static_method(
-                        &class,
-                        method,
-                        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
-                        &[JValue::Object(&context), JValue::Object(&value)],
-                    )?
-                }
-            }
-            .l()?;
+            let strings = arguments
+                .iter()
+                .map(|argument| env.new_string(argument))
+                .collect::<Result<Vec<_>, _>>()?;
+            let signature = format!(
+                "(Landroid/content/Context;{})Ljava/lang/String;",
+                "Ljava/lang/String;".repeat(strings.len())
+            );
+            let mut values = vec![JValue::Object(&context)];
+            values.extend(strings.iter().map(|string| JValue::Object(string)));
+            let answer = env
+                .call_static_method(&class, method, &signature, &values)?
+                .l()?;
             let answer: String = env.get_string(&JString::from(answer))?.into();
             Ok(answer)
         })
-        .map_err(|error| format!("Push notifications are not available: {error}"))
     }
 
     /// Hears presses of the notifications `UnifiedPush.show` posted: their path is an extra of the

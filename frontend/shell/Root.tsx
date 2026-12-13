@@ -56,7 +56,7 @@ function SignedIn(props: { options: RootProps; session: Session }) {
  */
 export function Root(props: RootProps) {
   const askServer = props.askServer ?? needsServerUrl(props.mode ?? 'fixtures')
-  const session = createSession({ api: props.api })
+  const session = createSession({ api: props.api, forget: props.forgetSession })
   // A released app looks for its next release, signed in or not.
   if (props.mode === 'api') watchForUpdates()
   // A native host in API mode needs its saved server first; without one, Sign in asks for it.

@@ -16,6 +16,11 @@ export type SessionNotice = { tone: 'success' | 'warning' | 'error'; text: strin
 
 export interface SessionOptions {
   api: Api
+  /**
+   * Forgets the session the device saved (native hosts): at sign-out, after a 401 or /live's 4401,
+   * and when the server answers that no one is signed in.
+   */
+  forget?: () => void
 }
 
 /** Paths whose 401 is an answer about credentials, not an ended session. */
@@ -66,6 +71,7 @@ export function createSession(options: SessionOptions) {
     user.set(null)
     notice.set(message)
     state.set('signedOut')
+    options.forget?.()
   }
 
   const api = watchUnauthorized(options.api, () => {
@@ -82,8 +88,11 @@ export function createSession(options: SessionOptions) {
       } else {
         user.set(null)
         state.set('signedOut')
+        // A saved session the server no longer knows (it expired while the app was closed).
+        options.forget?.()
       }
     } catch (error) {
+      // Not forgotten: an unreachable server says nothing about the session.
       user.set(null)
       notice.set({ tone: 'error', text: authErrorMessage(error, 'Could not check your session.') })
       state.set('signedOut')

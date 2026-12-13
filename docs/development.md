@@ -30,7 +30,7 @@ Run these commands from `frontend/`.
 | `nsh run ApiApp.tsx --target macos` | Run the app over a server. Sign in to `127.0.0.1:3210` for `make serve`. |
 | `bun scripts/sync-api.ts` | Write `api/` again from a built server, after an API change. |
 | `swift scripts/render-icon.swift` | Render the app icons in `assets/icon/` from their SVG sources. Needs macOS. |
-| `sh ext/postroom-native/android/build.sh` | Compile the Android push receiver into `push.jar`, before an Android build. Needs a JDK and `ANDROID_HOME` with platform 35. |
+| `sh ext/postroom-native/android/build.sh` | Compile the app's Android Java, the push receiver and the secure store, into `push.jar`, before an Android build. Needs a JDK and `ANDROID_HOME` with platform 35. |
 
 The fixture backend in `fixtures/` answers the app's API requests with synthetic data. It types its routes against `api/schema.ts`. [Frontend notes](../frontend/NOTES.md)
 
@@ -50,6 +50,8 @@ The server builds SQLite as SQLCipher, with OpenSSL and sqlite-vec compiled in, 
 A release that must change stored data, not only the schema, adds a step to `backend/src/upgrade.rs`. Steps run once per mailbox before the server serves, report their progress, and must be safe to run again after an interruption.
 
 The server's acceptance suite starts the built server with disposable data directories, synthetic accounts and loopback fixtures. It needs no Docker, external providers or credentials. A Cargo filter runs part of it, such as `cargo test --locked --test backend_acceptance cli::`. [Acceptance coverage](../backend/tests/RUST-COVERAGE.md)
+
+The native module's secure store tests use this computer's Keychain, Credential Manager or Secret Service, under test service names that they remove. Run them with `cargo test -- --ignored` in `frontend/ext/postroom-native`.
 
 `nsh test` runs the app's tests headless over fixture data. Add `--target macos` to run a test in a real window, for example to take a screenshot. The screenshots in `docs/images/` come from the fixture app this way, at 1600 × 1000.
 

@@ -15,7 +15,7 @@ This procedure publishes a Postroom release: the server image, the apps for ever
 
 Keep a copy of `NSH_UPDATE_KEY` outside GitHub, such as in a password manager. Installed apps accept only updates signed with this key. A new key needs a new public key in the apps, so the installed apps cannot update to that release.
 
-Keep a copy of the signing certificate there too. macOS ties the app's keychain items, such as the saved session, to its signature. With the same certificate, an update keeps them. With a new certificate, macOS asks once to let Postroom read them. The release checks that the app's signature names the certificate's hash.
+Keep a copy of the signing certificate there too. It gives the macOS app a signature that names the same certificate in every release, and the release checks that it does. It does not keep the app's keychain items through an update. Without an Apple Team ID, the Keychain ties each item to the exact build, so after an update the app asks you to sign in once. An Apple Developer ID fixes that, and Gatekeeper's warning.
 
 ## Procedure
 

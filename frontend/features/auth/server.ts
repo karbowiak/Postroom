@@ -1,7 +1,7 @@
 // The Postroom server a native app signs in to. On the web the app talks to its own origin, and
 // fixture data needs no server, so only API mode on a native host asks for one. The address is kept
-// with nsh Storage (it is not a secret); the session cookie is not stored here (NOTES.md, API mode
-// follow-ups: a native session belongs in the platform's secure store, which nsh does not offer yet).
+// with nsh Storage (it is not a secret); the session cookie is not stored here but in the platform's
+// secure store (platform/savedSession.ts).
 import { platform, signal, Storage } from 'nsh'
 
 export const serverUrlKey = 'postroom.server'

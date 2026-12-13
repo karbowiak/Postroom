@@ -17,14 +17,25 @@ nsh-platform-android = { version = "0.8.1", default-features = false }
 serde_json = "1"
 
 # UnifiedPush on Android: the receiver the distributor (ntfy) sends to, and the query that finds
-# the distributors. `android/push.jar` is `android/src` compiled against `android.jar`; the release
-# workflow builds it before it packages the app (docs/development.md).
+# the distributors. `android/push.jar` is `android/src` compiled against `android.jar` (the push
+# receiver and the secure store); the release workflow builds it before it packages the app
+# (docs/development.md).
 [package.metadata.nsh.android]
 libraries = ["android/push.jar"]
 application = ['<receiver android:name="io.github.karbowiak.postroom.push.PushReceiver" android:exported="true"><intent-filter><action android:name="org.unifiedpush.android.connector.MESSAGE"/><action android:name="org.unifiedpush.android.connector.UNREGISTERED"/><action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT"/><action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED"/></intent-filter></receiver>']
 queries = ['<intent><action android:name="org.unifiedpush.android.distributor.REGISTER"/></intent>']
 
+# The secure store of the desktops (src/secure_store.rs): the Keychain, the Credential Manager, and on
+# Linux the Secret Service over D-Bus in pure Rust (zbus), so the build needs no libdbus.
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+security-framework = "3"
 block2 = "0.6"
 nsh-platform-macos = { version = "0.8.1", default-features = false }
 objc2 = "0.6"

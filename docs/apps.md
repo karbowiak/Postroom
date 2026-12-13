@@ -44,6 +44,12 @@ After these steps, the desktop apps work as follows:
 
 The desktop apps download and install an update themselves. They restart into it, or install it when you quit. The Android app opens the new APK's download.
 
+The apps keep you signed in when you quit and open them again. They keep the sign-in in the system's secure store: the Keychain on macOS, the Credential Manager on Windows, the Secret Service on Linux, and a key in the Android Keystore on Android. Signing out removes it, and so does a session that ends on the server.
+
+On Linux, GNOME Keyring, KWallet and KeePassXC provide the Secret Service. Without one, and in the Flatpak, Postroom asks you to sign in each time it starts.
+
+On macOS, sign in once more after each update. macOS lets only the build that saved the sign-in read it without your login password, and each update is a new build. Postroom does not ask for that password: it shows Sign in, and replaces the saved sign-in when you sign in.
+
 On Android, the switch registers Postroom with ntfy. Notifications then come through ntfy, also with Postroom closed. The server encrypts each one, so ntfy and its server cannot read it. ntfy uses its own server, `ntfy.sh` unless you set another in ntfy. Pressing one opens Postroom at the message or the event.
 
 In a browser, the same switch in Settings → Notifications turns on notifications for that browser. The browser shows them with Web Push while it runs, also with no Postroom tab open. Pressing one opens Postroom at the message or the event. The browser must reach the server at its HTTPS address, or at a loopback address.
@@ -62,6 +68,9 @@ Calendar alerts come from each event's alerts, which the event editor sets. Sett
 | "No Postroom server answers at …" | Enter the address you open Postroom at in a browser. |
 | "This server takes sign-ins only at its own address, its POSTROOM_PUBLIC_URL." | Enter the server's `POSTROOM_PUBLIC_URL`. For `make serve`, that is `127.0.0.1:3210`. |
 | "Your session ended. Sign in again to keep working." | Sign in again. A session ends after 30 days without use, and 180 days after its sign-in, unless the server sets other limits. [Sessions](configuration.md#sessions) |
+| Sign in shows after an update on macOS | Sign in. Postroom keeps the new sign-in until the next update. |
+| Sign in shows each time Postroom starts on macOS | Quit Postroom. In Keychain Access, delete the items named Postroom. Open Postroom and sign in. |
+| Sign in shows each time Postroom starts on Linux | Run a Secret Service, such as GNOME Keyring or KWallet. The Flatpak cannot reach one: use the `.deb`, `.rpm` or AppImage. |
 | "Confirm it's you" opens during a change | Enter your password, and a code when two-step sign-in is on. Some changes need a sign-in or a confirmation from the last 10 minutes. |
 | No notifications on macOS | Turn on notifications for Postroom in System Settings → Notifications. |
 | No notifications from `nsh run` on macOS | Use a packaged app. Only a packaged app shows notifications. |

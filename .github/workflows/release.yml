@@ -290,9 +290,11 @@ jobs:
           sh frontend/scripts/install-nsh.sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
       # Postroom's own code signing certificate: self-signed, CN=Postroom Code Signing, with a copy
-      # in the owner's password manager. A signature that stays the same from release to release
-      # keeps the app's keychain items (the session) through updates; an ad hoc one changes with
-      # every build. Gatekeeper still wants a Developer ID, so the install keeps its xattr step.
+      # in the owner's password manager. It gives the app a designated requirement that stays the
+      # same from release to release, and Hardened Runtime. It does not keep keychain items through
+      # updates: without an Apple Team ID the Keychain ties an item to the exact build, so the app
+      # signs in again after an update (docs/apps.md). A Developer ID replaces it later; Gatekeeper
+      # wants one too, so the install keeps its xattr step.
       - name: Prepare the signing certificate
         env:
           MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}

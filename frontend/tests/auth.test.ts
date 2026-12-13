@@ -5,7 +5,7 @@ import { needsServerUrl, normalizeServerUrl } from '../features/auth/server'
 import { createFixtureServer } from '../fixtures/server'
 import { endFixtureSession, fixtureRecoveryCode, fixtureTotpCode, setFixtureAuth } from '../fixtures/auth'
 import { createFixtureStore } from '../fixtures/store'
-import { authErrorMessage, watchUnauthorized } from '../state/session'
+import { authErrorMessage, createSession, watchUnauthorized } from '../state/session'
 
 test('normalizes the server a native user enters', () => {
   expect(normalizeServerUrl('mail.example.test')).toBe('https://mail.example.test')
@@ -52,6 +52,38 @@ test('a 401 outside the sign-in routes ends the session; a wrong password does n
   endFixtureSession(store)
   const error = await api.get('/api/status').catch(failure => failure)
   expect((error as ApiError).status).toBe(401)
+})
+
+test('the saved session is forgotten when the session ends, not while the server cannot be reached', async () => {
+  const store = createFixtureStore()
+  let forgotten = 0
+  const forget = () => { forgotten++ }
+  const session = createSession({ api: createApi(createFixtureServer({ store }).transport), forget })
+
+  // Signed in: nothing to forget.
+  await session.check()
+  expect(session.state()).toBe('signedIn')
+  expect(forgotten).toBe(0)
+  // A 401 outside the sign-in routes, then /live's 4401 once signed in again, then a sign-out.
+  endFixtureSession(store)
+  await session.api.get('/api/status').catch(() => undefined)
+  expect([session.state(), forgotten]).toEqual(['signedOut', 1])
+  setFixtureAuth(store, { signedIn: true })
+  await session.check()
+  session.expired()
+  expect([session.state(), forgotten]).toEqual(['signedOut', 2])
+  await session.check()
+  await session.signOut()
+  expect([session.state(), forgotten]).toEqual(['signedOut', 3])
+  // A launch whose saved session the server no longer knows.
+  await session.check()
+  expect(forgotten).toBe(4)
+
+  // A server that cannot be reached says nothing about the session.
+  const offline = createSession({ api: createApi(async () => { throw new ApiError(0, { message: 'Could not reach the server' }) }), forget })
+  await offline.check()
+  expect(offline.state()).toBe('signedOut')
+  expect(forgotten).toBe(4)
 })
 
 test('the fixture second step takes the authenticator code once the password is right', async () => {

@@ -1,9 +1,11 @@
-// The native transport's session (api/http.ts `cookies`): the cookie stays in memory, goes out as a
-// Cookie header, writes carry the server's Origin, and the platform's cookie jar is left out.
+// The native transport's session (api/http.ts `cookies`): the cookie goes out as a Cookie header,
+// writes carry the server's Origin, the platform's cookie jar is left out, and the platform's secure
+// store keeps the session between launches (platform/savedSession.ts).
 import { expect, test } from 'nsh/test'
 import { createApi } from '../api/client'
 import { httpTransport, memoryCookies, noSessionCookie } from '../api/http'
-import { devSessionKey, persistedCookies } from '../platform/devSession'
+import { persistedCookies, secureStore, sessionKey } from '../platform/savedSession'
+import type { KeyValueStore } from '../platform/savedSession'
 
 type Sent = { url: string; method: string; headers: Record<string, string>; credentials?: string }
 
@@ -93,31 +95,123 @@ test('write request IDs are UUIDs, as the contract says', async () => {
   expect(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId())).toBe(true)
 })
 
-test('a development session survives a restart and sign-out forgets it', async () => {
-  const saved = new Map<string, string>()
-  const store = {
-    getItem: async (key: string) => saved.get(key) ?? null,
-    setItem: async (key: string, value: string) => { saved.set(key, value) },
-    removeItem: async (key: string) => { saved.delete(key) },
+/** A secure store in memory that lists what the app asked of it. `readable: false` refuses reads, as macOS does after an update. */
+function memoryStore(initial: Record<string, string> = {}, options: { readable?: boolean } = {}) {
+  const saved = new Map(Object.entries(initial))
+  const calls: string[] = []
+  const store: KeyValueStore = {
+    async getItem(key) {
+      calls.push(`get ${key}`)
+      if (options.readable === false) throw new Error('This build of Postroom may not read what an earlier build saved.')
+      return saved.get(key) ?? null
+    },
+    async setItem(key, value) { calls.push(`set ${key}`); saved.set(key, value) },
+    async removeItem(key) { calls.push(`delete ${key}`); saved.delete(key) },
   }
-  const first = persistedCookies(memoryCookies(), store)
-  await first.ready
-  first.scope?.('http://127.0.0.1:3210')
-  first.capture(['imapmcp_session=abc; Path=/; HttpOnly'])
-  await Promise.resolve()
-  expect(JSON.parse(saved.get(devSessionKey)!)).toEqual({ base: 'http://127.0.0.1:3210', header: 'imapmcp_session=abc' })
+  return { saved, calls, store }
+}
 
-  const next = persistedCookies(memoryCookies(), store)
-  await next.ready
-  expect(next.header()).toBe('imapmcp_session=abc')
-  expect(next.matches?.('http://127.0.0.1:3210')).toBe(true)
+/** Lets the store's queued writes finish. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
-  next.capture(['imapmcp_session=; Max-Age=0'])
-  await Promise.resolve()
-  expect(saved.has(devSessionKey)).toBe(false)
+const server = 'http://127.0.0.1:3210'
+const rotated = 'b'.repeat(43)
 
-  saved.set(devSessionKey, 'not json')
-  const broken = persistedCookies(memoryCookies(), store)
-  await broken.ready
-  expect(broken.header()).toBe('')
+test('a saved session is restored before the first request and saved again only when it changes', async () => {
+  const { saved, calls, store } = memoryStore({ [server]: `imapmcp_session=${token}` })
+  const { fetcher, sent } = recordingFetch([
+    json({ user: { id: '1' } }),
+    json({ ok: true }),
+    json({ user: { id: '1' } }, [['set-cookie', `imapmcp_session=${rotated}; Path=/; HttpOnly; SameSite=Lax`]]),
+    json({ ok: true }, [['set-cookie', 'imapmcp_session=; Path=/; Max-Age=0']]),
+  ])
+  const api = createApi(httpTransport({ baseUrl: server, fetch: fetcher, cookies: persistedCookies(memoryCookies(), store) }))
+  await api.get('/api/auth/session')
+  expect(sent[0]!.headers.cookie).toBe(`imapmcp_session=${token}`)
+  // A response without Set-Cookie writes nothing; a rotated session is saved.
+  await api.get('/api/status')
+  await api.post('/api/auth/renew')
+  await settle()
+  expect(saved.get(server)).toBe(`imapmcp_session=${rotated}`)
+  // Signing out deletes it.
+  await api.post('/api/auth/logout')
+  await settle()
+  expect(saved.size).toBe(0)
+  expect(calls).toEqual([`get ${server}`, `set ${server}`, `delete ${server}`])
+})
+
+test('each server keeps its own session, and a development build its own key', async () => {
+  const other = 'https://mail.example.test'
+  const { saved, store } = memoryStore({ [server]: 'imapmcp_session=one', [other]: 'imapmcp_session=two' })
+  let base = server
+  const { fetcher, sent } = recordingFetch([json({}), json({}), json({}), json({ ok: true })])
+  const cookies = persistedCookies(memoryCookies(), store)
+  const api = createApi(httpTransport({ get baseUrl() { return base }, fetch: fetcher, cookies }))
+  await api.get('/api/auth/session')
+  base = other
+  await api.get('/api/auth/session')
+  base = server
+  await api.get('/api/auth/session')
+  expect(sent.map(request => request.headers.cookie)).toEqual(['imapmcp_session=one', 'imapmcp_session=two', 'imapmcp_session=one'])
+  // Forgetting this server's session leaves the other's.
+  cookies.clear()
+  await settle()
+  expect([...saved.keys()]).toEqual([other])
+
+  expect(sessionKey('https://mail.example.test/')).toBe('https://mail.example.test')
+  expect(sessionKey(server, true)).toBe('http://127.0.0.1:3210 (development)')
+})
+
+test('a session the store cannot read means signing in again, and the sign-in replaces it', async () => {
+  const { saved, calls, store } = memoryStore({ [server]: 'imapmcp_session=old' }, { readable: false })
+  const { fetcher, sent } = recordingFetch([
+    json({ user: null }),
+    json({ ok: true }, [['set-cookie', `imapmcp_session=${token}; Path=/; HttpOnly`]]),
+  ])
+  const api = createApi(httpTransport({ baseUrl: server, fetch: fetcher, cookies: persistedCookies(memoryCookies(), store) }))
+  await api.get('/api/auth/session')
+  expect(sent[0]!.headers.cookie).toBe(noSessionCookie)
+  await api.post('/api/auth/login', { body: { email: 'a@example.test', password: 'synthetic' } })
+  await settle()
+  expect(saved.get(server)).toBe(`imapmcp_session=${token}`)
+  expect(calls).toEqual([`get ${server}`, `set ${server}`])
+})
+
+test('a sign-out right after a sign-in deletes what the sign-in saved', async () => {
+  const order: string[] = []
+  let release = () => {}
+  const slowSave = new Promise<void>(resolve => { release = resolve })
+  const store: KeyValueStore = {
+    getItem: async () => null,
+    async setItem(key) { await slowSave; order.push(`set ${key}`) },
+    async removeItem(key) { order.push(`delete ${key}`) },
+  }
+  const cookies = persistedCookies(memoryCookies(), store)
+  await cookies.restore(server)
+  cookies.capture([`imapmcp_session=${token}; Path=/`])
+  cookies.clear()
+  release()
+  await settle()
+  expect(order).toEqual([`set ${server}`, `delete ${server}`])
+})
+
+test('the secure store reads and keeps nothing where the platform has none', async () => {
+  const calls: string[] = []
+  const native = (available: () => Promise<boolean>) => ({
+    available,
+    get: async (key: string) => { calls.push(`get ${key}`); return 'imapmcp_session=x' },
+    set: async (key: string) => { calls.push(`set ${key}`) },
+    delete: async (key: string) => { calls.push(`delete ${key}`) },
+  })
+  for (const none of [secureStore(native(async () => false)), secureStore(native(async () => { throw new Error('no D-Bus') }))]) {
+    expect(await none.getItem(server)).toBe(null)
+    await none.setItem(server, 'imapmcp_session=x')
+    await none.removeItem(server)
+  }
+  expect(calls).toEqual([])
+  const some = secureStore(native(async () => true))
+  expect(await some.getItem(server)).toBe('imapmcp_session=x')
+  await some.setItem(server, 'imapmcp_session=x')
+  await some.removeItem(server)
+  expect(calls).toEqual([`get ${server}`, `set ${server}`, `delete ${server}`])
 })
