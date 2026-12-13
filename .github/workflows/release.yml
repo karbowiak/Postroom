@@ -74,6 +74,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Clang and llvm-ar compile the C parts of the native module's dependencies to WebAssembly.
+      - name: Install Clang and LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
       - name: Install nsh
@@ -390,7 +395,7 @@ jobs:
       - name: Install GTK 4, WebKitGTK and Flatpak
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev clang flatpak
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev clang flatpak elfutils
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable

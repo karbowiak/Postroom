@@ -19,11 +19,14 @@ RUN --mount=type=cache,id=postroom-cargo-registry,target=/usr/local/cargo/regist
     && cp target/release/postroom-server /postroom-server
 
 # The web app: `nsh package --target web` of the app over the API (ApiApp.tsx). Its native module
-# compiles to WebAssembly.
+# compiles to WebAssembly, with Clang and llvm-ar for the C parts of its dependencies.
 FROM ${RUST_IMAGE} AS web
 ARG NSH_VERSION=v0.8.1
 ARG VERSION=0.2.0
-RUN rustup target add wasm32-unknown-unknown \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends clang llvm \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown \
     && curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=${NSH_VERSION} sh
 ENV PATH=/root/.nsh/bin:${PATH}
 WORKDIR /src/frontend

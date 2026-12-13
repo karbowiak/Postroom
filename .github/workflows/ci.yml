@@ -49,6 +49,9 @@ jobs:
     defaults:
       run:
         working-directory: frontend
+    env:
+      # The fixtures' zone; nsh knows the device's zone and those nsh.json lists.
+      TZ: Europe/Copenhagen
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
