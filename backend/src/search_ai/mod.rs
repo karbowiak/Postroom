@@ -5,6 +5,7 @@ mod models;
 mod prices;
 mod provider;
 pub(crate) mod queue;
+mod vectors;
 mod work_api;
 
 use crate::api::Body;
@@ -31,6 +32,7 @@ use crate::{
 use provider::{Connection, Provider, Purpose};
 
 pub(crate) use index::{SEARCH_CANDIDATES, enqueue_due, enqueue_for_user, semantic_search};
+pub(crate) use vectors::backfill as backfill_vector_index;
 
 pub(crate) fn register_workers(workers: &mut riverqueue::Workers, store: Store) -> Result<()> {
     index::register_workers(workers, store.clone())?;

@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     fs::File,
     path::{Path, PathBuf},
-    sync::{Arc, Weak},
+    sync::{Arc, LazyLock, Mutex as StdMutex, Once, Weak},
     time::Duration,
 };
 
@@ -19,6 +19,54 @@ pub struct Mailbox {
     pub db: SqlitePool,
 }
 
+/// The stores' server pools and the mailboxes in use: the process closes their connections before
+/// it exits. SQLCipher frees a database's cipher state as its connection closes, and a connection
+/// that a pool's worker thread closes while the process exits can crash it there. Both lists hold
+/// them weakly: a pool nobody holds closed as its last handle dropped, and with it the data
+/// directory's lease.
+static SERVERS: LazyLock<StdMutex<Vec<Weak<SqlitePool>>>> = LazyLock::new(Default::default);
+static MAILBOXES: LazyLock<StdMutex<Vec<Weak<Mailbox>>>> = LazyLock::new(Default::default);
+
+/// Closes every database connection the process still has open. The process calls it before it
+/// exits.
+pub async fn close_all() {
+    let servers: Vec<Weak<SqlitePool>> =
+        std::mem::take(&mut *SERVERS.lock().unwrap_or_else(|e| e.into_inner()));
+    let mailboxes: Vec<Weak<Mailbox>> =
+        std::mem::take(&mut *MAILBOXES.lock().unwrap_or_else(|e| e.into_inner()));
+    for mailbox in mailboxes.iter().filter_map(Weak::upgrade) {
+        mailbox.db.close().await;
+    }
+    for pool in servers.iter().filter_map(Weak::upgrade) {
+        pool.close().await;
+    }
+}
+
+/// Makes every connection the process opens carry sqlite-vec: its functions and `vec0` tables
+/// (the vector index of semantic search). SQLite is SQLCipher's build (Cargo.toml), which reads
+/// and writes ordinary SQLite files until a database has a key.
+pub(crate) fn register_extensions() {
+    static REGISTERED: Once = Once::new();
+    type EntryPoint = unsafe extern "C" fn(
+        *mut libsqlite3_sys::sqlite3,
+        *mut *mut std::ffi::c_char,
+        *const libsqlite3_sys::sqlite3_api_routines,
+    ) -> std::ffi::c_int;
+    REGISTERED.call_once(|| {
+        // SAFETY: the C function `sqlite3_vec_init` is an SQLite extension entry point with
+        // exactly this signature; the sqlite-vec crate only declares it without arguments.
+        // `sqlite3_auto_extension` calls it with these arguments for each new connection.
+        let status = unsafe {
+            libsqlite3_sys::sqlite3_auto_extension(Some(
+                std::mem::transmute::<*const (), EntryPoint>(
+                    sqlite_vec::sqlite3_vec_init as *const (),
+                ),
+            ))
+        };
+        assert_eq!(status, libsqlite3_sys::SQLITE_OK, "register sqlite-vec");
+    });
+}
+
 #[derive(Clone)]
 pub struct Store {
     pub server: SqlitePool,
@@ -26,6 +74,8 @@ pub struct Store {
     access: Arc<File>,
     // Idle cache entries must not keep a shared lease alive.
     mailboxes: Arc<Mutex<HashMap<i64, Weak<Mailbox>>>>,
+    // The server pool as `close_all` finds it, for as long as a clone of this store lives.
+    _open: Arc<SqlitePool>,
 }
 
 pub(crate) fn private_dir(path: &Path) -> Result<()> {
@@ -105,6 +155,7 @@ pub(crate) async fn optimize(db: &SqlitePool) -> Result<()> {
 }
 
 fn connect_options(path: &Path) -> SqliteConnectOptions {
+    register_extensions();
     SqliteConnectOptions::new()
         .filename(path)
         .foreign_keys(true)
@@ -138,10 +189,17 @@ impl Store {
             .await?;
         SqliteMigrator::new(server.clone()).migrate_up().await?;
         sqlx::migrate!("./migrations/server").run(&server).await?;
+        let open = Arc::new(server.clone());
+        {
+            let mut servers = SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+            servers.retain(|entry| entry.strong_count() > 0);
+            servers.push(Arc::downgrade(&open));
+        }
         Ok(Self {
             server,
             root,
             access,
+            _open: open,
             mailboxes: Default::default(),
         })
     }
@@ -259,6 +317,11 @@ impl Store {
         sqlx::migrate!("./migrations/user").run(&db).await?;
         optimize(&db).await?;
         let mailbox = Arc::new(Mailbox { db });
+        {
+            let mut open = MAILBOXES.lock().unwrap_or_else(|e| e.into_inner());
+            open.retain(|entry| entry.strong_count() > 0);
+            open.push(Arc::downgrade(&mailbox));
+        }
         let mut mailboxes = self.mailboxes.lock().await;
         mailboxes.retain(|_, entry| entry.strong_count() > 0);
         mailboxes.insert(user, Arc::downgrade(&mailbox));
@@ -331,4 +394,64 @@ impl Store {
 
 pub fn token_digest(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn connections_are_sqlcipher_with_sqlite_vec_and_files_stay_plain_without_a_key()
+    -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = Store::open(root.path().to_owned()).await?;
+        let user = store.provision("vectors").await?;
+        let mailbox = store.mailbox(user).await?;
+        let cipher: String = sqlx::query_scalar("PRAGMA cipher_version")
+            .fetch_one(&mailbox.db)
+            .await?;
+        assert!(!cipher.is_empty(), "SQLite is SQLCipher's build");
+        // sqlite-vec is on every pooled connection: a vec0 table and its nearest-neighbour search.
+        sqlx::raw_sql(
+            "CREATE VIRTUAL TABLE probe USING vec0(id INTEGER PRIMARY KEY, bits bit[16]);
+             INSERT INTO probe(id, bits) VALUES (1, vec_quantize_binary('[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]')),
+                                               (2, vec_quantize_binary('[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]'));",
+        )
+        .execute(&mailbox.db)
+        .await?;
+        let mut connections = Vec::new();
+        for _ in 0..3 {
+            connections.push(mailbox.db.acquire().await?);
+        }
+        for conn in &mut connections {
+            let nearest: i64 = sqlx::query_scalar(
+                "SELECT id FROM probe WHERE bits MATCH vec_quantize_binary('[1,1,1,1,1,1,1,1,-1,1,1,1,1,1,1,1]') AND k = 1",
+            )
+            .fetch_one(&mut **conn)
+            .await?;
+            assert_eq!(nearest, 1);
+        }
+        drop(connections);
+        // Without a key, the files are ordinary SQLite: data directories from before still open.
+        for (db, path) in [
+            (&store.server, root.path().join("server.sqlite")),
+            (
+                &mailbox.db,
+                root.path()
+                    .join("users")
+                    .join(user.to_string())
+                    .join("postroom.sqlite"),
+            ),
+        ] {
+            sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(db)
+                .await?;
+            let mut header = [0; 16];
+            File::open(&path)?.read_exact(&mut header)?;
+            assert_eq!(&header, b"SQLite format 3\0", "{}", path.display());
+        }
+        Ok(())
+    }
 }

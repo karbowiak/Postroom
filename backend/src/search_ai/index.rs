@@ -1,4 +1,8 @@
-use std::{cmp::Ordering, collections::BinaryHeap, time::Duration};
+use std::{
+    cmp::Ordering,
+    collections::{BinaryHeap, HashMap},
+    time::Duration,
+};
 
 use crate::{
     db::{
@@ -25,6 +29,7 @@ use crate::{api::ApiError, storage::Store};
 use super::{
     Snapshot,
     provider::{self, Purpose},
+    vectors,
 };
 
 const CHUNK_SIZE: usize = 1400;
@@ -157,7 +162,7 @@ fn normalized(vector: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-fn vector_blob(vector: &[f32]) -> Vec<u8> {
+pub(super) fn vector_blob(vector: &[f32]) -> Vec<u8> {
     normalized(vector)
         .iter()
         .flat_map(|v| v.to_le_bytes())
@@ -299,6 +304,10 @@ async fn finish(
             continue;
         };
         ensure!(batch.len() == chunks.len(), "Incorrect vector count");
+        // The vector index covers this generation at this width; a new model remakes it empty.
+        if let Some(first) = batch.first() {
+            vectors::ensure(&mut tx, generation, first.len()).await?;
+        }
         for (i, (text, vector)) in chunks.iter().zip(batch).enumerate() {
             sqlx::query(
                 "INSERT INTO embeddings(message_id,chunk,text,vector,generation) VALUES(?,?,?,?,?)
@@ -518,16 +527,40 @@ fn keep_best(heap: &mut BinaryHeap<Match>, candidate: Match) {
     }
 }
 
+/// The messages nearest `query` among those `eligible` selects (a `WITH eligible AS (...` query
+/// left open), best first, each scored by its nearest chunk. With the vector index, its nearest
+/// eligible chunks are rescored with their full vectors; without it, every eligible vector is.
 async fn rank(
     conn: &mut SqliteConnection,
     mut eligible: QueryBuilder<Sqlite>,
     query: &[f32],
 ) -> Result<Vec<i64>> {
     let generation = configuration::generation(conn, EmbeddingSettings::PREFIX).await?;
+    let query = normalized(query);
+    if vectors::ready(conn, generation, query.len()).await? {
+        let chunks = vectors::nearest(conn, eligible, generation, &query).await?;
+        let mut scores = HashMap::<i64, f64>::new();
+        let mut rows = sqlx::query_as::<_, (i64, Vec<u8>)>(
+            "SELECT message_id,vector FROM embeddings WHERE rowid IN (SELECT value FROM json_each(?))",
+        )
+        .bind(serde_json::to_string(&chunks)?)
+        .fetch(conn);
+        while let Some((id, blob)) = rows.try_next().await? {
+            let score = compare_vector(&blob, &query)?;
+            scores
+                .entry(id)
+                .and_modify(|best| *best = best.max(score))
+                .or_insert(score);
+        }
+        let mut best = BinaryHeap::new();
+        for (id, score) in scores {
+            keep_best(&mut best, Match { id, score });
+        }
+        return Ok(best_first(best));
+    }
     eligible.push(") SELECT c.message_id,c.vector FROM embeddings c JOIN messages m ON m.id=c.message_id WHERE c.generation=")
         .push_bind(generation).push(" AND m.embedded_generation=c.generation AND ").push(ELIGIBLE)
         .push(" AND c.message_id IN (SELECT id FROM eligible) ORDER BY c.message_id");
-    let query = normalized(query);
     let mut rows = eligible.build_query_as::<(i64, Vec<u8>)>().fetch(conn);
     let mut best = BinaryHeap::new();
     let mut pending = None::<Match>;
@@ -542,11 +575,14 @@ async fn rank(
     if let Some(last) = pending {
         keep_best(&mut best, last);
     }
-    Ok(best
-        .into_sorted_vec()
+    Ok(best_first(best))
+}
+
+fn best_first(best: BinaryHeap<Match>) -> Vec<i64> {
+    best.into_sorted_vec()
         .into_iter()
         .map(|row| row.id)
-        .collect())
+        .collect()
 }
 
 pub(crate) async fn semantic_search(

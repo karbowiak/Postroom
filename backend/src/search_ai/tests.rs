@@ -100,6 +100,87 @@ async fn durable_index_ranks_user_scoped_mail_and_excludes_junk() -> Result<()> 
 }
 
 #[tokio::test]
+async fn vector_index_is_filled_by_the_upgrade_and_kept_in_step() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path().to_owned()).await?;
+    store.provision("alice").await?;
+    let db = &store.mailbox(1).await?.db;
+    fixture(db).await?;
+    settings(&store, 1, db).await;
+    let mut conn = db.acquire().await?;
+    let generation = configuration::generation(&mut conn, EmbeddingSettings::PREFIX).await?;
+    // An upgraded mailbox: embeddings stored before the index, its data migration not run.
+    sqlx::query("DELETE FROM data_migrations")
+        .execute(&mut *conn)
+        .await?;
+    for (message, active) in [(1, 0), (2, 1)] {
+        sqlx::query(
+            "INSERT INTO embeddings(message_id,chunk,text,vector,generation) VALUES(?,0,'',?,?)",
+        )
+        .bind(message)
+        .bind(vector_blob(&vector(active)))
+        .bind(generation)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query("UPDATE messages SET embedded_generation=? WHERE id=?")
+            .bind(generation)
+            .bind(message)
+            .execute(&mut *conn)
+            .await?;
+    }
+    let scope = || QueryBuilder::new("WITH eligible AS (SELECT id FROM messages");
+    let indexed = async |conn: &mut SqliteConnection| -> Result<Vec<i64>> {
+        Ok(
+            sqlx::query_scalar("SELECT e.message_id FROM embedding_bits b JOIN embeddings e ON e.rowid=b.rowid ORDER BY 1")
+                .fetch_all(conn)
+                .await?,
+        )
+    };
+    // Without the index, search reads every vector.
+    assert!(!vectors::ready(&mut conn, generation, 32).await?);
+    assert_eq!(rank(&mut conn, scope(), &vector(1)).await?, [2, 1]);
+    let console = crate::cli::Console::new(crate::cli::Colors::Never);
+    crate::upgrade::run(&store, console).await?;
+    assert_eq!(indexed(&mut conn).await?, [1, 2]);
+    assert!(vectors::ready(&mut conn, generation, 32).await?);
+    assert!(!vectors::ready(&mut conn, generation, 16).await?);
+    assert_eq!(rank(&mut conn, scope(), &vector(1)).await?, [2, 1]);
+    assert_eq!(rank(&mut conn, scope(), &vector(0)).await?, [1, 2]);
+    // Recorded once: a second start adds nothing and keeps what is there.
+    crate::upgrade::run(&store, console).await?;
+    assert_eq!(indexed(&mut conn).await?, [1, 2]);
+    // A re-embedded chunk is indexed again; one of another generation leaves the index.
+    sqlx::query("UPDATE embeddings SET vector=? WHERE message_id=1")
+        .bind(vector_blob(&vector(1)))
+        .execute(&mut *conn)
+        .await?;
+    assert_eq!(indexed(&mut conn).await?, [1, 2]);
+    sqlx::query("UPDATE embeddings SET generation=generation+1 WHERE message_id=1")
+        .execute(&mut *conn)
+        .await?;
+    assert_eq!(indexed(&mut conn).await?, [2]);
+    assert_eq!(rank(&mut conn, scope(), &vector(0)).await?, [2]);
+    // A deleted message's chunks leave with it.
+    sqlx::query("DELETE FROM embeddings WHERE message_id=2")
+        .execute(&mut *conn)
+        .await?;
+    assert!(indexed(&mut conn).await?.is_empty());
+    // A new generation starts an empty index of its width.
+    sqlx::query("UPDATE embeddings SET generation=? WHERE message_id=1")
+        .bind(generation)
+        .execute(&mut *conn)
+        .await?;
+    assert_eq!(indexed(&mut conn).await?, [1]);
+    assert!(vectors::ensure(&mut conn, generation + 1, 64).await?);
+    assert!(indexed(&mut conn).await?.is_empty());
+    assert!(!vectors::ready(&mut conn, generation, 32).await?);
+    assert!(vectors::ready(&mut conn, generation + 1, 64).await?);
+    // Widths that are not whole bytes get no index.
+    assert!(!vectors::ensure(&mut conn, generation + 2, 12).await?);
+    Ok(())
+}
+
+#[tokio::test]
 async fn retry_expiry_and_rebuild_do_not_commit_stale_vectors() -> Result<()> {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path().to_owned()).await?;

@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Dialogs, search, the phone's action sheets and the side menu blur the page behind them as well as darkening it. On Linux, and on Android before 12, the page is only darkened.
 - Mail syncs much less. An IDLE notification syncs only the folder it names, where before it synced every folder of the account. IDLE watches the Inbox, Junk and the folder open in the app. The other folders are checked every 15 minutes, with one STATUS command each (every 5 minutes while IDLE is unavailable), and each folder is read in full once a day instead of every 6 hours. Each mail account keeps a second IMAP connection open, for Junk.
+- Searching mail by meaning reads a vector index instead of every stored vector. On a mailbox of 57,000 passages a search takes about 0.2 seconds instead of over a second, and finds the same top 200 messages. The first start after the upgrade builds the index before the server answers, and the log shows how far it is and about how long is left: about 6 seconds for that mailbox.
+- The server's SQLite is SQLCipher's build, with OpenSSL and the sqlite-vec extension compiled in. Databases stay ordinary SQLite files; encrypting them comes in a later release. Building the server needs Perl and Make as well as a C compiler.
 
 ### Security
 

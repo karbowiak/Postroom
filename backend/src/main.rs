@@ -28,6 +28,7 @@ mod search_ai;
 pub(crate) mod secrets;
 mod storage;
 mod sync;
+mod upgrade;
 mod web_app;
 
 use std::{net::SocketAddr, path::Path, time::Duration};
@@ -155,6 +156,7 @@ async fn serve(root: &Path, args: ServeArgs, console: Console) -> Result<()> {
     let address = socket.local_addr()?;
     auth::validate_config(address)?;
     let store = Store::open(root.to_path_buf()).await?;
+    upgrade::run(&store, console).await?;
     let shutdown = shutdown_signal()?;
     let queue = if run_queue {
         sync::queue_with_concurrency(
@@ -256,6 +258,7 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
         Some(Command::Work(args)) => {
             let _lock = storage::lock_role(&root, "queue").await?;
             let store = Store::open(root).await?;
+            upgrade::run(&store, console).await?;
             let shutdown = shutdown_signal()?;
             let queue = sync::queue_with_concurrency(
                 store.clone(),
@@ -293,6 +296,7 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
         Some(Command::Migrate) => {
             let store = Store::open(root).await?;
             let count = store.migrate_user_databases().await?;
+            upgrade::run(&store, console).await?;
             console.success(
                 "database",
                 format_args!("Server and {count} user databases up to date"),
@@ -340,7 +344,10 @@ async fn main() -> std::process::ExitCode {
     let cli = Cli::from_environment();
     let console = Console::new(cli.color);
     console.init_logging();
-    match run(cli, console).await {
+    let result = run(cli, console).await;
+    // Every database closes before the process exits (storage::close_all).
+    storage::close_all().await;
+    match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             console.error(format_args!("{error:#}"));

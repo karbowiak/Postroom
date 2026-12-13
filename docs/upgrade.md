@@ -18,9 +18,10 @@ To stay on one minor version, use its tag, such as `ghcr.io/karbowiak/postroom:0
 
 ## Verification
 
-1. Open `POSTROOM_PUBLIC_URL/health`. It answers `ok`.
-2. As an administrator, open Settings → System. It shows the new version.
-3. Reload each open tab, so it loads the new web app.
+1. Read `docker logs postroom`. Lines that start with `upgrade` show data migrations: what each does, how far it is and about how long is left. The server answers when they finish.
+2. Open `POSTROOM_PUBLIC_URL/health`. It answers `ok`.
+3. As an administrator, open Settings → System. It shows the new version.
+4. Reload each open tab, so it loads the new web app.
 
 ## Recovery
 

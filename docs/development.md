@@ -41,6 +41,10 @@ The fixture backend in `fixtures/` answers the app's API requests with synthetic
 | Server, in `backend/` | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
 | Apps, in `frontend/` | `nsh check`, `nsh test` |
 
+The server builds SQLite as SQLCipher, with OpenSSL and sqlite-vec compiled in, so a build needs a C compiler, Make and Perl. The first build takes a few minutes longer.
+
+A release that must change stored data, not only the schema, adds a step to `backend/src/upgrade.rs`. Steps run once per mailbox before the server serves, report their progress, and must be safe to run again after an interruption.
+
 The server's acceptance suite starts the built server with disposable data directories, synthetic accounts and loopback fixtures. It needs no Docker, external providers or credentials. A Cargo filter runs part of it, such as `cargo test --locked --test backend_acceptance cli::`. [Acceptance coverage](../backend/tests/RUST-COVERAGE.md)
 
 `nsh test` runs the app's tests headless over fixture data. Add `--target macos` to run a test in a real window, for example to take a screenshot. The screenshots in `docs/images/` come from the fixture app this way, at 1600 × 1000.

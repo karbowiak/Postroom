@@ -10,6 +10,10 @@ This reference lists the Postroom server's settings, its data directory and its 
 
 Axum serves HTTP. River runs durable jobs in SQLite. The scheduler queues the syncs that are due, and fires calendar alerts when they are due.
 
+SQLite is SQLCipher's build, with the sqlite-vec extension for the search index. Databases are ordinary SQLite files until encryption is turned on.
+
+Before `serve` or `queue:work` starts, the process runs the data migrations that a new release needs, such as filling a new index from stored data. The log shows each one with `upgrade`, how far it is and about how long is left. The server answers only after they finish, so a first start after an upgrade can take a few minutes on a large mailbox.
+
 ### Web app
 
 With `POSTROOM_WEB_DIR` set, the server serves the web app at its origin, behind the API. A browser that loads one of the app's paths gets `index.html`. Unknown paths under `/api`, `/mcp`, `/oauth`, `/.well-known`, `/live` and `/docs` answer 404. Browsers check `index.html` and `manifest.webmanifest` again on each load. They keep every other file, which has a content-hashed name, for a year. The server also serves `/push-worker.js`, the service worker that shows Web Push notifications.
@@ -57,6 +61,7 @@ Each user sets their own preferences in the app, such as default calendars, defa
 | A process cannot lock the data directory | Stop the other server, worker or scheduler that uses it. |
 | The IMAP login check fails | Check the host, the TLS mode and the password. For a private provider, check `POSTROOM_PRIVATE_SERVERS` and the trusted roots. |
 | Sign-in from an app fails at the origin check | Set `POSTROOM_PUBLIC_URL` to the address the app uses. |
+| In Kubernetes, the pod restarts during the first start after an upgrade | Give the server time for its data migrations with a startup probe on `/health`, such as `periodSeconds: 2` and `failureThreshold: 150`. The log shows them with `upgrade`. |
 | In Kubernetes, the server stops with "invalid value 'tcp://…' for '--port <PORT>'" | A Service named `postroom` sets `POSTROOM_PORT` in its namespace's pods. Set `enableServiceLinks: false` in the pod spec. |
 
 ## Source

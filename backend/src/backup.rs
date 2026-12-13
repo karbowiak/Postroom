@@ -354,6 +354,8 @@ fn check_tree(root: &Path, relative: &Path, expected: &mut HashMap<PathBuf, bool
 }
 
 fn options(path: &Path) -> SqliteConnectOptions {
+    // A mailbox's vector index is a vec0 table, which only sqlite-vec reads.
+    crate::storage::register_extensions();
     SqliteConnectOptions::new()
         .filename(path)
         .busy_timeout(Duration::ZERO)

@@ -23,6 +23,9 @@ hmac = "0.13"
 indexmap = "2.15"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jiff = { version = "1.1", features = ["tzdb-bundle-always"] }
+# sqlx's SQLite, built as SQLCipher: page encryption once a database has a key, ordinary SQLite
+# files without one. OpenSSL is built in, so every platform links the same crypto.
+libsqlite3-sys = { version = "0.40.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 log = "0.4"
 mail-parser = "1.0"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
@@ -40,6 +43,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 sha1 = "0.11"
 sha2 = "0.11"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+# The vector index of semantic search (vec0 tables), registered on every connection.
+sqlite-vec = "=0.1.9"
 subtle = "2.6"
 tempfile = "3.27"
 tokio = { version = "1.54", features = ["full"] }
@@ -68,7 +73,11 @@ rustix = { version = "1.1.6", features = ["process"] }
 [profile.dev]
 debug = "line-tables-only"
 
-# Every query runs in SQLite's C code. Build it optimized in development too, so `make serve`
-# runs queries at release speed while Postroom's own code stays debuggable.
+# Every query runs in SQLite's C code, and vector search in sqlite-vec's. Build them optimized in
+# development too, so `make serve` runs queries at release speed while Postroom's own code stays
+# debuggable.
 [profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dev.package.sqlite-vec]
 opt-level = 3
