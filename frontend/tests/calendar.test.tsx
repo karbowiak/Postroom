@@ -5,6 +5,8 @@ import type { App } from './helpers'
 const openCalendar = (width = 1440, height = 900) =>
   openAt('./FixtureApp.tsx', 'id:chip-103:2026-12-07T09:00:00Z-2026-12-07', { width, height, host: { params: { initialPath: '/calendar', showRoute: true } } })
 const path = (app: App) => pathText(app, '/calendar')
+/** The event dialog's Alerts fact, as it reads. */
+const alertsFact = (app: App) => app.accessibility('id:event-alerts-fact')?.name
 
 test('month grid shows the seeded events, calendars and agenda', async () => {
   const app = await openCalendar()
@@ -118,6 +120,39 @@ test('creates, edits and deletes an event through the dialog', async () => {
   await app.waitUntil(() => !app.texts().includes('Synthetic retro'))
   expect(app.texts()).toContain('10 events this month')
   expect(path(app)).toBe('/calendar')
+})
+
+test('an event keeps any number of alerts, from the presets or a custom time', async () => {
+  const app = await openCalendar()
+  await app.press('id:calendar-new')
+  await app.waitFor('id:event-dialog')
+  await app.type('id:event-title', 'Synthetic check-up')
+  expect(alertsFact(app)).toBe('None')
+  await app.press('id:alert-add')
+  await app.press('id:alert-add')
+  // A custom one: 45 minutes before.
+  await app.press('id:alert-add-custom')
+  await app.clear('id:alert-custom-amount')
+  await app.type('id:alert-custom-amount', '45')
+  await app.press('id:alert-custom-apply')
+  await app.waitFor('id:alert-2')
+  expect(alertsFact(app)).toBe('At time of event, 5 minutes before, 45 minutes before')
+  await app.press('id:event-save')
+  await app.waitFor('text:Event created')
+
+  // Saved with the event: the dialog shows them again, and one can go.
+  await app.press('id:agenda-113:2026-12-07T08:00:00Z')
+  await app.waitFor('id:event-card')
+  await app.press('text:Edit')
+  await app.waitFor('id:alert-2')
+  await app.press('id:alert-remove-1')
+  expect(alertsFact(app)).toBe('At time of event, 45 minutes before')
+  await app.press('id:event-save')
+  await app.waitFor('text:Event updated')
+  await app.press('id:agenda-113:2026-12-07T08:00:00Z')
+  await app.press('label:Open event')
+  await app.waitFor('id:event-alerts-fact')
+  expect(alertsFact(app)).toBe('At time of event, 45 minutes before')
 })
 
 test('creates a timed event from the week grid and shows it in Coming up', async () => {

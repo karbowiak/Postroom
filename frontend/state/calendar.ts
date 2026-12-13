@@ -1,8 +1,9 @@
 // Calendar state: queries and actions over the API, created once per workspace. It is the
 // counterpart of the reference's CalendarView script, useCalendarEditing and useCalendarHues.
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh'
-import { addDays, addMonths, assignCalendarHues, calendarHue, collectionSections, eventDays, eventMoment, eventsByDay, monthGrid, spanDays, spanStep, todayKey } from '../data/calendar'
-import type { CalendarEvent, CalendarInfo, CalendarMode, PlacedCalendarEvent } from '../data/calendar'
+import { addDays, addMonths, assignCalendarHues, calendarHue, collectionSections, DISPLAY_ZONE, eventDays, eventMoment, eventsByDay, monthGrid, spanDays, spanStep, todayKey } from '../data/calendar'
+import { sharedKeys } from './shared'
+import type { CalendarEvent, CalendarInfo, CalendarMode, EventAlert, PlacedCalendarEvent } from '../data/calendar'
 import type { ViewRef } from 'nsh/types'
 import type { WorkspaceCore } from './core'
 import { errorMessage } from '../api/errors'
@@ -16,6 +17,8 @@ export type EventDraft = {
   allDay: boolean
   start: string
   end: string
+  /** Its alerts, replacing the event's (or the series') on a save. */
+  alerts: EventAlert[]
 }
 
 /** The event dialog: an existing event, or a new one on `day` (all day, or at `time`). */
@@ -54,6 +57,16 @@ export function createCalendarState(core: WorkspaceCore) {
   // The event map (features/calendar/EventCard.tsx) shows contacts' addresses too.
   const groupware = core.shared.calendarConfig(() => onCalendar() || route().view === 'contacts')
   const preferences = { data: () => groupware.data() ?? (groupware.error() ? null : undefined), loading: groupware.loading }
+  // Alerts of all-day and floating events fire in the user's time zone: without one, the zone the
+  // calendar shows (Settings → Calendar changes it).
+  let zoneSet = false
+  effect(() => {
+    const saved = groupware.data()
+    if (!saved || saved.timeZone || zoneSet) return
+    zoneSet = true
+    untracked(() => void api.patch('/api/configuration/calendar', { body: { timeZone: DISPLAY_ZONE } })
+      .then(result => queries.setData(sharedKeys.calendarConfig, () => result), () => { zoneSet = false }))
+  })
   const writableCalendars = computed(() => (calendarList() ?? []).filter(item => item.writable))
   /** Where a new event goes: the browsed calendar, else the default, else the first writable one. */
   const preferredCalendar = computed(() => {

@@ -6,7 +6,10 @@ import type { Schemas } from '../../../api/client'
 import { loadFailed } from '../../../state/query'
 import { useWorkspace } from '../../../state/workspace'
 import { sharedKeys } from '../../../state/shared'
-import { Select, Switch } from '../../../ui/controls'
+import { Button, Select, Switch } from '../../../ui/controls'
+import { DISPLAY_ZONE } from '../../../data/calendar'
+import type { EventAlert } from '../../../data/calendar'
+import { AlertsEditor } from '../../calendar/AlertsEditor'
 import { LoadError, Note, SettingsGroup, SettingsRow, useAutosave } from '../kit'
 import { groupwareSyncIntervals } from './accountProviders'
 
@@ -68,5 +71,28 @@ export function CalendarSection() {
             change={value => preferences.change({ eventMaps: value })} />
         </SettingsRow>
       </SettingsGroup>}
+    {form() ? <SettingsGroup title="Alerts" testID="alert-preferences"
+      description="New events start with these alerts; each event can change its own. Alerts reach your devices as notifications.">
+      <SettingsRow title="Events" stacked>
+        <AlertsEditor testID="default-alerts" allDay={false} alerts={form()!.defaultAlerts.map(offset => ({ offset }))}
+          change={alerts => preferences.change({ defaultAlerts: offsets(alerts) })} />
+      </SettingsRow>
+      <SettingsRow title="All-day events" stacked>
+        <AlertsEditor testID="default-all-day-alerts" allDay alerts={form()!.defaultAllDayAlerts.map(offset => ({ offset }))}
+          change={alerts => preferences.change({ defaultAllDayAlerts: offsets(alerts) })} />
+      </SettingsRow>
+      <SettingsRow title="Time zone" description="All-day events, and events without a time zone, alert at these local times.">
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Text testID="alert-time-zone" class="text-body text-foreground">{form()!.timeZone ?? 'UTC'}</Text>
+          {form()!.timeZone !== DISPLAY_ZONE
+            ? <Button testID="alert-time-zone-use" label={`Use ${DISPLAY_ZONE}`} size="sm" variant="outline" tone="neutral"
+              press={() => preferences.change({ timeZone: DISPLAY_ZONE })} />
+            : null}
+        </View>
+      </SettingsRow>
+    </SettingsGroup> : null}
   </View>
 }
+
+/** The default alerts' offsets: a default is always relative to the event's start. */
+const offsets = (alerts: EventAlert[]) => alerts.flatMap(alert => alert.offset != null && !alert.fromEnd ? [alert.offset] : [])

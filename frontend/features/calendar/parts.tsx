@@ -3,6 +3,7 @@ import { View } from 'nsh'
 import { Text } from '../../ui/text'
 import type { ViewRef } from 'nsh/types'
 import alignLeft from '../../assets/icons/align-left.svg'
+import bell from '../../assets/icons/bell.svg'
 import calendarCheck from '../../assets/icons/calendar-check.svg'
 import coffee from '../../assets/icons/coffee.svg'
 import maximize from '../../assets/icons/maximize-2.svg'
@@ -17,7 +18,7 @@ import { useEventActions } from './eventActions'
 import { lookClass } from '../../ui/look'
 
 export const calendarIcon = {
-  alignLeft, calendarCheck, calendar: icon.calendar, check: icon.check,
+  alignLeft, bell, calendarCheck, calendar: icon.calendar, check: icon.check,
   chevronDown: icon.down, chevronLeft: icon.chevronLeft, chevronRight: icon.chevronRight,
   clock: icon.clock, coffee, lock: icon.lock, mapPin: icon.mapPin,
   maximize, pencil: icon.pencil, plus: icon.plus, repeat, sun: icon.sun, trash: icon.trash, close: icon.close,

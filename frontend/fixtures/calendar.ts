@@ -23,6 +23,8 @@ export interface FixtureEvent {
   start: string
   end: string
   allDay: boolean
+  /** Its alerts (VALARMs), as the API has them. */
+  alerts?: Schemas['DavEventAlert'][]
 }
 
 export function seedCalendar(now: number) {
@@ -75,8 +77,26 @@ function raw(event: FixtureEvent) {
     `SUMMARY:${event.summary}`,
     ...(event.location ? [`LOCATION:${event.location}`] : []),
     ...(event.description ? [`DESCRIPTION:${event.description.replace(/\n/g, '\\n')}`] : []),
+    ...(event.alerts ?? []).flatMap(alert => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${event.summary}`, trigger(alert), 'END:VALARM']),
     'END:VEVENT', 'END:VCALENDAR', '',
   ].join('\r\n')
+}
+
+/** An alert's TRIGGER line, as the backend writes it (src/dav/alerts.rs). */
+function trigger(alert: Schemas['DavEventAlert']) {
+  if (alert.at) return `TRIGGER;VALUE=DATE-TIME:${alert.at.replace(/[-:]/g, '')}`
+  const seconds = alert.offset ?? 0
+  let rest = Math.abs(seconds)
+  const days = Math.floor(rest / 86400)
+  rest %= 86400
+  const time = [[3600, 'H'], [60, 'M'], [1, 'S']].reduce((out, [size, unit]) => {
+    if (rest < (size as number)) return out
+    const count = Math.floor(rest / (size as number))
+    rest %= size as number
+    return out + count + unit
+  }, '')
+  const duration = seconds === 0 ? 'PT0S' : `${seconds < 0 ? '-' : ''}P${days ? days + 'D' : ''}${time ? 'T' + time : ''}`
+  return `TRIGGER${alert.fromEnd ? ';RELATED=END' : ''}:${duration}`
 }
 
 function calendarOf(store: FixtureStore, id: number) {
@@ -123,6 +143,7 @@ function toOccurrence(store: FixtureStore, event: FixtureEvent): Occurrence {
     timezone: event.allDay ? 'floating' : 'UTC',
     floating: false,
     recurring: false,
+    alerts: event.alerts ?? [],
   }
 }
 
@@ -153,6 +174,16 @@ function checkText(summary: string, location: string, description: string) {
 
 function checkTimes(start: string, end: string) {
   if (instant(end) <= instant(start)) throw new FixtureError(400, 'The event must end after it starts.')
+}
+
+/** As the backend checks alerts: at most 16, each within a year of the event, an offset or a time. */
+function checkAlerts(alerts: Schemas['DavEventAlert'][] | null | undefined) {
+  if (!alerts) return
+  if (alerts.length > 16) throw new FixtureError(400, 'An event can have at most 16 alerts.')
+  for (const alert of alerts) {
+    if ((alert.offset == null) === !alert.at) throw new FixtureError(400, 'An alert has either an offset or a time.')
+    if (alert.offset != null && Math.abs(alert.offset) > 366 * 86400) throw new FixtureError(400, 'An alert can be at most a year before or after its event.')
+  }
 }
 
 function writableCalendar(store: FixtureStore, id: number) {
@@ -235,10 +266,11 @@ export function calendarRoutes(store: FixtureStore): Routes {
       const start = normalizeTime(body.start, body.allDay)
       const end = normalizeTime(body.end, body.allDay)
       checkTimes(start, end)
+      checkAlerts(body.alerts)
       const objectId = slice().nextObjectId++
       const event: FixtureEvent = {
         objectId, calendarId, uid: `fixture-${objectId}@postroom.test`, etag: `"etag-${objectId}-1"`,
-        summary, location, description, start, end, allDay: body.allDay,
+        summary, location, description, start, end, allDay: body.allDay, alerts: body.alerts ?? [],
       }
       slice().events.push(event)
       return { event: toDetail(store, event), warning: null }
@@ -257,10 +289,11 @@ export function calendarRoutes(store: FixtureStore): Routes {
       const description = changes.description ?? event.description
       checkText(summary, location, description)
       checkTimes(start, end)
+      checkAlerts(changes.alerts)
       if (calendarId != null) writableCalendar(store, calendarId)
       const version = Number(event.etag.match(/-(\d+)"$/)?.[1] ?? 1) + 1
       Object.assign(event, {
-        summary, location, description, start, end, allDay,
+        summary, location, description, start, end, allDay, alerts: changes.alerts ?? event.alerts,
         calendarId: calendarId ?? event.calendarId, etag: `"etag-${event.objectId}-${version}"`,
       })
       return { event: toDetail(store, event), warning: null }

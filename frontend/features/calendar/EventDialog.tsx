@@ -1,10 +1,12 @@
 // Create, edit and delete an event: the reference's CalendarEventDialog. The form on the left
 // (title, when, place, calendar, notes) and the details on the right; on a narrow window the
 // details follow the form.
-import { computed, Scroll, signal, View, windowSize } from 'nsh'
+import { computed, effect, Scroll, signal, untracked, View, windowSize } from 'nsh'
 import { Text } from '../../ui/text'
 import { DatePicker, Input, TimeField } from 'nsh/base'
-import { addDays, dayLabel, DISPLAY_ZONE, eventDuration, eventMoment, zonedToIso } from '../../data/calendar'
+import { addDays, alertLabel, dayLabel, DISPLAY_ZONE, eventDuration, eventMoment, zonedToIso } from '../../data/calendar'
+import type { EventAlert } from '../../data/calendar'
+import { AlertsEditor } from './AlertsEditor'
 import { useWorkspace } from '../../state/workspace'
 import type { EventDialogState, EventDraft } from '../../state/calendar'
 import { Button, Select, Switch, TextField } from '../../ui/controls'
@@ -85,8 +87,18 @@ export function EventDialog(props: { state: EventDialogState }) {
     if (endDay() < day) endDay.set(day)
     if (!allDay() && endDay() === day && endTime() <= clock) endTime.set(plusHour(clock))
   }
+  // A new event starts with the user's default alerts for its kind, until the user changes them.
+  const defaultAlerts = (allDayEvent: boolean): EventAlert[] => {
+    const preferences = calendar.preferences.data()
+    return ((allDayEvent ? preferences?.defaultAllDayAlerts : preferences?.defaultAlerts) ?? []).map(offset => ({ offset }))
+  }
+  const alerts = signal<EventAlert[]>(event ? event.alerts : defaultAlerts(allDay()))
+  const alertsTouched = signal(false)
+  if (isNew) effect(() => { const kind = allDay(); if (!alertsTouched()) untracked(() => alerts.set(defaultAlerts(kind))) })
+  const alertsChanged = () => !event || JSON.stringify(alerts()) !== JSON.stringify(event.alerts)
+
   function draft(): EventDraft {
-    const base = { calendarId: calendarId(), summary: summary().trim(), location: location().trim(), description: description(), allDay: allDay() }
+    const base = { calendarId: calendarId(), summary: summary().trim(), location: location().trim(), description: description(), allDay: allDay(), alerts: alerts() }
     return allDay()
       ? { ...base, start: startDay(), end: addDays(endDay(), 1) }
       : { ...base, start: zonedToIso(startDay(), startTime()), end: zonedToIso(endDay(), endTime()) }
@@ -104,6 +116,8 @@ export function EventDialog(props: { state: EventDialogState }) {
     // Repeating events keep their dates; only the details change.
     if (datesLocked) { delete value.start; delete value.end; delete value.allDay }
     if (event && value.calendarId === event.calendarId) delete value.calendarId
+    // Unchanged alerts stay as the provider wrote them.
+    if (!alertsChanged()) delete value.alerts
     const saved = await calendar.save(value, event?.objectId)
     if (saved) {
       if (isNew) calendar.selectDay(startDay())
@@ -153,6 +167,10 @@ export function EventDialog(props: { state: EventDialogState }) {
         ? <Select testID="event-calendar" label="Calendar" value={String(calendarId())} items={choices()} change={value => chosenCalendar.set(Number(value))} class="bg-muted max-w-64" />
         : <View class="flex-row items-center gap-2"><CalDot hue={hue()} /><Text class="text-body text-foreground">{event?.calendar}</Text></View>}
     </Row>
+    <Row icon={calendarIcon.bell} top>
+      <AlertsEditor testID="event-alerts" alerts={alerts()} allDay={allDay()} readonly={!editable()}
+        change={next => { alertsTouched.set(true); alerts.set(next) }} />
+    </Row>
     <Row icon={calendarIcon.alignLeft} top>
       <TextField testID="event-notes" value={description()} change={value => description.set(value)} placeholder="Add notes" accessibilityLabel="Notes"
         multiline disabled={!editable()} class="bg-muted min-h-[180px]" inputClass={lookClass("text-lead leading-[1.6]")} />
@@ -169,6 +187,8 @@ export function EventDialog(props: { state: EventDialogState }) {
     {fact('When', <Text class="text-small text-foreground-strong">{dayLabel(startDay()) + (allDay() ? ' · All day' : ` · ${startTime()}–${endTime()}`)}</Text>)}
     {event && !event.allDay && eventDuration(event) ? fact('Duration', <Text class="text-small text-foreground-strong">{eventDuration(event)}</Text>) : null}
     {fact('Repeats', <Text class="text-small text-foreground-strong">{event?.recurring ? 'Yes' : 'No'}</Text>)}
+    {fact('Alerts', <Text testID="event-alerts-fact" class="text-small text-foreground-strong">
+      {alerts().length ? alerts().map(alert => alertLabel(alert, allDay())).join(', ') : 'None'}</Text>)}
     {fact('Time zone', <Text class="text-small text-foreground-strong">{event?.floating ? 'Floating' : DISPLAY_ZONE}</Text>)}
     {event?.location ? <View class="mt-3.5"><PlaceMap location={event.location} square /></View> : null}
     {!editable()

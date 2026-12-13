@@ -172,7 +172,7 @@ export function seedSettings(now: number): SettingsFixture {
       dav(13, 'caldav', 'Office calendars', 'https://calendar.atlas.example/dav', 'alex.morgan', null, 1800, ago(22 * minute)),
     ],
     groups: [],
-    groupware: { defaultCalendar: 1, defaultAddressBook: 4, eventMaps: true, syncIntervalMinutes: 15 },
+    groupware: { defaultCalendar: 1, defaultAddressBook: 4, eventMaps: true, syncIntervalMinutes: 15, timeZone: null, defaultAlerts: [], defaultAllDayAlerts: [] },
     davLogins: {
       10: { username: 'alex', password: 'fixture-app-password' },
       11: { username: 'alex', password: 'fixture-app-password' },

@@ -24421,6 +24421,24 @@
             "format": "int64",
             "default": null
           },
+          "defaultAlerts": {
+            "description": "Alerts for new timed events: up to 16 offsets in seconds, each within a year.",
+            "type": "array",
+            "default": null,
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "defaultAllDayAlerts": {
+            "description": "Alerts for new all-day events: up to 16 offsets in seconds, each within a year.",
+            "type": "array",
+            "default": null,
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
           "defaultCalendar": {
             "description": "A writable calendar ID or null to clear the default.",
             "type": [
@@ -24439,6 +24457,14 @@
             "description": "Inherited refresh interval in minutes. Zero selects manual refresh.",
             "type": "integer",
             "format": "int64",
+            "default": null
+          },
+          "timeZone": {
+            "description": "An IANA time zone name, or null for UTC.",
+            "type": [
+              "string",
+              "null"
+            ],
             "default": null
           }
         },
@@ -27053,6 +27079,13 @@
         "description": "One occurrence of a calendar event.",
         "type": "object",
         "properties": {
+          "alerts": {
+            "description": "The event's alerts. An occurrence of a repeating event has the series' alerts, unless the\nprovider changed that occurrence on its own.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DavEventAlert"
+            }
+          },
           "allDay": {
             "description": "Whether the event uses dates without a time.",
             "type": "boolean"
@@ -27133,7 +27166,8 @@
           "allDay",
           "timezone",
           "floating",
-          "recurring"
+          "recurring",
+          "alerts"
         ]
       },
       "DavCalendarRange": {
@@ -27798,10 +27832,46 @@
           }
         }
       },
+      "DavEventAlert": {
+        "description": "An alert of an event: a notification before, at or after the event's start or end, or at a fixed time.",
+        "type": "object",
+        "properties": {
+          "at": {
+            "description": "The fixed time of the alert as an RFC 3339 UTC time (`2026-12-16T13:20:00Z`). Absent for an\nalert relative to the event.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fromEnd": {
+            "description": "The offset counts from the event's end, not its start.",
+            "type": "boolean"
+          },
+          "offset": {
+            "description": "Seconds from the event's start (from its end with `fromEnd`): negative before it, 0 at the\ntime of the event. Absent for an alert at a fixed time.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "DavEventCreate": {
         "description": "A new calendar event.",
         "type": "object",
         "properties": {
+          "alerts": {
+            "description": "The event's alerts: up to 16.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "default": null,
+            "items": {
+              "$ref": "#/components/schemas/DavEventAlert"
+            }
+          },
           "allDay": {
             "description": "Whether the event uses dates without a time.",
             "type": "boolean"
@@ -27852,6 +27922,17 @@
         "description": "Event changes and an optional move to another calendar. Send at least one field.",
         "type": "object",
         "properties": {
+          "alerts": {
+            "description": "The event's alerts, replacing all of the series' alerts: up to 16. An empty list removes them.\nChanged occurrences of a repeating event keep their own.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "default": null,
+            "items": {
+              "$ref": "#/components/schemas/DavEventAlert"
+            }
+          },
           "allDay": {
             "description": "Whether the event uses dates without a time.",
             "type": [
@@ -27990,6 +28071,22 @@
             ],
             "format": "int64"
           },
+          "defaultAlerts": {
+            "description": "Alerts a new timed event starts with, as seconds from its start (negative before it).",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "defaultAllDayAlerts": {
+            "description": "Alerts a new all-day event starts with, as seconds from the start of its day (negative before it).",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
           "defaultCalendar": {
             "description": "Writable calendar to use when creating an event without a specific calendar. Null clears it.",
             "type": [
@@ -28006,11 +28103,20 @@
             "description": "Inherited refresh interval. Supported values are 0, 1, 5, 15, 30, 60, 360 and 1440 minutes.\nZero disables periodic refresh for services that use this default.",
             "type": "integer",
             "format": "int64"
+          },
+          "timeZone": {
+            "description": "The time zone that alerts of all-day and floating events fire in, an IANA name such as\n`Europe/Copenhagen`. The apps set it from the device. Null: UTC.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "syncIntervalMinutes",
-          "eventMaps"
+          "eventMaps",
+          "defaultAlerts",
+          "defaultAllDayAlerts"
         ]
       },
       "DavInventoryObject": {

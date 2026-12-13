@@ -19,6 +19,52 @@ export type PlacedCalendarEvent = { event: CalendarEvent; clock: string; continu
 
 export const DISPLAY_ZONE = displayZone
 
+export type EventAlert = Schemas['DavEventAlert']
+
+/** A timed event's alert choices, Apple Calendar's: at the time of the event, then before it (seconds from its start). */
+export const timedAlertPresets = [0, -300, -600, -900, -1800, -3600, -7200, -86400, -172800]
+/** An all-day event's, from the start of its day: the day itself at 09:00, then a day, two days and a week before at 09:00. */
+export const allDayAlertPresets = [32400, -54000, -140400, -572400]
+
+const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`
+
+/** A length of time in words: 5400 is "1 hour 30 minutes", 172800 is "2 days". */
+export function alertSpan(seconds: number) {
+  const parts: string[] = []
+  let rest = Math.abs(seconds)
+  for (const [size, unit] of [[604800, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']] as const) {
+    if (rest >= size && (size !== 604800 || rest % size === 0)) {
+      parts.push(plural(Math.floor(rest / size), unit))
+      rest %= size
+    }
+  }
+  if (rest) parts.push(plural(rest, 'second'))
+  return parts.join(' ') || '0 minutes'
+}
+
+/** What an alert says: "10 minutes before", "At time of event", "1 day before at 09:00", "At the end". */
+export function alertLabel(alert: EventAlert, allDay: boolean) {
+  if (alert.at) {
+    const { day, clock } = eventMoment(alert.at)
+    return `On ${shortDayLabel(day)} at ${clock}`
+  }
+  const offset = alert.offset ?? 0
+  if (alert.fromEnd) {
+    return offset === 0 ? 'At the end' : `${alertSpan(offset)} ${offset < 0 ? 'before' : 'after'} the end`
+  }
+  if (allDay) {
+    const days = Math.floor(offset / 86400)
+    const seconds = offset - days * 86400
+    const clock = `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')}`
+    if (days === 0) return `On the day at ${clock}`
+    const span = Math.abs(days) % 7 === 0 ? plural(Math.abs(days) / 7, 'week') : plural(Math.abs(days), 'day')
+    return `${span} ${days < 0 ? 'before' : 'after'} at ${clock}`
+  }
+  return offset === 0 ? 'At time of event' : `${alertSpan(offset)} ${offset < 0 ? 'before' : 'after'}`
+}
+
+const shortDayLabel = (day: string) => `${Number(day.slice(8, 10))} ${months[Number(day.slice(5, 7)) - 1]!.slice(0, 3)}`
+
 const shortMonth = (month: string) => months[Number(month) - 1]!.slice(0, 3)
 
 /** Day key and wall-clock time of an event boundary; all-day values have no clock. */

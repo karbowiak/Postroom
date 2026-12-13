@@ -4151,6 +4151,10 @@ export interface components {
              * @description A writable address book ID or null to clear the default.
              */
             defaultAddressBook?: number | null;
+            /** @description Alerts for new timed events: up to 16 offsets in seconds, each within a year. */
+            defaultAlerts?: number[];
+            /** @description Alerts for new all-day events: up to 16 offsets in seconds, each within a year. */
+            defaultAllDayAlerts?: number[];
             /**
              * Format: int64
              * @description A writable calendar ID or null to clear the default.
@@ -4163,6 +4167,8 @@ export interface components {
              * @description Inherited refresh interval in minutes. Zero selects manual refresh.
              */
             syncIntervalMinutes?: number;
+            /** @description An IANA time zone name, or null for UTC. */
+            timeZone?: string | null;
         };
         /** @description Event changes. Omitted fields keep their values. */
         CalendarPatch2: {
@@ -5222,6 +5228,11 @@ export interface components {
         DavCalendarList: components["schemas"]["DavObject"][] | components["schemas"]["DavCalendarRange"];
         /** @description One occurrence of a calendar event. */
         DavCalendarOccurrence: {
+            /**
+             * @description The event's alerts. An occurrence of a repeating event has the series' alerts, unless the
+             *     provider changed that occurrence on its own.
+             */
+            alerts: components["schemas"]["DavEventAlert"][];
             /** @description Whether the event uses dates without a time. */
             allDay: boolean;
             /** @description Display name of the calendar. */
@@ -5549,8 +5560,26 @@ export interface components {
             /** @description Supported vCard formats. Null means the provider did not report them. */
             addressData?: components["schemas"]["DavAddressData"][] | null;
         };
+        /** @description An alert of an event: a notification before, at or after the event's start or end, or at a fixed time. */
+        DavEventAlert: {
+            /**
+             * @description The fixed time of the alert as an RFC 3339 UTC time (`2026-12-16T13:20:00Z`). Absent for an
+             *     alert relative to the event.
+             */
+            at?: string | null;
+            /** @description The offset counts from the event's end, not its start. */
+            fromEnd?: boolean;
+            /**
+             * Format: int64
+             * @description Seconds from the event's start (from its end with `fromEnd`): negative before it, 0 at the
+             *     time of the event. Absent for an alert at a fixed time.
+             */
+            offset?: number | null;
+        };
         /** @description A new calendar event. */
         DavEventCreate: {
+            /** @description The event's alerts: up to 16. */
+            alerts?: components["schemas"]["DavEventAlert"][] | null;
             /** @description Whether the event uses dates without a time. */
             allDay: boolean;
             /**
@@ -5571,6 +5600,11 @@ export interface components {
         };
         /** @description Event changes and an optional move to another calendar. Send at least one field. */
         DavEventPatch: {
+            /**
+             * @description The event's alerts, replacing all of the series' alerts: up to 16. An empty list removes them.
+             *     Changed occurrences of a repeating event keep their own.
+             */
+            alerts?: components["schemas"]["DavEventAlert"][] | null;
             /** @description Whether the event uses dates without a time. */
             allDay?: boolean | null;
             /**
@@ -5628,6 +5662,10 @@ export interface components {
              * @description Writable address book to use when creating a contact without a specific book. Null clears it.
              */
             defaultAddressBook?: number | null;
+            /** @description Alerts a new timed event starts with, as seconds from its start (negative before it). */
+            defaultAlerts: number[];
+            /** @description Alerts a new all-day event starts with, as seconds from the start of its day (negative before it). */
+            defaultAllDayAlerts: number[];
             /**
              * Format: int64
              * @description Writable calendar to use when creating an event without a specific calendar. Null clears it.
@@ -5641,6 +5679,11 @@ export interface components {
              *     Zero disables periodic refresh for services that use this default.
              */
             syncIntervalMinutes: number;
+            /**
+             * @description The time zone that alerts of all-day and floating events fire in, an IANA name such as
+             *     `Europe/Copenhagen`. The apps set it from the device. Null: UTC.
+             */
+            timeZone?: string | null;
         };
         /** @description An object that the provider lists in a collection. */
         DavInventoryObject: {

@@ -315,11 +315,19 @@ export function davRoutes(store: FixtureStore, context: SettingsContext): Routes
       if (defaultAddressBook != null && !store.contacts.books.some(c => c.id === defaultAddressBook && c.writable)) {
         throw new FixtureError(422, 'Choose an address book you can write to.')
       }
+      for (const offsets of [body.defaultAlerts, body.defaultAllDayAlerts]) {
+        if (offsets && (offsets.length > 16 || offsets.some(offset => Math.abs(offset) > 366 * 86400))) {
+          throw new FixtureError(400, 'Default alerts are up to 16 offsets, each within a year of the event.')
+        }
+      }
       s().groupware = {
         defaultCalendar: defaultCalendar ?? null,
         defaultAddressBook: defaultAddressBook ?? null,
         eventMaps: body.eventMaps ?? s().groupware.eventMaps,
         syncIntervalMinutes,
+        timeZone: 'timeZone' in body ? body.timeZone ?? null : s().groupware.timeZone,
+        defaultAlerts: body.defaultAlerts ?? s().groupware.defaultAlerts,
+        defaultAllDayAlerts: body.defaultAllDayAlerts ?? s().groupware.defaultAllDayAlerts,
       }
       refreshDefaultFlags()
       return s().groupware
