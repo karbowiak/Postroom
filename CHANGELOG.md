@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+Encryption at rest, backups without the master key, and an application menu in the desktop apps. Restoring a backup made with this release needs the master key: keep a copy of `master.key` apart from the backups, such as in a password manager. Encryption is off until `POSTROOM_ENCRYPT_DATABASES=true` turns it on.
+
 ### Added
 
 - Encryption at rest. `POSTROOM_ENCRYPT_DATABASES=true` encrypts every database with SQLCipher before the server starts, and the log shows its progress and the time left. `false` decrypts them again; without the setting, each database stays as it is. Each database has a key of its own, derived from the master key. [Encrypt the databases](docs/encryption.md)
@@ -101,7 +105,8 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.3.0
 [0.2.2]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.2
 [0.2.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.1
 [0.2.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.0
