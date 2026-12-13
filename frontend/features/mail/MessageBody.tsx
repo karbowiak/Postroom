@@ -1,4 +1,5 @@
-import { cleanup, computed, effect, Image, openUrl, signal, untracked, View, WebView } from 'nsh'
+import { cleanup, computed, effect, Image, openUrl, platform, signal, untracked, View, WebView } from 'nsh'
+import type { PressEvent, WebViewRef } from 'nsh/types'
 import { Text } from '../../ui/text'
 import { TextView } from 'nsh/base'
 import type { TextViewDocument, TextViewInline } from 'nsh/base'
@@ -101,16 +102,37 @@ function MailFrame(props: { src: string; onQuotes?: (tops: number[]) => void }) 
 function MailDocument(props: { html: string; onQuotes?: (tops: number[]) => void }) {
   const height = signal(80)
   const handle = useFrameMessages(height, props.onQuotes)
+  const follow = useMailLinks()
   const receive = (event: { data: string }) => {
     let data: unknown
     try { data = JSON.parse(event.data) } catch { return }
     handle(data)
   }
+  // A finger on a phone or tablet: a web view keeps every touch it gets (`scrollable={false}` only
+  // stops it scrolling itself), so a drag on the message would not move the reader around it. A
+  // clear layer over the page takes the touches instead: a drag scrolls the reader, header and body
+  // together, and a tap follows the link under it, which the page names (`evaluate`). Only where
+  // `evaluate` works, so links never stop working; and not over a document past the reader's cap,
+  // which scrolls itself.
+  const layered = signal(false)
+  if (platform.os === 'android' || platform.os === 'ios') void WebView.evaluateAvailable().then(on => layered.set(on), () => {})
+  let page: WebViewRef | undefined
+  const tap = (event: PressEvent) => {
+    const x = Math.round(event.position.x)
+    const y = Math.round(event.position.y)
+    void page?.evaluate(`(() => { const a = document.elementFromPoint(${x}, ${y})?.closest('a[href]'); return a ? a.href : null })()`)
+      .then(result => { if (typeof result.value === 'string') follow(result.value) }, () => {})
+  }
   return <View testID="message-document" class="w-full" style={{ height: height() }}>
-    <WebView html={props.html} incognito allowNavigation={[]} scrollable={false} accessibilityLabel="Message" class="flex-1" onMessage={receive}
+    <WebView ref={ref => { page = ref }} html={props.html} incognito allowNavigation={[]} scrollable={false} accessibilityLabel="Message" class="flex-1" onMessage={receive}
       injectedJavaScriptBeforeContentLoaded={scrollSwipes() ? 'window.postroomScrollSwipes = true' : undefined} />
+    {layered() && height() < MAX_DOCUMENT_HEIGHT
+      ? <View testID="message-document-touch" class="absolute inset-0" onPress={tap} focusable={false} importantForAccessibility="no" /> : null}
   </View>
 }
+
+/** The tallest a message's frame or document grows; a taller page scrolls inside it. */
+const MAX_DOCUMENT_HEIGHT = 40000
 
 /**
  * Handles what a frame's or native document's bridge posts, once its token is the render's. Quotes
@@ -123,7 +145,7 @@ function useFrameMessages(height: { set(value: number): void }, onQuotes?: (tops
     const data = value as FrameMessage | null
     const token = mail.rendered.data()?.render.shortcutToken
     if (!token || !data || typeof data !== 'object' || data.token !== token) return
-    if (data.type === 'postroom:mail-height' && typeof data.height === 'number') height.set(Math.max(40, Math.min(40000, data.height)))
+    if (data.type === 'postroom:mail-height' && typeof data.height === 'number') height.set(Math.max(40, Math.min(MAX_DOCUMENT_HEIGHT, data.height)))
     else if (data.type === 'postroom:mail-link' && typeof data.href === 'string') follow(data.href)
     else if (data.type === 'postroom:mail-shortcut') {
       if (data.key === 'j') mail.step(1)

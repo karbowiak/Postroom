@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- On Android and iOS, a drag on an HTML message scrolls the whole message, its header with it. Before, the message's web view kept the drag, so only a drag on the header scrolled. A tap on a link still opens it. Text in an HTML message can no longer be selected there; its Text version can be.
 - On a phone, search's quick actions show their whole names, on two lines where needed. Before, "Needs review", "Appearance" and "Connect MCP" were cut off.
 - On a phone, a contact's job title is centered without its icon. Before, the icon sat apart from a title that wrapped.
 
