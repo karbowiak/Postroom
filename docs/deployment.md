@@ -31,10 +31,11 @@ The server serves the web app at its origin, behind the API. A browser that load
 A version tag starts the release workflow (`.github/workflows/release.yml`). Pushes to `main` run the checks in `.github/workflows/ci.yml`. Pull requests run no workflows.
 
 1. Set the version in `backend/Cargo.toml` and `frontend/nsh.json`.
-2. Commit the change to `main`.
-3. Push an annotated tag `vX.Y.Z`. Its message opens the release notes.
+2. In `CHANGELOG.md`, move the **Unreleased** changes under a new `## [X.Y.Z] - YYYY-MM-DD` heading, and add its link at the end.
+3. Commit the changes to `main`.
+4. Push a tag `vX.Y.Z`.
 
-The workflow builds the image and every app, and publishes a GitHub release with a `SHA256SUMS` file. A tag `vX.Y.Z-rc.N` publishes a pre-release. The workflow stops when the tag and the two versions do not match.
+The workflow builds the image and every app, and publishes a GitHub release with a `SHA256SUMS` file. The version's section of `CHANGELOG.md` opens the release notes. A tag `vX.Y.Z-rc.N` publishes a pre-release, with the version's section or, before it exists, the **Unreleased** changes. The workflow stops when the tag and the two versions do not match, or when a release has no section in `CHANGELOG.md`.
 
 | Output | Build |
 | --- | --- |

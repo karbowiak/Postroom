@@ -1,0 +1,36 @@
+# Changelog
+
+This file records the notable changes of each Postroom release. A release's section is its GitHub release notes. Add changes under **Unreleased** as they land, and give them the version when you release. [Releases](docs/deployment.md#releases)
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Desktop notifications for new Inbox mail, with the sender and subject. Pressing one opens the message. Settings → Notifications turns them on and sends a test.
+- A tray icon with the unread count. Closing the window keeps Postroom running in the tray, so notifications keep coming. The Dock or taskbar badge counts unread mail.
+- Open Postroom at login, in Settings → Notifications.
+- App icons drawn for each platform: inset with a shadow on macOS, and an adaptive icon with a themed layer on Android.
+
+### Changed
+
+- Sign-in checks that a Postroom server answers at the address before it keeps it, and says when the address is a mail server instead. A local address such as `127.0.0.1:3210` uses plain HTTP.
+- The server tells a desktop app about new notices while its window is visible behind other windows, not only while it is hidden.
+
+### Fixed
+
+- A sign-in at another name of the server than its `POSTROOM_PUBLIC_URL` says how to fix it, instead of "Request origin is not allowed".
+
+## [0.2.0] - 2026-12-13
+
+The first release of the Rust server and the Native Shell apps. It replaces the Nuxt, Bun and PostgreSQL version (0.1.x), which stays on the `old_version` branch. This version does not read the 0.1.x PostgreSQL database: back up its data before you move.
+
+### Added
+
+- The Rust server: mail over IMAP with IDLE, calendars and contacts over CalDAV and CardDAV, the Model Context Protocol (MCP) with OAuth, passwords, TOTP and passkeys. One container image serves the API, MCP and the web app.
+- Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
+- Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
+
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.0
