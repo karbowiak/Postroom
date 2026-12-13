@@ -15,6 +15,10 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # No debug info or incremental state: faster builds and smaller caches.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
   NSH_VERSION: v0.8.1
 
 defaults:
@@ -38,6 +42,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: backend
+          cache-on-failure: true
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -57,10 +62,37 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          echo "version=$(rustc -V | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # The native module and nsh's runtime crates, compiled for nsh check and the test runner:
+      # nearly all of the job's time without this cache. The tests themselves take seconds.
+      - name: Restore the Rust build
+        id: build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            frontend/ext/postroom-native/target
+          key: frontend-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-${{ hashFiles('frontend/nsh.lock', 'frontend/ext/postroom-native/Cargo.*', 'frontend/ext/postroom-native/src/**') }}
+          restore-keys: frontend-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-
       - name: Install nsh
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
       - run: nsh check
       - run: nsh test
+      # Saved even when a test fails, so the next run starts warm.
+      - name: Save the Rust build
+        if: always() && steps.build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            frontend/ext/postroom-native/target
+          key: ${{ steps.build.outputs.cache-primary-key }}
