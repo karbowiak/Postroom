@@ -20,7 +20,7 @@ This procedure starts a Postroom server in a container and connects your first a
      ghcr.io/karbowiak/postroom:latest
    ```
 
-   If the proxy sets the forwarded client address, add `-e POSTROOM_TRUST_PROXY=true`.
+   If a proxy on the host sets the forwarded client address, add `-e POSTROOM_TRUST_PROXY=true`. For a proxy in another container or a cluster, add `-e POSTROOM_TRUSTED_PROXIES=` with its network instead, such as `172.17.0.0/16`.
 
 4. Open `POSTROOM_PUBLIC_URL` in a browser.
 5. Register. The first account becomes the administrator.

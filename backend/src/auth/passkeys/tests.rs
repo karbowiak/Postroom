@@ -21,7 +21,9 @@ struct Service {
 
 impl Service {
     async fn start() -> anyhow::Result<Self> {
-        CONFIG.get_or_init(|| Config::new(ORIGIN, false).map_err(|error| error.to_string()));
+        CONFIG.get_or_init(|| {
+            Config::new(ORIGIN, false, Vec::new()).map_err(|error| error.to_string())
+        });
         let root = tempfile::tempdir()?;
         let store = Store::open(root.path().to_owned()).await?;
         let queue = riverqueue::Client::builder(store.server.clone()).build()?;

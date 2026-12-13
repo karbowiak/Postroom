@@ -4,6 +4,8 @@ mod factors;
 mod lifecycle;
 mod passkeys;
 mod session;
+#[cfg(test)]
+mod tests;
 
 use std::{
     env,
@@ -57,11 +59,67 @@ static PRUNE_AFTER: AtomicI64 = AtomicI64::new(0);
 struct Config {
     origin: String,
     secure: bool,
+    /// Trust a proxy on a loopback address (`POSTROOM_TRUST_PROXY`).
     trust_proxy: bool,
+    /// Proxies on other addresses whose forwarded client address is trusted
+    /// (`POSTROOM_TRUSTED_PROXIES`), such as a cluster's ingress.
+    trusted_proxies: Vec<Network>,
+}
+
+/// An address or network of trusted proxies: `10.0.0.0/8`, `fd00::/8`, `192.0.2.7`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Network {
+    address: IpAddr,
+    prefix: u8,
+}
+
+impl Network {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
+        let (address, prefix) = match raw.trim().split_once('/') {
+            Some((address, prefix)) => (address, Some(prefix)),
+            None => (raw.trim(), None),
+        };
+        let address = address.parse::<IpAddr>().ok()?.to_canonical();
+        let bits = if address.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            Some(prefix) => prefix.parse::<u8>().ok().filter(|prefix| *prefix <= bits)?,
+            None => bits,
+        };
+        Some(Self { address, prefix })
+    }
+
+    pub(crate) fn contains(&self, ip: IpAddr) -> bool {
+        let (network, ip, bits) = match (self.address, ip.to_canonical()) {
+            (IpAddr::V4(network), IpAddr::V4(ip)) => (
+                u128::from(u32::from(network)),
+                u128::from(u32::from(ip)),
+                32,
+            ),
+            (IpAddr::V6(network), IpAddr::V6(ip)) => (u128::from(network), u128::from(ip), 128),
+            _ => return false,
+        };
+        let shift = bits - u32::from(self.prefix);
+        shift >= bits || network >> shift == ip >> shift
+    }
+}
+
+/// The client in an `X-Forwarded-For` value that trusted proxies appended to: read from the
+/// right, the first address that is not itself a trusted proxy (a chain such as a CDN in front
+/// of the cluster's ingress). None when an entry is not an address.
+pub(crate) fn forwarded_client(header: &str, trusted: impl Fn(IpAddr) -> bool) -> Option<IpAddr> {
+    let mut nearest = None;
+    for entry in header.rsplit(',') {
+        let ip = entry.trim().parse::<IpAddr>().ok()?.to_canonical();
+        if !trusted(ip) {
+            return Some(ip);
+        }
+        nearest = Some(ip);
+    }
+    nearest
 }
 
 impl Config {
-    fn new(raw: &str, trust_proxy: bool) -> anyhow::Result<Self> {
+    fn new(raw: &str, trust_proxy: bool, trusted_proxies: Vec<Network>) -> anyhow::Result<Self> {
         let invalid = "POSTROOM_PUBLIC_URL must be an HTTPS origin or an HTTP loopback origin.";
         let raw = raw.strip_suffix('/').unwrap_or(raw);
         let url = Url::parse(raw).map_err(|_| anyhow::anyhow!(invalid))?;
@@ -81,7 +139,17 @@ impl Config {
             origin,
             secure,
             trust_proxy,
+            trusted_proxies,
         })
+    }
+
+    /// Whether `ip` is a proxy whose forwarded client address counts.
+    fn trusts(&self, ip: IpAddr) -> bool {
+        (self.trust_proxy && ip.is_loopback())
+            || self
+                .trusted_proxies
+                .iter()
+                .any(|network| network.contains(ip))
     }
 
     fn from_env(default_origin: String) -> anyhow::Result<Self> {
@@ -96,7 +164,22 @@ impl Config {
             Err(env::VarError::NotPresent) => false,
             _ => anyhow::bail!("POSTROOM_TRUST_PROXY must be true or false."),
         };
-        Self::new(&origin, trust_proxy)
+        let trusted_proxies = match env::var("POSTROOM_TRUSTED_PROXIES") {
+            Ok(value) => value
+                .split(',')
+                .filter(|entry| !entry.trim().is_empty())
+                .map(|entry| {
+                    Network::parse(entry).ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "POSTROOM_TRUSTED_PROXIES must list IP addresses or networks, such as 10.0.0.0/8."
+                        )
+                    })
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?,
+            Err(env::VarError::NotPresent) => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
+        Self::new(&origin, trust_proxy, trusted_proxies)
     }
 }
 
@@ -274,15 +357,14 @@ impl FromRequestParts<Server> for RequestSource {
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|peer| peer.0.ip());
-        // When explicitly trusted, the immediate loopback proxy must replace or append
-        // the connecting client's address. Earlier values can come from the client.
-        let forwarded = if peer.is_some_and(|ip| ip.is_loopback())
-            && config().map_err(ApiError::internal)?.trust_proxy
-        {
+        // A trusted proxy (on loopback with POSTROOM_TRUST_PROXY, or in POSTROOM_TRUSTED_PROXIES)
+        // appends the address it saw. Values to the left of the trusted hops come from the client.
+        let config = config().map_err(ApiError::internal)?;
+        let forwarded = if peer.is_some_and(|ip| config.trusts(ip)) {
             let mut values = parts.headers.get_all("x-forwarded-for").iter();
             let value = values.next().and_then(|value| value.to_str().ok());
             if values.next().is_none() {
-                value.and_then(|value| value.rsplit(',').next()?.trim().parse().ok())
+                value.and_then(|value| forwarded_client(value, |ip| config.trusts(ip)))
             } else {
                 None
             }

@@ -788,6 +788,29 @@ async fn auth_rate_limit_persists_and_respects_proxy_configuration() {
         )
         .await;
     }
+    // A listed proxy network (a cluster's ingress) is trusted without POSTROOM_TRUST_PROXY,
+    // and the trusted hops after the client (a CDN in front of it) are skipped.
+    let mut ingress = App::new();
+    ingress.env("POSTROOM_TRUSTED_PROXIES", "127.0.0.0/8, 198.51.100.0/24");
+    ingress.start("--http-only").await;
+    for hop in 1..=11 {
+        response(
+            ingress
+                .mutation(Method::POST, LOGIN, None)
+                .header("X-Forwarded-For", format!("203.0.113.7, 198.51.100.{hop}"))
+                .json(&bad),
+            if hop == 11 { 429 } else { 401 },
+        )
+        .await;
+    }
+    response(
+        ingress
+            .mutation(Method::POST, LOGIN, None)
+            .header("X-Forwarded-For", "203.0.113.8, 198.51.100.1")
+            .json(&bad),
+        401,
+    )
+    .await;
 }
 
 fn totp(secret: &str, step: i64) -> String {

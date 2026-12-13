@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- `POSTROOM_TRUSTED_PROXIES` lists proxies on other hosts, such as a cluster's ingress, whose forwarded client address counts. Before, only a proxy on loopback was trusted, so behind any other proxy every client shared the proxy's address and its sign-in rate limit: someone guessing passwords could lock everyone out.
+
 ### Fixed
 
 - The container image starts. The 0.2.0 and 0.2.1 images stop with "has no index.html": `nsh package` writes the web app into a folder named after the app, and the server looked one folder up. The server now finds the app in that folder. With those images, set `POSTROOM_WEB_DIR=/usr/share/postroom/web/Postroom`.
