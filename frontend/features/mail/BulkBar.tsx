@@ -8,6 +8,7 @@ import { Icon, Spacer } from '../../ui/primitives'
 import { isPhone, tokenColor, focusRing } from '../../ui/theme'
 import { mailActionLooks } from './actionLooks'
 import { MovePicker } from './MovePicker'
+import { selectionStates } from './messageActions'
 import { lookClass } from '../../ui/look'
 import { tip } from '../../ui/tooltip'
 
@@ -28,18 +29,18 @@ function BulkAction(props: { label: string; icon: ImageAsset; tone: string; pres
 function PhoneBulkBar(props: { moving: () => void }) {
   const { mail } = useWorkspace()
   const ids = () => mail.selected()
-  // Mark as read while any selected message is unread; Mark as unread once all are read.
-  const anyUnread = () => ids().some(id => mail.rowForPlacement(id)?.unread)
-  const readState = () => anyUnread() ? 'read' as const : 'unread' as const
-  const otherReadState = () => anyUnread() ? 'unread' as const : 'read' as const
+  // The bar's read action: Mark as read while any selected message is unread, else Mark as unread.
+  // More offers the other one only for a mix of both, and a flag action only where it changes something.
+  const states = () => selectionStates(ids().map(id => mail.rowForPlacement(id)))
+  const readState = () => states().unread ? 'read' as const : 'unread' as const
   const readLabel = { read: 'Mark as read', unread: 'Mark as unread' }
   const looks = mailActionLooks
   const more = () => [
     ...(ids().length === 1 ? [{ id: 'open', label: 'Read message', icon: looks.open.icon, tone: looks.open.tone }] : []),
     { id: 'junk', label: looks.junk.label, icon: looks.junk.icon, tone: looks.junk.tone },
-    { id: otherReadState(), label: readLabel[otherReadState()], icon: looks[otherReadState()].icon, tone: looks.read.tone },
-    { id: 'flag', label: looks.flag.label, icon: looks.flag.icon, tone: looks.flag.tone },
-    { id: 'unflag', label: looks.unflag.label, icon: looks.unflag.icon, tone: looks.unflag.tone },
+    ...(states().unread && states().read ? [{ id: 'unread', label: readLabel.unread, icon: looks.unread.icon, tone: looks.unread.tone }] : []),
+    ...(states().unflagged ? [{ id: 'flag', label: looks.flag.label, icon: looks.flag.icon, tone: looks.flag.tone }] : []),
+    ...(states().flagged ? [{ id: 'unflag', label: looks.unflag.label, icon: looks.unflag.icon, tone: looks.unflag.tone }] : []),
     ...((mail.tags.data() ?? []).length ? [{ id: 'tag', label: 'Tag', icon: looks.tag.icon, tone: looks.tag.tone,
       items: [{ actions: (mail.tags.data() ?? []).map(t => ({ id: 'tag:' + t.id, label: t.name })) }] }] : []),
     { id: 'suggest', label: 'Suggest tags', icon: looks.suggest.icon, tone: looks.suggest.tone },

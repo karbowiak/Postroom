@@ -18,6 +18,22 @@ export interface MessageFacts {
   folder?: string
 }
 
+/**
+ * Which read and flag states occur among `rows` (a selection's messages; one the list no longer
+ * holds counts as neither): an action applies when any message is in the state it changes. With
+ * none known, every action applies.
+ */
+export function selectionStates(rows: ({ unread: boolean; starred: boolean } | undefined)[]) {
+  const known = rows.filter((row): row is { unread: boolean; starred: boolean } => !!row)
+  if (!known.length) return { unread: true, read: true, flagged: true, unflagged: true }
+  return {
+    unread: known.some(row => row.unread),
+    read: known.some(row => !row.unread),
+    flagged: known.some(row => row.starred),
+    unflagged: known.some(row => !row.starred),
+  }
+}
+
 export function useMessageActions() {
   const { mail } = useWorkspace()
   const composer = useComposer()
@@ -32,6 +48,8 @@ export function useMessageActions() {
       const many = targets().length > 1
       const count = many ? ` ${targets().length} messages` : ''
       const m = message()
+      // A selection offers what applies to any of its messages, not only to the one pressed.
+      const states = many ? selectionStates(targets().map(id => mail.rowForPlacement(id))) : { unread: m.unread, read: !m.unread, flagged: m.starred, unflagged: !m.starred }
       return {
         title: many ? `${targets().length} selected messages` : m.subject || '(No subject)',
         subtitle: many ? undefined : m.sender,
@@ -44,8 +62,10 @@ export function useMessageActions() {
             !many && { id: 'forward', ...mailActionLooks.forward },
           ],
           [
-            m.unread ? { id: 'read', label: 'Mark' + count + ' read', icon: mailActionLooks.read.icon, tone: mailActionLooks.read.tone } : { id: 'unread', label: 'Mark' + count + ' unread', icon: mailActionLooks.unread.icon, tone: mailActionLooks.unread.tone },
-            m.starred ? { id: 'unflag', ...mailActionLooks.unflag } : { id: 'flag', label: 'Flag' + count, icon: mailActionLooks.flag.icon, tone: mailActionLooks.flag.tone },
+            states.unread && { id: 'read', label: 'Mark' + count + ' read', icon: mailActionLooks.read.icon, tone: mailActionLooks.read.tone },
+            states.read && { id: 'unread', label: 'Mark' + count + ' unread', icon: mailActionLooks.unread.icon, tone: mailActionLooks.unread.tone },
+            states.unflagged && { id: 'flag', label: 'Flag' + count, icon: mailActionLooks.flag.icon, tone: mailActionLooks.flag.tone },
+            states.flagged && { id: 'unflag', label: many ? 'Remove flag from' + count : mailActionLooks.unflag.label, icon: mailActionLooks.unflag.icon, tone: mailActionLooks.unflag.tone },
             !many && { id: 'select', label: mail.selected().includes(m.placementId) ? 'Deselect' : 'Select', icon: mailActionLooks.select.icon },
           ],
           [

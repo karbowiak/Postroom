@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Mark as unread shows a closed envelope, as mail apps draw it. Before, it was an envelope with a plus, which read as new mail.
+
+### Fixed
+
+- An HTML message wider than the reader is scaled down to fit it, as mail apps show it. Before, a newsletter laid out 600 pixels wide ran off the right side of a phone. The sanitizer removes a message's own styles for small screens, so its fixed layout stayed.
+- On a phone, an HTML message uses the screen's whole width, with a narrow margin of its own. Before, it lost 36 points on each side.
+- On a phone, the selection bar offers Mark as unread when every selected message is read, and its More menu offers only the read and flag actions that change something.
+- With several messages selected, a message's menu offers Mark read and Mark unread, and Flag and Remove flag, as the selection's messages need. Before, it went by the one message pressed.
+
 ## [0.4.3] - 2026-12-13
 
 On a phone, an HTML message scrolls as one page with its header, and a mail list refreshes when you pull it down.

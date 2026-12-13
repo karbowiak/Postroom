@@ -50,9 +50,36 @@
     send("postroom:mail-quotes", { quotes });
   }
 
+  // A message wider than the view (a newsletter laid out 600px wide, whose own styles for small
+  // screens the sanitizer took out) is scaled down to fit, as mail apps show it, instead of running
+  // off the side. Measured at its natural size each time, so it follows images and a rotated phone.
+  // A table the canvas caps at the page's width grows again as the page scales, so the scale is
+  // measured again until the page fits (a few steps at most).
+  let scaled = false;
+  function fit() {
+    const root = document.documentElement;
+    const body = document.body;
+    if (!body) return;
+    body.style.zoom = "";
+    const view = root.clientWidth;
+    let zoom = 1;
+    for (let step = 0; step < 4 && view > 0; step++) {
+      const drawn = root.scrollWidth;
+      if (drawn <= view + 1) break;
+      zoom *= view / drawn;
+      body.style.zoom = String(zoom);
+    }
+    scaled = zoom < 1;
+  }
+
   let reportedHeight = 0;
   function reportHeight() {
-    const height = Math.ceil(Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0));
+    fit();
+    // Scaled, the body's own measures stay unscaled, and the page's never drop below the view, which
+    // was sized for the unscaled body: the body's drawn box is the height that fits.
+    const height = Math.ceil(scaled
+      ? document.body.getBoundingClientRect().bottom - document.documentElement.getBoundingClientRect().top
+      : Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0));
     if (height === reportedHeight) return;
     reportedHeight = height;
     document.documentElement.style.overflowY = height <= 40000 ? "hidden" : "";

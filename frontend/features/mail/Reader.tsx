@@ -179,6 +179,8 @@ export function Reader() {
     return m ? fileAttachments(m.attachments).map(f => `${m.id}:${f.part}:${f.filename}:${f.size}`) : []
   }, { equals: sameStrings })
   const hasAttachments = computed(() => attachmentKeys().length > 0)
+  /** The body is the mail's own page in a web view (the backend's frame or native document). */
+  const webBody = () => !mail.textView() && !!(mail.frame() || mail.nativeDocument())
 
   // The conversation around the open message: earlier messages above it (the nearest few, the rest
   // folded into one row), later ones below. Each is a row; pressing one opens it.
@@ -236,9 +238,11 @@ export function Reader() {
           {shownEarlier().map(m => <ConversationRow message={m} place={place('m' + m.id)} />)}
           <View testID="reader-open-message" onLayout={event => place('open')(event.bounds.origin.y, event.bounds.size.height)}>
             <ReaderHeader message={message()!} hasHtml={Boolean(mail.html.data() || mail.frame() || mail.nativeDocument())} />
-            <View class={(isPhone() ? 'px-5' : 'px-11') + ' py-6 gap-5'} style={{ maxWidth: 820 }}
+            {/* On a phone a web body runs edge to edge: the mail's own page keeps a narrow margin, so the
+                width is the message's. Text and the attachments keep the reader's margins. */}
+            <View class={(isPhone() ? (webBody() ? 'py-3' : 'px-5 py-6') : 'px-11 py-6') + ' gap-5'} style={{ maxWidth: 820 }}
               onLayout={event => bodyBox.set(event.bounds.origin.y)}>
-              {hasAttachments() ? <View testID="reader-attachments" class="flex-row flex-wrap gap-2">
+              {hasAttachments() ? <View testID="reader-attachments" class={'flex-row flex-wrap gap-2 ' + (isPhone() && webBody() ? 'px-4' : '')}>
                 {attachmentKeys().map((_, index) => <AttachmentChip messageId={message()!.id} file={fileAttachments(message()!.attachments)[index]!} />)}
               </View> : null}
               <View onLayout={event => bodyTop.set(event.bounds.origin.y)}>

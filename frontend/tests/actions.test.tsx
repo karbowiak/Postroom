@@ -29,6 +29,43 @@ test('a message in a selection acts on the whole selection', async () => {
   await toast(app, '2 messages archived')
 })
 
+test('a selection\'s menu offers the read and flag actions of all its messages, not only the one pressed', async () => {
+  const app = await openRows('./FixtureApp.tsx', 'id:message-1', 1440, 900, { cards: false, initialPath: '/mail/all' })
+  // Message 1 is unread and flagged; 3 is read and not flagged.
+  await app.hover('id:message-1')
+  await app.press('id:select-1')
+  await app.press('id:select-3')
+  await app.rightClick('id:message-1')
+  await app.waitFor('id:message-actions-1-item-archive')
+  for (const item of ['read', 'unread', 'flag', 'unflag']) expect(app.shows(`id:message-actions-1-item-${item}`)).toBe(true)
+  await app.press('id:message-actions-1-item-unread')
+  await app.waitUntil(() => app.texts().some(text => /marked as unread/i.test(text)))
+})
+
+test('on a phone the selection bar offers Mark as unread once every selected message is read', async () => {
+  const app = await openRows('./FixtureApp.tsx', 'id:message-3', 390, 844, { initialPath: '/mail/all' })
+  await app.longPress('id:message-3')
+  await app.press('id:message-4')
+  await app.waitFor('text:2 selected')
+  expect(app.shows('id:bulk-unread')).toBe(true)
+  expect(app.shows('id:bulk-read')).toBe(false)
+  await app.press('id:bulk-more')
+  await app.waitFor('id:bulk-more-item-junk')
+  expect(app.shows('id:bulk-more-item-read')).toBe(false)
+  expect(app.shows('id:bulk-more-item-unread')).toBe(false)
+  await app.back()
+  await app.waitFor('id:bulk-more-item-junk', { state: 'gone' })
+  // With an unread one too, the bar marks them read, and More offers Mark as unread.
+  await app.press('id:message-1')
+  await app.waitFor('text:3 selected')
+  expect(app.shows('id:bulk-read')).toBe(true)
+  await app.press('id:bulk-more')
+  await app.waitFor('id:bulk-more-item-unread')
+  await app.press('id:bulk-more-item-unread')
+  await app.waitUntil(() => app.texts().some(text => /marked as unread/i.test(text)))
+  await app.waitFor('id:bulk-read')
+})
+
 test('a folder and a bundle have right-click menus', async () => {
   const app = await openRows('../App.tsx', 'id:message-2')
   await app.rightClick('id:mailbox-1:Projects')

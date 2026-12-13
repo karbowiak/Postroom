@@ -12,7 +12,8 @@ export const mailActionLooks = {
   notJunk: { label: 'Not junk', icon: icon.notJunk, tone: 'c-orange' },
   move: { label: 'Move', icon: icon.move, tone: 'c-cyan' },
   read: { label: 'Read', icon: icon.mailOpen, tone: 'c-green' },
-  unread: { label: 'Unread', icon: icon.mailPlus, tone: 'c-green' },
+  // A closed envelope, as mail apps draw Mark as unread; an envelope with a plus reads as new mail.
+  unread: { label: 'Unread', icon: icon.mail, tone: 'c-green' },
   tag: { label: 'Tags', icon: icon.tag, tone: 'c-pink' },
   flag: { label: 'Flag', icon: icon.flag, tone: 'c-yellow' },
   unflag: { label: 'Remove flag', icon: icon.unflag, tone: 'c-yellow' },

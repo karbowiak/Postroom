@@ -21,7 +21,7 @@ const IMAGE_ORIGINS: usize = 16;
 const OUTPUT_FALLBACK: &str =
     "This message is too large to show formatted. Showing the text version.";
 // Mail is written for paper: a white page, as other mail apps show it, whatever the app's mode.
-const CANVAS: &str = "html{color-scheme:light;background:#fff}body{margin:0;padding:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}img,table{max-width:100%}img{height:auto}pre{white-space:pre-wrap}";
+const CANVAS: &str = "html{color-scheme:light;background:#fff}body{margin:0;padding:16px;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}img,table{max-width:100%}img{height:auto}pre{white-space:pre-wrap}@media(max-width:480px){body{padding:12px}}";
 const BRIDGE: &str = include_str!("bridge.js");
 static BRIDGE_HASH: LazyLock<String> =
     LazyLock::new(|| STANDARD.encode(Sha256::digest(BRIDGE.as_bytes())));
