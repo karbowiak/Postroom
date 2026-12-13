@@ -17,9 +17,20 @@ const auditLabels: Record<string, string> = {
   'invite.revoke': 'revoked an invite',
   'signup.change': 'changed sign-up',
   'account.email': 'changed their sign-in email',
+  'account.password': 'changed their password',
   'account.password-reset': 'reset their password',
+  'two-step.enable': 'turned on two-step sign-in',
+  'two-step.disable': 'turned off two-step sign-in',
+  'two-step.recovery-codes': 'replaced their recovery codes',
+  'passkey.register': 'added a passkey',
+  'passkey.rename': 'renamed a passkey',
+  'passkey.delete': 'removed a passkey',
+  'mcp.enable': 'turned on MCP access',
+  'mcp.disable': 'turned off MCP access',
+  'oauth.approve': 'connected an app to MCP',
   'oauth.revoke': 'revoked MCP access',
   'oauth.refresh-reuse': 'had a connected app disconnected: its refresh token was used twice',
+  'token.create': 'created a personal MCP token',
   'token.revoke': 'revoked a personal MCP token',
 }
 
@@ -30,7 +41,7 @@ export function AuditSection() {
   const entries = () => audit.data() ?? []
   return <View testID="settings-section-audit" class="gap-4">
     <SettingsGroup title="Audit log" padded testID="audit-log">
-      <Note>Changes to users, invites, sign-up and MCP access, newest first.</Note>
+      <Note>Changes to users, invites and sign-up, to passwords, two-step sign-in and passkeys, and to MCP access, tokens and connected apps, newest first.</Note>
       {audit.error() && !audit.data() ? <LoadError error={audit.error()} retry={() => void audit.refetch()} /> : null}
       {entries().length ? <View>
         {(showAll() ? entries() : entries().slice(0, 8)).map((entry, i) => <View testID={'audit-' + entry.id}
@@ -38,7 +49,8 @@ export function AuditSection() {
           <Text class="flex-1 text-small text-foreground">
             <Text class="font-semibold text-foreground-strong">{entry.actor_email || 'A deleted account'}</Text>
             {' ' + (auditLabels[entry.action] || entry.action)}
-            {entry.target_email && !entry.action.startsWith('account.') ? <Text class="font-semibold text-foreground-strong">{' ' + entry.target_email}</Text> : null}
+            {entry.target_email && entry.target_email !== entry.actor_email && !entry.action.startsWith('account.')
+              ? <Text class="font-semibold text-foreground-strong">{' ' + entry.target_email}</Text> : null}
             {entry.detail ? <Text class="text-muted-foreground">{' · ' + entry.detail}</Text> : null}
           </Text>
           <Text class="shrink-0 text-meta text-muted-foreground" tooltip={tip(dateTime(entry.created_at))}>{relativeTime(entry.created_at, now())}</Text>

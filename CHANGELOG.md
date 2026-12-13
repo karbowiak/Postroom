@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The first registration needs the server's setup code, which the server prints in its log when it starts without users (or takes from `POSTROOM_SETUP_CODE`). Before, whoever reached a new server first became its administrator.
 - A reset link also disconnects the user's apps: the personal MCP token, connected apps and their pending authorizations. It is on by default, and the administrator can turn it off. Before, a reset ended only browser sessions. Disabling an account now disconnects the apps for good, so enabling it again brings none back.
 - A connected app's refresh token that is used again after it was replaced disconnects that app, and the audit log records it. Someone else has a copy of the token at that point (RFC 9700). A reuse within 30 seconds, as from an app's own parallel refreshes, is only refused.
+- The audit log records password changes, two-step sign-in turned on or off, replaced recovery codes, MCP access turned on or off, personal MCP tokens created and revoked, and apps connected to MCP. Each one is written in the transaction that makes the change. The audit screen names each of these, and passkey changes too.
 
 ### Fixed
 

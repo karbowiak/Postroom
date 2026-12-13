@@ -846,12 +846,19 @@ async fn oauth_refresh_token_reuse_after_the_leeway_revokes_the_grant() {
         app.get(GRANTS, Some(&alice), 200).await,
         json!({"grants":[]})
     );
-    let audited: Vec<String> =
-        sqlx::query_scalar("SELECT detail FROM audit_log WHERE action='oauth.refresh-reuse'")
-            .fetch_all(&db)
-            .await
-            .unwrap();
-    assert_eq!(audited, ["Reuse fixture"]);
+    let audited: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, detail FROM audit_log WHERE action GLOB 'oauth.*' ORDER BY id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited,
+        [
+            ("oauth.approve".into(), "Reuse fixture · mail.read".into()),
+            ("oauth.refresh-reuse".into(), "Reuse fixture".into())
+        ]
+    );
 }
 
 fn schema_references(value: &Value, refs: &mut BTreeSet<String>) {

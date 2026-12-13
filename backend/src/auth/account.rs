@@ -320,6 +320,7 @@ async fn change_password(
         .execute(&mut *tx)
         .await
         .map_err(ApiError::internal)?;
+    audit(&mut tx, id, "account.password", Some(id), "").await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(Done { ok: true }))
 }

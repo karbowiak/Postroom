@@ -153,6 +153,20 @@ pub(super) async fn issue_code(
     .execute(&mut *tx)
     .await
     .map_err(ApiError::internal)?;
+    // The user connected an app: its name and what it may do, never the code.
+    let name: String = sqlx::query_scalar("SELECT name FROM oauth_clients WHERE id = ?")
+        .bind(input.client)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    audit(
+        &mut tx,
+        session.user_id(),
+        "oauth.approve",
+        None,
+        &format!("{name} · {}", input.scopes),
+    )
+    .await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(code)
 }

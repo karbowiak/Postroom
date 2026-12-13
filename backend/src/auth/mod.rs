@@ -618,7 +618,9 @@ fn bounded_text<'a>(text: &'a str, max: usize, message: &str) -> Result<&'a str,
     Ok(text)
 }
 
-async fn write_transaction(store: &Store) -> Result<Transaction<'static, Sqlite>, ApiError> {
+pub(crate) async fn write_transaction(
+    store: &Store,
+) -> Result<Transaction<'static, Sqlite>, ApiError> {
     store
         .server
         .begin_with("BEGIN IMMEDIATE")

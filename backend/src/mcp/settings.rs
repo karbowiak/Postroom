@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     api::{Actor, ApiError, Body, Server},
+    auth::{audit, write_transaction},
     storage::token_digest,
 };
 
@@ -93,12 +94,24 @@ async fn set_access(
     State(server): State<Server>,
     Body(access): Body<Access>,
 ) -> Result<Json<Access>, ApiError> {
-    sqlx::query("UPDATE users SET mcp_enabled = ? WHERE id = ?")
+    let mut tx = write_transaction(&server.store).await?;
+    let changed = sqlx::query("UPDATE users SET mcp_enabled = ? WHERE id = ? AND mcp_enabled != ?")
         .bind(access.enabled)
         .bind(user)
-        .execute(&server.store.server)
+        .bind(access.enabled)
+        .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?;
+        .map_err(ApiError::internal)?
+        .rows_affected();
+    if changed != 0 {
+        let action = if access.enabled {
+            "mcp.enable"
+        } else {
+            "mcp.disable"
+        };
+        audit(&mut tx, user, action, None, "").await?;
+    }
+    tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(access))
 }
 
@@ -203,6 +216,7 @@ async fn issue_token(
         Uuid::new_v4().simple(),
         Uuid::new_v4().simple()
     );
+    let mut tx = write_transaction(&server.store).await?;
     let inserted = sqlx::query(
         "INSERT INTO personal_tokens(user_id, token_digest, scopes, created_at)
          SELECT id, ?, ?, CAST(unixepoch('subsec') * 1000 AS INTEGER)
@@ -213,7 +227,7 @@ async fn issue_token(
     .bind(token_digest(&token))
     .bind(scopes.join(" "))
     .bind(user)
-    .execute(&server.store.server)
+    .execute(&mut *tx)
     .await
     .map_err(ApiError::internal)?;
     if inserted.rows_affected() == 0 {
@@ -222,6 +236,8 @@ async fn issue_token(
             "Sign in to continue.".into(),
         ));
     }
+    audit(&mut tx, user, "token.create", None, &scopes.join(" ")).await?;
+    tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(IssuedToken {
         token,
         scopes: scopes.into_iter().map(str::to_owned).collect(),
@@ -240,12 +256,17 @@ async fn revoke_token(
     Actor(user): Actor,
     State(server): State<Server>,
 ) -> Result<Json<Revoked>, ApiError> {
-    let result = sqlx::query("DELETE FROM personal_tokens WHERE user_id = ?")
+    let mut tx = write_transaction(&server.store).await?;
+    let revoked = sqlx::query("DELETE FROM personal_tokens WHERE user_id = ?")
         .bind(user)
-        .execute(&server.store.server)
+        .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?;
-    Ok(Json(Revoked {
-        revoked: result.rows_affected() != 0,
-    }))
+        .map_err(ApiError::internal)?
+        .rows_affected()
+        != 0;
+    if revoked {
+        audit(&mut tx, user, "token.revoke", None, "").await?;
+    }
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(Revoked { revoked }))
 }

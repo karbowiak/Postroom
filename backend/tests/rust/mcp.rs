@@ -508,6 +508,29 @@ async fn mcp_transport_personal_tokens_and_cached_mail() {
         assert_eq!(reply, json!({"revoked": revoked}));
     }
     ping_status(&app, &contacts, 401).await;
+    // Access and token changes are in the audit log; a revocation that found no token is not.
+    let alice_email = string(&app.get("/api/account", Some(&alice), 200).await["email"]).to_owned();
+    let audited: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, detail FROM audit_log WHERE actor_email=? AND action GLOB '[mt][co]*' ORDER BY id",
+    )
+    .bind(&alice_email)
+    .fetch_all(&server)
+    .await
+    .unwrap();
+    let actions: Vec<&str> = audited.iter().map(|(action, _)| action.as_str()).collect();
+    assert_eq!(
+        actions,
+        [
+            "mcp.enable",
+            "token.create",
+            "mcp.disable",
+            "mcp.enable",
+            "token.create",
+            "token.create",
+            "token.revoke"
+        ]
+    );
+    assert_eq!(audited[1].1, READ.join(" "));
 }
 
 async fn cached_mail(app: &App, owner: &str, other: &str, alice: &User, server: &SqlitePool) {

@@ -416,6 +416,7 @@ async fn enable(
         .map_err(ApiError::internal)?;
     invalidate_challenges(&mut tx, user).await?;
     let recovery = new_recovery_codes(&mut tx, user).await?;
+    audit(&mut tx, user, "two-step.enable", Some(user), "").await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(recovery))
 }
@@ -521,6 +522,7 @@ async fn disable(
     require_active(&mut tx, user).await?;
     confirmation.confirm(&mut tx, &state.store, user).await?;
     clear(&mut tx, user).await?;
+    audit(&mut tx, user, "two-step.disable", Some(user), "").await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(Done { ok: true }))
 }
@@ -539,6 +541,7 @@ async fn replace_recovery_codes(
     require_active(&mut tx, user).await?;
     confirmation.confirm(&mut tx, &state.store, user).await?;
     let recovery = new_recovery_codes(&mut tx, user).await?;
+    audit(&mut tx, user, "two-step.recovery-codes", Some(user), "").await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(recovery))
 }

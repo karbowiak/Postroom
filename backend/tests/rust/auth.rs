@@ -672,6 +672,7 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
     assert!(
         BTreeSet::from([
             "account.email",
+            "account.password",
             "account.password-reset",
             "invite.revoke",
             "user.disable",
@@ -1190,6 +1191,20 @@ async fn auth_two_step_one_time_codes_and_recovery() {
         .await
         .unwrap();
     assert_eq!(remaining, 0);
+    // Each authenticator change is in the audit log, in the transaction that made it.
+    let actions: BTreeSet<String> = sqlx::query_scalar("SELECT action FROM audit_log")
+        .fetch_all(&server)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    for action in [
+        "two-step.enable",
+        "two-step.recovery-codes",
+        "two-step.disable",
+    ] {
+        assert!(actions.contains(action), "{action}: {actions:?}");
+    }
 }
 
 #[cfg(unix)]
