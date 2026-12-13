@@ -159,6 +159,29 @@ async fn files_keep_their_urls_and_cache_as_nsh_hosting_asks() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn the_push_worker_is_served_at_the_root_and_revalidated() -> Result<()> {
+    let (_dir, base, server) = serve().await?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let worker = client.get(format!("{base}/push-worker.js")).send().await?;
+    assert_eq!(worker.status(), StatusCode::OK);
+    assert_eq!(
+        worker.headers()[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(worker.headers()[header::CACHE_CONTROL], "no-cache");
+    assert!(
+        worker
+            .text()
+            .await?
+            .contains("addEventListener('notificationclick'")
+    );
+    let posted = client.post(format!("{base}/push-worker.js")).send().await?;
+    assert_eq!(posted.status(), StatusCode::NOT_FOUND);
+    server.abort();
+    Ok(())
+}
+
 #[test]
 fn a_directory_without_a_page_is_refused() {
     let dir = tempfile::tempdir().unwrap();

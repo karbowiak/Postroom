@@ -42,6 +42,8 @@ After these steps, the desktop apps work as follows:
 
 The desktop apps download and install an update themselves. They restart into it, or install it when you quit. The Android app opens the new APK's download.
 
+In a browser, the same switch in Settings → Notifications turns on notifications for that browser. The browser shows them with Web Push while it runs, also with no Postroom tab open. Pressing one opens Postroom at the message or the event. The browser must reach the server at its HTTPS address, or at a loopback address.
+
 Calendar alerts come from each event's alerts, which the event editor sets. Settings → Calendar & contacts holds the alerts that new events start with.
 
 ## Verification
@@ -58,5 +60,7 @@ Calendar alerts come from each event's alerts, which the event editor sets. Sett
 | No notifications on macOS | Turn on notifications for Postroom in System Settings → Notifications. |
 | No notifications from `nsh run` on macOS | Use a packaged app. Only a packaged app shows notifications. |
 | No notifications on Linux | Run a desktop notification daemon. Most desktops include one. |
+| "Your browser blocks notifications from this site." | Allow notifications for the server's address in the browser's site settings. |
+| "This browser cannot show notifications from Postroom." | Open Postroom at the server's HTTPS address in a current browser. |
 
-Browsers and the Android app do not show notifications yet.
+The Android app does not show notifications yet.

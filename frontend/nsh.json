@@ -321,6 +321,9 @@
     "picker": true,
     "clipboard": true,
     "notifications": true,
+    "host": [
+      "push.*"
+    ],
     "homeDir": true,
     "fs": {
       "read": [
@@ -331,6 +334,9 @@
       ]
     },
     "windows": true
+  },
+  "web": {
+    "host": "web/host.js"
   },
   "dependencies": {
     "postroom-native": {

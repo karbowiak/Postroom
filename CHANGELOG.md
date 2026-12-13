@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Desktop notifications for new Inbox mail, with the sender and subject. Pressing one opens the message. Settings → Notifications turns them on and sends a test.
 - A tray icon with the unread count. Closing the window keeps Postroom running in the tray, so notifications keep coming. The Dock or taskbar badge counts unread mail.
 - Open Postroom at login, in Settings → Notifications.
+- Browser notifications. Postroom in a browser turns on Web Push in Settings → Notifications, and shows new Inbox mail and calendar alerts also with no Postroom tab open. Pressing one opens the message or the event. The server serves the service worker at `/push-worker.js`.
 - Calendar alerts. An event has any number of alerts: Apple Calendar's choices (at the time of the event, 5 minutes to 2 days before, or at 09:00 for all-day events) or a custom time. Alerts set in other calendar apps count too. Each alert reaches your devices as a notification that opens the event.
 - Default alerts for new events and new all-day events, in Settings → Calendar.
 - Automatic updates. The desktop and Android apps look for a new release and ask before they update, with its notes. The desktop apps install it themselves; Android opens the new APK. **Check for updates…** is in the account menu.

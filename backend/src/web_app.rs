@@ -36,6 +36,10 @@ const API_PATHS: &[&str] = &[
 /// Files revalidated on every load, so a new release shows at once.
 const REVALIDATED: &[&str] = &["/index.html", "/manifest.webmanifest"];
 
+/// The service worker that shows Web Push notices. It lives at the root, so its scope is the
+/// whole app, and the server serves it: the web package has no place for it.
+const PUSH_WORKER: &str = "/push-worker.js";
+
 pub struct WebApp {
     files: ServeDir,
 }
@@ -68,6 +72,9 @@ impl WebApp {
         let path = request.uri().path();
         if !matches!(*request.method(), Method::GET | Method::HEAD) || owned_by_api(path) {
             return StatusCode::NOT_FOUND.into_response();
+        }
+        if path == PUSH_WORKER {
+            return push_worker();
         }
         let (mut parts, body) = request.into_parts();
         // One of the app's own paths (`/mail/inbox`): the app's page, which shows the place it names.
@@ -104,6 +111,25 @@ async fn root(Extension(web): Extension<Arc<WebApp>>, request: Request, next: Ne
 
 async fn fallback(Extension(web): Extension<Arc<WebApp>>, request: Request) -> Response {
     web.serve(request).await
+}
+
+/// The service worker, revalidated on every load so a new release replaces the installed one.
+fn push_worker() -> Response {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/javascript; charset=utf-8"),
+            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        include_str!("web_app/push-worker.js"),
+    )
+        .into_response()
 }
 
 fn owned_by_api(path: &str) -> bool {

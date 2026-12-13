@@ -84,6 +84,43 @@ test('in front, notices wait unless the device always notifies', async () => {
   expect(fake.shown.map(shown => shown.id)).toEqual(['n2'])
 })
 
+/** A browser's host: Web Push subscriptions for the server's key, presses with the notice's path. */
+function browserHost() {
+  const fake = fakeHost()
+  const keys: string[] = []
+  let unsubscribed = 0
+  let press: (id: string, url?: string) => void = () => {}
+  const host: NotificationHost = {
+    ...fake.host,
+    onPress: listener => { press = listener; return () => {} },
+    subscribe: async publicKey => {
+      keys.push(publicKey)
+      return { transport: 'web', subscription: { endpoint: 'https://push.example.test/send/abc123', expirationTime: null, keys: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22) } } }
+    },
+    unsubscribe: async () => { unsubscribed++ },
+  }
+  return { host, keys, unsubscribed: () => unsubscribed, press: (id: string, url?: string) => press(id, url) }
+}
+
+test('a browser registers its Web Push subscription for the server key, and drops it when turned off', async () => {
+  const store = createFixtureStore()
+  const core = createCore({ api: createApi(createFixtureServer({ store }).transport) })
+  const browser = browserHost()
+  const notifications = createDeviceNotifications(core, browser.host, true)
+  expect(notifications.browser).toBe(true)
+  await notifications.enable(true)
+  expect(browser.keys.length > 0 && browser.keys.every(key => key === store.settings.push.publicKey)).toBe(true)
+  const device = store.settings.devices.find(d => d.id === notifications.device())!
+  expect(device.route).toBe('web')
+  expect(device.kind).toBe('browser')
+  // The service worker shows the notices; a press in an open tab names the path to open.
+  browser.press('n1', '/calendar/event-3')
+  expect(core.path()).toBe('/calendar/event-3')
+  await notifications.enable(false)
+  expect(browser.unsubscribed()).toBe(1)
+  expect(store.settings.devices.some(d => d.id === device.id)).toBe(false)
+})
+
 test('a test notice goes to this device, once it is registered', async () => {
   const { store, notifications } = setup()
   await expect(notifications.test()).rejects.toThrow('Turn on notifications on this device first.')

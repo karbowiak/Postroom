@@ -74,7 +74,7 @@ The Model Context Protocol (MCP) endpoint lets assistants, such as Claude, read 
 
 ### Notifications
 
-The desktop apps show notifications for new Inbox mail and for calendar alerts. Pressing one opens the message or the event. The tray shows the unread count, and the app can open at login. [Install and set up the apps](apps.md)
+The desktop apps and browsers show notifications for new Inbox mail and for calendar alerts. Pressing one opens the message or the event. A browser shows them with Web Push, also with no Postroom tab open. The desktop apps' tray shows the unread count, and the apps can open at login. [Install and set up the apps](apps.md)
 
 ### Appearance
 
@@ -101,7 +101,7 @@ Postroom has 12 color schemes, such as Catppuccin, Nord and Solarized, each with
 
 | App | Notes |
 | --- | --- |
-| Web | Served by the server at its address. It updates with the server. |
+| Web | Served by the server at its address. Notifications through Web Push. It updates with the server. |
 | macOS | Universal, for Apple silicon and Intel. Notifications, tray and automatic updates. |
 | Windows | Installer and archive. Notifications, tray and automatic updates. |
 | Linux | `.deb`, `.rpm`, AppImage, Flatpak and archive. Notifications, tray and automatic updates. |
@@ -128,7 +128,7 @@ On a phone, the app shows one pane at a time. A side menu holds the folders and 
 
 Postroom does not do these yet:
 
-- Notifications in browsers and in the Android app. The server sends Web Push, UnifiedPush (such as ntfy) and Firebase Cloud Messaging (FCM), but these apps do not subscribe yet.
+- Notifications in the Android app. The server sends UnifiedPush (such as ntfy) and Firebase Cloud Messaging (FCM), but the app does not subscribe yet.
 - Sign-in to Gmail or Outlook with OAuth. Use the provider's IMAP access with an app password instead.
 - Microsoft Exchange and JMAP accounts.
 - Answering or sending calendar invitations. A highlight card shows an invitation's event, and opens the invitation.

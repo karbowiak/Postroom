@@ -1,23 +1,38 @@
-// New-mail notifications on this device (the backend's push, src/push/). A desktop app registers its
-// installation as a `desktop` device: the server queues each notice for it, /live wakes the app
-// (`desktop-notifications`), and the app claims the notices and shows them with nsh's
-// Notifications. The claim says whether the app is in front, which holds them back unless the user
-// asked for notifications while using Postroom. Browsers (Web Push) and Android come later.
-import { cleanup, lifecycle, Notifications, platform, signal, Storage } from 'nsh'
+// New-mail notifications and calendar alerts on this device (the backend's push, src/push/).
+//
+// - A desktop app registers its installation as a `desktop` device: the server queues each notice
+//   for it, /live wakes the app (`desktop-notifications`), and the app claims the notices and shows
+//   them with nsh's Notifications. The claim says whether the app is in front, which holds mail's
+//   notices back unless the user asked for notifications while using Postroom.
+// - A browser registers its Web Push subscription as a `web` device, through the page's host
+//   (web/host.js). The server pushes each notice; the service worker it serves shows it, and a
+//   press reaches the open app as the host's `push.open` event. /live presence says whether the tab
+//   is in front.
+//
+// Android (UnifiedPush through ntfy) comes later.
+import { cleanup, host as pageHost, lifecycle, Notifications, platform, signal, Storage } from 'nsh'
 import type { Schemas } from '../api/client'
 import type { WorkspaceCore } from './core'
 
 export type Permission = 'default' | 'granted' | 'denied' | 'unavailable'
 
-/** What shows notifications: nsh's Notifications in the app, a fake in tests. */
+type Registration = Schemas['NotificationDeviceRegistration']
+type BrowserSubscription = Schemas['EncryptedSubscription']
+
+/** What shows notifications: nsh's Notifications in a desktop app, the page's Web Push in a browser, a fake in tests. */
 export interface NotificationHost {
   permission(): Promise<Permission>
   requestPermission(): Promise<Permission>
   show(notice: { id: string; title: string; body: string }): Promise<unknown>
-  onPress(listener: (id: string) => void): () => void
+  /** A press of a notice: its id, and its path when the press came with one (a browser's). */
+  onPress(listener: (id: string, url?: string) => void): () => void
   setBadge(count: number): void
   /** The app is in front. */
   active(): boolean
+  /** The device's subscription with a push service, for the server's public key. Without it, the device is a desktop installation. */
+  subscribe?(publicKey: string): Promise<Pick<Registration, 'transport' | 'subscription'>>
+  /** Drops the subscription when the user turns notifications off. */
+  unsubscribe?(): Promise<void>
 }
 
 export const systemNotifications: NotificationHost = {
@@ -27,6 +42,27 @@ export const systemNotifications: NotificationHost = {
   onPress: listener => Notifications.on('press', ({ id }) => listener(id)),
   setBadge: count => void Notifications.setBadge(count).catch(() => {}),
   active: () => lifecycle() === 'active',
+}
+
+const browserPermission = (request: boolean) =>
+  pageHost.call<Permission>('push.permission', { request }).catch(() => 'unavailable' as const)
+
+/** A browser's Web Push, through the page's host: its service worker shows the notices. */
+export const browserNotifications: NotificationHost = {
+  permission: () => browserPermission(false),
+  requestPermission: () => browserPermission(true),
+  show: async () => {},
+  onPress: listener => pageHost.on('push.open', payload => {
+    const { id, url } = payload as { id?: string; url?: string }
+    listener(id ?? '', url)
+  }),
+  setBadge: () => {},
+  active: () => lifecycle() === 'active',
+  subscribe: async publicKey => ({
+    transport: 'web',
+    subscription: await pageHost.call<BrowserSubscription>('push.subscribe', { publicKey }),
+  }),
+  unsubscribe: () => pageHost.call('push.unsubscribe').then(() => {}, () => {}),
 }
 
 /** This device's choices, kept on the device: the server's device row ends with the session. */
@@ -46,17 +82,22 @@ const defaults: DeviceChoices = { enabled: false, preview: true, alwaysNotify: f
 // notifications now. It starts only once this device shows notifications: a listener the system
 // keeps waiting for costs every app without them, and a press that starts the app waits for it.
 const listening = new WeakSet<NotificationHost>()
-let pressTarget: ((id: string) => void) | null = null
+let pressTarget: ((id: string, url?: string) => void) | null = null
 function listenForPresses(host: NotificationHost) {
   if (listening.has(host)) return
   listening.add(host)
-  host.onPress(id => pressTarget?.(id))
+  host.onPress((id, url) => pressTarget?.(id, url))
 }
 
-/** Whether this device has a channel of its own: a desktop app (macOS, Windows, Linux). */
+/** Whether this device is a desktop app (macOS, Windows, Linux), which shows its own notifications. */
 export const desktopChannel = () => ['macos', 'windows', 'linux'].includes(platform.os)
 
-export function createDeviceNotifications(core: WorkspaceCore, host: NotificationHost = systemNotifications, available = desktopChannel()) {
+/** Whether this device is a browser whose page can subscribe to Web Push (the packaged web app's host). */
+export const browserChannel = () => platform.os === 'web' && pageHost.available()
+
+export function createDeviceNotifications(core: WorkspaceCore,
+  host: NotificationHost = browserChannel() ? browserNotifications : systemNotifications,
+  available = desktopChannel() || browserChannel()) {
   const choices = signal<DeviceChoices>(defaults)
   const permission = signal<Permission>('default')
   /** The registered device's id, the `subscriptionId` /live presence carries. */
@@ -79,13 +120,17 @@ export function createDeviceNotifications(core: WorkspaceCore, host: Notificatio
     await Storage.setItem(choicesKey, JSON.stringify(next)).catch(() => {})
   }
 
-  /** Registers this installation with the current choices (again after a new sign-in: the row ends with its session). */
+  /** The device's subscription: a browser's with its push service, else this desktop installation. */
+  async function subscription(): Promise<Pick<Registration, 'transport' | 'subscription'>> {
+    if (!host.subscribe) return { transport: 'desktop', subscription: { installation: await installation() } }
+    const { publicKey } = await core.api.get('/api/account/notifications')
+    return host.subscribe(publicKey)
+  }
+
+  /** Registers this device with the current choices (again after a new sign-in: the row ends with its session). */
   async function register() {
     const saved = await core.api.put('/api/account/notifications', {
-      body: {
-        transport: 'desktop', subscription: { installation: await installation() },
-        preview: choices().preview, alwaysNotify: choices().alwaysNotify,
-      },
+      body: { ...await subscription(), preview: choices().preview, alwaysNotify: choices().alwaysNotify } as Registration,
     })
     device.set(saved.id)
     error.set(saved.error ?? '')
@@ -102,6 +147,7 @@ export function createDeviceNotifications(core: WorkspaceCore, host: Notificatio
         device.set(null)
         await save({ ...choices(), enabled: false })
         if (id) await core.api.delete('/api/account/notifications', { body: { id } }).catch(() => {})
+        await host.unsubscribe?.()
         return
       }
       const granted = await host.requestPermission().catch(() => 'unavailable' as const)
@@ -123,7 +169,7 @@ export function createDeviceNotifications(core: WorkspaceCore, host: Notificatio
     if (device()) await register().catch(failure => error.set(failure instanceof Error ? failure.message : 'The change was not saved.'))
   }
 
-  /** Asks the server for a test notice: it comes the way mail's notices come, over /live and a claim. */
+  /** Asks the server for a test notice: it comes the way mail's notices come (over /live and a claim, or a push). */
   async function test() {
     const id = device()
     if (!id) throw new Error('Turn on notifications on this device first.')
@@ -144,10 +190,10 @@ export function createDeviceNotifications(core: WorkspaceCore, host: Notificatio
     }
   }
 
-  // A press opens what the notice names (a message) in this workspace's window, while it shows them.
-  const open = (id: string) => {
-    const url = urls.get(id)
-    if (url) core.navigatePath(url)
+  // A press opens what the notice names (a message, an event) in this workspace's window, while it shows them.
+  const open = (id: string, url?: string) => {
+    const path = url ?? urls.get(id)
+    if (path) core.navigatePath(path)
   }
   const listen = () => {
     listenForPresses(host)
@@ -175,7 +221,7 @@ export function createDeviceNotifications(core: WorkspaceCore, host: Notificatio
   void start()
 
   return {
-    available, choices, permission, device, error, busy, enable, choose, claim, checkPermission, test,
+    available, browser: !!host.subscribe, choices, permission, device, error, busy, enable, choose, claim, checkPermission, test,
     setBadge: (count: number) => host.setBadge(count),
   }
 }

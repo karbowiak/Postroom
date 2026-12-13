@@ -101,6 +101,22 @@ test('the desktop app has its own notifications and keeps running in the tray by
   expect(app.accessibility('id:keep-in-tray')?.checked).toBe('false')
 })
 
+test('a browser turns on Web Push through the page host, without the desktop group', async () => {
+  const subscription = { endpoint: 'https://push.example.test/send/xyz', expirationTime: null, keys: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22) } }
+  const app = await openAt('./FixtureApp.tsx', 'id:settings-nav-notifications', {
+    width: 1440, height: 900, platform: 'web',
+    host: { params: { initialPath: '/settings' }, handlers: { 'push.permission': 'granted', 'push.subscribe': subscription, 'push.unsubscribe': null } },
+  })
+  await app.press('id:settings-nav-notifications')
+  await app.waitFor('id:notify-enabled')
+  expect(app.shows('id:notifications-desktop')).toBe(false)
+  await app.press('id:notify-enabled')
+  await app.waitFor('id:notify-test')
+  expect(app.host.calls().map(call => call.name)).toContain('push.subscribe')
+  await app.press('id:notify-test')
+  await app.waitFor('text:Sent. It shows in a moment, even with Postroom in front.')
+})
+
 test('shows the admin system usage and about', async () => {
   const app = await openSection('system')
   await app.waitFor('id:system-usage')

@@ -7,13 +7,13 @@ export type App = Awaited<ReturnType<typeof open>>
 export interface OpenOptions {
   width?: number
   height?: number
-  /** `macos` for right-clicks, Tab focus and held modifier keys headless. */
-  platform?: 'macos'
+  /** `macos` for right-clicks, Tab focus and held modifier keys headless; `web` for a browser. */
+  platform?: 'macos' | 'web'
   /** A manual clock that only the test moves. */
   clock?: boolean
   storage?: Record<string, string>
   safeArea?: { top?: number; bottom?: number; left?: number; right?: number }
-  host?: { params?: Record<string, unknown> }
+  host?: { params?: Record<string, unknown>; handlers?: Record<string, unknown> }
 }
 
 /** Opens `entry` (relative to tests/) at a size, sets the viewport to it and waits for `ready`. */

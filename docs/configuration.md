@@ -12,7 +12,7 @@ Axum serves HTTP. River runs durable jobs in SQLite. The scheduler queues the sy
 
 ### Web app
 
-With `POSTROOM_WEB_DIR` set, the server serves the web app at its origin, behind the API. A browser that loads one of the app's paths gets `index.html`. Unknown paths under `/api`, `/mcp`, `/oauth`, `/.well-known`, `/live` and `/docs` answer 404. Browsers check `index.html` and `manifest.webmanifest` again on each load. They keep every other file, which has a content-hashed name, for a year.
+With `POSTROOM_WEB_DIR` set, the server serves the web app at its origin, behind the API. A browser that loads one of the app's paths gets `index.html`. Unknown paths under `/api`, `/mcp`, `/oauth`, `/.well-known`, `/live` and `/docs` answer 404. Browsers check `index.html` and `manifest.webmanifest` again on each load. They keep every other file, which has a content-hashed name, for a year. The server also serves `/push-worker.js`, the service worker that shows Web Push notifications.
 
 ### Data directory
 

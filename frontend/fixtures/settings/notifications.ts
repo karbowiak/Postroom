@@ -1,5 +1,6 @@
 // Settings fixture routes: notifications. A desktop registration is this device in the list (one per
-// installation), and its claim hands out the notices tests queue in `desktopNotices`.
+// installation), and its claim hands out the notices tests queue in `desktopNotices`. A browser's
+// Web Push registration is one device per subscription endpoint.
 import { FixtureError } from '../server/router'
 import type { Routes } from '../server/router'
 import type { FixtureStore } from '../store'
@@ -10,14 +11,18 @@ export function notificationsRoutes(store: FixtureStore, context: SettingsContex
   return {
     'GET /api/account/notifications': () => s().push,
     'PUT /api/account/notifications': ({ body }) => {
-      if (body.transport !== 'desktop') throw new FixtureError(422, 'The fixture server registers desktop apps only')
-      const id = 'desktop-' + body.subscription.installation.replace(/-/g, '').slice(0, 12)
+      const web = body.transport === 'web'
+      if (!web && body.transport !== 'desktop') throw new FixtureError(422, 'The fixture server registers desktop apps and browsers only')
+      const id = web
+        ? 'web-' + [...body.subscription.endpoint].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16)
+        : 'desktop-' + body.subscription.installation.replace(/-/g, '').slice(0, 12)
       const device = {
-        id, name: 'Postroom desktop app', kind: 'desktop' as const, route: 'desktop' as const, routeLabel: 'Desktop app', current: true,
+        id, name: web ? 'Browser' : 'Postroom desktop app', kind: web ? 'browser' as const : 'desktop' as const,
+        route: body.transport, routeLabel: web ? 'Web Push' : 'Desktop app', current: true,
         preview: body.preview ?? false, alwaysNotify: body.alwaysNotify ?? false, createdAt: store.now, lastUsedAt: null, error: null,
       }
       s().devices = [...s().devices.filter(d => d.id !== id), device]
-      return { ...s().push, id, preview: device.preview, alwaysNotify: device.alwaysNotify, transport: 'desktop' as const, enabled: true }
+      return { ...s().push, id, preview: device.preview, alwaysNotify: device.alwaysNotify, transport: body.transport, enabled: true }
     },
     'GET /api/account/notifications/devices': () => s().devices,
     'DELETE /api/account/notifications': ({ body }) => {

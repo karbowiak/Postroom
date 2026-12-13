@@ -1,11 +1,12 @@
 // Notifications: the reference's NotificationSettings ("This device"), NotificationDevices and
-// DesktopStartupSettings. The desktop app registers itself as a `desktop` device
-// (state/notifications.ts) and has the desktop group: open at login, keep running in the tray.
-// Browsers (Web Push) and Android cannot register yet, so there "This device" shows the reference's
-// unsupported state.
+// DesktopStartupSettings. The desktop app registers itself as a `desktop` device, and a browser its
+// Web Push subscription as a `web` device (state/notifications.ts). The desktop app also has the
+// desktop group: open at login, keep running in the tray. Android cannot register yet, so there
+// "This device" shows the reference's unsupported state.
 import { signal, View } from 'nsh'
 import { Application } from 'nsh/desktop'
 import { keepInTray, setKeepInTray } from '../../../shell/DesktopApp'
+import { desktopChannel } from '../../../state/notifications'
 import { Text } from '../../../ui/text'
 import type { Schemas } from '../../../api/client'
 import { isStatus } from '../../../api/errors'
@@ -21,18 +22,24 @@ import { LoadError, Note, SettingsGroup, SettingsRow, useSettingsAction } from '
 type Device = Schemas['DeviceStatus']
 const icons: Record<Device['kind'], keyof typeof si> = { android: 'smartphone', browser: 'globe', desktop: 'monitor' }
 
-/** This desktop app's notifications: on or off, previews, and whether they come while it is in front. */
+/** This device's notifications (a desktop app or a browser): on or off, previews, and whether they come while it is in front. */
 function ThisDesktop() {
   const { notifications: n } = useWorkspace()
   void n.checkPermission()
   const on = () => n.choices().enabled && n.permission() === 'granted'
   const blocked = () => n.permission() === 'denied' || n.permission() === 'unavailable'
+  const denied = n.browser
+    ? 'Your browser blocks notifications from this site. Allow them in the site settings first.'
+    : 'Notifications are turned off for Postroom in your system settings. Turn them on there first.'
+  const unavailable = n.browser
+    ? 'This browser cannot show notifications from Postroom. Use a current browser at the server’s HTTPS address.'
+    : 'This build cannot show notifications. Use a Postroom release (the development host shows none on macOS).'
   return <SettingsGroup title="This device" testID="notifications-this-device"
-    description="New unread mail in your Inbox shows as a notification here, and the Dock or taskbar counts it.">
+    description={n.browser
+      ? 'New unread mail in your Inbox and calendar alerts show as notifications from this browser, also with Postroom closed.'
+      : 'New unread mail in your Inbox and calendar alerts show as notifications here, and the Dock or taskbar counts unread mail.'}>
     <SettingsRow title="Notify me when mail arrives" toggle={() => void n.enable(!on())}
-      error={n.permission() === 'denied' ? 'Notifications are turned off for Postroom in your system settings. Turn them on there first.'
-        : n.permission() === 'unavailable' ? 'This build cannot show notifications. Use a Postroom release (the development host shows none on macOS).'
-        : n.error() || undefined}>
+      error={n.permission() === 'denied' ? denied : n.permission() === 'unavailable' ? unavailable : n.error() || undefined}>
       <Switch testID="notify-enabled" label="Notify me when mail arrives" checked={on()} disabled={n.busy() || (blocked() && !on())}
         change={value => void n.enable(value)} />
     </SettingsRow>
@@ -41,7 +48,7 @@ function ThisDesktop() {
       <Switch testID="notify-preview" label="Show the sender and subject" checked={n.choices().preview}
         change={value => void n.choose({ preview: value })} />
     </SettingsRow>
-    <SettingsRow title="Also while Postroom is in front" description="Off: no notifications while you have the Postroom window open in front."
+    <SettingsRow title="Also while Postroom is in front" description="Off: no mail notifications while you have Postroom open in front."
       toggle={() => void n.choose({ alwaysNotify: !n.choices().alwaysNotify })}>
       <Switch testID="notify-always" label="Also while Postroom is in front" checked={n.choices().alwaysNotify}
         change={value => void n.choose({ alwaysNotify: value })} />
@@ -60,7 +67,7 @@ function TestRow() {
     await n.test()
     result.set({ message: 'Sent. It shows in a moment, even with Postroom in front.', failed: false })
   }, 'The test could not be sent. Try again.')
-  return <SettingsRow title="Send a test notification" description="Checks that notifications reach this computer."
+  return <SettingsRow title="Send a test notification" description="Checks that notifications reach this device."
     error={result()?.failed ? result()!.message : undefined}
     extra={result() && !result()!.failed ? <Text accessibilityLiveRegion="polite" class="text-meta text-muted-foreground">{result()!.message}</Text> : undefined}>
     <Button testID="notify-test" label="Send test" icon={si['bell-ring']} loading={busy() === 'test'} press={() => void send()} />
@@ -92,7 +99,7 @@ function ThisDevice() {
   return <SettingsGroup title="This device" padded testID="notifications-this-device">
     <Note>Get notified when unread mail arrives in your Inbox. The desktop app can deliver alerts from the tray.</Note>
     <Alert tone="neutral" title="Push notifications aren’t available here"
-      description="This app cannot register for push notifications yet. Enable them in Postroom in a browser over HTTPS, on your phone, or in the desktop app." />
+      description="This app cannot register for push notifications yet. Turn them on in Postroom in a browser over HTTPS, or in the desktop app." />
     <Note>Mail keeps syncing on the server while you’re away. Background tabs pause routine refreshes and catch up when you return. Existing mail, read-state changes and reindexing don’t trigger alerts.</Note>
   </SettingsGroup>
 }
@@ -168,7 +175,8 @@ function Devices() {
 export function NotificationsSection() {
   const { notifications } = useWorkspace()
   return <View testID="settings-section-notifications" class="gap-4">
-    {notifications.available ? <><ThisDesktop /><DesktopApp /></> : <ThisDevice />}
+    {notifications.available ? <ThisDesktop /> : <ThisDevice />}
+    {desktopChannel() ? <DesktopApp /> : null}
     <Devices />
   </View>
 }
