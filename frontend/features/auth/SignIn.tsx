@@ -42,7 +42,7 @@ export interface SignInProps {
 export function SignIn(props: SignInProps) {
   const auth = createSignInState(props)
   const {
-    step, options, invite, reset, server, name, email, password, confirm, code, resetLink,
+    step, options, invite, reset, server, name, email, password, confirm, code, setupCode, resetLink,
     pending, error, notice, noticeTone, passkeys,
     show, submit, passkeySignIn, backToSignIn, toggleColorMode,
     heading, subtitle, submitLabel, submitDisabled,
@@ -50,6 +50,7 @@ export function SignIn(props: SignInProps) {
   let emailRef: InputRef | undefined
   let passwordRef: InputRef | undefined
   let confirmRef: InputRef | undefined
+  let setupRef: InputRef | undefined
 
   const authFieldProps = { class: 'min-h-11 px-3', inputClass: 'min-h-10', autoCapitalize: 'none' as const, autoCorrect: false, submitBehavior: 'submit' as const }
 
@@ -69,6 +70,8 @@ export function SignIn(props: SignInProps) {
         placeholder="https://…/login?reset=…" autoFocus returnKeyType="go" submit={submit} />
     </Field>
     const creating = current === 'register' || current === 'reset'
+    // The first account needs the code the server printed in its log.
+    const setup = current === 'register' && !!options()?.setup
     return <View class="gap-[18px]">
       {current === 'register' ? <Field label="Name">
         <TextField {...authFieldProps} testID="signin-name" value={name()} change={name.set} autoComplete="name" autoFocus returnKeyType="next"
@@ -83,9 +86,14 @@ export function SignIn(props: SignInProps) {
       <Field label={current === 'reset' ? 'New password' : 'Password'} description={creating ? 'At least 10 characters. A passphrase works well.' : undefined}>
         <TextField {...authFieldProps} ref={ref => passwordRef = ref} testID="signin-password" value={password()} change={password.set} masked
           autoComplete={creating ? 'new-password' : 'current-password'} autoFocus={current === 'reset'}
-          returnKeyType={current === 'reset' ? 'next' : 'go'}
-          submit={current === 'reset' ? () => confirmRef ? confirmRef.focus() : submit() : submit} />
+          returnKeyType={current === 'reset' || setup ? 'next' : 'go'}
+          submit={current === 'reset' ? () => confirmRef ? confirmRef.focus() : submit()
+            : setup ? () => setupRef ? setupRef.focus() : submit() : submit} />
       </Field>
+      {setup ? <Field label="Setup code" description="The server prints it in its log when it starts without users, in a line that starts with “setup”.">
+        <TextField {...authFieldProps} ref={ref => setupRef = ref} testID="signin-setup-code" value={setupCode()} change={setupCode.set}
+          autoComplete="one-time-code" placeholder="XXXX-XXXX-XXXX" returnKeyType="go" submit={submit} />
+      </Field> : null}
       {current === 'reset' ? <Field label="Repeat new password">
         <TextField {...authFieldProps} ref={ref => confirmRef = ref} testID="signin-confirm" value={confirm()} change={confirm.set} masked autoComplete="new-password" returnKeyType="go" submit={submit} />
       </Field> : null}

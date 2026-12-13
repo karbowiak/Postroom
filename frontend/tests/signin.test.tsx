@@ -1,5 +1,5 @@
 import { expect, test } from 'nsh/test'
-import { fixtureResetTokens, fixtureTotpCode } from '../fixtures/auth'
+import { fixtureResetTokens, fixtureSetupCode, fixtureTotpCode } from '../fixtures/auth'
 import { fromAccountMenu, openAt } from './helpers'
 import type { App } from './helpers'
 
@@ -116,6 +116,31 @@ test('open sign-up creates an account', async () => {
   await app.type('id:signin-password', 'a long made-up passphrase')
   await app.press('id:signin-submit')
   await app.waitFor('id:nav-mail')
+})
+
+test('a new server takes its first administrator only with the setup code from its log', async () => {
+  const app = await openAt('./FixtureApp.tsx', 'id:signin', { width: 1440, height: 900, platform: 'macos', host: { params: { signIn: 'setup' } } })
+  await app.waitFor('id:signin-setup-code')
+  expect(app.texts()).toContain('Welcome to Postroom.')
+  await app.type('id:signin-name', 'Casey Doe')
+  await app.type('id:signin-email', 'casey@postroom.example')
+  await app.type('id:signin-password', 'a long made-up passphrase')
+  await app.type('id:signin-setup-code', 'NOT-THE-CODE')
+  await app.press('id:signin-submit')
+  await app.waitFor('id:signin-error')
+  expect(app.texts().some(text => text.includes('setup code from the server'))).toBe(true)
+  // Case and separators do not matter.
+  await app.clear('id:signin-setup-code')
+  await app.type('id:signin-setup-code', fixtureSetupCode.toLowerCase().replace(/-/g, ' '))
+  await app.press('id:signin-submit')
+  await app.waitFor('id:nav-mail')
+})
+
+test('the setup code is asked only of a new server', async () => {
+  const app = await openSignIn()
+  await app.press('id:signin-register')
+  await app.waitFor('id:signin-name')
+  expect(app.shows('id:signin-setup-code')).toBe(false)
 })
 
 test('signing out posts logout and returns to Sign in', async () => {

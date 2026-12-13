@@ -607,7 +607,7 @@ export interface paths {
         put?: never;
         /**
          * Register a user and sign in.
-         * @description Creates a Postroom user and sets the session cookie. The first user becomes the administrator. Later users need open sign-up or a valid invitation, which sets their role. Returns 400 for an invalid email address, password or name, 403 when sign-up is closed or the invitation is invalid, 409 when the email address is in use, and 429 after too many attempts.
+         * @description Creates a Postroom user and sets the session cookie. The first user becomes the administrator, and needs the server's setup code (`setupCode`), which the server prints in its log when it starts without users or takes from `POSTROOM_SETUP_CODE`. Later users need open sign-up or a valid invitation, which sets their role. Returns 400 for an invalid email address, password or name, 403 when the setup code is wrong, sign-up is closed or the invitation is invalid, 409 when the email address is in use, and 429 after too many attempts.
          */
         post: operations["postAuthRegister"];
         delete?: never;
@@ -10865,6 +10865,12 @@ export interface components {
             name?: string;
             /** @description New password, 10 through 256 UTF-16 code units. */
             password: string;
+            /**
+             * @description The server's setup code, which the first registration (the administrator) needs. The
+             *     server prints it in its log when it starts without users, unless `POSTROOM_SETUP_CODE`
+             *     set it. Spaces, hyphens and letter case do not matter.
+             */
+            setupCode?: string | null;
         };
         /** @description Browser credential creation options and their single-use identifier. */
         RegistrationChallenge: {

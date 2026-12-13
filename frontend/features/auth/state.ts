@@ -27,6 +27,8 @@ export function createSignInState(props: { session: Session; askServer?: boolean
   const password = signal('')
   const confirm = signal('')
   const code = signal('')
+  /** The server's setup code, which the first account (the administrator) needs. */
+  const setupCode = signal('')
   const resetLink = signal('')
   const challenge = signal('')
   const pending = signal(false)
@@ -138,7 +140,10 @@ export function createSignInState(props: { session: Session; askServer?: boolean
 
   const register = () => run(async () => {
     await api.post('/api/auth/register', {
-      body: { name: name().trim(), email: email().trim(), password: password(), invite: inviteToken() || undefined },
+      body: {
+        name: name().trim(), email: email().trim(), password: password(), invite: inviteToken() || undefined,
+        setupCode: options()?.setup ? setupCode().trim() : undefined,
+      },
     })
     await done()
   }, 'Could not create the account.')
@@ -220,7 +225,7 @@ export function createSignInState(props: { session: Session; askServer?: boolean
   }
 
   return {
-    step, options, invite, reset, server, name, email, password, confirm, code, resetLink,
+    step, options, invite, reset, server, name, email, password, confirm, code, setupCode, resetLink,
     pending, error, notice, noticeTone, passkeys,
     show, submit, passkeySignIn, backToSignIn, toggleColorMode,
     heading, subtitle, submitLabel, submitDisabled,

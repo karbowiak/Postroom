@@ -28,7 +28,7 @@ interface FixtureParams {
   noMcp?: boolean
   slowCalendar?: boolean
   quickRead?: boolean
-  signIn?: 'default' | 'server' | 'two-step'
+  signIn?: 'default' | 'server' | 'two-step' | 'setup'
   /** Attachments fetched with the session, as a native host's are: every one a synthetic PDF. */
   files?: boolean
 }
@@ -86,6 +86,7 @@ if (p.signIn) {
     signedIn: false,
     twoStep: p.signIn === 'two-step',
     ...(p.signIn === 'default' ? { signup: true } : {}),
+    ...(p.signIn === 'setup' ? { setup: true } : {}),
   })
   const options = connect({ mode: 'fixtures', store, initialPath: p.initialPath })
   if (p.signIn === 'default') {

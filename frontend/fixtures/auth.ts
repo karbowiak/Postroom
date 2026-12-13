@@ -18,6 +18,9 @@ export const fixtureRecoveryCode = 'K7QF-M2XD'
 export const fixtureResetTokens = { valid: 'reset-alex-1d4e', clearsTwoStep: 'reset-alex-2f9a' } as const
 /** An invite link for a new member. */
 export const fixtureInviteToken = 'invite-jordan-7c21'
+/** The setup code a new fixture server takes its first administrator with. */
+export const fixtureSetupCode = 'FIXT-SETU-PC0D'
+const letters = (code: string) => code.replace(/[^0-9a-z]/gi, '').toUpperCase()
 
 const day = 86_400_000
 /** Wrong passwords in a row before the fixture rate-limits sign-in, as the backend's limiter does. */
@@ -53,12 +56,14 @@ export function fixtureAuth(store: FixtureStore): FixtureAuth {
 
 /**
  * Changes the store's auth state: `signedIn: false` starts at Sign in; `twoStep` turns the
- * account's authenticator on or off; `signup` opens registration.
+ * account's authenticator on or off; `signup` opens registration; `setup` makes the server new,
+ * so the first registration (with `fixtureSetupCode`) creates its administrator.
  */
-export function setFixtureAuth(store: FixtureStore, options: { signedIn?: boolean; twoStep?: boolean; signup?: boolean }) {
+export function setFixtureAuth(store: FixtureStore, options: { signedIn?: boolean; twoStep?: boolean; signup?: boolean; setup?: boolean }) {
   const state = fixtureAuth(store)
   if (options.signedIn !== undefined) state.signedIn = options.signedIn
   if (options.signup !== undefined) state.options = { ...state.options, signup: options.signup }
+  if (options.setup !== undefined) state.options = { ...state.options, setup: options.setup }
   if (options.twoStep !== undefined) {
     store.settings.profile.totp = options.twoStep
       ? { enabled: true, enabledAt: store.now - 300 * day, recoveryCodesLeft: 8 }
@@ -177,12 +182,18 @@ export function authRoutes(store: FixtureStore): Routes {
       const invited = body.invite === fixtureInviteToken && !state.inviteUsed
       if (body.invite && !invited) throw new FixtureError(403, 'This invite link is no longer valid.')
       if (!invited && !state.options.signup && !state.options.setup) throw new FixtureError(403, 'Sign-up is by invitation only.')
+      // A new server's first account, its administrator, needs the setup code from its log.
+      const setup = state.options.setup && !invited
+      if (setup && letters(body.setupCode ?? '') !== letters(fixtureSetupCode)) {
+        throw new FixtureError(403, 'Enter the setup code from the server\'s log. The server prints it when it starts without users.')
+      }
       const email = (invited ? 'jordan@postroom.example' : body.email).trim().toLowerCase()
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new FixtureError(422, 'Enter a valid email address.')
       if (email === profile().email) throw new FixtureError(409, 'An account with that email already exists.')
       validPassword(body.password)
       if (invited) state.inviteUsed = true
-      state.user = { email, name: body.name?.trim() || email.split('@')[0]!, role: 'user' }
+      state.user = { email, name: body.name?.trim() || email.split('@')[0]!, role: setup ? 'admin' : 'user' }
+      if (setup) state.options = { ...state.options, setup: false }
       state.signedIn = true
       return { email }
     },
