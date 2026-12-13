@@ -23,11 +23,11 @@ const RESET: &str = "/api/auth/reset";
 const NEW_PASSWORD: &str = "synthetic replacement passphrase";
 const RESET_PASSWORD: &str = "synthetic recovery passphrase";
 
-async fn user(app: &App, session: &User) -> Value {
+pub(crate) async fn user(app: &App, session: &User) -> Value {
     app.get(SESSION, Some(session), 200).await["user"].clone()
 }
 
-fn cookie(reply: &Response) -> String {
+pub(crate) fn cookie(reply: &Response) -> String {
     reply.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()
@@ -47,7 +47,7 @@ async fn sign_in(app: &App, reply: Response) -> User {
     session
 }
 
-async fn login(app: &App, email: &str, password: &str) -> User {
+pub(crate) async fn login(app: &App, email: &str, password: &str) -> User {
     let reply = response(
         app.mutation(Method::POST, LOGIN, None)
             .json(&json!({"email":email,"password":password})),
@@ -596,7 +596,7 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
     );
     assert_eq!(
         details(&app, "reset", &reset).await,
-        json!({"valid":true,"email":email,"clearsTwoStep":false,"revokesApps":true})
+        json!({"valid":true,"email":email,"clearsTwoStep":false,"revokesApps":true,"passwordMinLength":15})
     );
     let statuses = join_all((0..2).map(|_| {
         app.mutation(Method::POST, RESET, None)
@@ -859,7 +859,7 @@ async fn app_access(db: &sqlx::SqlitePool, user: &str) -> [i64; 3] {
     counts
 }
 
-fn totp(secret: &str, step: i64) -> String {
+pub(crate) fn totp(secret: &str, step: i64) -> String {
     let mut mac = Hmac::<Sha1>::new_from_slice(&BASE32.decode(secret.as_bytes()).unwrap()).unwrap();
     mac.update(&step.to_be_bytes());
     let bytes = mac.finalize().into_bytes();
@@ -868,7 +868,7 @@ fn totp(secret: &str, step: i64) -> String {
     format!("{:06}", value % 1_000_000)
 }
 
-async fn step() -> i64 {
+pub(crate) async fn step() -> i64 {
     let now = jiff::Timestamp::now().as_millisecond();
     let remaining = 30_000 - now % 30_000;
     if remaining < 4_000 {

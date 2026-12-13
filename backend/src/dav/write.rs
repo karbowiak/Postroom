@@ -406,8 +406,8 @@ async fn schedule_refresh(db: &SqlitePool, target: &Target) {
         .execute(db)
         .await
     {
-        tracing::warn!("Could not schedule a DAV service refresh");
-        tracing::debug!(%error, "Could not schedule a DAV service refresh");
+        let failure = crate::logging::Failure::of_error(&error);
+        tracing::warn!(%failure, "Could not schedule a DAV service refresh");
     }
 }
 

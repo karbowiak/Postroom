@@ -715,6 +715,16 @@ async fn finish(
     let delay = 15_000 * (1_i64 << (item.attempts - 1).clamp(0, 8));
     let retry = result.is_some_and(|(_, result)| result.is_err_and(Failure::retry))
         && at + delay < item.expires_at;
+    if let Some((_, Err(failure))) = result {
+        // The push service's answer stays out: the message is fixed text and a status.
+        tracing::warn!(
+            user_id = item.user_id,
+            attempt = item.attempts,
+            retry,
+            failure = %failure.message(),
+            "Push delivery failed"
+        );
+    }
     let changed = sqlx::query(
         "UPDATE push_deliveries SET finished=?,available_at=?,lease_token=NULL,lease_until=NULL,
             send_started_at=NULL,retry_generation=?

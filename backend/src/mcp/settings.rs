@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     api::{Actor, ApiError, Body, Server},
-    auth::{audit, write_transaction},
+    auth::{Session, audit, write_transaction},
     storage::token_digest,
 };
 
@@ -32,8 +32,10 @@ pub(super) fn routes() -> ApiRouter<Server> {
                 op.summary("Turn MCP access on or off.")
                     .description(
                         "Pauses or resumes MCP access for the signed-in user. Pausing suspends \
-                         the personal token and OAuth grants without revoking them. Returns 413 \
-                         when the body exceeds 4 KiB.",
+                         the personal token and OAuth grants without revoking them. Turning access \
+                         on needs a proof of identity from the last ten minutes \
+                         (`POST /api/account/verify`); without one it returns 403 with the code \
+                         `verification-required`. Returns 413 when the body exceeds 4 KiB.",
                     )
                     .response::<413, ApiError>()
             }),
@@ -51,9 +53,11 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     .description(
                         "Creates a token with mail, calendar and contacts read scopes, plus the \
                          write scopes you enable, and replaces any earlier token at once. The \
-                         response shows the secret only this one time. Returns 401 when the \
-                         account is disabled or pending deletion, and 413 when the body exceeds \
-                         4 KiB.",
+                         response shows the secret only this one time. It needs a proof of \
+                         identity from the last ten minutes (`POST /api/account/verify`). \
+                         Returns 401 when the account is disabled or pending deletion, 403 with \
+                         the code `verification-required` without a recent proof, and 413 when \
+                         the body exceeds 4 KiB.",
                     )
                     .response::<413, ApiError>()
             })
@@ -88,13 +92,25 @@ async fn get_access(
     Ok(Json(Access { enabled }))
 }
 
-/// Pause or resume MCP access for the signed-in user.
+/// Pause or resume MCP access for the signed-in user. Turning it on needs a recent proof of
+/// identity.
 async fn set_access(
-    Actor(user): Actor,
+    session: Session,
     State(server): State<Server>,
     Body(access): Body<Access>,
 ) -> Result<Json<Access>, ApiError> {
+    let user = session.user_id();
     let mut tx = write_transaction(&server.store).await?;
+    if access.enabled {
+        let on: bool = sqlx::query_scalar("SELECT mcp_enabled FROM users WHERE id = ?")
+            .bind(user)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?;
+        if !on {
+            session.require_recent_proof()?;
+        }
+    }
     let changed = sqlx::query("UPDATE users SET mcp_enabled = ? WHERE id = ? AND mcp_enabled != ?")
         .bind(access.enabled)
         .bind(user)
@@ -190,12 +206,15 @@ struct IssuedToken {
 }
 
 /// Issue or replace a personal token with mail, calendar and contacts read scopes.
-/// Enable write scopes explicitly. This response reveals the token once.
+/// Enable write scopes explicitly. This response reveals the token once. It needs a recent proof
+/// of identity.
 async fn issue_token(
-    Actor(user): Actor,
+    session: Session,
     State(server): State<Server>,
     Body(options): Body<IssueOptions>,
 ) -> Result<Json<IssuedToken>, ApiError> {
+    session.require_recent_proof()?;
+    let user = session.user_id();
     let scopes: Vec<_> = oauth::READ_SCOPES
         .iter()
         .copied()

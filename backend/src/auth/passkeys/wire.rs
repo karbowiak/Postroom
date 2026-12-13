@@ -163,7 +163,8 @@ pub(super) struct RegistrationChallenge {
 #[serde(rename_all = "camelCase")]
 /// Browser credential request options and their single-use identifier.
 pub(super) struct LoginChallenge {
-    /// Send this ID back to `POST /api/auth/passkey/verify`.
+    /// Send this ID back with the assertion: to `POST /api/auth/passkey/verify` to sign in, or
+    /// to `POST /api/account/verify/passkey` to confirm who you are in a session.
     pub challenge_id: String,
     /// Options for `navigator.credentials.get()`.
     pub options: AuthenticationOptions,
@@ -205,8 +206,8 @@ pub(super) struct AuthenticationOptions {
     rp_id: String,
     /// Always `required`.
     user_verification: Requirement,
-    // Empty for discoverable authentication, which presents the device's available passkeys.
-    /// Always empty, so the device offers its own passkeys for this server.
+    /// The passkeys that can answer. Empty for sign-in, so the device offers its own passkeys
+    /// for this server; the signed-in user's passkeys to confirm who they are.
     allow_credentials: Vec<CredentialDescriptor>,
 }
 
@@ -368,6 +369,29 @@ impl From<RequestChallengeResponse> for AuthenticationOptions {
             rp_id: options.rp_id,
             user_verification: Requirement::Required,
             allow_credentials: Vec::new(),
+        }
+    }
+}
+
+impl AuthenticationOptions {
+    /// Request options that name the passkeys the challenge allows, to confirm a signed-in user.
+    pub(super) fn allowing(challenge: RequestChallengeResponse) -> Self {
+        let allowed = challenge
+            .public_key
+            .allow_credentials
+            .iter()
+            .map(|credential| CredentialDescriptor {
+                kind: CredentialType::PublicKey,
+                id: URL_SAFE_NO_PAD.encode(&credential.id),
+                transports: credential
+                    .transports
+                    .as_ref()
+                    .map(|transports| transports.iter().map(ToString::to_string).collect()),
+            })
+            .collect();
+        Self {
+            allow_credentials: allowed,
+            ..challenge.into()
         }
     }
 }

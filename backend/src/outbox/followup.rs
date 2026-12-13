@@ -33,7 +33,7 @@ struct FollowupWorker {
 }
 
 pub(super) fn register_worker(workers: &mut Workers, store: Store) -> Result<()> {
-    workers.add(FollowupWorker { store })?;
+    workers.add(crate::logging::Logged(FollowupWorker { store }))?;
     Ok(())
 }
 

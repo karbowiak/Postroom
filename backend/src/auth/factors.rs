@@ -39,7 +39,9 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     "Creates a new TOTP secret for the current session and returns it as text, \
                      an `otpauth` URI and an SVG QR code. \
                      The enrollment expires after ten minutes. \
-                     Returns 409 when an authenticator is already active.",
+                     Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). \
+                     Returns 403 with the code `verification-required` without one, \
+                     and 409 when an authenticator is already active.",
                 )
             }),
         )
@@ -49,7 +51,9 @@ pub(super) fn routes() -> ApiRouter<Server> {
                 op.summary("Turn on the authenticator.").description(
                     "Confirms the enrollment from the same session with a current code. \
                      The change ends every other session and returns ten new recovery codes once. \
-                     Returns 400 for a wrong code and 409 when no enrollment is pending for this session.",
+                     Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). \
+                     Returns 400 for a wrong code, 403 with the code `verification-required` \
+                     without a recent proof, and 409 when no enrollment is pending for this session.",
                 )
             }),
         )
@@ -57,9 +61,12 @@ pub(super) fn routes() -> ApiRouter<Server> {
             "/api/account/totp/disable",
             aide::axum::routing::post_with(disable, |op| {
                 op.summary("Turn off the authenticator.").description(
-                    "Removes the authenticator and all recovery codes after confirmation \
-                     with the password or a current code. \
-                     Returns 403 when neither confirms the change, 409 when no authenticator is active \
+                    "Removes the authenticator and all recovery codes. \
+                     Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). \
+                     The body can also confirm the change with the password or a current code; \
+                     an empty body relies on the proof alone. \
+                     Returns 403 with the code `verification-required` without a recent proof, \
+                     403 when a sent password or code is wrong, 409 when no authenticator is active \
                      and 429 after too many attempts.",
                 )
             }),
@@ -68,10 +75,29 @@ pub(super) fn routes() -> ApiRouter<Server> {
             "/api/account/recovery-codes",
             aide::axum::routing::post_with(replace_recovery_codes, |op| {
                 op.summary("Replace the recovery codes.").description(
-                    "Invalidates the old recovery codes and returns ten new ones once, \
-                     after confirmation with the password or a current code. \
-                     Returns 403 when neither confirms the change \
+                    "Invalidates the old recovery codes and returns ten new ones once. \
+                     Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). \
+                     The body can also confirm the change with the password or a current code; \
+                     an empty body relies on the proof alone. \
+                     Returns 403 with the code `verification-required` without a recent proof, \
+                     403 when a sent password or code is wrong, \
                      and 409 when no authenticator is active.",
+                )
+            }),
+        )
+        .api_route(
+            "/api/account/verify",
+            aide::axum::routing::post_with(verify, |op| {
+                op.summary("Confirm who you are with your password.").description(
+                    "Proves the signed-in user's identity for the current session, so it can make \
+                     sensitive changes for the next ten minutes: passkeys, two-step sign-in, MCP \
+                     access and tokens, OAuth app approval, and the administrator's changes to \
+                     users. Those operations answer 403 with the code `verification-required` \
+                     without a recent proof; signing in counts as one. \
+                     Needs the password, and with two-step sign-in on also a current authenticator \
+                     code or an unused recovery code, which is used up. \
+                     Returns 403 for a wrong password or code, or a missing code, \
+                     and 429 after too many attempts.",
                 )
             }),
         )
@@ -310,6 +336,7 @@ async fn setup(
     session: Session,
     source: RequestSource,
 ) -> Result<Json<TotpSetup>, ApiError> {
+    session.require_recent_proof()?;
     rate_limit(&state.store, source, "totp", 20).await?;
     let user = session.user_id();
     let secret = random_bytes::<20>().map_err(ApiError::internal)?;
@@ -390,6 +417,7 @@ async fn enable(
     source: RequestSource,
     Body(input): Body<AuthenticatorCode>,
 ) -> Result<Json<RecoveryCodes>, ApiError> {
+    session.require_recent_proof()?;
     rate_limit(&state.store, source, "totp", 20).await?;
     validate_factor_input(&input.code)?;
     let mut tx = write_transaction(&state.store).await?;
@@ -422,12 +450,14 @@ async fn enable(
 }
 
 #[derive(Deserialize, JsonSchema)]
-/// Confirm a change with the current password or a code.
+/// Confirm a change with the current password or a code, besides the session's recent proof of
+/// identity. Send an empty object to rely on the proof alone.
 struct Confirmation {
-    /// Current account password. Send this, `code` or both.
+    /// Current account password. Optional; when sent, it must be correct, unless `code` is.
     #[schemars(extend("writeOnly" = true))]
     password: Option<String>,
     /// Current authenticator code or an unused recovery code. A recovery code is used up.
+    /// Optional; when sent, it or `password` must be correct.
     code: Option<String>,
 }
 
@@ -437,12 +467,21 @@ struct Credentials {
 }
 
 impl Credentials {
-    async fn prepare(store: &Store, user: i64, input: Confirmation) -> Result<Self, ApiError> {
-        if let Some(code) = &input.code {
+    /// None when the body confirms nothing, so the session's recent proof alone allows the change.
+    async fn prepare(
+        store: &Store,
+        user: i64,
+        input: Confirmation,
+    ) -> Result<Option<Self>, ApiError> {
+        let password = input.password.filter(|value| !value.is_empty());
+        let code = input.code.filter(|value| !value.trim().is_empty());
+        if password.is_none() && code.is_none() {
+            return Ok(None);
+        }
+        if let Some(code) = &code {
             validate_factor_input(code)?;
         }
-        let password_hash = if let Some(password) = input.password.filter(|value| !value.is_empty())
-        {
+        let password_hash = if let Some(password) = password {
             match super::account::verified_hash(
                 store,
                 user,
@@ -452,16 +491,16 @@ impl Credentials {
             .await
             {
                 Ok(hash) => Some(hash),
-                Err(ApiError(StatusCode::FORBIDDEN, _)) if input.code.is_some() => None,
+                Err(ApiError(StatusCode::FORBIDDEN, _)) if code.is_some() => None,
                 Err(error) => return Err(error),
             }
         } else {
             None
         };
-        Ok(Self {
+        Ok(Some(Self {
             password_hash,
-            code: input.code,
-        })
+            code,
+        }))
     }
 
     async fn confirm(
@@ -514,13 +553,16 @@ async fn disable(
     source: RequestSource,
     Body(input): Body<Confirmation>,
 ) -> Result<Json<Done>, ApiError> {
+    session.require_recent_proof()?;
     rate_limit(&state.store, source, "totp", 20).await?;
     let user = session.user_id();
     let confirmation = Credentials::prepare(&state.store, user, input).await?;
     let mut tx = write_transaction(&state.store).await?;
     session.require_live(&mut tx).await?;
     require_active(&mut tx, user).await?;
-    confirmation.confirm(&mut tx, &state.store, user).await?;
+    if let Some(confirmation) = confirmation {
+        confirmation.confirm(&mut tx, &state.store, user).await?;
+    }
     clear(&mut tx, user).await?;
     audit(&mut tx, user, "two-step.disable", Some(user), "").await?;
     tx.commit().await.map_err(ApiError::internal)?;
@@ -533,17 +575,79 @@ async fn replace_recovery_codes(
     source: RequestSource,
     Body(input): Body<Confirmation>,
 ) -> Result<Json<RecoveryCodes>, ApiError> {
+    session.require_recent_proof()?;
     rate_limit(&state.store, source, "totp", 20).await?;
     let user = session.user_id();
     let confirmation = Credentials::prepare(&state.store, user, input).await?;
     let mut tx = write_transaction(&state.store).await?;
     session.require_live(&mut tx).await?;
     require_active(&mut tx, user).await?;
-    confirmation.confirm(&mut tx, &state.store, user).await?;
+    if let Some(confirmation) = confirmation {
+        confirmation.confirm(&mut tx, &state.store, user).await?;
+    }
     let recovery = new_recovery_codes(&mut tx, user).await?;
     audit(&mut tx, user, "two-step.recovery-codes", Some(user), "").await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(recovery))
+}
+
+#[derive(Deserialize, JsonSchema)]
+/// Prove who you are before a sensitive change.
+struct Verification {
+    /// Current account password.
+    #[schemars(extend("writeOnly" = true))]
+    password: String,
+    /// Current six-digit authenticator code or an unused recovery code, which is used up.
+    /// Needed when two-step sign-in is on.
+    code: Option<String>,
+}
+
+async fn verify(
+    State(state): State<Server>,
+    session: Session,
+    source: RequestSource,
+    Body(input): Body<Verification>,
+) -> Result<Json<super::session::Verified>, ApiError> {
+    rate_limit(&state.store, source, "verify", 10).await?;
+    let code = input.code.filter(|code| !code.trim().is_empty());
+    if let Some(code) = &code {
+        validate_factor_input(code)?;
+    }
+    let user = session.user_id();
+    let hash = super::account::verified_hash(
+        &state.store,
+        user,
+        input.password,
+        "Your password is not correct.",
+    )
+    .await?;
+    let mut tx = write_transaction(&state.store).await?;
+    session.require_live(&mut tx).await?;
+    let (unchanged, two_step): (bool, bool) = sqlx::query_as(
+        "SELECT password_hash = ?, totp_enabled_at IS NOT NULL FROM users WHERE id = ?",
+    )
+    .bind(hash)
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?;
+    if !unchanged {
+        return Err(conflict("Your password changed. Try again."));
+    }
+    let at = now();
+    if two_step {
+        let Some(code) = code else {
+            return Err(forbidden(
+                "Enter the code from your authenticator app, or a recovery code.",
+            ));
+        };
+        if !consume(&mut tx, &state.store, user, &code, at).await? {
+            return Err(forbidden("That code did not match. Try the current one."));
+        }
+    }
+    let verified = super::session::mark_verified(&mut tx, session.id(), at).await?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(verified))
 }
 
 #[derive(FromRow)]

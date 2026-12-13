@@ -48,7 +48,7 @@ impl Worker<SyncDav> for DavWorker {
 }
 
 pub fn register_workers(workers: &mut Workers, store: Store) -> Result<()> {
-    workers.add::<SyncDav, _>(DavWorker(store))?;
+    workers.add::<SyncDav, _>(crate::logging::Logged(DavWorker(store)))?;
     Ok(())
 }
 

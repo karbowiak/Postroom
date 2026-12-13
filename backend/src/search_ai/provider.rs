@@ -15,6 +15,7 @@ use super::{
     EmbeddingSettings,
     classifier::usage::{Measurement, UsagePurpose, record_measurement},
 };
+use crate::logging::Fixed;
 
 const OLLAMA_ORIGINS: &str = "http://127.0.0.1:11434,http://localhost:11434,http://[::1]:11434";
 const AI_ORIGINS: &str = "https://router.requesty.ai,https://router.eu.requesty.ai,https://openrouter.ai,https://api.openai.com";
@@ -164,11 +165,22 @@ pub(super) fn endpoint(base: &Url, path: &str) -> String {
     format!("{}{path}", base.as_str().trim_end_matches('/'))
 }
 
-/// A provider's non-success answer, with the reason from its error body when it gave one.
+/// A provider's non-success answer, with the reason from its error body when it gave one. The
+/// reason is for the user's own answers; logs take only the status (`logging::Failure`).
 #[derive(Debug)]
-pub(super) struct HttpStatus {
+pub(crate) struct HttpStatus {
     pub status: u16,
     detail: Option<String>,
+}
+
+#[cfg(test)]
+impl HttpStatus {
+    pub(crate) fn fixture(status: u16, detail: &str) -> Self {
+        Self {
+            status,
+            detail: Some(detail.to_owned()),
+        }
+    }
 }
 
 impl std::fmt::Display for HttpStatus {
@@ -230,7 +242,7 @@ pub(super) async fn read<T: DeserializeOwned>(request: RequestBuilder, limit: us
     let mut response = request
         .send()
         .await
-        .map_err(|_| anyhow::anyhow!("AI provider did not respond."))?;
+        .map_err(|error| Fixed::replacing("AI provider did not respond.", &error))?;
     let status = response.status();
     if !status.is_success() {
         let detail = body(&mut response, ERROR_BODY_LIMIT)

@@ -6,8 +6,8 @@ use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    auth, cli::Console, dav, imap, mail_grouped::highlights, outbox, push, search_ai,
-    storage::Store, sync,
+    auth, cli::Console, dav, imap, logging::Failure, mail_grouped::highlights, outbox, push,
+    search_ai, storage::Store, sync,
 };
 
 const HOURLY: i64 = 3600;
@@ -24,8 +24,9 @@ pub async fn run(store: Store, queue: Client, shutdown: CancellationToken, conso
         tokio::select! {
             _ = shutdown.cancelled() => return,
             _ = ticks.tick() => {
+                // The log names each failure's category, never its text (logging::Failure).
                 if let Err(error) = schedule_jobs(&store, &queue, console).await {
-                    console.error(format_args!("cron: {error:#}"));
+                    console.error(format_args!("cron: {}", Failure::of(&error)));
                 }
             }
             _ = notifications.tick() => {
@@ -33,7 +34,7 @@ pub async fn run(store: Store, queue: Client, shutdown: CancellationToken, conso
                     console.error("Could not schedule notifications");
                 }
                 if let Err(error) = dav::alarms::fire_all(&store).await {
-                    console.error(format_args!("cron: event alerts: {error:#}"));
+                    console.error(format_args!("cron: event alerts: {}", Failure::of(&error)));
                 }
             }
         }

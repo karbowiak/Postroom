@@ -31,6 +31,7 @@ use axum::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
+use tracing::Instrument;
 use uuid::Uuid;
 
 use crate::{
@@ -469,7 +470,10 @@ async fn start_action(
     match reservation {
         Reservation::Existing(id) => id,
         Reservation::New { id, plans } => {
-            let mut action = tokio::spawn(run(server, user, db.clone(), id.clone(), kind, plans));
+            // The action outlives the request that started it; its log lines keep the request's ID.
+            let mut action = tokio::spawn(
+                run(server, user, db.clone(), id.clone(), kind, plans).in_current_span(),
+            );
             let _ = tokio::time::timeout(Duration::from_secs(8), &mut action).await;
             id
         }

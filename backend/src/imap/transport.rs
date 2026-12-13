@@ -10,6 +10,7 @@ use tokio::{net::TcpStream, time::timeout};
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
 use super::Connection;
+use crate::logging::Fixed;
 
 pub(crate) type ImapSession = Session<TlsStream<TcpStream>>;
 pub(super) const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
@@ -51,7 +52,7 @@ async fn login_on_socket(
         )
         .await
         .context("IMAP STARTTLS timed out")?
-        .map_err(|_| anyhow::anyhow!("IMAP server rejected STARTTLS"))?;
+        .map_err(|error| Fixed::replacing("IMAP server rejected STARTTLS", &error))?;
         socket = client.into_inner();
     }
 
@@ -70,7 +71,7 @@ async fn login_on_socket(
     )
     .await
     .context("IMAP login timed out")?
-    .map_err(|_| anyhow::anyhow!("IMAP server rejected the login"))
+    .map_err(|(error, _)| Fixed::replacing("IMAP server rejected the login", &error).into())
 }
 
 async fn greeting(client: &mut Client<impl Wire>) -> Result<()> {
@@ -78,16 +79,15 @@ async fn greeting(client: &mut Client<impl Wire>) -> Result<()> {
         .await
         .context("IMAP greeting timed out")??
         .context("missing IMAP greeting")?;
-    ensure!(
-        matches!(
-            response.parsed(),
-            Response::Data {
-                status: Status::Ok,
-                ..
-            }
-        ),
-        "IMAP server rejected the connection"
-    );
+    if !matches!(
+        response.parsed(),
+        Response::Data {
+            status: Status::Ok,
+            ..
+        }
+    ) {
+        return Err(Fixed::new("IMAP server rejected the connection").into());
+    }
     Ok(())
 }
 

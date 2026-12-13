@@ -14,8 +14,6 @@ import { Shell } from './Shell'
 export interface RootProps extends CoreOptions {
   /** Ask for the server before signing in. Default: API mode on a native host (features/auth/server.ts). */
   askServer?: boolean
-  /** Offer passkeys. Default: when the host has WebAuthn (the web). */
-  passkeys?: boolean
 }
 
 /** One signed-in workspace. Signing out drops it, with its query cache and live connection. */

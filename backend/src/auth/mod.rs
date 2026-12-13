@@ -1,8 +1,18 @@
+/// The session row `s` is still valid: before its expiry, used within the idle limit and younger
+/// than the absolute limit (`session::Limits`). Binds `Cutoffs::at`, `Cutoffs::idle` and
+/// `Cutoffs::age`, in that order.
+macro_rules! session_alive {
+    () => {
+        "s.expires_at > ? AND s.last_seen_at > ? AND s.created_at > ?"
+    };
+}
+
 mod account;
 mod admin;
 mod factors;
 mod lifecycle;
 mod passkeys;
+mod password;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -44,7 +54,7 @@ use crate::{
 
 pub(crate) use lifecycle::{recover_purges, recover_sign_ins};
 pub use session::identify;
-pub(crate) use session::{Session, identify_live, live_session_active};
+pub(crate) use session::{Session, current_session, identify_live, live_session_active};
 
 const DAY: i64 = 86_400_000;
 const RATE_WINDOW: i64 = 900_000;
@@ -271,7 +281,8 @@ pub fn validate_config(address: SocketAddr) -> anyhow::Result<()> {
         format!("http://127.0.0.1:{}", address.port())
     };
     CONFIG.get_or_init(|| Config::from_env(default_origin).map_err(|error| error.to_string()));
-    config().map(|_| ())
+    config()?;
+    session::limits().map(|_| ())
 }
 
 pub fn routes() -> ApiRouter<Server> {
@@ -493,8 +504,7 @@ pub(crate) async fn rate_limit_for(
             .is_ok()
         && let Err(error) = prune(store, at).await
     {
-        tracing::warn!("Auth maintenance failed");
-        tracing::debug!(%error, "Auth maintenance failed");
+        tracing::warn!(failure = %crate::logging::Failure::of_value(&error), "Auth maintenance failed");
         PRUNE_AFTER.store(0, Ordering::Relaxed);
     }
     Ok(())
@@ -558,17 +568,6 @@ async fn verify_password(password: String, hash: String) -> Result<bool, ApiErro
     })
     .await
     .map_err(ApiError::internal)?
-}
-
-fn valid_password(password: &str) -> bool {
-    (10..=256).contains(&password.encode_utf16().count())
-}
-
-fn validate_password(password: &str) -> Result<(), ApiError> {
-    if !valid_password(password) {
-        return Err(invalid("Use a password with 10 to 256 characters."));
-    }
-    Ok(())
 }
 
 /// The address rule for accounts and sign-in, also used for OpenPGP key addresses.
@@ -688,10 +687,10 @@ async fn insert_account(
 pub async fn create_admin(store: &Store, email: &str, password: &str) -> anyhow::Result<i64> {
     let email = email.trim();
     anyhow::ensure!(valid_email(email), "Enter a valid email address.");
-    anyhow::ensure!(
-        valid_password(password),
-        "Use a password with 10 to 256 characters."
-    );
+    // A new account has no second factor yet.
+    if let Some(problem) = password::problem(password, false) {
+        anyhow::bail!(problem);
+    }
     let hash = hash_password(password.to_owned()).await?;
     let mut tx = store.server.begin_with("BEGIN IMMEDIATE").await?;
     let initialized: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users)")

@@ -607,7 +607,7 @@ export interface paths {
         put?: never;
         /**
          * Register a user and sign in.
-         * @description Creates a Postroom user and sets the session cookie. The first user becomes the administrator, and needs the server's setup code (`setupCode`), which the server prints in its log when it starts without users or takes from `POSTROOM_SETUP_CODE`. Later users need open sign-up or a valid invitation, which sets their role. Returns 400 for an invalid email address, password or name, 403 when the setup code is wrong, sign-up is closed or the invitation is invalid, 409 when the email address is in use, and 429 after too many attempts.
+         * @description Creates a Postroom user and sets the session cookie. The first user becomes the administrator, and needs the server's setup code (`setupCode`), which the server prints in its log when it starts without users or takes from `POSTROOM_SETUP_CODE`. Later users need open sign-up or a valid invitation, which sets their role. The password needs at least 15 characters and must not be a common password. Returns 400 for an invalid email address or name, or a password that breaks this rule, with the reason, 403 when the setup code is wrong, sign-up is closed or the invitation is invalid, 409 when the email address is in use, and 429 after too many attempts.
          */
         post: operations["postAuthRegister"];
         delete?: never;
@@ -665,7 +665,7 @@ export interface paths {
         };
         /**
          * Read the current session.
-         * @description Returns the signed-in user and the session expiry, or `user: null` when the cookie is missing or no longer valid. This operation does not answer 401.
+         * @description Returns the signed-in user and the session expiry, or `user: null` when the cookie is missing or no longer valid. A session ends when it is unused for `POSTROOM_SESSION_IDLE_DAYS` or `POSTROOM_SESSION_MAX_DAYS` after its sign-in. This operation does not answer 401.
          */
         get: operations["getAuthSession"];
         put?: never;
@@ -687,7 +687,7 @@ export interface paths {
         put?: never;
         /**
          * Renew the session cookie.
-         * @description Replaces the session token when it is older than one day and extends the expiry to one year. A younger session keeps its cookie. A request that still carries the previous token during the one-minute grace period receives the same new token. Returns 401 without a valid session.
+         * @description Replaces the session token when it is older than one day. A younger session keeps its cookie. A request that still carries the previous token during the one-minute grace period receives the same new token. Renewal does not extend the session: it ends after `POSTROOM_SESSION_IDLE_DAYS` without use (30 by default), and `POSTROOM_SESSION_MAX_DAYS` after its sign-in (180 by default). Returns 401 without a valid session.
          */
         post: operations["postAuthRenew"];
         delete?: never;
@@ -725,13 +725,13 @@ export interface paths {
         };
         /**
          * Check a password reset link.
-         * @description Returns whether the reset token is valid, the email address of its user, and whether redeeming it turns off two-step sign-in and disconnects the user's apps. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.
+         * @description Returns whether the reset token is valid, the email address of its user, whether redeeming it turns off two-step sign-in and disconnects the user's apps, and the fewest characters the new password needs. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.
          */
         get: operations["getAuthReset"];
         put?: never;
         /**
          * Set a new password with a reset link.
-         * @description Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes, and disconnects the user's apps: the personal MCP token, connected OAuth apps and authorizations waiting for their code exchange. Returns 400 for an invalid password, 403 for an expired or used link, and 429 after too many attempts.
+         * @description Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes, and disconnects the user's apps: the personal MCP token, connected OAuth apps and authorizations waiting for their code exchange. The new password needs at least 8 characters when the account keeps a passkey or two-step sign-in after the reset, else 15, and must not be a common password. Returns 400 for a password that breaks this rule, with the reason, 403 for an expired or used link, and 429 after too many attempts.
          */
         post: operations["postAuthReset"];
         delete?: never;
@@ -794,7 +794,7 @@ export interface paths {
         get?: never;
         /**
          * Change the password.
-         * @description Needs the current password. The change ends every other session of the user and cancels a pending password reset and pending second-step sign-ins. Returns 400 for an invalid new password, 403 for a wrong current password, 409 when the password changed meanwhile, and 429 after too many attempts.
+         * @description Needs the current password, which also counts as a proof of identity. The change ends every other session of the user and cancels a pending password reset and pending second-step sign-ins. The new password needs at least 8 characters when the user has a passkey or two-step sign-in, else 15 (the profile's `passwordMinLength`), and must not be a common password. Returns 400 for a new password that breaks this rule, with the reason, 403 for a wrong current password, 409 when the password changed meanwhile, and 429 after too many attempts.
          */
         put: operations["putAccountPassword"];
         post?: never;
@@ -813,7 +813,7 @@ export interface paths {
         };
         /**
          * List the user's active sessions.
-         * @description Returns each unexpired session with its browser user agent and times, most recently used first. `current` marks the session of the request.
+         * @description Returns each session that has not ended with its browser user agent and times, most recently used first. `current` marks the session of the request. A session ends when it is unused for `POSTROOM_SESSION_IDLE_DAYS` or `POSTROOM_SESSION_MAX_DAYS` after its sign-in.
          */
         get: operations["getAccountSessions"];
         put?: never;
@@ -1024,14 +1024,14 @@ export interface paths {
         post?: never;
         /**
          * Delete a user and their data.
-         * @description Disables the user at once, revokes all access and deletes the user's mailbox database. A repeated request for a user that is being deleted succeeds. Only administrators can call this operation. Returns 404 for an unknown user, and 409 for the caller or the last active administrator.
+         * @description Disables the user at once, revokes all access and deletes the user's mailbox database. A repeated request for a user that is being deleted succeeds. Only administrators can call this operation. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 404 for an unknown user, and 409 for the caller or the last active administrator.
          */
         delete: operations["deleteAdminUsersById"];
         options?: never;
         head?: never;
         /**
          * Change a user's role or access.
-         * @description Sets the role, disables or enables the user, or both. Disabling ends the user's sessions, personal tokens, pending reset and second-step sign-ins. Only administrators can call this operation. Returns 404 for an unknown user, and 409 when the change disables the caller or leaves no active administrator.
+         * @description Sets the role, disables or enables the user, or both. Disabling ends the user's sessions, personal tokens, pending reset and second-step sign-ins. Only administrators can call this operation. A change of role or access needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 404 for an unknown user, and 409 when the change disables the caller or leaves no active administrator.
          */
         patch: operations["patchAdminUsersById"];
         trace?: never;
@@ -1047,7 +1047,7 @@ export interface paths {
         put?: never;
         /**
          * Create a password reset link for a user.
-         * @description Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. `revokeApps`, true unless the body sets it false, makes the reset also disconnect the user's apps: the personal MCP token and connected OAuth apps. The link holds the token and appears only in this answer. Only administrators can call this operation. Returns 404 for an unknown or disabled user.
+         * @description Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. `revokeApps`, true unless the body sets it false, makes the reset also disconnect the user's apps: the personal MCP token and connected OAuth apps. The link holds the token and appears only in this answer. Only administrators can call this operation. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 404 for an unknown or disabled user.
          */
         post: operations["postAdminUsersByIdReset"];
         delete?: never;
@@ -1087,7 +1087,7 @@ export interface paths {
         put?: never;
         /**
          * Start authenticator enrollment.
-         * @description Creates a new TOTP secret for the current session and returns it as text, an `otpauth` URI and an SVG QR code. The enrollment expires after ten minutes. Returns 409 when an authenticator is already active.
+         * @description Creates a new TOTP secret for the current session and returns it as text, an `otpauth` URI and an SVG QR code. The enrollment expires after ten minutes. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 403 with the code `verification-required` without one, and 409 when an authenticator is already active.
          */
         post: operations["postAccountTotpSetup"];
         delete?: never;
@@ -1107,7 +1107,7 @@ export interface paths {
         put?: never;
         /**
          * Turn on the authenticator.
-         * @description Confirms the enrollment from the same session with a current code. The change ends every other session and returns ten new recovery codes once. Returns 400 for a wrong code and 409 when no enrollment is pending for this session.
+         * @description Confirms the enrollment from the same session with a current code. The change ends every other session and returns ten new recovery codes once. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 400 for a wrong code, 403 with the code `verification-required` without a recent proof, and 409 when no enrollment is pending for this session.
          */
         post: operations["postAccountTotpEnable"];
         delete?: never;
@@ -1127,7 +1127,7 @@ export interface paths {
         put?: never;
         /**
          * Turn off the authenticator.
-         * @description Removes the authenticator and all recovery codes after confirmation with the password or a current code. Returns 403 when neither confirms the change, 409 when no authenticator is active and 429 after too many attempts.
+         * @description Removes the authenticator and all recovery codes. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). The body can also confirm the change with the password or a current code; an empty body relies on the proof alone. Returns 403 with the code `verification-required` without a recent proof, 403 when a sent password or code is wrong, 409 when no authenticator is active and 429 after too many attempts.
          */
         post: operations["postAccountTotpDisable"];
         delete?: never;
@@ -1147,9 +1147,29 @@ export interface paths {
         put?: never;
         /**
          * Replace the recovery codes.
-         * @description Invalidates the old recovery codes and returns ten new ones once, after confirmation with the password or a current code. Returns 403 when neither confirms the change and 409 when no authenticator is active.
+         * @description Invalidates the old recovery codes and returns ten new ones once. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). The body can also confirm the change with the password or a current code; an empty body relies on the proof alone. Returns 403 with the code `verification-required` without a recent proof, 403 when a sent password or code is wrong, and 409 when no authenticator is active.
          */
         post: operations["postAccountRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm who you are with your password.
+         * @description Proves the signed-in user's identity for the current session, so it can make sensitive changes for the next ten minutes: passkeys, two-step sign-in, MCP access and tokens, OAuth app approval, and the administrator's changes to users. Those operations answer 403 with the code `verification-required` without a recent proof; signing in counts as one. Needs the password, and with two-step sign-in on also a current authenticator code or an unused recovery code, which is used up. Returns 403 for a wrong password or code, or a missing code, and 429 after too many attempts.
+         */
+        post: operations["postAccountVerify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1167,7 +1187,7 @@ export interface paths {
         put?: never;
         /**
          * Start passkey registration.
-         * @description Returns WebAuthn creation options and a single-use `challengeId` for the current session. The challenge expires after five minutes. Returns 409 when the user has 20 passkeys, 429 for too many open requests, and 503 when the public URL has no hostname.
+         * @description Returns WebAuthn creation options and a single-use `challengeId` for the current session. The challenge expires after five minutes. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 403 with the code `verification-required` without one, 409 when the user has 20 passkeys, 429 for too many open requests, and 503 when the public URL has no hostname.
          */
         post: operations["postAccountPasskeysOptions"];
         delete?: never;
@@ -1187,7 +1207,7 @@ export interface paths {
         put?: never;
         /**
          * Finish passkey registration.
-         * @description Verifies the browser credential against the challenge and saves the passkey under the given name. Each attempt uses up the challenge. Returns 400 when verification fails or the challenge expired, 409 for a duplicate passkey or the limit of 20, and 503 when the public URL has no hostname.
+         * @description Verifies the browser credential against the challenge and saves the passkey under the given name. Each attempt uses up the challenge. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`); a request without one keeps the challenge. Returns 400 when verification fails or the challenge expired, 403 with the code `verification-required` without a recent proof, 409 for a duplicate passkey or the limit of 20, and 503 when the public URL has no hostname.
          */
         post: operations["postAccountPasskeys"];
         delete?: never;
@@ -1208,7 +1228,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a passkey.
-         * @description Deletes one of the signed-in user's passkeys, so it can no longer sign in. Returns 404 when the user has no passkey with this ID.
+         * @description Deletes one of the signed-in user's passkeys, so it can no longer sign in. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 403 with the code `verification-required` without one, and 404 when the user has no passkey with this ID.
          */
         delete: operations["deleteAccountPasskeysById"];
         options?: never;
@@ -1218,6 +1238,46 @@ export interface paths {
          * @description Sets the display name of one of the signed-in user's passkeys. An empty name becomes `Passkey`. Returns 404 when the user has no passkey with this ID.
          */
         patch: operations["patchAccountPasskeysById"];
+        trace?: never;
+    };
+    "/api/account/verify/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start confirming who you are with a passkey.
+         * @description Returns WebAuthn request options that list the signed-in user's passkeys, and a single-use `challengeId` for the current session. The challenge expires after five minutes. Send the assertion to `POST /api/account/verify/passkey`. Returns 409 when the user has no passkey, 429 for too many open requests, and 503 when the public URL has no hostname.
+         */
+        post: operations["postAccountVerifyPasskeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/verify/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm who you are with a passkey.
+         * @description Verifies the browser assertion against the challenge from `POST /api/account/verify/passkey/options`. A passkey of the signed-in user proves their identity for the current session, so it can make sensitive changes for the next ten minutes, as `POST /api/account/verify` does. Each attempt uses up the challenge. Returns 400 for an expired challenge, 403 when verification fails, and 503 when the public URL has no hostname.
+         */
+        post: operations["postAccountVerifyPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/auth/passkey/options": {
@@ -2787,7 +2847,7 @@ export interface paths {
         head?: never;
         /**
          * Turn MCP access on or off.
-         * @description Pauses or resumes MCP access for the signed-in user. Pausing suspends the personal token and OAuth grants without revoking them. Returns 413 when the body exceeds 4 KiB.
+         * @description Pauses or resumes MCP access for the signed-in user. Pausing suspends the personal token and OAuth grants without revoking them. Turning access on needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 413 when the body exceeds 4 KiB.
          */
         patch: operations["patchMcpAccess"];
         trace?: never;
@@ -2807,7 +2867,7 @@ export interface paths {
         put?: never;
         /**
          * Issue or replace the personal MCP token.
-         * @description Creates a token with mail, calendar and contacts read scopes, plus the write scopes you enable, and replaces any earlier token at once. The response shows the secret only this one time. Returns 401 when the account is disabled or pending deletion, and 413 when the body exceeds 4 KiB.
+         * @description Creates a token with mail, calendar and contacts read scopes, plus the write scopes you enable, and replaces any earlier token at once. The response shows the secret only this one time. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 401 when the account is disabled or pending deletion, 403 with the code `verification-required` without a recent proof, and 413 when the body exceeds 4 KiB.
          */
         post: operations["postMcpToken"];
         /**
@@ -3065,7 +3125,7 @@ export interface paths {
         };
         /**
          * Show the OAuth consent page.
-         * @description Returns an HTML page with a sign-in form, the permission choices, or a notice that MCP access is off. Returns 400 for an invalid authorization request.
+         * @description Returns an HTML page with a sign-in form, the permission choices, or a notice that MCP access is off. A session without a proof of identity from the last ten minutes gets a form that confirms the user with `POST /api/account/verify` first. Returns 400 for an invalid authorization request.
          */
         get: operations["getOauthConsentPage"];
         put?: never;
@@ -3127,7 +3187,7 @@ export interface paths {
         put?: never;
         /**
          * Approve an OAuth authorization request.
-         * @description Issues a two-minute authorization code for the granted scopes and returns the client redirect URL with code, iss and state. grantedScopes must be a nonempty subset of the requested scopes. A form post returns an HTML page instead of JSON. Returns 400 for invalid input and 403 when MCP access is off.
+         * @description Issues a two-minute authorization code for the granted scopes and returns the client redirect URL with code, iss and state. grantedScopes must be a nonempty subset of the requested scopes. Approval needs a proof of identity from the last ten minutes (`POST /api/account/verify`); signing in on the consent page counts. A form post returns an HTML page instead of JSON. Returns 400 for invalid input, 403 with the code `verification-required` without a recent proof, and 403 when MCP access is off.
          */
         post: operations["postOauthApprove"];
         delete?: never;
@@ -3882,7 +3942,10 @@ export interface components {
         };
         /** @description WebAuthn credential request options. Binary values are base64url without padding. */
         AuthenticationOptions: {
-            /** @description Always empty, so the device offers its own passkeys for this server. */
+            /**
+             * @description The passkeys that can answer. Empty for sign-in, so the device offers its own passkeys
+             *     for this server; the signed-in user's passkeys to confirm who they are.
+             */
             allowCredentials: components["schemas"]["CredentialDescriptor"][];
             /** @description Random challenge for the authenticator to sign. */
             challenge: string;
@@ -4612,11 +4675,17 @@ export interface components {
             /** @description Plain text added to the body of each new draft, above any quoted text. */
             signature: string;
         };
-        /** @description Confirm a change with the current password or a code. */
+        /**
+         * @description Confirm a change with the current password or a code, besides the session's recent proof of
+         *     identity. Send an empty object to rely on the proof alone.
+         */
         Confirmation: {
-            /** @description Current authenticator code or an unused recovery code. A recovery code is used up. */
+            /**
+             * @description Current authenticator code or an unused recovery code. A recovery code is used up.
+             *     Optional; when sent, it or `password` must be correct.
+             */
             code?: string | null;
-            /** @description Current account password. Send this, `code` or both. */
+            /** @description Current account password. Optional; when sent, it must be correct, unless `code` is. */
             password?: string | null;
         };
         /** @description Confirmed flags of one copy. */
@@ -6415,7 +6484,8 @@ export interface components {
             current: boolean;
             /**
              * Format: int64
-             * @description When the session expires.
+             * @description When the session ends if it is not used again: the idle limit from its last use, at
+             *     most the absolute limit from its sign-in.
              */
             expiresAt: number;
             /** @description Identifier used to end this session. */
@@ -8255,7 +8325,10 @@ export interface components {
         };
         /** @description Browser credential request options and their single-use identifier. */
         LoginChallenge: {
-            /** @description Send this ID back to `POST /api/auth/passkey/verify`. */
+            /**
+             * @description Send this ID back with the assertion: to `POST /api/auth/passkey/verify` to sign in, or
+             *     to `POST /api/account/verify/passkey` to confirm who you are in a session.
+             */
             challengeId: string;
             /** @description Options for `navigator.credentials.get()`. */
             options: components["schemas"]["AuthenticationOptions"];
@@ -10383,12 +10456,18 @@ export interface components {
         PasswordChange: {
             /** @description Current password for confirmation. The change fails without it. */
             current?: string | null;
-            /** @description Replacement password, 10 through 256 UTF-16 code units. */
+            /**
+             * @description Replacement password: at most 1,024 characters (Unicode code points), at least the
+             *     profile's `passwordMinLength`, and not on the list of common passwords.
+             */
             password: string;
         };
         /** @description Consume a reset link and revoke existing sessions. */
         PasswordReset: {
-            /** @description Replacement password, 10 through 256 UTF-16 code units. */
+            /**
+             * @description Replacement password: at most 1,024 characters (Unicode code points), at least
+             *     `passwordMinLength` of the link's status, and not on the list of common passwords.
+             */
             password: string;
             /** @description Single-use token from the reset link. */
             token: string;
@@ -10505,9 +10584,21 @@ export interface components {
         PostroomDavOperation: "read-cached-objects" | "sync-collections" | "create-collections" | "update-collection-metadata" | "read-collection-access" | "manage-reviewed-collection-shares" | "manage-reviewed-calendar-publication" | "delete-reviewed-collections" | "create-objects" | "update-reviewed-objects" | "delete-reviewed-objects" | "manage-reviewed-object-locks" | "query-provider-free-busy" | "list-calendar-trash" | "restore-reviewed-calendar-trash" | "change-contact-groups" | "preview-contact-merge" | "apply-reviewed-contact-merge";
         /** @description An error answer. */
         Problem: {
+            /**
+             * @description What a client can do about it, for the errors that a client handles itself. Omitted for
+             *     other errors.
+             */
+            code?: components["schemas"]["ProblemCode"] | null;
             /** @description What went wrong, written for the person using the app. */
             message: string;
         };
+        /**
+         * @description An error that a client handles itself. `verification-required` (403): the session must
+         *     confirm who the user is with `POST /api/account/verify` or `POST /api/account/verify/passkey`,
+         *     then send the request again.
+         * @enum {string}
+         */
+        ProblemCode: "verification-required";
         /** @description The signed-in user's account and sign-in methods. */
         Profile: {
             /**
@@ -10530,6 +10621,12 @@ export interface components {
              * @description When the password last changed, in Unix milliseconds.
              */
             passwordChangedAt: number;
+            /**
+             * Format: uint
+             * @description The fewest characters (Unicode code points) a new password needs: 8 with a passkey or
+             *     two-step sign-in, else 15.
+             */
+            passwordMinLength: number;
             /** @description Role on this server. */
             role: components["schemas"]["Role"];
             /** @description Authenticator state. */
@@ -10863,7 +10960,10 @@ export interface components {
             invite?: string | null;
             /** @description Optional display name, up to 120 UTF-16 code units. */
             name?: string;
-            /** @description New password, 10 through 256 UTF-16 code units. */
+            /**
+             * @description New password: 15 to 1,024 characters (Unicode code points), not on the list of common
+             *     passwords.
+             */
             password: string;
             /**
              * @description The server's setup code, which the first registration (the administrator) needs. The
@@ -11183,6 +11283,13 @@ export interface components {
             clearsTwoStep?: boolean | null;
             /** @description Email address of the user. Omitted when the link is not valid. */
             email?: string | null;
+            /**
+             * Format: uint
+             * @description The fewest characters (Unicode code points) the new password needs: 8 when the account
+             *     keeps a passkey or two-step sign-in after the reset, else 15. Omitted when the link is not
+             *     valid.
+             */
+            passwordMinLength?: number | null;
             /**
              * @description Whether the reset also disconnects the user's apps: the personal MCP token and connected
              *     OAuth apps. Omitted when the link is not valid.
@@ -11734,7 +11841,8 @@ export interface components {
             email: string;
             /**
              * Format: int64
-             * @description Session expiration in Unix milliseconds.
+             * @description When the session ends if it is not used again, in Unix milliseconds: the idle limit from
+             *     its last use, at most the absolute limit from its sign-in.
              */
             expires_at: number;
             /** @description Whether a mail account is configured. */
@@ -13096,6 +13204,25 @@ export interface components {
             results: components["schemas"]["ResultClaim"][];
             /** @description True when an aligned DKIM or DMARC pass exists and Postroom saw the delivery arrive. */
             verified: boolean;
+        };
+        /** @description Prove who you are before a sensitive change. */
+        Verification: {
+            /**
+             * @description Current six-digit authenticator code or an unused recovery code, which is used up.
+             *     Needed when two-step sign-in is on.
+             */
+            code?: string | null;
+            /** @description Current account password. */
+            password: string;
+        };
+        /** @description The reply to a proof of the user's identity. */
+        Verified: {
+            /**
+             * Format: int64
+             * @description Until when the session can make sensitive changes, in Unix milliseconds: ten minutes from
+             *     the proof.
+             */
+            verifiedUntil: number;
         };
         /** @description Finish discoverable passkey sign-in. */
         VerifyInput: {
@@ -18802,7 +18929,10 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Confirm a change with the current password or a code. */
+        /**
+         * @description Confirm a change with the current password or a code, besides the session's recent proof of
+         *     identity. Send an empty object to rely on the proof alone.
+         */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Confirmation"];
@@ -18890,7 +19020,10 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Confirm a change with the current password or a code. */
+        /**
+         * @description Confirm a change with the current password or a code, besides the session's recent proof of
+         *     identity. Send an empty object to rely on the proof alone.
+         */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Confirmation"];
@@ -18904,6 +19037,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postAccountVerify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Prove who you are before a sensitive change. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Verification"];
+            };
+        };
+        responses: {
+            /** @description The reply to a proof of the user's identity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Verified"];
                 };
             };
             /** @description The request is invalid. */
@@ -19328,6 +19549,195 @@ export interface operations {
             };
             /** @description The server could not complete the request. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postAccountVerifyPasskeyOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Browser credential request options and their single-use identifier. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginChallenge"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request could not be completed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postAccountVerifyPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Finish discoverable passkey sign-in. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyInput"];
+            };
+        };
+        responses: {
+            /** @description The reply to a proof of the user's identity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Verified"];
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many requests. Try again later. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request could not be completed. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

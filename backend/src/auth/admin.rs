@@ -94,6 +94,9 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     "Sets the role, disables or enables the user, or both. \
                      Disabling ends the user's sessions, personal tokens, pending reset and second-step sign-ins. \
                      Only administrators can call this operation. \
+                     A change of role or access needs a proof of identity from the last ten minutes \
+                     (`POST /api/account/verify`); without one it returns 403 with the code \
+                     `verification-required`. \
                      Returns 404 for an unknown user, and 409 when the change disables the caller \
                      or leaves no active administrator.",
                 )
@@ -103,6 +106,8 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     "Disables the user at once, revokes all access and deletes the user's mailbox database. \
                      A repeated request for a user that is being deleted succeeds. \
                      Only administrators can call this operation. \
+                     It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); \
+                     without one it returns 403 with the code `verification-required`. \
                      Returns 404 for an unknown user, and 409 for the caller or the last active administrator.",
                 )
             }),
@@ -116,7 +121,10 @@ pub(super) fn routes() -> ApiRouter<Server> {
                      `revokeApps`, true unless the body sets it false, makes the reset also disconnect \
                      the user's apps: the personal MCP token and connected OAuth apps. \
                      The link holds the token and appears only in this answer. \
-                     Only administrators can call this operation. Returns 404 for an unknown or disabled user.",
+                     Only administrators can call this operation. \
+                     It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); \
+                     without one it returns 403 with the code `verification-required`. \
+                     Returns 404 for an unknown or disabled user.",
                 )
             }),
         )
@@ -148,6 +156,11 @@ impl Admin {
             return Err(forbidden("Administrators only."));
         }
         Ok(())
+    }
+
+    /// Actions that hand over or take away access need a recent proof of identity.
+    fn require_recent_proof(&self) -> Result<(), ApiError> {
+        self.0.require_recent_proof()
     }
 }
 
@@ -573,13 +586,24 @@ struct UserSummary {
 }
 
 async fn users(State(state): State<Server>, _: Admin) -> Result<Json<Vec<UserSummary>>, ApiError> {
-    let rows: Vec<UserRow> = sqlx::query_as(
+    let cut = super::session::limits()
+        .map_err(ApiError::internal)?
+        .cutoffs(now());
+    let rows: Vec<UserRow> = sqlx::query_as(concat!(
         "SELECT a.id AS user_id, a.email, a.name, a.role, a.created_at, a.disabled_at,
            a.totp_enabled_at IS NOT NULL AS has_totp,
            (SELECT count(*) FROM passkeys p WHERE p.user_id = a.id) AS passkey_count,
-           (SELECT count(*) FROM sessions s WHERE s.user_id = a.id AND s.expires_at > ?) AS session_count
-         FROM users a WHERE a.purge_requested_at IS NULL ORDER BY a.created_at, a.id",
-    ).bind(now()).fetch_all(&state.store.server).await.map_err(ApiError::internal)?;
+           (SELECT count(*) FROM sessions s WHERE s.user_id = a.id AND ",
+        session_alive!(),
+        ") AS session_count
+         FROM users a WHERE a.purge_requested_at IS NULL ORDER BY a.created_at, a.id"
+    ))
+    .bind(cut.at)
+    .bind(cut.idle)
+    .bind(cut.age)
+    .fetch_all(&state.store.server)
+    .await
+    .map_err(ApiError::internal)?;
     let mut users = Vec::with_capacity(rows.len());
     for row in rows {
         users.push(UserSummary {
@@ -640,6 +664,9 @@ async fn update_user(
     }
     let role = input.role.unwrap_or(old_role);
     let disabled = input.disabled.unwrap_or(old_disabled.is_some());
+    if role != old_role || disabled != old_disabled.is_some() {
+        admin.require_recent_proof()?;
+    }
     if old_role == Role::Admin && old_disabled.is_none() && (role != Role::Admin || disabled) {
         require_another_admin(&mut tx, id).await?;
     }
@@ -687,6 +714,7 @@ async fn delete_user(
     admin: Admin,
     AuthPath(ResourceId { id }): AuthPath<ResourceId<i64>>,
 ) -> Result<Json<Done>, ApiError> {
+    admin.require_recent_proof()?;
     let mut tx = write_transaction(&state.store).await?;
     admin.require_live(&mut tx).await?;
     if id == admin.user_id() {
@@ -760,6 +788,7 @@ async fn create_reset(
     AuthPath(ResourceId { id }): AuthPath<ResourceId<i64>>,
     body: Option<OptionalBody<ResetCreation>>,
 ) -> Result<Json<EnrollmentLink>, ApiError> {
+    admin.require_recent_proof()?;
     let (clear_two_step, revoke_apps) = body.map_or((false, true), |OptionalBody(input)| {
         (input.clear_two_step, input.revoke_apps)
     });

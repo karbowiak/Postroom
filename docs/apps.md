@@ -61,6 +61,8 @@ Calendar alerts come from each event's alerts, which the event editor sets. Sett
 | --- | --- |
 | "No Postroom server answers at …" | Enter the address you open Postroom at in a browser. |
 | "This server takes sign-ins only at its own address, its POSTROOM_PUBLIC_URL." | Enter the server's `POSTROOM_PUBLIC_URL`. For `make serve`, that is `127.0.0.1:3210`. |
+| "Your session ended. Sign in again to keep working." | Sign in again. A session ends after 30 days without use, and 180 days after its sign-in, unless the server sets other limits. [Sessions](configuration.md#sessions) |
+| "Confirm it's you" opens during a change | Enter your password, and a code when two-step sign-in is on. Some changes need a sign-in or a confirmation from the last 10 minutes. |
 | No notifications on macOS | Turn on notifications for Postroom in System Settings → Notifications. |
 | No notifications from `nsh run` on macOS | Use a packaged app. Only a packaged app shows notifications. |
 | No notifications on Linux | Run a desktop notification daemon. Most desktops include one. |

@@ -1,4 +1,6 @@
-// Settings fixture routes: administration.
+// Settings fixture routes: administration. Changes that hand over or take away access need a recent
+// proof of identity, as on the server (fixtures/auth.ts).
+import { requireProof } from '../auth'
 import { FixtureError } from '../server/router'
 import type { Routes } from '../server/router'
 import type { FixtureStore } from '../store'
@@ -11,6 +13,7 @@ export function adminRoutes(store: FixtureStore, context: SettingsContext): Rout
     'GET /api/admin/users': () => s().users,
     'PATCH /api/admin/users/{id}': ({ params, body }) => {
       const row = user(params.id)
+      if ((body.role && body.role !== row.role) || (body.disabled != null && body.disabled !== !!row.disabled_at)) requireProof(store)
       if (row.id === s().profile.id && (body.disabled || body.role === 'user')) throw new FixtureError(409, 'You cannot disable or demote yourself.')
       if (body.role) { row.role = body.role; audit('user.role', body.role === 'admin' ? 'Administrator' : 'Member', row.email) }
       if (body.disabled != null) {
@@ -21,6 +24,7 @@ export function adminRoutes(store: FixtureStore, context: SettingsContext): Rout
       return { ok: true }
     },
     'DELETE /api/admin/users/{id}': ({ params }) => {
+      requireProof(store)
       const row = user(params.id)
       if (row.id === s().profile.id) throw new FixtureError(409, 'You cannot delete yourself.')
       s().users = s().users.filter(u => u.id !== String(params.id))
@@ -28,6 +32,7 @@ export function adminRoutes(store: FixtureStore, context: SettingsContext): Rout
       return { ok: true }
     },
     'POST /api/admin/users/{id}/reset': ({ params, body }) => {
+      requireProof(store)
       const row = user(params.id)
       // As the server: the link disconnects the user's apps unless the body turns that off.
       const does = [body?.clearTwoStep && 'Turns off two-step sign-in', body?.revokeApps !== false && 'Disconnects apps']

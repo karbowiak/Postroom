@@ -51,7 +51,7 @@ struct HighlightJob {
 struct HighlightWorker(Store);
 
 pub(crate) fn register_worker(workers: &mut Workers, store: Store) -> Result<()> {
-    workers.add(HighlightWorker(store))?;
+    workers.add(crate::logging::Logged(HighlightWorker(store)))?;
     Ok(())
 }
 

@@ -1066,8 +1066,8 @@ pub(crate) async fn seed_session(
     assert_eq!(id, user);
     let at = crate::auth::now();
     sqlx::query("INSERT INTO sessions(id,user_id,token_digest,created_at,rotated_at,last_seen_at,expires_at,user_agent)
-        VALUES(?,?,?,0,0,?,?,'fixture')")
-        .bind(session).bind(user).bind(crate::storage::token_digest(token)).bind(at).bind(at+120_000)
+        VALUES(?,?,?,?,?,?,?,'fixture')")
+        .bind(session).bind(user).bind(crate::storage::token_digest(token)).bind(at).bind(at).bind(at).bind(at+120_000)
         .execute(&store.server).await?;
     Ok(())
 }

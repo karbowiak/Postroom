@@ -74,7 +74,8 @@ pub(in crate::search_ai) async fn record_measurement(
     measurement: Measurement<'_>,
 ) {
     if let Err(error) = save_measurement(db, measurement, auth::now()).await {
-        tracing::warn!(%error, "could not record AI request usage");
+        let failure = crate::logging::Failure::of_error(&error);
+        tracing::warn!(%failure, "could not record AI request usage");
     }
 }
 

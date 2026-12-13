@@ -46,7 +46,10 @@ impl Frames {
         html: String,
         image_origins: Vec<String>,
     ) -> Result<String, ApiError> {
-        let mut tickets = self.0.lock().map_err(ApiError::internal)?;
+        let mut tickets = self
+            .0
+            .lock()
+            .map_err(|_| ApiError::internal("message view tickets are unavailable"))?;
         let now = Instant::now();
         tickets.retain(|_, entry| entry.expires > now);
         let stored_bytes: usize = tickets.values().map(|ticket| ticket.html.len()).sum();

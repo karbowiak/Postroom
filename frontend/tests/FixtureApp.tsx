@@ -25,6 +25,10 @@ interface FixtureParams {
   outbox?: boolean
   noMailbox?: boolean
   totpOff?: boolean
+  /** The session's proof of identity is older than ten minutes: sensitive changes ask to confirm it is you. */
+  unverified?: boolean
+  /** Offer passkeys as a browser with WebAuthn does. */
+  passkeys?: boolean
   noMcp?: boolean
   slowCalendar?: boolean
   quickRead?: boolean
@@ -62,6 +66,7 @@ const store = createFixtureStore(undefined, { cards: p.noMailbox ? false : p.car
 
 if (p.aiOn) store.settings.classifier = { ...store.settings.classifier, enabled: true, model: 'qwen3:8b' }
 if (p.totpOff) store.settings.profile.totp = { enabled: false, enabledAt: null, recoveryCodesLeft: 0 }
+if (p.unverified) setFixtureAuth(store, { verified: false })
 if (p.quickRead) store.settings.reading.markReadDelay = 0
 if (p.noMailbox) {
   store.mail.accounts = []
@@ -129,5 +134,5 @@ if (p.signIn) {
     fetchBytes: async () => ({ type: 'application/pdf', bytes: syntheticPdf }),
     fetchDataUrl: async path => path.includes('/attachments/') ? `data:application/pdf;base64,${base64(syntheticPdf)}` : base.fetchDataUrl!(path),
   } : {}
-  mount(p.showRoute ? RouteApp : AppWindow, { ...options, ...files })
+  mount(p.showRoute ? RouteApp : AppWindow, { ...options, ...files, ...(p.passkeys ? { passkeys: true } : {}) })
 }

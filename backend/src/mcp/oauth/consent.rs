@@ -18,7 +18,7 @@ use url::{Url, form_urlencoded};
 
 use crate::{
     api::{Actor, ApiError, Problem, Server},
-    auth::{Session, identify, public_origin},
+    auth::{Session, current_session, public_origin},
 };
 
 use super::{
@@ -54,8 +54,10 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     .summary("Show the OAuth consent page.")
                     .description(
                         "Returns an HTML page with a sign-in form, the permission choices, or a \
-                         notice that MCP access is off. Returns 400 for an invalid authorization \
-                         request.",
+                         notice that MCP access is off. A session without a proof of identity \
+                         from the last ten minutes gets a form that confirms the user with \
+                         `POST /api/account/verify` first. Returns 400 for an invalid \
+                         authorization request.",
                     )
                     .response::<200, Html<String>>()
             }),
@@ -94,9 +96,12 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     .description(
                         "Issues a two-minute authorization code for the granted scopes and \
                          returns the client redirect URL with code, iss and state. \
-                         grantedScopes must be a nonempty subset of the requested scopes. A form \
-                         post returns an HTML page instead of JSON. Returns 400 for invalid input \
-                         and 403 when MCP access is off.",
+                         grantedScopes must be a nonempty subset of the requested scopes. \
+                         Approval needs a proof of identity from the last ten minutes \
+                         (`POST /api/account/verify`); signing in on the consent page counts. \
+                         A form post returns an HTML page instead of JSON. Returns 400 for \
+                         invalid input, 403 with the code `verification-required` without a \
+                         recent proof, and 403 when MCP access is off.",
                     )
                     .response::<200, Json<Approval>>()
                     .response::<413, Json<Problem>>()
@@ -403,6 +408,8 @@ async fn approve_request(
             "Cannot grant permissions the client did not request.",
         ));
     }
+    // Connecting an app hands it access to the account.
+    session.require_recent_proof()?;
     let input = &validated.input;
     let mut redirect = Url::parse(&input.redirect_uri).map_err(ApiError::internal)?;
     let code = store::issue_code(
@@ -448,11 +455,17 @@ async fn consent_page(
     input: Result<Query<AuthorizationRequest>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     let validated = validate(&server, query(input)?).await?;
-    let user = identify(&server.store, &headers, &Method::GET).await?;
-    let body = match user {
+    let session = current_session(&server.store, &headers, &Method::GET).await?;
+    let body = match session {
         None => SIGN_IN_FORM.into(),
-        Some(user) if enabled(&server, user).await? => approval_form(&validated),
-        Some(_) => format!("<h1>MCP access is off</h1><p>{MCP_ACCESS_OFF}</p>"),
+        Some(session) if !enabled(&server, session.user_id()).await? => {
+            format!("<h1>MCP access is off</h1><p>{MCP_ACCESS_OFF}</p>")
+        }
+        // Approval needs a recent proof of identity; a session from earlier confirms first.
+        Some(session) if !session.recently_verified() => {
+            verify_form(two_step(&server, session.user_id()).await?)
+        }
+        Some(_) => approval_form(&validated),
     };
     let mut response = html_page(
         StatusCode::OK,
@@ -481,6 +494,37 @@ const SIGN_IN_FORM: &str = r#"<h1>Sign in to Postroom</h1>
 </form>
 <p id="status" role="alert"></p><noscript>Enable JavaScript to sign in.</noscript>
 <script src="/oauth/consent/sign-in.js" defer></script>"#;
+
+/// Asks a signed-in user to confirm who they are before the permission choices.
+fn verify_form(two_step: bool) -> String {
+    let (what, code) = if two_step {
+        (
+            "your password and a code from your authenticator app",
+            "\n  <label>Authenticator or recovery code <input id=\"verify-code\" autocomplete=\"one-time-code\" required></label>",
+        )
+    } else {
+        ("your password", "")
+    };
+    format!(
+        r#"<h1>Confirm it's you</h1>
+<p>Enter {what} before you connect an app.</p>
+<form id="verify" method="post" action="/api/account/verify">
+  <label>Password <input id="verify-password" type="password" autocomplete="current-password" required></label>{code}
+  <button type="submit">Confirm</button>
+</form>
+<p id="status" role="alert"></p><noscript>Enable JavaScript to continue.</noscript>
+<script src="/oauth/consent/sign-in.js" defer></script>"#
+    )
+}
+
+/// Whether the user has two-step sign-in on, so confirming needs a code too.
+async fn two_step(server: &Server, user: i64) -> Result<bool, ApiError> {
+    sqlx::query_scalar("SELECT totp_enabled_at IS NOT NULL FROM users WHERE id = ?")
+        .bind(user)
+        .fetch_one(&server.store.server)
+        .await
+        .map_err(ApiError::internal)
+}
 
 async fn sign_in_script() -> Response {
     (

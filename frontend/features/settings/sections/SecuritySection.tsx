@@ -1,13 +1,17 @@
 // Security: the reference's SecuritySettings (password, two-step sign-in, passkeys) and
-// SessionSettings (signed-in browsers, this browser).
+// SessionSettings (signed-in browsers, this browser). Changes to two-step sign-in and passkeys need a
+// recent proof of identity: the server asks, and "Confirm it's you" (features/auth/VerifyDialog.tsx)
+// opens before the change goes again.
 import { signal, View } from 'nsh'
 import { Text } from '../../../ui/text'
 import laptop from '../../../assets/icons/laptop.svg'
 import tablet from '../../../assets/icons/tablet.svg'
 import { dateTime, relativeTime } from '../../../data/format'
 import { createCredential, passkeysSupported } from '../../auth/passkey'
+import { passwordRule } from '../../auth/password'
 import { useWorkspace } from '../../../state/workspace'
 import { Alert, Badge, Button, Field, TextField } from '../../../ui/controls'
+import { ConfirmModal } from '../../../ui/Modal'
 import { Icon } from '../../../ui/primitives'
 import { tokenColor } from '../../../ui/theme'
 import { si } from '../icons'
@@ -57,9 +61,8 @@ function SecuritySettings() {
   const setup = signal<{ secret: string; qr: string; uri: string } | null>(null)
   const setupCode = signal('')
   const codes = signal<string[]>([])
+  /** The two-step change waiting for its confirmation: turning it off, or replacing the recovery codes. */
   const confirmOpen = signal<'' | 'disable' | 'codes'>('')
-  const confirmPassword = signal('')
-  const confirmCode = signal('')
   const beginTotp = () => act('totp', async () => {
     setup.set(await api.post('/api/account/totp/setup'))
     setupCode.set('')
@@ -69,16 +72,19 @@ function SecuritySettings() {
     setup.set(null)
     codes.set(result.recoveryCodes)
   }, 'That code did not match.')
-  const confirmed = () => act('confirm', async () => {
-    const body = { password: confirmPassword() || undefined, code: confirmCode() || undefined }
-    if (confirmOpen() === 'disable') {
-      await api.post('/api/account/totp/disable', { body })
-      toasts.notify({ title: 'Two-step sign-in turned off' })
-    } else {
-      codes.set((await api.post('/api/account/recovery-codes', { body })).recoveryCodes)
-    }
-    confirmOpen.set(''); confirmPassword.set(''); confirmCode.set('')
-  }, 'Could not confirm it is you.')
+  // The confirmation closes first, so "Confirm it's you" does not open over it.
+  const confirmed = () => {
+    const change = confirmOpen()
+    confirmOpen.set('')
+    return act(change, async () => {
+      if (change === 'disable') {
+        await api.post('/api/account/totp/disable', { body: {} })
+        toasts.notify({ title: 'Two-step sign-in turned off' })
+      } else {
+        codes.set((await api.post('/api/account/recovery-codes', { body: {} })).recoveryCodes)
+      }
+    }, change === 'disable' ? 'Could not turn off two-step sign-in.' : 'Could not replace the recovery codes.')
+  }
   const copyCodes = () => toasts.copyText(`Postroom recovery codes for ${p()?.email}\n\n${codes().join('\n')}\n`,
     { title: 'Recovery codes copied', description: 'Paste them somewhere safe.' })
 
@@ -108,7 +114,7 @@ function SecuritySettings() {
       <SettingsRow title="Current password" description={p()?.passwordChangedAt ? `Last changed ${dateTime(p()!.passwordChangedAt)}.` : undefined}>
         <TextField testID="password-current" accessibilityLabel="Current password" masked class="w-full tablet:w-[320px]" value={current()} change={current.set} />
       </SettingsRow>
-      <SettingsRow title="New password" description="At least 10 characters. A passphrase works well.">
+      <SettingsRow title="New password" description={passwordRule(p()?.passwordMinLength)}>
         <TextField testID="password-new" accessibilityLabel="New password" masked class="w-full tablet:w-[320px]" value={next()} change={next.set} />
       </SettingsRow>
       <SettingsRow title="Repeat new password" error={mismatch() ? 'The passwords differ.' : undefined}>
@@ -119,7 +125,7 @@ function SecuritySettings() {
       </RowActions>
     </SettingsGroup>
 
-    <SettingsGroup title="Two-step sign-in" padded={!!confirmOpen() || !!setup() || codes().length > 0} testID="security-totp">
+    <SettingsGroup title="Two-step sign-in" padded={!!setup() || codes().length > 0} testID="security-totp">
       {codes().length ? <View class="gap-3">
         <Alert tone="warning" icon={si['life-buoy']} title="Save your recovery codes" description="Each code signs you in once if your phone is unavailable. They are shown only now." />
         <View class="flex-row flex-wrap gap-x-4 gap-y-1.5">
@@ -161,27 +167,17 @@ function SecuritySettings() {
           ? `On since ${dateTime(p()!.totp.enabledAt)} · ${p()!.totp.recoveryCodesLeft} recovery codes left`
           : 'After your password, ask for a code from your phone. Passkeys skip this step.'}>
         {p()?.totp.enabled ? <View class="flex-row flex-wrap gap-2">
-          <Button testID="totp-codes" label="New recovery codes" variant="soft" tone="neutral" press={() => confirmOpen.set('codes')} />
-          <Button testID="totp-off" label="Turn off" variant="soft" tone="error" press={() => confirmOpen.set('disable')} />
+          <Button testID="totp-codes" label="New recovery codes" variant="soft" tone="neutral" loading={busy() === 'codes'} press={() => confirmOpen.set('codes')} />
+          <Button testID="totp-off" label="Turn off" variant="soft" tone="error" loading={busy() === 'disable'} press={() => confirmOpen.set('disable')} />
         </View> : <Button testID="totp-setup" label="Set up" variant="soft" loading={busy() === 'totp'} press={beginTotp} />}
       </SettingsRow>}
-      {confirmOpen() ? <View class="gap-3 pt-3 border-t border-border">
-        <Note>{confirmOpen() === 'disable' ? 'Confirm to turn off two-step sign-in.' : 'Confirm to replace your recovery codes. The old ones stop working.'}</Note>
-        <View class="flex-row flex-wrap gap-3">
-          <Field label="Password" class="flex-1 min-w-[180px]">
-            <TextField testID="confirm-password" accessibilityLabel="Password" masked value={confirmPassword()} change={confirmPassword.set} submit={confirmed} />
-          </Field>
-          <Field label="or a code" class="flex-1 min-w-[180px]">
-            <TextField testID="confirm-code" accessibilityLabel="or a code" value={confirmCode()} change={confirmCode.set} submit={confirmed} />
-          </Field>
-        </View>
-        <View class="flex-row gap-2">
-          <Button testID="confirm-submit" label="Confirm" tone={confirmOpen() === 'disable' ? 'error' : 'primary'} loading={busy() === 'confirm'}
-            disabled={!confirmPassword() && !confirmCode()} press={confirmed} />
-          <Button label="Cancel" variant="ghost" tone="neutral" press={() => confirmOpen.set('')} />
-        </View>
-      </View> : null}
     </SettingsGroup>
+    <ConfirmModal open={!!confirmOpen()} close={() => confirmOpen.set('')} confirm={() => void confirmed()} testID="totp-confirm" confirmTestID="totp-confirm-submit"
+      title={confirmOpen() === 'codes' ? 'Replace your recovery codes?' : 'Turn off two-step sign-in?'}
+      description={confirmOpen() === 'codes'
+        ? 'The old codes stop working. Save the new ones somewhere safe.'
+        : 'Signing in then needs only your password, or a passkey.'}
+      label={confirmOpen() === 'codes' ? 'Replace codes' : 'Turn off'} />
 
     <SettingsGroup title="Passkeys" padded testID="security-passkeys">
       <Note>Sign in with Face ID, Touch ID, Windows Hello or a security key, without typing a password or a code.</Note>

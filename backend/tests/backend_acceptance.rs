@@ -4,6 +4,8 @@ mod ai;
 mod attachments;
 #[path = "rust/auth.rs"]
 mod auth;
+#[path = "rust/auth_security.rs"]
+mod auth_security;
 #[path = "rust/backup.rs"]
 mod backup;
 #[path = "rust/cli.rs"]
@@ -64,6 +66,8 @@ mod outbox;
 mod preferences;
 #[path = "rust/provider.rs"]
 mod provider;
+#[path = "rust/redaction.rs"]
+mod redaction;
 #[path = "rust/scripted_imap.rs"]
 mod scripted_imap;
 #[path = "rust/smtp.rs"]

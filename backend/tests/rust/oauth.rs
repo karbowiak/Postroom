@@ -457,6 +457,52 @@ async fn oauth_discovery_consent_pkce_refresh_and_tenant_revocation() {
         || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM oauth_codes").fetch_one(&db);
     assert_eq!(code_count().await.unwrap(), 0);
 
+    // Ten minutes after the last proof of identity, approval waits for a new one.
+    sqlx::query("UPDATE sessions SET verified_at = 0 WHERE user_id = ?")
+        .bind(&alice.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let page = || async {
+        response(
+            app.request(Method::GET, location)
+                .header(header::COOKIE, &alice.cookie),
+            200,
+        )
+        .await
+        .text()
+        .await
+        .unwrap()
+    };
+    let confirm = page().await;
+    assert!(confirm.contains("<h1>Confirm it's you</h1>"));
+    assert!(confirm.contains("action=\"/api/account/verify\""));
+    assert!(!confirm.contains("verify-code"));
+    assert!(!confirm.contains("grantedScopes"));
+    let refused: Value = serde_json::from_str(
+        &consent
+            .approve(Some(&alice), &["mail.read"], json!({}), false, 403)
+            .await,
+    )
+    .unwrap();
+    assert_eq!(refused["code"], "verification-required");
+    assert!(
+        consent
+            .approve(Some(&alice), &["mail.read"], json!({}), true, 403)
+            .await
+            .contains("Confirm it&#39;s you")
+    );
+    assert_eq!(code_count().await.unwrap(), 0);
+    app.write(
+        Method::POST,
+        "/api/account/verify",
+        Some(&alice),
+        json!({"password":crate::support::PASSWORD}),
+        200,
+    )
+    .await;
+    assert!(page().await.contains("grantedScopes"));
+
     let code = consent
         .approve(
             Some(&alice),

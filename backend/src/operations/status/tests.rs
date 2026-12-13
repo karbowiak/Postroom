@@ -37,9 +37,10 @@ impl Fixture {
             .bind(name)
             .execute(&store.server)
             .await?;
+            let at = auth::now();
             sqlx::query("INSERT INTO sessions(id,user_id,token_digest,created_at,rotated_at,last_seen_at,expires_at,user_agent)
-                VALUES(?,?,?,0,0,?,?,'fixture')")
-                .bind(&identity).bind(user).bind(token_digest(token)).bind(auth::now()).bind(auth::now()+120_000)
+                VALUES(?,?,?,?,?,?,?,'fixture')")
+                .bind(&identity).bind(user).bind(token_digest(token)).bind(at).bind(at).bind(at).bind(at+120_000)
                 .execute(&store.server).await?;
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

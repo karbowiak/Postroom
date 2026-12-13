@@ -261,7 +261,7 @@ impl OAuthError {
         )
     }
 
-    fn internal(error: impl std::fmt::Display) -> Self {
+    fn internal(error: impl std::fmt::Display + 'static) -> Self {
         Self::from(ApiError::internal(error))
     }
 }

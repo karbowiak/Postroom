@@ -32,6 +32,7 @@ use crate::{
 use provider::{Connection, Provider, Purpose};
 
 pub(crate) use index::{SEARCH_CANDIDATES, enqueue_due, enqueue_for_user, semantic_search};
+pub(crate) use provider::HttpStatus as AiHttpStatus;
 pub(crate) use vectors::backfill as backfill_vector_index;
 
 pub(crate) fn register_workers(workers: &mut riverqueue::Workers, store: Store) -> Result<()> {
@@ -601,7 +602,7 @@ async fn patch_embeddings(
             &["Synthetic embedding configuration test".into()],
         )
         .await
-        .map_err(|error| ApiError(StatusCode::BAD_GATEWAY, error.to_string()))?;
+        .map_err(ApiError::provider)?;
     }
     save_embeddings(&mailbox.db, &before, &settings, false).await?;
     if settings.enabled {
@@ -612,7 +613,8 @@ async fn patch_embeddings(
 
 async fn wake(server: &Server, user: i64) {
     if let Err(error) = enqueue_for_user(&server.store, &server.queue, user).await {
-        tracing::warn!(user, %error, "could not dispatch embedding work immediately");
+        let failure = crate::logging::Failure::of(&error);
+        tracing::warn!(user, %failure, "could not dispatch embedding work immediately");
     }
 }
 
@@ -776,7 +778,7 @@ async fn patch_connection(
     };
     provider::probe_connection(&connection)
         .await
-        .map_err(|error| ApiError(StatusCode::BAD_GATEWAY, error.to_string()))?;
+        .map_err(ApiError::provider)?;
     let secret = (!key.is_empty())
         .then(|| secrets::seal(server.store.root(), user, CONNECTION_SCOPE, key.as_bytes()))
         .transpose()

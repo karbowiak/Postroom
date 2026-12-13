@@ -147,7 +147,10 @@ async fn measure(db: SqlitePool, user: i64) {
             entry.at = Some(Instant::now());
             entry.tables = tables;
         }
-        Err(error) => tracing::warn!(%error, "measure a mailbox's storage"),
+        Err(error) => {
+            let failure = crate::logging::Failure::of_error(&error);
+            tracing::warn!(%failure, "measure a mailbox's storage");
+        }
     }
 }
 

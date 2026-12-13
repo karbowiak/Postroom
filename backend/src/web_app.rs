@@ -96,7 +96,8 @@ impl WebApp {
         {
             Ok(response) => response.map(Body::new),
             Err(error) => {
-                tracing::warn!(%error, "read a web app file");
+                let failure = crate::logging::Failure::of_error(&error);
+                tracing::warn!(%failure, "read a web app file");
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
         };

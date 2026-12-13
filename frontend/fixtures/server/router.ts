@@ -1,7 +1,7 @@
 // The fixture server: an in-memory implementation of the API contract. Each domain registers typed
 // handlers keyed `'GET /api/mail'`; the transport matches requests to them. Handlers read and change
 // the shared fixture store, so writes show up in later reads, as with the real backend.
-import type { ApiRequest, Body, Method, OperationOf, Params, PathsWith, Query, Result, Transport } from '../../api/client'
+import type { ApiRequest, Body, Method, OperationOf, Params, PathsWith, Query, Result, Schemas, Transport } from '../../api/client'
 
 export type RouteKey = { [M in Method]: `${Uppercase<M>} ${PathsWith<M> & string}` }[Method]
 
@@ -19,9 +19,9 @@ export interface HandlerInput<O> {
 export type Handler<K extends RouteKey> = (input: HandlerInput<OperationFor<K>>) => Result<OperationFor<K>> | Promise<Result<OperationFor<K>>>
 export type Routes = { [K in RouteKey]?: Handler<K> }
 
-/** A handler's error response, with the contract's Problem body. */
+/** A handler's error response, with the contract's Problem body and, for the errors a client handles itself, its code. */
 export class FixtureError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: Schemas['ProblemCode']) {
     super(message)
   }
 }
@@ -53,7 +53,9 @@ export function fixtureTransport(routes: Routes, options: FixtureServerOptions =
       const headers = (result as { [headersKey]?: Record<string, string> } | null)?.[headersKey]
       return { status: 200, body: clone(result), headers: headers ?? {} }
     } catch (error) {
-      if (error instanceof FixtureError) return { status: error.status, body: { message: error.message } }
+      if (error instanceof FixtureError) {
+        return { status: error.status, body: error.code ? { message: error.message, code: error.code } : { message: error.message } }
+      }
       throw error
     }
   }

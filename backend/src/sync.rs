@@ -8,7 +8,7 @@ use riverqueue::{
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use crate::{db::accounts, imap, storage::Store};
+use crate::{db::accounts, imap, logging::Logged, storage::Store};
 
 mod telemetry;
 pub(crate) use telemetry::{ImapSyncOutcome, ImapSyncTrigger};
@@ -26,10 +26,10 @@ pub fn queue_with_concurrency(
 ) -> Result<Client> {
     let pool = store.server.clone();
     let mut workers = Workers::new();
-    workers.add(ImapWorker {
+    workers.add(Logged(ImapWorker {
         store: store.clone(),
         shutdown,
-    })?;
+    }))?;
     crate::dav::register_workers(&mut workers, store.clone())?;
     crate::outbox::register_workers(&mut workers, store.clone())?;
     crate::search_ai::register_workers(&mut workers, store.clone())?;
@@ -91,7 +91,7 @@ impl Worker<SyncImap> for ImapWorker {
             .await
             .is_err()
         {
-            tracing::warn!(job_id = job.id(), "Could not record IMAP sync outcome");
+            tracing::warn!("Could not record IMAP sync outcome");
         }
         match result? {
             ImapResult::Succeeded(_) | ImapResult::Skipped => Ok(WorkOutcome::Complete),
@@ -110,8 +110,8 @@ enum ImapResult {
 }
 
 impl ImapWorker {
+    // Each line carries the job's ID, kind and attempt from its span (logging::Logged).
     async fn run(&self, ctx: &WorkContext, job: &Job<SyncImap>) -> Result<ImapResult> {
-        let job_id = job.id();
         let scope = job.args.scope();
         let SyncImap {
             user_id,
@@ -127,8 +127,6 @@ impl ImapWorker {
         tracing::info!(
             user_id,
             service_id,
-            job_id,
-            attempt = job.row.attempt,
             scope = scope.label(),
             "IMAP sync started"
         );
@@ -138,7 +136,7 @@ impl ImapWorker {
             result = imap::sync(&self.store, user_id, service_id, generation, scope, &mut lock) => Some(result),
         };
         let Some(result) = result else {
-            tracing::info!(user_id, service_id, job_id, "IMAP sync paused");
+            tracing::info!(user_id, service_id, "IMAP sync paused");
             return Ok(ImapResult::Cancelled);
         };
         let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -146,7 +144,6 @@ impl ImapWorker {
             Ok(Some(stats)) => tracing::info!(
                 user_id,
                 service_id,
-                job_id,
                 elapsed_ms,
                 scope = scope.label(),
                 folders_discovered = stats.folders_discovered,
@@ -155,10 +152,9 @@ impl ImapWorker {
                 messages_imported = stats.messages_imported,
                 "IMAP sync completed"
             ),
-            Ok(None) => {
-                tracing::info!(user_id, service_id, job_id, elapsed_ms, "IMAP sync skipped")
-            }
-            Err(_) => tracing::warn!(user_id, service_id, job_id, elapsed_ms, "IMAP sync failed"),
+            Ok(None) => tracing::info!(user_id, service_id, elapsed_ms, "IMAP sync skipped"),
+            // imap::sync logs the failure's category, and logging::Logged then logs "Job failed".
+            Err(_) => {}
         }
         Ok(match result? {
             Some(stats) => ImapResult::Succeeded(stats),

@@ -679,8 +679,13 @@ pub(crate) async fn sync(
     }
     let stats = match result {
         Ok(stats) => stats,
-        // Queue history must never include provider-supplied diagnostic text.
-        Err(_) => return Err(anyhow::anyhow!("IMAP synchronization did not finish")),
+        // Queue history must never include provider-supplied diagnostic text; the log gets the
+        // failure's category.
+        Err(error) => {
+            let failure = crate::logging::Failure::of(&error);
+            tracing::warn!(user_id = user, service_id = id, %failure, "IMAP sync failed");
+            return Err(anyhow::anyhow!("IMAP synchronization did not finish"));
+        }
     };
     if !stats.every_folder {
         // One folder says nothing about the others: actions and keywords settle at the next

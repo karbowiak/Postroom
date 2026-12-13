@@ -6,6 +6,7 @@ import { authErrorMessage } from '../../state/session'
 import type { Session } from '../../state/session'
 import { linkToken } from './links'
 import { getAssertion, passkeysSupported } from './passkey'
+import { passwordRule } from './password'
 import { normalizeServerUrl, saveServerUrl, serverUrl } from './server'
 
 export type AuthStep = 'server' | 'signin' | 'second-factor' | 'forgot' | 'reset' | 'register'
@@ -212,6 +213,9 @@ export function createSignInState(props: { session: Session; askServer?: boolean
     server: 'Continue', signin: 'Sign in', 'second-factor': 'Verify', forgot: 'Continue', reset: 'Set password', register: 'Create account',
   })[step()]
 
+  /** The rule for the password a new account or a reset link sets: 15 characters, or what the link says. */
+  const passwordHint = () => passwordRule(step() === 'reset' ? reset()?.passwordMinLength : null)
+
   const canRegister = () => !!options()?.setup || !!options()?.signup || !!invite()?.valid
   const submitDisabled = () => (step() === 'register' && !canRegister()) || (step() === 'reset' && !reset()?.valid)
 
@@ -231,6 +235,6 @@ export function createSignInState(props: { session: Session; askServer?: boolean
     step, options, invite, reset, server, name, email, password, confirm, code, setupCode, resetLink,
     pending, error, notice, noticeTone, passkeys,
     show, submit, passkeySignIn, backToSignIn, toggleColorMode,
-    heading, subtitle, submitLabel, submitDisabled,
+    heading, subtitle, submitLabel, submitDisabled, passwordHint,
   }
 }

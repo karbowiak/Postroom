@@ -9,6 +9,7 @@
 | [preferences](rust/preferences.rs) | Defaults, validation, compatibility, persistence and isolated preferences. |
 | [attachments](rust/attachments.rs) | Raster decoding, thumbnail limits, file dispositions, cache headers and tenant boundaries. |
 | [auth](rust/auth.rs) | Bootstrap CLI, sign-up and invites, passwords, sessions, rotation races, rate limits, two-step sign-in, recovery and resumable purge. |
+| [auth_security](rust/auth_security.rs), [passkey unit tests](../src/auth/passkeys/tests.rs) | Idle and absolute session limits, renewal without extension, the recent proof of identity for sensitive changes by password, code and passkey, and the length and common-password rule for new passwords. |
 | [backup](rust/backup.rs) | CLI WAL backup, manifest and digests, clean/live destination checks, provider credentials and restored HTTP, queue and cron behavior. |
 | [connected](rust/connected.rs), [preset fixture](rust/preset_fixture.rs), [preset unit tests](../src/connected_accounts/presets/tests.rs) | Published catalogue, protocol verification order, rejected setup, atomic storage, eligible refresh and recovery. |
 | [connected](rust/connected.rs) | Legacy migration, grouping and ungrouping, stored credentials, cache stability and tenant scope. |
@@ -27,6 +28,7 @@
 | [smtp](rust/smtp.rs) | Atomic IMAP and SMTP setup, provider verification, redaction and ownership. |
 | [mail_mutations](rust/mail_mutations.rs) | Flags and moves, stopped HTTP process, conditional undo, day triage, retry and tenant scope. |
 | [cli](rust/cli.rs) | TLS onboarding, provider and input errors, queueing, sync, idle and redaction. |
+| [redaction](rust/redaction.rs) | Log redaction of planted provider errors, passwords, message bodies and addresses at the default and debug levels: a refused IMAP login during sync, a refused SMTP message, failed AI embedding and HTTP requests. Request IDs in responses and log lines, and job IDs and kinds in worker lines. |
 | [mail_mutations](rust/mail_mutations.rs) | Verified create/rename/delete, hierarchy and wire names, role handling, conflicts, durable operation results and limits. |
 | [highlights](rust/highlights.rs) | MIME extraction, display cards, images, bundle ordering and invalidation, worker restart and batch recovery. |
 | [preferences](rust/preferences.rs) | Saved Inbox view, defaults, validation, persistence and tenant scoping. |

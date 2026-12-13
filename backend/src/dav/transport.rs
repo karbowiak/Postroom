@@ -11,7 +11,10 @@ use reqwest::{
 use url::Url;
 
 use super::Kind;
-use crate::outbound;
+use crate::{
+    logging::{Fixed, ProviderStatus},
+    outbound,
+};
 
 const DAV: &str = "DAV:";
 const ICAL: &str = "http://apple.com/ns/ical/";
@@ -53,7 +56,7 @@ pub(super) struct RemoteObject {
 }
 
 #[derive(Debug)]
-pub(super) struct ObjectHttpStatus(pub StatusCode);
+pub(crate) struct ObjectHttpStatus(pub StatusCode);
 
 impl std::fmt::Display for ObjectHttpStatus {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -743,10 +746,11 @@ impl Dav {
 }
 
 async fn send(request: reqwest::RequestBuilder) -> Result<Response> {
+    // reqwest's text names the URL; the log keeps only what kind of failure it was.
     request
         .send()
         .await
-        .map_err(|_| anyhow::anyhow!("DAV request failed"))
+        .map_err(|error| Fixed::replacing("DAV request failed", &error).into())
 }
 
 pub(super) fn response_etag(response: &Response) -> Option<&str> {
@@ -922,10 +926,13 @@ fn response_row(response: Node) -> Result<Row> {
             "DAV propstat reported an error"
         );
         let code = status(propstat.required(DAV, "status")?)?;
-        ensure!(
-            matches!(code, 200 | 404),
-            "DAV property request returned HTTP {code}"
-        );
+        if !matches!(code, 200 | 404) {
+            return Err(ProviderStatus {
+                request: "DAV property request",
+                status: code,
+            }
+            .into());
+        }
         propstat.required(DAV, "prop")?;
         for prop in propstat
             .children
@@ -954,11 +961,13 @@ fn response_row(response: Node) -> Result<Row> {
 }
 
 pub(super) async fn multistatus(response: Response) -> Result<Vec<Row>> {
-    ensure!(
-        response.status() == StatusCode::MULTI_STATUS,
-        "DAV XML request returned HTTP {}",
-        response.status().as_u16()
-    );
+    if response.status() != StatusCode::MULTI_STATUS {
+        return Err(ProviderStatus {
+            request: "DAV XML request",
+            status: response.status().as_u16(),
+        }
+        .into());
+    }
     let bytes = read_body(response, MAX_XML).await?;
     parse_multistatus(&bytes)
 }

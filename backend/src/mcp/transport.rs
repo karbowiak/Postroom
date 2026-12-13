@@ -198,9 +198,9 @@ fn enabled(credential: Credential) -> Result<Credential, Response> {
     Ok(credential)
 }
 
-fn auth_failure(error: impl std::fmt::Display) -> Response {
-    tracing::warn!("MCP credential lookup failed");
-    tracing::debug!(%error, "MCP credential lookup failed");
+fn auth_failure(error: impl std::fmt::Display + 'static) -> Response {
+    let failure = crate::logging::Failure::of_value(&error);
+    tracing::warn!(%failure, "MCP credential lookup failed");
     http_error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "The request could not be completed",

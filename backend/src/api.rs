@@ -45,19 +45,42 @@ pub struct Server {
 pub(crate) struct Problem {
     /// What went wrong, written for the person using the app.
     message: String,
+    /// What a client can do about it, for the errors that a client handles itself. Omitted for
+    /// other errors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<ProblemCode>,
 }
+
+/// An error that a client handles itself. `verification-required` (403): the session must
+/// confirm who the user is with `POST /api/account/verify` or `POST /api/account/verify/passkey`,
+/// then send the request again.
+#[derive(Clone, Copy, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ProblemCode {
+    VerificationRequired,
+}
+
+/// The message of `ApiError::verification_required`. With 403, it marks the answer's code.
+const VERIFICATION_REQUIRED: &str = "Confirm it's you to make this change.";
 
 pub(crate) struct ApiError(pub StatusCode, pub String);
 
 impl ApiError {
-    pub(crate) fn internal(error: impl std::fmt::Display) -> Self {
-        // Error text can carry provider replies; it is logged only at debug level.
-        tracing::error!("Request failed");
-        tracing::debug!(%error, "Request failed");
+    /// A failure the user cannot act on. Neither the answer nor the log shows `error`'s text, which
+    /// can quote a provider's reply or stored data: the request's log line gets its category.
+    pub(crate) fn internal(error: impl std::fmt::Display + 'static) -> Self {
+        crate::logging::record(crate::logging::Failure::of_value(&error));
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The request could not be completed.".into(),
         )
+    }
+
+    /// A provider's failure. The answer tells the signed-in user what the provider said about their
+    /// own account; the request's log line gets only its category.
+    pub(crate) fn provider(error: anyhow::Error) -> Self {
+        crate::logging::record(crate::logging::Failure::of(&error));
+        Self(StatusCode::BAD_GATEWAY, error.to_string())
     }
 
     pub(crate) fn bad(message: impl Into<String>) -> Self {
@@ -71,11 +94,23 @@ impl ApiError {
     pub(crate) fn conflict(message: impl Into<String>) -> Self {
         Self(StatusCode::CONFLICT, message.into())
     }
+
+    /// A sensitive change without a recent proof of the user's identity: 403 with the code
+    /// `verification-required`.
+    pub(crate) fn verification_required() -> Self {
+        Self(StatusCode::FORBIDDEN, VERIFICATION_REQUIRED.into())
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut response = (self.0, Json(Problem { message: self.1 })).into_response();
+        let code = (self.0 == StatusCode::FORBIDDEN && self.1 == VERIFICATION_REQUIRED)
+            .then_some(ProblemCode::VerificationRequired);
+        let problem = Problem {
+            message: self.1,
+            code,
+        };
+        let mut response = (self.0, Json(problem)).into_response();
         if self.0 == StatusCode::UNAUTHORIZED {
             response.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
@@ -407,7 +442,8 @@ fn describe(api: TransformOpenApi<'_>) -> TransformOpenApi<'_> {
              own data, and the `/api/admin` routes require the administrator role.\n\n\
              MCP clients call `/mcp` with a bearer token: a personal token or an OAuth access \
              token. The bearer token does not authenticate the other routes.\n\n\
-             Errors return a `Problem` object with a `message` for the user. The MCP and OAuth \
+             Errors return a `Problem` object with a `message` for the user, and a `code` for \
+             the errors that a client handles itself. The MCP and OAuth \
              routes return the error formats of their protocols.",
             cookie = crate::auth::COOKIE_NAME,
         ))

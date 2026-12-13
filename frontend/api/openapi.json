@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Postroom",
-    "description": "Postroom keeps the mail, calendars and contacts of connected IMAP, SMTP, CalDAV and CardDAV accounts in a local store. This API reads and changes that data, the user's settings and the server administration.\n\nBrowser clients authenticate with the `imapmcp_session` session cookie that sign-in sets. Requests that change data with this cookie, and the sign-in requests, must send one `Origin` header that matches the configured public origin. Each user sees only their own data, and the `/api/admin` routes require the administrator role.\n\nMCP clients call `/mcp` with a bearer token: a personal token or an OAuth access token. The bearer token does not authenticate the other routes.\n\nErrors return a `Problem` object with a `message` for the user. The MCP and OAuth routes return the error formats of their protocols.",
-    "version": "0.2.1"
+    "description": "Postroom keeps the mail, calendars and contacts of connected IMAP, SMTP, CalDAV and CardDAV accounts in a local store. This API reads and changes that data, the user's settings and the server administration.\n\nBrowser clients authenticate with the `imapmcp_session` session cookie that sign-in sets. Requests that change data with this cookie, and the sign-in requests, must send one `Origin` header that matches the configured public origin. Each user sees only their own data, and the `/api/admin` routes require the administrator role.\n\nMCP clients call `/mcp` with a bearer token: a personal token or an OAuth access token. The bearer token does not authenticate the other routes.\n\nErrors return a `Problem` object with a `message` for the user, and a `code` for the errors that a client handles itself. The MCP and OAuth routes return the error formats of their protocols.",
+    "version": "0.3.0"
   },
   "paths": {
     "/health": {
@@ -3705,7 +3705,7 @@
           "Authentication"
         ],
         "summary": "Register a user and sign in.",
-        "description": "Creates a Postroom user and sets the session cookie. The first user becomes the administrator, and needs the server's setup code (`setupCode`), which the server prints in its log when it starts without users or takes from `POSTROOM_SETUP_CODE`. Later users need open sign-up or a valid invitation, which sets their role. Returns 400 for an invalid email address, password or name, 403 when the setup code is wrong, sign-up is closed or the invitation is invalid, 409 when the email address is in use, and 429 after too many attempts.",
+        "description": "Creates a Postroom user and sets the session cookie. The first user becomes the administrator, and needs the server's setup code (`setupCode`), which the server prints in its log when it starts without users or takes from `POSTROOM_SETUP_CODE`. Later users need open sign-up or a valid invitation, which sets their role. The password needs at least 15 characters and must not be a common password. Returns 400 for an invalid email address or name, or a password that breaks this rule, with the reason, 403 when the setup code is wrong, sign-up is closed or the invitation is invalid, 409 when the email address is in use, and 429 after too many attempts.",
         "operationId": "postAuthRegister",
         "requestBody": {
           "description": "Register a new Postroom user and start their first session.",
@@ -3983,7 +3983,7 @@
           "Authentication"
         ],
         "summary": "Read the current session.",
-        "description": "Returns the signed-in user and the session expiry, or `user: null` when the cookie is missing or no longer valid. This operation does not answer 401.",
+        "description": "Returns the signed-in user and the session expiry, or `user: null` when the cookie is missing or no longer valid. A session ends when it is unused for `POSTROOM_SESSION_IDLE_DAYS` or `POSTROOM_SESSION_MAX_DAYS` after its sign-in. This operation does not answer 401.",
         "operationId": "getAuthSession",
         "responses": {
           "200": {
@@ -4065,7 +4065,7 @@
           "Authentication"
         ],
         "summary": "Renew the session cookie.",
-        "description": "Replaces the session token when it is older than one day and extends the expiry to one year. A younger session keeps its cookie. A request that still carries the previous token during the one-minute grace period receives the same new token. Returns 401 without a valid session.",
+        "description": "Replaces the session token when it is older than one day. A younger session keeps its cookie. A request that still carries the previous token during the one-minute grace period receives the same new token. Renewal does not extend the session: it ends after `POSTROOM_SESSION_IDLE_DAYS` without use (30 by default), and `POSTROOM_SESSION_MAX_DAYS` after its sign-in (180 by default). Returns 401 without a valid session.",
         "operationId": "postAuthRenew",
         "responses": {
           "200": {
@@ -4257,7 +4257,7 @@
           "Authentication"
         ],
         "summary": "Check a password reset link.",
-        "description": "Returns whether the reset token is valid, the email address of its user, and whether redeeming it turns off two-step sign-in and disconnects the user's apps. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.",
+        "description": "Returns whether the reset token is valid, the email address of its user, whether redeeming it turns off two-step sign-in and disconnects the user's apps, and the fewest characters the new password needs. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.",
         "operationId": "getAuthReset",
         "parameters": [
           {
@@ -4350,7 +4350,7 @@
           "Authentication"
         ],
         "summary": "Set a new password with a reset link.",
-        "description": "Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes, and disconnects the user's apps: the personal MCP token, connected OAuth apps and authorizations waiting for their code exchange. Returns 400 for an invalid password, 403 for an expired or used link, and 429 after too many attempts.",
+        "description": "Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes, and disconnects the user's apps: the personal MCP token, connected OAuth apps and authorizations waiting for their code exchange. The new password needs at least 8 characters when the account keeps a passkey or two-step sign-in after the reset, else 15, and must not be a common password. Returns 400 for a password that breaks this rule, with the reason, 403 for an expired or used link, and 429 after too many attempts.",
         "operationId": "postAuthReset",
         "requestBody": {
           "description": "Consume a reset link and revoke existing sessions.",
@@ -4754,7 +4754,7 @@
           "Account"
         ],
         "summary": "Change the password.",
-        "description": "Needs the current password. The change ends every other session of the user and cancels a pending password reset and pending second-step sign-ins. Returns 400 for an invalid new password, 403 for a wrong current password, 409 when the password changed meanwhile, and 429 after too many attempts.",
+        "description": "Needs the current password, which also counts as a proof of identity. The change ends every other session of the user and cancels a pending password reset and pending second-step sign-ins. The new password needs at least 8 characters when the user has a passkey or two-step sign-in, else 15 (the profile's `passwordMinLength`), and must not be a common password. Returns 400 for a new password that breaks this rule, with the reason, 403 for a wrong current password, 409 when the password changed meanwhile, and 429 after too many attempts.",
         "operationId": "putAccountPassword",
         "requestBody": {
           "description": "Change the password and end the user's other sessions.",
@@ -4862,7 +4862,7 @@
           "Account"
         ],
         "summary": "List the user's active sessions.",
-        "description": "Returns each unexpired session with its browser user agent and times, most recently used first. `current` marks the session of the request.",
+        "description": "Returns each session that has not ended with its browser user agent and times, most recently used first. `current` marks the session of the request. A session ends when it is unused for `POSTROOM_SESSION_IDLE_DAYS` or `POSTROOM_SESSION_MAX_DAYS` after its sign-in.",
         "operationId": "getAccountSessions",
         "responses": {
           "200": {
@@ -6082,7 +6082,7 @@
           "Administration"
         ],
         "summary": "Delete a user and their data.",
-        "description": "Disables the user at once, revokes all access and deletes the user's mailbox database. A repeated request for a user that is being deleted succeeds. Only administrators can call this operation. Returns 404 for an unknown user, and 409 for the caller or the last active administrator.",
+        "description": "Disables the user at once, revokes all access and deletes the user's mailbox database. A repeated request for a user that is being deleted succeeds. Only administrators can call this operation. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 404 for an unknown user, and 409 for the caller or the last active administrator.",
         "operationId": "deleteAdminUsersById",
         "parameters": [
           {
@@ -6191,7 +6191,7 @@
           "Administration"
         ],
         "summary": "Change a user's role or access.",
-        "description": "Sets the role, disables or enables the user, or both. Disabling ends the user's sessions, personal tokens, pending reset and second-step sign-ins. Only administrators can call this operation. Returns 404 for an unknown user, and 409 when the change disables the caller or leaves no active administrator.",
+        "description": "Sets the role, disables or enables the user, or both. Disabling ends the user's sessions, personal tokens, pending reset and second-step sign-ins. Only administrators can call this operation. A change of role or access needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 404 for an unknown user, and 409 when the change disables the caller or leaves no active administrator.",
         "operationId": "patchAdminUsersById",
         "parameters": [
           {
@@ -6313,7 +6313,7 @@
           "Administration"
         ],
         "summary": "Create a password reset link for a user.",
-        "description": "Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. `revokeApps`, true unless the body sets it false, makes the reset also disconnect the user's apps: the personal MCP token and connected OAuth apps. The link holds the token and appears only in this answer. Only administrators can call this operation. Returns 404 for an unknown or disabled user.",
+        "description": "Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. `revokeApps`, true unless the body sets it false, makes the reset also disconnect the user's apps: the personal MCP token and connected OAuth apps. The link holds the token and appears only in this answer. Only administrators can call this operation. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 404 for an unknown or disabled user.",
         "operationId": "postAdminUsersByIdReset",
         "parameters": [
           {
@@ -6538,7 +6538,7 @@
           "Account"
         ],
         "summary": "Start authenticator enrollment.",
-        "description": "Creates a new TOTP secret for the current session and returns it as text, an `otpauth` URI and an SVG QR code. The enrollment expires after ten minutes. Returns 409 when an authenticator is already active.",
+        "description": "Creates a new TOTP secret for the current session and returns it as text, an `otpauth` URI and an SVG QR code. The enrollment expires after ten minutes. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 403 with the code `verification-required` without one, and 409 when an authenticator is already active.",
         "operationId": "postAccountTotpSetup",
         "responses": {
           "200": {
@@ -6635,7 +6635,7 @@
           "Account"
         ],
         "summary": "Turn on the authenticator.",
-        "description": "Confirms the enrollment from the same session with a current code. The change ends every other session and returns ten new recovery codes once. Returns 400 for a wrong code and 409 when no enrollment is pending for this session.",
+        "description": "Confirms the enrollment from the same session with a current code. The change ends every other session and returns ten new recovery codes once. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 400 for a wrong code, 403 with the code `verification-required` without a recent proof, and 409 when no enrollment is pending for this session.",
         "operationId": "postAccountTotpEnable",
         "requestBody": {
           "description": "A code that confirms authenticator enrollment.",
@@ -6743,10 +6743,10 @@
           "Account"
         ],
         "summary": "Turn off the authenticator.",
-        "description": "Removes the authenticator and all recovery codes after confirmation with the password or a current code. Returns 403 when neither confirms the change, 409 when no authenticator is active and 429 after too many attempts.",
+        "description": "Removes the authenticator and all recovery codes. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). The body can also confirm the change with the password or a current code; an empty body relies on the proof alone. Returns 403 with the code `verification-required` without a recent proof, 403 when a sent password or code is wrong, 409 when no authenticator is active and 429 after too many attempts.",
         "operationId": "postAccountTotpDisable",
         "requestBody": {
-          "description": "Confirm a change with the current password or a code.",
+          "description": "Confirm a change with the current password or a code, besides the session's recent proof of\nidentity. Send an empty object to rely on the proof alone.",
           "content": {
             "application/json": {
               "schema": {
@@ -6851,10 +6851,10 @@
           "Account"
         ],
         "summary": "Replace the recovery codes.",
-        "description": "Invalidates the old recovery codes and returns ten new ones once, after confirmation with the password or a current code. Returns 403 when neither confirms the change and 409 when no authenticator is active.",
+        "description": "Invalidates the old recovery codes and returns ten new ones once. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). The body can also confirm the change with the password or a current code; an empty body relies on the proof alone. Returns 403 with the code `verification-required` without a recent proof, 403 when a sent password or code is wrong, and 409 when no authenticator is active.",
         "operationId": "postAccountRecoveryCodes",
         "requestBody": {
-          "description": "Confirm a change with the current password or a code.",
+          "description": "Confirm a change with the current password or a code, besides the session's recent proof of\nidentity. Send an empty object to rely on the proof alone.",
           "content": {
             "application/json": {
               "schema": {
@@ -6953,13 +6953,121 @@
         ]
       }
     },
+    "/api/account/verify": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Confirm who you are with your password.",
+        "description": "Proves the signed-in user's identity for the current session, so it can make sensitive changes for the next ten minutes: passkeys, two-step sign-in, MCP access and tokens, OAuth app approval, and the administrator's changes to users. Those operations answer 403 with the code `verification-required` without a recent proof; signing in counts as one. Needs the password, and with two-step sign-in on also a current authenticator code or an unused recovery code, which is used up. Returns 403 for a wrong password or code, or a missing code, and 429 after too many attempts.",
+        "operationId": "postAccountVerify",
+        "requestBody": {
+          "description": "Prove who you are before a sensitive change.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Verification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reply to a proof of the user's identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verified"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/account/passkeys/options": {
       "post": {
         "tags": [
           "Account"
         ],
         "summary": "Start passkey registration.",
-        "description": "Returns WebAuthn creation options and a single-use `challengeId` for the current session. The challenge expires after five minutes. Returns 409 when the user has 20 passkeys, 429 for too many open requests, and 503 when the public URL has no hostname.",
+        "description": "Returns WebAuthn creation options and a single-use `challengeId` for the current session. The challenge expires after five minutes. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 403 with the code `verification-required` without one, 409 when the user has 20 passkeys, 429 for too many open requests, and 503 when the public URL has no hostname.",
         "operationId": "postAccountPasskeysOptions",
         "responses": {
           "200": {
@@ -7066,7 +7174,7 @@
           "Account"
         ],
         "summary": "Finish passkey registration.",
-        "description": "Verifies the browser credential against the challenge and saves the passkey under the given name. Each attempt uses up the challenge. Returns 400 when verification fails or the challenge expired, 409 for a duplicate passkey or the limit of 20, and 503 when the public URL has no hostname.",
+        "description": "Verifies the browser credential against the challenge and saves the passkey under the given name. Each attempt uses up the challenge. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`); a request without one keeps the challenge. Returns 400 when verification fails or the challenge expired, 403 with the code `verification-required` without a recent proof, 409 for a duplicate passkey or the limit of 20, and 503 when the public URL has no hostname.",
         "operationId": "postAccountPasskeys",
         "requestBody": {
           "description": "Complete a passkey enrollment issued to this session.",
@@ -7184,7 +7292,7 @@
           "Account"
         ],
         "summary": "Remove a passkey.",
-        "description": "Deletes one of the signed-in user's passkeys, so it can no longer sign in. Returns 404 when the user has no passkey with this ID.",
+        "description": "Deletes one of the signed-in user's passkeys, so it can no longer sign in. Needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 403 with the code `verification-required` without one, and 404 when the user has no passkey with this ID.",
         "operationId": "deleteAccountPasskeysById",
         "parameters": [
           {
@@ -7391,6 +7499,231 @@
           },
           "500": {
             "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/account/verify/passkey/options": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Start confirming who you are with a passkey.",
+        "description": "Returns WebAuthn request options that list the signed-in user's passkeys, and a single-use `challengeId` for the current session. The challenge expires after five minutes. Send the assertion to `POST /api/account/verify/passkey`. Returns 409 when the user has no passkey, 429 for too many open requests, and 503 when the public URL has no hostname.",
+        "operationId": "postAccountVerifyPasskeyOptions",
+        "responses": {
+          "200": {
+            "description": "Browser credential request options and their single-use identifier.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginChallenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The request could not be completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/account/verify/passkey": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Confirm who you are with a passkey.",
+        "description": "Verifies the browser assertion against the challenge from `POST /api/account/verify/passkey/options`. A passkey of the signed-in user proves their identity for the current session, so it can make sensitive changes for the next ten minutes, as `POST /api/account/verify` does. Each attempt uses up the challenge. Returns 400 for an expired challenge, 403 when verification fails, and 503 when the public URL has no hostname.",
+        "operationId": "postAccountVerifyPasskey",
+        "requestBody": {
+          "description": "Finish discoverable passkey sign-in.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reply to a proof of the user's identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verified"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The request could not be completed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19690,7 +20023,7 @@
           "MCP"
         ],
         "summary": "Turn MCP access on or off.",
-        "description": "Pauses or resumes MCP access for the signed-in user. Pausing suspends the personal token and OAuth grants without revoking them. Returns 413 when the body exceeds 4 KiB.",
+        "description": "Pauses or resumes MCP access for the signed-in user. Pausing suspends the personal token and OAuth grants without revoking them. Turning access on needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 413 when the body exceeds 4 KiB.",
         "operationId": "patchMcpAccess",
         "requestBody": {
           "description": "MCP access for the signed-in user. Disabled by default.",
@@ -19903,7 +20236,7 @@
           "MCP"
         ],
         "summary": "Issue or replace the personal MCP token.",
-        "description": "Creates a token with mail, calendar and contacts read scopes, plus the write scopes you enable, and replaces any earlier token at once. The response shows the secret only this one time. Returns 401 when the account is disabled or pending deletion, and 413 when the body exceeds 4 KiB.",
+        "description": "Creates a token with mail, calendar and contacts read scopes, plus the write scopes you enable, and replaces any earlier token at once. The response shows the secret only this one time. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`). Returns 401 when the account is disabled or pending deletion, 403 with the code `verification-required` without a recent proof, and 413 when the body exceeds 4 KiB.",
         "operationId": "postMcpToken",
         "requestBody": {
           "description": "Send an empty object for mail, calendar and contacts read access only.",
@@ -20836,7 +21169,7 @@
           "MCP"
         ],
         "summary": "Show the OAuth consent page.",
-        "description": "Returns an HTML page with a sign-in form, the permission choices, or a notice that MCP access is off. Returns 400 for an invalid authorization request.",
+        "description": "Returns an HTML page with a sign-in form, the permission choices, or a notice that MCP access is off. A session without a proof of identity from the last ten minutes gets a form that confirms the user with `POST /api/account/verify` first. Returns 400 for an invalid authorization request.",
         "operationId": "getOauthConsentPage",
         "parameters": [
           {
@@ -21227,7 +21560,7 @@
           "MCP"
         ],
         "summary": "Approve an OAuth authorization request.",
-        "description": "Issues a two-minute authorization code for the granted scopes and returns the client redirect URL with code, iss and state. grantedScopes must be a nonempty subset of the requested scopes. A form post returns an HTML page instead of JSON. Returns 400 for invalid input and 403 when MCP access is off.",
+        "description": "Issues a two-minute authorization code for the granted scopes and returns the client redirect URL with code, iss and state. grantedScopes must be a nonempty subset of the requested scopes. Approval needs a proof of identity from the last ten minutes (`POST /api/account/verify`); signing in on the consent page counts. A form post returns an HTML page instead of JSON. Returns 400 for invalid input, 403 with the code `verification-required` without a recent proof, and 403 when MCP access is off.",
         "operationId": "postOauthApprove",
         "requestBody": {
           "description": "The authorization request and the scopes the user grants.",
@@ -23687,7 +24020,7 @@
         "type": "object",
         "properties": {
           "allowCredentials": {
-            "description": "Always empty, so the device offers its own passkeys for this server.",
+            "description": "The passkeys that can answer. Empty for sign-in, so the device offers its own passkeys\nfor this server; the signed-in user's passkeys to confirm who they are.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CredentialDescriptor"
@@ -25580,18 +25913,18 @@
         ]
       },
       "Confirmation": {
-        "description": "Confirm a change with the current password or a code.",
+        "description": "Confirm a change with the current password or a code, besides the session's recent proof of\nidentity. Send an empty object to rely on the proof alone.",
         "type": "object",
         "properties": {
           "code": {
-            "description": "Current authenticator code or an unused recovery code. A recovery code is used up.",
+            "description": "Current authenticator code or an unused recovery code. A recovery code is used up.\nOptional; when sent, it or `password` must be correct.",
             "type": [
               "string",
               "null"
             ]
           },
           "password": {
-            "description": "Current account password. Send this, `code` or both.",
+            "description": "Current account password. Optional; when sent, it must be correct, unless `code` is.",
             "type": [
               "string",
               "null"
@@ -29976,7 +30309,7 @@
             "type": "boolean"
           },
           "expiresAt": {
-            "description": "When the session expires.",
+            "description": "When the session ends if it is not used again: the idle limit from its last use, at\nmost the absolute limit from its sign-in.",
             "type": "integer",
             "format": "int64"
           },
@@ -34204,7 +34537,7 @@
         "type": "object",
         "properties": {
           "challengeId": {
-            "description": "Send this ID back to `POST /api/auth/passkey/verify`.",
+            "description": "Send this ID back with the assertion: to `POST /api/auth/passkey/verify` to sign in, or\nto `POST /api/account/verify/passkey` to confirm who you are in a session.",
             "type": "string"
           },
           "options": {
@@ -38953,7 +39286,7 @@
             "writeOnly": true
           },
           "password": {
-            "description": "Replacement password, 10 through 256 UTF-16 code units.",
+            "description": "Replacement password: at most 1,024 characters (Unicode code points), at least the\nprofile's `passwordMinLength`, and not on the list of common passwords.",
             "type": "string",
             "writeOnly": true
           }
@@ -38967,7 +39300,7 @@
         "type": "object",
         "properties": {
           "password": {
-            "description": "Replacement password, 10 through 256 UTF-16 code units.",
+            "description": "Replacement password: at most 1,024 characters (Unicode code points), at least\n`passwordMinLength` of the link's status, and not on the list of common passwords.",
             "type": "string",
             "writeOnly": true
           },
@@ -39210,6 +39543,17 @@
         "description": "An error answer.",
         "type": "object",
         "properties": {
+          "code": {
+            "description": "What a client can do about it, for the errors that a client handles itself. Omitted for\nother errors.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProblemCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message": {
             "description": "What went wrong, written for the person using the app.",
             "type": "string"
@@ -39217,6 +39561,13 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "ProblemCode": {
+        "description": "An error that a client handles itself. `verification-required` (403): the session must\nconfirm who the user is with `POST /api/account/verify` or `POST /api/account/verify/passkey`,\nthen send the request again.",
+        "type": "string",
+        "enum": [
+          "verification-required"
         ]
       },
       "Profile": {
@@ -39256,6 +39607,12 @@
             "type": "integer",
             "format": "int64"
           },
+          "passwordMinLength": {
+            "description": "The fewest characters (Unicode code points) a new password needs: 8 with a passkey or\ntwo-step sign-in, else 15.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
           "role": {
             "description": "Role on this server.",
             "allOf": [
@@ -39282,7 +39639,8 @@
           "passwordChangedAt",
           "mailConnected",
           "totp",
-          "passkeys"
+          "passkeys",
+          "passwordMinLength"
         ]
       },
       "PropertyState": {
@@ -40040,7 +40398,7 @@
             "default": ""
           },
           "password": {
-            "description": "New password, 10 through 256 UTF-16 code units.",
+            "description": "New password: 15 to 1,024 characters (Unicode code points), not on the list of common\npasswords.",
             "type": "string",
             "writeOnly": true
           },
@@ -40891,6 +41249,15 @@
               "string",
               "null"
             ]
+          },
+          "passwordMinLength": {
+            "description": "The fewest characters (Unicode code points) the new password needs: 8 when the account\nkeeps a passkey or two-step sign-in after the reset, else 15. Omitted when the link is not\nvalid.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
           },
           "revokesApps": {
             "description": "Whether the reset also disconnects the user's apps: the personal MCP token and connected\nOAuth apps. Omitted when the link is not valid.",
@@ -42294,7 +42661,7 @@
             "type": "string"
           },
           "expires_at": {
-            "description": "Session expiration in Unix milliseconds.",
+            "description": "When the session ends if it is not used again, in Unix milliseconds: the idle limit from\nits last use, at most the absolute limit from its sign-in.",
             "type": "integer",
             "format": "int64"
           },
@@ -46252,6 +46619,41 @@
         "required": [
           "results",
           "verified"
+        ]
+      },
+      "Verification": {
+        "description": "Prove who you are before a sensitive change.",
+        "type": "object",
+        "properties": {
+          "code": {
+            "description": "Current six-digit authenticator code or an unused recovery code, which is used up.\nNeeded when two-step sign-in is on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "description": "Current account password.",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
+      "Verified": {
+        "description": "The reply to a proof of the user's identity.",
+        "type": "object",
+        "properties": {
+          "verifiedUntil": {
+            "description": "Until when the session can make sensitive changes, in Unix milliseconds: ten minutes from\nthe proof.",
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "verifiedUntil"
         ]
       },
       "VerifyInput": {

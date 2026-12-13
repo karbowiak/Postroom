@@ -123,7 +123,9 @@ async fn watch(store: Store, queue: Client, (user, id, wire): Target, generation
                 }
                 sleep(Duration::from_secs(300)).await;
             }
-            Err(_) => {
+            Err(error) => {
+                let failure = crate::logging::Failure::of(&error);
+                tracing::debug!(user_id = user, service_id = id, %failure, "IMAP IDLE ended");
                 if wire.is_none()
                     && transition(db, user, &service, "disconnected")
                         .await

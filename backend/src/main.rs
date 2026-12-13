@@ -10,6 +10,7 @@ mod db;
 mod encryption;
 mod imap;
 mod live;
+mod logging;
 mod mail_actions;
 mod mail_api;
 mod mail_cli;
@@ -130,7 +131,10 @@ async fn poll_worker_task(
             result = poll() => match result {
                 Ok(0) => {},
                 Ok(count) => tracing::info!(task, count, "Processed background work"),
-                Err(_) => tracing::warn!(task, "Background work pass failed"),
+                Err(error) => {
+                    let failure = logging::Failure::of(&error);
+                    tracing::warn!(task, %failure, "Background work pass failed");
+                }
             }
         }
     }
@@ -186,10 +190,10 @@ async fn serve(root: &Path, args: ServeArgs, console: Console) -> Result<()> {
     .layer(axum::Extension(shutdown.clone()));
     let web = args.web.as_deref().map(web_app::WebApp::open).transpose()?;
     let served = web.as_ref().map(|web| web.dir().to_path_buf());
-    let router = match web {
+    let router = logging::request_ids(match web {
         Some(web) => web.mount(router),
         None => router,
-    };
+    });
     console.success("server", format_args!("HTTP listening on http://{address}"));
     if let Some(dir) = &served {
         console.info(
@@ -354,6 +358,7 @@ async fn main() -> std::process::ExitCode {
     let cli = Cli::from_environment();
     let console = Console::new(cli.color);
     console.init_logging();
+    logging::redact_panics();
     let result = run(cli, console).await;
     // Every database closes before the process exits (storage::close_all).
     storage::close_all().await;

@@ -108,6 +108,8 @@ export function seedSettings(now: number): SettingsFixture {
         { id: 'pk-1', name: 'Studio laptop', createdAt: ago(200 * day), lastUsedAt: ago(2 * day), synced: true },
         { id: 'pk-2', name: 'Security key', createdAt: ago(150 * day), lastUsedAt: null, synced: false },
       ],
+      // GET /api/account works it out from the second factors (fixtures/settings/account.ts).
+      passwordMinLength: 8,
     },
     password: 'correct horse battery staple',
     sessions: [

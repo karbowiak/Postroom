@@ -15,14 +15,17 @@ import { createPaneFocus } from './paneFocus'
 import { createMcpState } from './mcp'
 import { createDeviceNotifications } from './notifications'
 import { createSettingsState } from './settings'
+import { createVerification, watchVerification } from './verification'
 
 /**
  * Shared state for one workspace, the counterpart of the reference's Pinia stores and
  * useWorkspace. Components read it with `useWorkspace()`. Each domain gets the same core:
- * the API client, the query cache, the route and notifications.
+ * the API client, the query cache, the route and notifications. A sensitive change that the
+ * server refuses until the user confirms who they are asks and goes again (state/verification.ts).
  */
 export function createWorkspace(options: CoreOptions) {
-  const core = createCore(options)
+  const verification = createVerification({ passkeys: options.passkeys })
+  const core = createCore({ ...options, api: watchVerification(options.api, verification.ask) })
   // Global: the status bar, the sidebar and the drawer read these on every view. Each domain's own
   // queries load while its page is on screen (or another consumer asks), and stop refreshing after.
   const status = core.shared.status()
@@ -35,7 +38,7 @@ export function createWorkspace(options: CoreOptions) {
   }
 
   return {
-    ...core, go, status, mail,
+    ...core, go, status, mail, verification,
     panes: createPaneWidths(),
     paneFocus: createPaneFocus(),
     chrome: createChrome(),

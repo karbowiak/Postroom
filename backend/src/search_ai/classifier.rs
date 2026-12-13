@@ -24,7 +24,7 @@ pub(crate) use automatic::{HoldScope, enqueue_due, enqueue_for_user, held_arriva
 use std::time::Duration;
 
 use anyhow::Result;
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{Json, extract::State};
 use riverqueue::{
     Client, InsertOpts, InsertResult, Job, JobArgs, JobState, UniqueOpts, WorkCancelled,
     WorkContext, WorkOutcome, Worker, WorkerTimeout, Workers, database::begin_sqlite_write,
@@ -407,7 +407,7 @@ async fn test_classifier(
     )
     .await
     .map(Json)
-    .map_err(|error| ApiError(StatusCode::BAD_GATEWAY, error.to_string()))
+    .map_err(ApiError::provider)
 }
 
 /// Messages to queue for AI tagging. Send either messageIds or recent.
@@ -572,7 +572,7 @@ struct MailSample {
 struct ClassifierWorker(Store);
 
 pub(super) fn register_worker(workers: &mut Workers, store: Store) -> Result<()> {
-    workers.add(ClassifierWorker(store))?;
+    workers.add(crate::logging::Logged(ClassifierWorker(store)))?;
     Ok(())
 }
 

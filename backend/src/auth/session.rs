@@ -18,9 +18,117 @@ macro_rules! token_matches {
     };
 }
 
-const SESSION_LIFETIME: i64 = 365 * DAY;
 const ROTATION_GRACE: i64 = 60_000;
+/// A session records its use at most this often, so a request seldom writes.
 const ACTIVITY_INTERVAL: i64 = 300_000;
+/// How long a proof of the user's identity lets the session make sensitive changes.
+pub(super) const PROOF_WINDOW: i64 = 10 * 60_000;
+const IDLE_DAYS: &str = "POSTROOM_SESSION_IDLE_DAYS";
+const MAX_DAYS: &str = "POSTROOM_SESSION_MAX_DAYS";
+
+/// How long a session lasts, in milliseconds. It ends after `idle` without a request
+/// (`POSTROOM_SESSION_IDLE_DAYS`, 30 days), and `max` after the sign-in that made it
+/// (`POSTROOM_SESSION_MAX_DAYS`, 180 days), whatever renewal does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Limits {
+    pub idle: i64,
+    pub max: i64,
+}
+
+/// The bounds of `session_alive!` at one moment: the time, and the oldest last use and sign-in
+/// that still count.
+pub(super) struct Cutoffs {
+    pub at: i64,
+    pub idle: i64,
+    pub age: i64,
+}
+
+impl Limits {
+    const DEFAULT: Self = Self {
+        idle: 30 * DAY,
+        max: 180 * DAY,
+    };
+
+    fn parse(idle: Option<&str>, max: Option<&str>) -> anyhow::Result<Self> {
+        let days = |name: &str, raw: Option<&str>, default: i64| match raw.map(str::trim) {
+            None | Some("") => Ok(default),
+            Some(raw) => raw
+                .parse::<i64>()
+                .ok()
+                .filter(|days| (1..=3650).contains(days))
+                .map(|days| days * DAY)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("{name} must be a whole number of days from 1 to 3650.")
+                }),
+        };
+        Ok(Self {
+            idle: days(IDLE_DAYS, idle, Self::DEFAULT.idle)?,
+            max: days(MAX_DAYS, max, Self::DEFAULT.max)?,
+        })
+    }
+
+    fn from_env() -> anyhow::Result<Self> {
+        let read = |name: &str| match env::var(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(env::VarError::NotPresent) => Ok(None),
+            Err(error) => Err(anyhow::anyhow!("{name}: {error}")),
+        };
+        Self::parse(read(IDLE_DAYS)?.as_deref(), read(MAX_DAYS)?.as_deref())
+    }
+
+    pub fn cutoffs(&self, at: i64) -> Cutoffs {
+        Cutoffs {
+            at,
+            idle: at - self.idle,
+            age: at - self.max,
+        }
+    }
+
+    /// When a session that started at `created` and was last used at `seen` ends.
+    pub fn expiry(&self, created: i64, seen: i64) -> i64 {
+        (created + self.max).min(seen + self.idle)
+    }
+}
+
+/// The session limits of this process, read once from the environment.
+pub(super) fn limits() -> anyhow::Result<Limits> {
+    static LIMITS: OnceLock<Result<Limits, String>> = OnceLock::new();
+    LIMITS
+        .get_or_init(|| Limits::from_env().map_err(|error| error.to_string()))
+        .clone()
+        .map_err(|error| anyhow::anyhow!(error))
+}
+
+fn current_limits() -> Result<Limits, ApiError> {
+    limits().map_err(ApiError::internal)
+}
+
+/// The reply to a proof of the user's identity.
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Verified {
+    /// Until when the session can make sensitive changes, in Unix milliseconds: ten minutes from
+    /// the proof.
+    verified_until: i64,
+}
+
+/// Records a proof of the user's identity in the session. Sensitive changes need a proof from the
+/// last ten minutes.
+pub(super) async fn mark_verified(
+    db: &mut SqliteConnection,
+    session: &str,
+    at: i64,
+) -> Result<Verified, ApiError> {
+    sqlx::query("UPDATE sessions SET verified_at = ? WHERE id = ?")
+        .bind(at)
+        .bind(session)
+        .execute(db)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Verified {
+        verified_until: at + PROOF_WINDOW,
+    })
+}
 
 pub(super) fn routes() -> ApiRouter<Server> {
     ApiRouter::new()
@@ -42,7 +150,9 @@ pub(super) fn routes() -> ApiRouter<Server> {
                      (`setupCode`), which the server prints in its log when it starts without users \
                      or takes from `POSTROOM_SETUP_CODE`. Later users need open sign-up \
                      or a valid invitation, which sets their role. \
-                     Returns 400 for an invalid email address, password or name, \
+                     The password needs at least 15 characters and must not be a common password. \
+                     Returns 400 for an invalid email address or name, or a password that breaks \
+                     this rule, with the reason, \
                      403 when the setup code is wrong, sign-up is closed or the invitation is invalid, \
                      409 when the email address is in use, and 429 after too many attempts.",
                 )
@@ -77,6 +187,8 @@ pub(super) fn routes() -> ApiRouter<Server> {
                 op.summary("Read the current session.").description(
                     "Returns the signed-in user and the session expiry, or `user: null` \
                      when the cookie is missing or no longer valid. \
+                     A session ends when it is unused for `POSTROOM_SESSION_IDLE_DAYS` \
+                     or `POSTROOM_SESSION_MAX_DAYS` after its sign-in. \
                      This operation does not answer 401.",
                 )
             }),
@@ -85,10 +197,13 @@ pub(super) fn routes() -> ApiRouter<Server> {
             "/api/auth/renew",
             aide::axum::routing::post_with(renew, |op| {
                 op.summary("Renew the session cookie.").description(
-                    "Replaces the session token when it is older than one day and extends the expiry to one year. \
+                    "Replaces the session token when it is older than one day. \
                      A younger session keeps its cookie. \
                      A request that still carries the previous token during the one-minute grace period \
-                     receives the same new token. Returns 401 without a valid session.",
+                     receives the same new token. Renewal does not extend the session: it ends after \
+                     `POSTROOM_SESSION_IDLE_DAYS` without use (30 by default), and \
+                     `POSTROOM_SESSION_MAX_DAYS` after its sign-in (180 by default). \
+                     Returns 401 without a valid session.",
                 )
             }),
         )
@@ -107,7 +222,8 @@ pub(super) fn routes() -> ApiRouter<Server> {
             aide::axum::routing::get_with(reset_details, |op| {
                 op.summary("Check a password reset link.").description(
                     "Returns whether the reset token is valid, the email address of its user, \
-                     and whether redeeming it turns off two-step sign-in and disconnects the user's apps. \
+                     whether redeeming it turns off two-step sign-in and disconnects the user's apps, \
+                     and the fewest characters the new password needs. \
                      This operation needs no authentication. \
                      Returns 400 for a missing token and 429 after too many checks.",
                 )
@@ -118,8 +234,10 @@ pub(super) fn routes() -> ApiRouter<Server> {
                      When the link says so, it also removes the authenticator and recovery codes, \
                      and disconnects the user's apps: the personal MCP token, connected OAuth apps \
                      and authorizations waiting for their code exchange. \
-                     Returns 400 for an invalid password, 403 for an expired or used link, \
-                     and 429 after too many attempts.",
+                     The new password needs at least 8 characters when the account keeps a passkey \
+                     or two-step sign-in after the reset, else 15, and must not be a common password. \
+                     Returns 400 for a password that breaks this rule, with the reason, \
+                     403 for an expired or used link, and 429 after too many attempts.",
                 )
             }),
         )
@@ -132,8 +250,10 @@ struct SessionRow {
     email: String,
     name: String,
     role: Role,
+    created_at: i64,
     last_seen_at: i64,
     expires_at: i64,
+    verified_at: i64,
 }
 
 #[derive(aide::OperationIo)]
@@ -161,13 +281,19 @@ impl Session {
             return Ok(None);
         };
         let at = now();
+        let cut = current_limits()?.cutoffs(at);
         let row: Option<SessionRow> = sqlx::query_as(concat!(
-            "SELECT s.id, s.user_id, a.email, a.name, a.role, s.last_seen_at, s.expires_at
+            "SELECT s.id, s.user_id, a.email, a.name, a.role, s.created_at, s.last_seen_at,
+                    s.expires_at, s.verified_at
              FROM sessions s JOIN users a ON a.id = s.user_id
-             WHERE a.disabled_at IS NULL AND a.purge_requested_at IS NULL AND s.expires_at > ? AND ",
+             WHERE a.disabled_at IS NULL AND a.purge_requested_at IS NULL AND ",
+            session_alive!(),
+            " AND ",
             token_matches!()
         ))
-        .bind(at)
+        .bind(cut.at)
+        .bind(cut.idle)
+        .bind(cut.age)
         .bind(token_digest(&token))
         .bind(token_digest(&token))
         .bind(at)
@@ -177,33 +303,78 @@ impl Session {
         Ok(row.map(|row| Self { row, token }))
     }
 
-    async fn touch(&self, store: &Store) {
+    /// Records the session's use, at most every five minutes, and moves its expiry to the idle
+    /// limit from now, never past the absolute limit from its sign-in.
+    async fn touch(&mut self, store: &Store) {
         let at = now();
-        if self.row.last_seen_at <= at - ACTIVITY_INTERVAL
-            && let Err(error) = sqlx::query(
-                "UPDATE sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at <= ?",
-            )
-            .bind(at)
-            .bind(self.id())
-            .bind(at - ACTIVITY_INTERVAL)
-            .execute(&store.server)
-            .await
+        if self.row.last_seen_at > at - ACTIVITY_INTERVAL {
+            return;
+        }
+        let Ok(limits) = limits() else {
+            return;
+        };
+        let expires = limits.expiry(self.row.created_at, at);
+        match sqlx::query(
+            "UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ? AND last_seen_at <= ?",
+        )
+        .bind(at)
+        .bind(expires)
+        .bind(self.id())
+        .bind(at - ACTIVITY_INTERVAL)
+        .execute(&store.server)
+        .await
         {
-            tracing::warn!("Could not update session activity");
-            tracing::debug!(%error, "Could not update session activity");
+            Ok(_) => {
+                self.row.last_seen_at = at;
+                self.row.expires_at = expires;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    failure = %crate::logging::Failure::of_value(&error),
+                    "Could not update session activity"
+                );
+            }
+        }
+    }
+
+    /// When the session ends if it is not used again.
+    fn expires_at(&self, limits: Limits) -> i64 {
+        self.row
+            .expires_at
+            .min(limits.expiry(self.row.created_at, self.row.last_seen_at))
+    }
+
+    /// Whether the user proved who they are in this session within the last ten minutes.
+    pub(crate) fn recently_verified(&self) -> bool {
+        self.row.verified_at > now() - PROOF_WINDOW
+    }
+
+    /// Refuses a sensitive change until the user proves who they are again: 403 with the code
+    /// `verification-required`. Signing in counts as a proof, and so does
+    /// `POST /api/account/verify` or `POST /api/account/verify/passkey`.
+    pub(crate) fn require_recent_proof(&self) -> Result<(), ApiError> {
+        if self.recently_verified() {
+            Ok(())
+        } else {
+            Err(ApiError::verification_required())
         }
     }
 
     pub async fn require_live(&self, db: &mut SqliteConnection) -> Result<Role, ApiError> {
         let at = now();
+        let cut = current_limits()?.cutoffs(at);
         let digest = token_digest(&self.token);
         sqlx::query_scalar(concat!(
             "SELECT a.role FROM sessions s JOIN users a ON a.id = s.user_id
-             WHERE s.id = ? AND s.expires_at > ? AND a.disabled_at IS NULL AND a.purge_requested_at IS NULL AND ",
+             WHERE s.id = ? AND a.disabled_at IS NULL AND a.purge_requested_at IS NULL AND ",
+            session_alive!(),
+            " AND ",
             token_matches!()
         ))
         .bind(self.id())
-        .bind(at)
+        .bind(cut.at)
+        .bind(cut.idle)
+        .bind(cut.age)
         .bind(&digest)
         .bind(&digest)
         .bind(at)
@@ -225,7 +396,7 @@ impl FromRequestParts<Server> for Session {
         if !reads(&parts.method) {
             require_origin(&parts.headers)?;
         }
-        let session = Self::lookup(&state.store, &parts.headers)
+        let mut session = Self::lookup(&state.store, &parts.headers)
             .await?
             .ok_or_else(unauthenticated)?;
         session.touch(&state.store).await;
@@ -239,14 +410,25 @@ pub async fn identify(
     headers: &HeaderMap,
     method: &Method,
 ) -> Result<Option<i64>, ApiError> {
-    let Some(session) = Session::lookup(store, headers).await? else {
+    Ok(current_session(store, headers, method)
+        .await?
+        .map(|session| session.user_id()))
+}
+
+/// The session of the request's cookie, when it is valid, as `identify` finds it.
+pub(crate) async fn current_session(
+    store: &Store,
+    headers: &HeaderMap,
+    method: &Method,
+) -> Result<Option<Session>, ApiError> {
+    let Some(mut session) = Session::lookup(store, headers).await? else {
         return Ok(None);
     };
     if !reads(method) {
         require_origin(headers)?;
     }
     session.touch(store).await;
-    Ok(Some(session.user_id()))
+    Ok(Some(session))
 }
 
 /// Authorize the upgrade using the cookie, then keep the stable session ID for rechecks.
@@ -255,7 +437,7 @@ pub(crate) async fn identify_live(
     headers: &HeaderMap,
 ) -> Result<Option<(i64, String)>, ApiError> {
     require_origin(headers)?;
-    let Some(session) = Session::lookup(store, headers).await? else {
+    let Some(mut session) = Session::lookup(store, headers).await? else {
         return Ok(None);
     };
     session.touch(store).await;
@@ -267,13 +449,19 @@ pub(crate) async fn live_session_active(
     user: i64,
     session_id: &str,
 ) -> Result<bool, ApiError> {
-    sqlx::query_scalar(
+    let cut = current_limits()?.cutoffs(now());
+    sqlx::query_scalar(concat!(
         "SELECT EXISTS(SELECT 1 FROM sessions s JOIN users a ON a.id = s.user_id
-                       WHERE s.id = ? AND s.user_id = ? AND s.expires_at > ? AND a.disabled_at IS NULL AND a.purge_requested_at IS NULL)",
-    )
+                       WHERE s.id = ? AND s.user_id = ? AND a.disabled_at IS NULL
+                         AND a.purge_requested_at IS NULL AND ",
+        session_alive!(),
+        ")"
+    ))
     .bind(session_id)
     .bind(user)
-    .bind(now())
+    .bind(cut.at)
+    .bind(cut.idle)
+    .bind(cut.age)
     .fetch_one(&store.server)
     .await
     .map_err(ApiError::internal)
@@ -371,10 +559,12 @@ pub(super) async fn start(
         .take(400)
         .collect();
     drop_cookie_session(db, headers).await?;
+    let limits = current_limits()?;
+    // Signing in proves who the user is, so the new session starts verified.
     sqlx::query(
         "INSERT INTO sessions
-         (id, user_id, token_digest, created_at, rotated_at, last_seen_at, expires_at, user_agent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         (id, user_id, token_digest, created_at, rotated_at, last_seen_at, expires_at, verified_at, user_agent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(user)
@@ -382,13 +572,15 @@ pub(super) async fn start(
     .bind(at)
     .bind(at)
     .bind(at)
-    .bind(at + SESSION_LIFETIME)
+    .bind(limits.expiry(at, at))
+    .bind(at)
     .bind(user_agent)
     .execute(&mut *db)
     .await
     .map_err(ApiError::internal)?;
     lifecycle::record_sign_in(db, user, &id).await?;
-    session_cookie(&token, SESSION_LIFETIME / 1000)
+    // The cookie lasts until the absolute limit; the server ends an idle session sooner.
+    session_cookie(&token, limits.max / 1000)
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -415,7 +607,8 @@ async fn options(State(state): State<Server>) -> Result<Json<Options>, ApiError>
 struct Registration {
     /// Email address used for sign-in.
     email: String,
-    /// New password, 10 through 256 UTF-16 code units.
+    /// New password: 15 to 1,024 characters (Unicode code points), not on the list of common
+    /// passwords.
     #[schemars(extend("writeOnly" = true))]
     password: String,
     /// Optional display name, up to 120 UTF-16 code units.
@@ -456,7 +649,8 @@ async fn register(
 ) -> Result<SessionReply<Email>, ApiError> {
     rate_limit(&state.store, source, "register", 10).await?;
     let email = validate_email(&input.email)?.to_owned();
-    validate_password(&input.password)?;
+    // A new account has no second factor yet.
+    password::validate(&input.password, false)?;
     let name = bounded_text(&input.name, 120, "Use a name with at most 120 characters.")?;
     let invite = input.invite.as_deref().filter(|value| !value.is_empty());
     if let Some(token) = invite {
@@ -642,7 +836,8 @@ struct SessionUser {
     role: Role,
     /// Whether a mail account is configured.
     mail_connected: bool,
-    /// Session expiration in Unix milliseconds.
+    /// When the session ends if it is not used again, in Unix milliseconds: the idle limit from
+    /// its last use, at most the absolute limit from its sign-in.
     #[serde(rename = "expires_at")]
     expires_at: i64,
 }
@@ -654,14 +849,16 @@ struct SessionStatus {
     user: Option<SessionUser>,
 }
 
-async fn session_user(store: &Store, row: SessionRow) -> Result<SessionUser, ApiError> {
+async fn session_user(store: &Store, session: Session) -> Result<SessionUser, ApiError> {
+    let expires_at = session.expires_at(current_limits()?);
+    let row = session.row;
     Ok(SessionUser {
         account_id: row.user_id.to_string(),
         email: row.email,
         name: row.name,
         role: row.role,
         mail_connected: mail_connected(store, row.user_id).await?,
-        expires_at: row.expires_at,
+        expires_at,
     })
 }
 
@@ -669,12 +866,12 @@ async fn session(
     State(state): State<Server>,
     headers: HeaderMap,
 ) -> Result<Json<SessionStatus>, ApiError> {
-    let Some(session) = Session::lookup(&state.store, &headers).await? else {
+    let Some(mut session) = Session::lookup(&state.store, &headers).await? else {
         return Ok(Json(SessionStatus { user: None }));
     };
     session.touch(&state.store).await;
     Ok(Json(SessionStatus {
-        user: Some(session_user(&state.store, session.row).await?),
+        user: Some(session_user(&state.store, session).await?),
     }))
 }
 
@@ -700,18 +897,24 @@ async fn renew(
     State(state): State<Server>,
     mut session: Session,
 ) -> Result<SessionReply<SessionStatus>, ApiError> {
+    let limits = current_limits()?;
     let mut tx = write_transaction(&state.store).await?;
     let at = now();
+    let cut = limits.cutoffs(at);
     let digest = token_digest(&session.token);
     let rotation: Rotation = sqlx::query_as(concat!(
         "SELECT s.expires_at, s.rotated_at, s.token_digest = ? AS current, s.rotation_nonce
          FROM sessions s JOIN users a ON a.id = s.user_id
-         WHERE s.id = ? AND s.expires_at > ? AND a.disabled_at IS NULL AND a.purge_requested_at IS NULL AND ",
+         WHERE s.id = ? AND a.disabled_at IS NULL AND a.purge_requested_at IS NULL AND ",
+        session_alive!(),
+        " AND ",
         token_matches!()
     ))
     .bind(&digest)
     .bind(session.id())
-    .bind(at)
+    .bind(cut.at)
+    .bind(cut.idle)
+    .bind(cut.age)
     .bind(&digest)
     .bind(&digest)
     .bind(at)
@@ -723,7 +926,8 @@ async fn renew(
     let (token, expiry) = if rotation.current && rotation.rotated_at <= at - DAY {
         let nonce = random_bytes::<32>().map_err(ApiError::internal)?;
         let token = rotated_token(&session.token, &nonce);
-        let expiry = at + SESSION_LIFETIME;
+        // A new token, not a longer session: never past the absolute limit from the sign-in.
+        let expiry = limits.expiry(session.row.created_at, at);
         sqlx::query(
             "UPDATE sessions SET previous_digest = token_digest, previous_expires_at = ?,
              token_digest = ?, rotation_nonce = ?, rotated_at = ?, expires_at = ? WHERE id = ?",
@@ -751,12 +955,13 @@ async fn renew(
     };
     tx.commit().await.map_err(ApiError::internal)?;
     session.row.expires_at = expiry;
+    let ends = session.row.created_at + limits.max;
     let status = SessionStatus {
-        user: Some(session_user(&state.store, session.row).await?),
+        user: Some(session_user(&state.store, session).await?),
     };
     if let Some(token) = token {
         Ok(with_cookie(
-            session_cookie(&token, ((expiry - now()) / 1000).max(0))?,
+            session_cookie(&token, ((ends - now()) / 1000).max(0))?,
             status,
         ))
     } else {
@@ -839,6 +1044,21 @@ struct ResetStatus {
     /// OAuth apps. Omitted when the link is not valid.
     #[serde(skip_serializing_if = "Option::is_none")]
     revokes_apps: Option<bool>,
+    /// The fewest characters (Unicode code points) the new password needs: 8 when the account
+    /// keeps a passkey or two-step sign-in after the reset, else 15. Omitted when the link is not
+    /// valid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    password_min_length: Option<usize>,
+}
+
+/// Whether the user keeps a second factor after redeeming a reset link: a passkey, or the
+/// authenticator unless the link removes it.
+async fn factor_after_reset(
+    db: &mut SqliteConnection,
+    user: i64,
+    clear_two_step: bool,
+) -> Result<bool, ApiError> {
+    password::second_factor(db, user, !clear_two_step).await
 }
 
 async fn find_reset(
@@ -869,17 +1089,21 @@ async fn reset_details(
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(match reset {
-        Some((_, email, clear_two_step, revoke_apps)) => ResetStatus {
+        Some((user, email, clear_two_step, revoke_apps)) => ResetStatus {
             valid: true,
             email: Some(email),
             clears_two_step: Some(clear_two_step),
             revokes_apps: Some(revoke_apps),
+            password_min_length: Some(password::minimum(
+                factor_after_reset(&mut conn, user, clear_two_step).await?,
+            )),
         },
         None => ResetStatus {
             valid: false,
             email: None,
             clears_two_step: None,
             revokes_apps: None,
+            password_min_length: None,
         },
     }))
 }
@@ -889,7 +1113,8 @@ async fn reset_details(
 struct PasswordReset {
     /// Single-use token from the reset link.
     token: String,
-    /// Replacement password, 10 through 256 UTF-16 code units.
+    /// Replacement password: at most 1,024 characters (Unicode code points), at least
+    /// `passwordMinLength` of the link's status, and not on the list of common passwords.
     #[schemars(extend("writeOnly" = true))]
     password: String,
 }
@@ -902,7 +1127,22 @@ async fn reset_password(
 ) -> Result<Json<Email>, ApiError> {
     rate_limit(&state.store, source, "reset", 30).await?;
     validate_link_token(&input.token)?;
-    validate_password(&input.password)?;
+    let expired = || forbidden("This reset link is no longer valid. Ask for a new one.");
+    // The rule for the new password depends on the second factor the account keeps.
+    {
+        let mut conn = state
+            .store
+            .server
+            .acquire()
+            .await
+            .map_err(ApiError::internal)?;
+        let (user, _, clear_two_step, _) = find_reset(&mut conn, &input.token, now())
+            .await
+            .map_err(ApiError::internal)?
+            .ok_or_else(expired)?;
+        let factor = factor_after_reset(&mut conn, user, clear_two_step).await?;
+        password::validate(&input.password, factor)?;
+    }
     let hash = hash_password(input.password)
         .await
         .map_err(ApiError::internal)?;
@@ -911,7 +1151,7 @@ async fn reset_password(
     let (id, email, clear_two_step, revoke) = find_reset(&mut tx, &input.token, at)
         .await
         .map_err(ApiError::internal)?
-        .ok_or_else(|| forbidden("This reset link is no longer valid. Ask for a new one."))?;
+        .ok_or_else(expired)?;
     sqlx::query("UPDATE password_resets SET used_at = ? WHERE token_digest = ?")
         .bind(at)
         .bind(token_digest(&input.token))
@@ -949,4 +1189,45 @@ async fn reset_password(
     audit(&mut tx, id, "account.password-reset", Some(id), &detail).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(Email { email }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_limits_default_parse_and_refuse_bad_values() {
+        assert_eq!(Limits::parse(None, None).unwrap(), Limits::DEFAULT);
+        assert_eq!(Limits::parse(Some(""), Some(" ")).unwrap(), Limits::DEFAULT);
+        assert_eq!(
+            Limits::parse(Some("7"), Some(" 90 ")).unwrap(),
+            Limits {
+                idle: 7 * DAY,
+                max: 90 * DAY
+            }
+        );
+        for bad in ["0", "-1", "3651", "1.5", "a week"] {
+            let error = Limits::parse(Some(bad), None).unwrap_err().to_string();
+            assert!(error.starts_with("POSTROOM_SESSION_IDLE_DAYS"), "{error}");
+            let error = Limits::parse(None, Some(bad)).unwrap_err().to_string();
+            assert!(error.starts_with("POSTROOM_SESSION_MAX_DAYS"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_session_ends_at_its_idle_or_absolute_limit_whichever_comes_first() {
+        let limits = Limits {
+            idle: 30 * DAY,
+            max: 180 * DAY,
+        };
+        // Used often: the absolute limit ends it.
+        assert_eq!(limits.expiry(0, 170 * DAY), 180 * DAY);
+        // Left alone: the idle limit ends it.
+        assert_eq!(limits.expiry(0, 10 * DAY), 40 * DAY);
+        let cut = limits.cutoffs(200 * DAY);
+        assert_eq!(
+            (cut.at, cut.idle, cut.age),
+            (200 * DAY, 170 * DAY, 20 * DAY)
+        );
+    }
 }

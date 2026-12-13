@@ -1,7 +1,9 @@
 // Mcp fixtures: synthetic data in the contract's shapes and the routes that serve it. The MCP page
 // and the Settings MCP section both read these: the access switch, the personal token and the
-// OAuth grants of connected apps.
+// OAuth grants of connected apps. Turning access on and creating a token need a recent proof of
+// identity, as on the server (fixtures/auth.ts).
 import type { Schemas } from '../api/client'
+import { requireProof } from './auth'
 import { FixtureError } from './server/router'
 import type { Routes } from './server/router'
 import type { FixtureStore } from './store'
@@ -47,11 +49,13 @@ export function mcpRoutes(store: FixtureStore): Routes {
   return {
     'GET /api/mcp/access': () => mcp.access,
     'PATCH /api/mcp/access': ({ body }) => {
+      if (body.enabled && !mcp.access.enabled) requireProof(store)
       mcp.access = { enabled: Boolean(body.enabled) }
       return mcp.access
     },
     'GET /api/mcp/token': () => ({ personalToken: mcp.personalToken }),
     'POST /api/mcp/token': ({ body }) => {
+      requireProof(store)
       const scopes = tokenScopes(body)
       mcp.issued += 1
       mcp.personalToken = { createdAt: store.now, lastUsedAt: null, scopes }

@@ -191,7 +191,7 @@ pub(crate) async fn cancel(
 }
 
 pub(super) fn register_workers(workers: &mut Workers, store: Store) -> Result<()> {
-    workers.add(OutboxWorker { store })?;
+    workers.add(crate::logging::Logged(OutboxWorker { store }))?;
     Ok(())
 }
 
@@ -322,6 +322,16 @@ async fn process(store: &Store, job: &OutboxJob) -> Result<()> {
     tx.commit().await?;
     if let Some(pending) = pending {
         let submission = submit(store, db, job, &lease, &pending).await;
+        // Each outcome is fixed text; the SMTP server's replies and the addresses stay out.
+        match &submission {
+            Submission::Accepted { rejected } => {
+                tracing::info!(rejected_recipients = rejected.len(), "Mail submitted");
+            }
+            Submission::Rejected(reason) => {
+                tracing::warn!(failure = %reason, "Mail submission rejected");
+            }
+            Submission::Uncertain => tracing::warn!("Mail submission unconfirmed"),
+        }
         finish_submission(db, job, &lease, submission).await?;
     }
     file_due(store, db, job, &lease).await

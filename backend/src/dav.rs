@@ -37,6 +37,7 @@ mod tests;
 pub(crate) use nextcloud::{nextcloud_urls, trash as calendar_trash};
 pub(crate) use sync::enqueue_after_edit;
 pub use sync::{enqueue_configured, enqueue_due, register_workers};
+pub(crate) use transport::ObjectHttpStatus;
 pub(crate) use write::{object_put, transfer};
 
 /// The DAV protocol of a service: `caldav` for calendars or `carddav` for address books.

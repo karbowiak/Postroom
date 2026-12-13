@@ -36,9 +36,14 @@ pub(super) fn routes() -> ApiRouter<Server> {
             "/api/account/password",
             aide::axum::routing::put_with(change_password, |op| {
                 op.summary("Change the password.").description(
-                    "Needs the current password. The change ends every other session of the user \
+                    "Needs the current password, which also counts as a proof of identity. \
+                     The change ends every other session of the user \
                      and cancels a pending password reset and pending second-step sign-ins. \
-                     Returns 400 for an invalid new password, 403 for a wrong current password, \
+                     The new password needs at least 8 characters when the user has a passkey or \
+                     two-step sign-in, else 15 (the profile's `passwordMinLength`), and must not be \
+                     a common password. \
+                     Returns 400 for a new password that breaks this rule, with the reason, \
+                     403 for a wrong current password, \
                      409 when the password changed meanwhile, and 429 after too many attempts.",
                 )
             }),
@@ -47,8 +52,10 @@ pub(super) fn routes() -> ApiRouter<Server> {
             "/api/account/sessions",
             aide::axum::routing::get_with(sessions, |op| {
                 op.summary("List the user's active sessions.").description(
-                    "Returns each unexpired session with its browser user agent and times, \
-                     most recently used first. `current` marks the session of the request.",
+                    "Returns each session that has not ended with its browser user agent and times, \
+                     most recently used first. `current` marks the session of the request. \
+                     A session ends when it is unused for `POSTROOM_SESSION_IDLE_DAYS` \
+                     or `POSTROOM_SESSION_MAX_DAYS` after its sign-in.",
                 )
             }),
         )
@@ -116,6 +123,9 @@ struct Profile {
     totp: TotpStatus,
     /// Registered passkeys, oldest first.
     passkeys: Vec<passkeys::PasskeyStatus>,
+    /// The fewest characters (Unicode code points) a new password needs: 8 with a passkey or
+    /// two-step sign-in, else 15.
+    password_min_length: usize,
 }
 
 async fn profile(State(state): State<Server>, session: Session) -> Result<Json<Profile>, ApiError> {
@@ -130,6 +140,7 @@ async fn profile(State(state): State<Server>, session: Session) -> Result<Json<P
     .map_err(ApiError::internal)?
     .ok_or_else(unauthenticated)?;
     let factor = factors::status(&state.store, id).await?;
+    let passkeys = passkeys::list(&state.store, id).await?;
     Ok(Json(Profile {
         id: id.to_string(),
         email: row.email,
@@ -138,12 +149,13 @@ async fn profile(State(state): State<Server>, session: Session) -> Result<Json<P
         created_at: row.created_at,
         password_changed_at: row.password_changed_at,
         mail_connected: mail_connected(&state.store, id).await?,
+        password_min_length: password::minimum(factor.enabled_at.is_some() || !passkeys.is_empty()),
         totp: TotpStatus {
             enabled: factor.enabled_at.is_some(),
             enabled_at: factor.enabled_at,
             recovery_codes_left: factor.codes_left,
         },
-        passkeys: passkeys::list(&state.store, id).await?,
+        passkeys,
     }))
 }
 
@@ -280,7 +292,8 @@ struct PasswordChange {
     /// Current password for confirmation. The change fails without it.
     #[schemars(extend("writeOnly" = true))]
     current: Option<String>,
-    /// Replacement password, 10 through 256 UTF-16 code units.
+    /// Replacement password: at most 1,024 characters (Unicode code points), at least the
+    /// profile's `passwordMinLength`, and not on the list of common passwords.
     #[schemars(extend("writeOnly" = true))]
     password: String,
 }
@@ -292,8 +305,17 @@ async fn change_password(
     Body(input): Body<PasswordChange>,
 ) -> Result<Json<Done>, ApiError> {
     rate_limit(&state.store, source, "password-change", 10).await?;
-    validate_password(&input.password)?;
     let id = session.user_id();
+    {
+        let mut conn = state
+            .store
+            .server
+            .acquire()
+            .await
+            .map_err(ApiError::internal)?;
+        let factor = password::second_factor(&mut conn, id, true).await?;
+        password::validate(&input.password, factor)?;
+    }
     let old_hash = verified_hash(
         &state.store,
         id,
@@ -339,7 +361,8 @@ struct DeviceSession {
     created_at: i64,
     /// Last recorded activity. Updates at most every five minutes.
     last_seen_at: i64,
-    /// When the session expires.
+    /// When the session ends if it is not used again: the idle limit from its last use, at
+    /// most the absolute limit from its sign-in.
     expires_at: i64,
 }
 
@@ -347,13 +370,22 @@ async fn sessions(
     State(state): State<Server>,
     session: Session,
 ) -> Result<Json<Vec<DeviceSession>>, ApiError> {
-    let devices = sqlx::query_as(
-        "SELECT id, id = ? AS current, user_agent, created_at, last_seen_at, expires_at
-         FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC, id",
-    )
+    let limits = super::session::limits().map_err(ApiError::internal)?;
+    let cut = limits.cutoffs(now());
+    let devices = sqlx::query_as(concat!(
+        "SELECT s.id, s.id = ? AS current, s.user_agent, s.created_at, s.last_seen_at,
+                min(s.expires_at, s.last_seen_at + ?, s.created_at + ?) AS expires_at
+         FROM sessions s WHERE s.user_id = ? AND ",
+        session_alive!(),
+        " ORDER BY s.last_seen_at DESC, s.id"
+    ))
     .bind(session.id())
+    .bind(limits.idle)
+    .bind(limits.max)
     .bind(session.user_id())
-    .bind(now())
+    .bind(cut.at)
+    .bind(cut.idle)
+    .bind(cut.age)
     .fetch_all(&state.store.server)
     .await
     .map_err(ApiError::internal)?;

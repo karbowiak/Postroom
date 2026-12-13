@@ -63,6 +63,19 @@ test('rejects mismatched passwords and changes the password', async () => {
   await app.waitFor('text:Password changed')
 })
 
+test('the password rule follows the second factors, and a refused password shows the server\'s reason', async () => {
+  const app = await openSection('security')
+  await app.waitFor('id:password-current')
+  // Two-step sign-in and passkeys are on, so 8 characters are enough.
+  await app.waitFor('text:At least 8 characters, and not a common password. A passphrase works well.')
+  await app.type('id:password-current', 'correct horse battery staple')
+  await app.type('id:password-new', 'Password1')
+  await app.type('id:password-repeat', 'Password1')
+  await app.press('id:password-save')
+  await app.waitFor('id:security-error')
+  expect(app.texts()).toContain('This password is on a list of common passwords. Choose another.')
+})
+
 test('enables a disabled user and creates an invite', async () => {
   const app = await openSection('users')
   await app.waitFor('id:admin-user-3')

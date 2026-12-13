@@ -40,6 +40,8 @@ export interface CoreOptions {
   fetchBytes?: (path: string) => Promise<{ type: string; bytes: Uint8Array }>
   /** Signed-in user already resolved by `Root` (avoids a second boot GET /api/auth/session). */
   initialUser?: Schemas['SessionUser'] | null
+  /** Offer passkeys, at Sign in and in "Confirm it's you". Default: when the host has WebAuthn (the web). */
+  passkeys?: boolean
   /** Session-backed sign-out handler supplied by `Root`. */
   onSignOut?: () => Promise<void>
 }

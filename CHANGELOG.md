@@ -6,7 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- "Confirm it's you". Some changes need a sign-in or a confirmation from the last 10 minutes:
+  - changes to passkeys and to two-step sign-in
+  - turning on MCP access, and new MCP tokens
+  - approving an OAuth app
+  - an administrator's reset links, role changes, disabling and deleting
+
+  The apps ask for the password (and a code), or a passkey, then finish the change. New endpoints: `POST /api/account/verify`, `POST /api/account/verify/passkey/options` and `POST /api/account/verify/passkey`.
+- Each HTTP response has an `X-Request-Id` header, and that request's log lines carry the same ID. A failed request logs one `Request failed` line with its status and failure category. Jobs log their ID, kind and attempt, and a failed job logs `Job failed`.
+
+### Changed
+
+- A session ends after 30 days without use, and 180 days after its sign-in, instead of lasting a year. Renewal no longer extends it. `POSTROOM_SESSION_IDLE_DAYS` and `POSTROOM_SESSION_MAX_DAYS` set the limits.
+- New passwords need 15 characters, or 8 for an account with a passkey or two-step sign-in (before: 10). Existing passwords keep working.
+- Turning off two-step sign-in and replacing recovery codes ask through the confirmation dialog, not a password field in the page.
+
 ### Security
+
+- Postroom refuses common passwords, from the NCSC list in SecLists. Without a recent confirmation, a stolen session cookie can no longer:
+  - add a passkey
+  - turn on MCP or create a token
+  - approve an OAuth app
+  - change two-step sign-in, or other users' access
+- Logs name a failure by its category, such as `connection refused` or `AI provider returned HTTP 503`, never by its text. Before, `RUST_LOG=debug` could log what an IMAP, SMTP, DAV or AI provider answered, and the scheduler logged whole error chains.
 
 - CI, the release and the container image install NSH only after its archive matches a SHA-256 pinned in the repository. Before, they ran nsh.dev's installer as it was at the time, which checked the archive only against a checksum from the same release.
 - CI checks the server's dependencies against the RustSec advisories with `cargo audit`.

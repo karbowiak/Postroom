@@ -98,12 +98,15 @@ Postroom has 12 color schemes, such as Catppuccin, Nord and Solarized, each with
 - The first user is the administrator. Other users need an invite, or open sign-up.
 - Sign-in takes a password, with optional two-step sign-in by an authenticator app.
 - Passkeys sign you in without a password.
+- A new password needs at least 15 characters, or 8 with a passkey or two-step sign-in. Postroom refuses common passwords.
+- A session ends after 30 days without use, and 180 days after its sign-in. The apps then ask you to sign in again.
+- Changes to passkeys, two-step sign-in, MCP access and other users' access ask you to confirm it's you, unless you signed in or confirmed in the last 10 minutes.
 - Settings → Security lists the signed-in browsers, and signs them out.
 - The administrator manages users and invites, reads the audit log, and watches the server in Settings → System.
 - **Activity**, in the account menu, lists the server's syncs and other jobs.
 - Stored passwords and keys are encrypted with the server's master key. The databases can be encrypted whole with SQLCipher, and backups leave the master key out.
 
-[Server data directory](configuration.md#data-directory) · [Back up and restore a server](backup.md) · [Encrypt the databases](encryption.md)
+[Sessions](configuration.md#sessions) · [Server data directory](configuration.md#data-directory) · [Back up and restore a server](backup.md) · [Encrypt the databases](encryption.md)
 
 ![The account menu](images/account-menu.webp)
 

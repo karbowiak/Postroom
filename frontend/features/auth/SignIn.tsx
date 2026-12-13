@@ -45,7 +45,7 @@ export function SignIn(props: SignInProps) {
     step, options, invite, reset, server, name, email, password, confirm, code, setupCode, resetLink,
     pending, error, notice, noticeTone, passkeys,
     show, submit, passkeySignIn, backToSignIn, toggleColorMode,
-    heading, subtitle, submitLabel, submitDisabled,
+    heading, subtitle, submitLabel, submitDisabled, passwordHint,
   } = auth
   let emailRef: InputRef | undefined
   let passwordRef: InputRef | undefined
@@ -83,7 +83,7 @@ export function SignIn(props: SignInProps) {
           readonly={current === 'reset' || (current === 'register' && !!invite()?.email)}
           submit={() => passwordRef ? passwordRef.focus() : submit()} />
       </Field>
-      <Field label={current === 'reset' ? 'New password' : 'Password'} description={creating ? 'At least 10 characters. A passphrase works well.' : undefined}>
+      <Field label={current === 'reset' ? 'New password' : 'Password'} description={creating ? passwordHint() : undefined}>
         <TextField {...authFieldProps} ref={ref => passwordRef = ref} testID="signin-password" value={password()} change={password.set} masked
           autoComplete={creating ? 'new-password' : 'current-password'} autoFocus={current === 'reset'}
           returnKeyType={current === 'reset' || setup ? 'next' : 'go'}

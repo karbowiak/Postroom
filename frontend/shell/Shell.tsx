@@ -12,6 +12,7 @@ import type { WorkspaceView } from '../data/routes'
 import { ActivityPage } from '../features/activity/ActivityPage'
 import { CalendarPage } from '../features/calendar/CalendarPage'
 import { ContactsPage } from '../features/contacts/ContactsPage'
+import { VerifyDialog } from '../features/auth/VerifyDialog'
 import { ComposerContext, createComposer, useComposer } from '../state/composer'
 import compose from '../assets/icons/square-pen.svg'
 import { ComposerModal } from '../features/mail/ComposerModal'
@@ -284,6 +285,7 @@ export function Shell() {
     <ComposerModal />
     <SpotlightDialog spotlight={spotlight} help={() => help.set(true)} />
     <ShortcutHelp open={help()} close={() => help.set(false)} />
+    <VerifyDialog />
     <Toasts />
     {native ? <HistorySwipes onBack={() => workspace.history.back()} onForward={() => workspace.history.forward()} /> : null}
   </View></ComposerContext.Provider></SpotlightContext.Provider></DrawerContext.Provider>

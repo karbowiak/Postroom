@@ -263,6 +263,10 @@ async fn finish(
     let mut tx = begin_sqlite_write(db).await?;
     let current = snapshot.current(&mut tx).await?;
     let generation = configuration::generation(&mut tx, EmbeddingSettings::PREFIX).await?;
+    if let Err(error) = &vectors {
+        let failure = crate::logging::Failure::of(error);
+        tracing::warn!(passages = passages.len(), %failure, "Embedding request failed");
+    }
     let mut vectors = vectors.ok().map(Vec::into_iter);
     let sql = concat!(
         "SELECT EXISTS(SELECT 1 FROM messages m WHERE m.id=? AND ",
@@ -367,7 +371,7 @@ struct EmbedWorker {
 }
 
 pub(crate) fn register_workers(workers: &mut Workers, store: Store) -> Result<()> {
-    workers.add(EmbedWorker { store })?;
+    workers.add(crate::logging::Logged(EmbedWorker { store }))?;
     Ok(())
 }
 
@@ -640,7 +644,7 @@ async fn semantic_search_with(
         ));
     }
     let vector = embed(&snapshot, db).await;
-    let vector = vector.map_err(|error| ApiError(StatusCode::BAD_GATEWAY, error.to_string()))?;
+    let vector = vector.map_err(ApiError::provider)?;
     let mut tx = db.begin().await.map_err(ApiError::internal)?;
     let changed = || {
         ApiError(

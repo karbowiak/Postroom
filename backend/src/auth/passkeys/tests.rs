@@ -10,6 +10,8 @@ const ENROLL: &str = "/api/account/passkeys";
 const ENROLL_OPTIONS: &str = "/api/account/passkeys/options";
 const LOGIN_OPTIONS: &str = "/api/auth/passkey/options";
 const VERIFY: &str = "/api/auth/passkey/verify";
+const PROOF_OPTIONS: &str = "/api/account/verify/passkey/options";
+const PROOF: &str = "/api/account/verify/passkey";
 
 struct Service {
     root: tempfile::TempDir,
@@ -577,5 +579,203 @@ async fn verifies_passkeys_through_the_published_routes() -> anyhow::Result<()> 
             "#/components/schemas/Problem"
         );
     }
+    Ok(())
+}
+
+/// Ages every session's proof of identity past the ten-minute window.
+async fn forget_proofs(service: &Service) -> anyhow::Result<()> {
+    sqlx::query("UPDATE sessions SET verified_at = 0")
+        .execute(&service.store.server)
+        .await?;
+    Ok(())
+}
+
+async fn refused_for_proof(
+    service: &Service,
+    method: Method,
+    path: &str,
+    cookie: &str,
+) -> anyhow::Result<()> {
+    let problem: Value = service
+        .request(method, path, Some(cookie), None, StatusCode::FORBIDDEN)
+        .await?
+        .json()
+        .await?;
+    assert_eq!(problem["code"], "verification-required", "{path}");
+    assert!(problem["message"].is_string());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_passkey_proves_who_the_signed_in_user_is() -> anyhow::Result<()> {
+    let service = Service::start().await?;
+    let (alice, owner) = service.account("alice@example.test").await?;
+    let other_session = service.session(alice).await?;
+    let (_, stranger) = service.account("bob@example.test").await?;
+    let mut authenticator = SoftPasskey::new(true);
+
+    // A new session holds a proof from its sign-in, so it can add a passkey at once.
+    let enroll = service.options(ENROLL_OPTIONS, Some(&owner)).await?;
+    let mut options = enroll["options"].clone();
+    let rp = options["rp"]["id"].as_str().unwrap().to_owned();
+    let handle = URL_SAFE_NO_PAD.decode(options["user"]["id"].as_str().unwrap())?;
+    options["authenticatorSelection"]["requireResidentKey"] = json!(false);
+    let response = authenticator.do_registration(
+        Url::parse(ORIGIN)?,
+        serde_json::from_value(json!({ "publicKey": options }))?,
+    )?;
+    let id = response.id.clone();
+    let enrollment = json!({ "challengeId": enroll["challengeId"], "name": "Laptop", "response": browser_credential(response) });
+    service
+        .request(
+            Method::POST,
+            ENROLL,
+            Some(&owner),
+            Some(&enrollment),
+            StatusCode::OK,
+        )
+        .await?;
+
+    // Ten minutes on, the passkey changes need a new proof.
+    forget_proofs(&service).await?;
+    let management = format!("{ENROLL}/{id}");
+    refused_for_proof(&service, Method::POST, ENROLL_OPTIONS, &owner).await?;
+    refused_for_proof(&service, Method::DELETE, &management, &owner).await?;
+    // Renaming is not sensitive.
+    service
+        .request(
+            Method::PATCH,
+            &management,
+            Some(&owner),
+            Some(&json!({"name":"Work laptop"})),
+            StatusCode::OK,
+        )
+        .await?;
+
+    // Bob has no passkey to prove anything with.
+    service
+        .request(
+            Method::POST,
+            PROOF_OPTIONS,
+            Some(&stranger),
+            None,
+            StatusCode::CONFLICT,
+        )
+        .await?;
+
+    let challenge = service.options(PROOF_OPTIONS, Some(&owner)).await?;
+    assert_eq!(challenge["options"]["allowCredentials"][0]["id"], id);
+    assert_eq!(
+        challenge["options"]["allowCredentials"][0]["type"],
+        "public-key"
+    );
+    assert_eq!(challenge["options"]["userVerification"], "required");
+    let proof = assertion(
+        &mut authenticator,
+        &challenge,
+        &id,
+        &handle,
+        ORIGIN,
+        &rp,
+        true,
+    );
+    // The challenge belongs to the session that asked for it.
+    for session in [&stranger, &other_session] {
+        service
+            .request(
+                Method::POST,
+                PROOF,
+                Some(session),
+                Some(&proof),
+                StatusCode::BAD_REQUEST,
+            )
+            .await?;
+    }
+    let before = now();
+    let verified: Value = service
+        .request(
+            Method::POST,
+            PROOF,
+            Some(&owner),
+            Some(&proof),
+            StatusCode::OK,
+        )
+        .await?
+        .json()
+        .await?;
+    let until = verified["verifiedUntil"].as_i64().unwrap();
+    assert!(until >= before + 10 * 60_000 && until <= now() + 10 * 60_000);
+    // Each attempt uses up its challenge.
+    service
+        .request(
+            Method::POST,
+            PROOF,
+            Some(&owner),
+            Some(&proof),
+            StatusCode::BAD_REQUEST,
+        )
+        .await?;
+
+    // A proof from another origin, or without user verification, proves nothing.
+    for (origin, verify_user) in [
+        ("https://postroom.example.test:8443", true),
+        (ORIGIN, false),
+    ] {
+        let challenge = service.options(PROOF_OPTIONS, Some(&other_session)).await?;
+        let failed = assertion(
+            &mut authenticator,
+            &challenge,
+            &id,
+            &handle,
+            origin,
+            &rp,
+            verify_user,
+        );
+        service
+            .request(
+                Method::POST,
+                PROOF,
+                Some(&other_session),
+                Some(&failed),
+                StatusCode::FORBIDDEN,
+            )
+            .await?;
+    }
+    // A registration challenge is not a proof challenge.
+    let registration = service.options(ENROLL_OPTIONS, Some(&owner)).await?;
+    service
+        .request(
+            Method::POST,
+            PROOF,
+            Some(&owner),
+            Some(&json!({ "challengeId": registration["challengeId"], "response": proof["response"] })),
+            StatusCode::BAD_REQUEST,
+        )
+        .await?;
+
+    // The proof is the session's own: the other session still needs one.
+    refused_for_proof(&service, Method::DELETE, &management, &other_session).await?;
+    service
+        .request(
+            Method::DELETE,
+            &management,
+            Some(&owner),
+            None,
+            StatusCode::OK,
+        )
+        .await?;
+    let profile: Value = service
+        .request(
+            Method::GET,
+            "/api/account",
+            Some(&owner),
+            None,
+            StatusCode::OK,
+        )
+        .await?
+        .json()
+        .await?;
+    assert_eq!(profile["passkeys"], json!([]));
+    assert_eq!(profile["passwordMinLength"], 15);
     Ok(())
 }
