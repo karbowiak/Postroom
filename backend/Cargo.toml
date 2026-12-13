@@ -1,0 +1,74 @@
+[package]
+name = "postroom-server"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+aes-gcm = "0.11"
+# Pinned: the 0.16 line is the one on schemars 1 and is still in alpha.
+aide = { version = "=0.16.0-alpha.4", features = ["axum", "axum-json", "axum-query", "axum-ws", "axum-multipart", "macros"] }
+ammonia = "4.2"
+anyhow = "1.0.105"
+argon2 = "0.6"
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+axum = { version = "0.8", features = ["ws"] }
+base64 = "0.23"
+clap = { version = "4.6.10", features = ["derive", "env", "wrap_help"] }
+data-encoding = "2.11"
+futures-util = "0.3.34"
+getrandom = "0.4"
+hkdf = "0.13"
+hmac = "0.13"
+indexmap = "2.15"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+jiff = { version = "1.1", features = ["tzdb-bundle-always"] }
+log = "0.4"
+mail-parser = "1.0"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+quick-xml = "0.42"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json", "query", "form"] }
+ring = "0.17.14"
+riverqueue = { version = "=0.6.0", default-features = false, features = ["sqlite"] }
+rpassword = "7.5"
+schemars = "1.2.3"
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+scalar_api_reference = { version = "0.2.38", features = ["axum"] }
+sequoia-openpgp = { version = "2.6", default-features = false, features = ["crypto-rust", "allow-experimental-crypto", "allow-variable-time-crypto"] }
+serde_json = "1.0.157"
+serde = { version = "1.0.230", features = ["derive"] }
+sha1 = "0.11"
+sha2 = "0.11"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+subtle = "2.6"
+tempfile = "3.27"
+tokio = { version = "1.54", features = ["full"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-util = "0.7.20"
+tower-http = { version = "0.6.11", features = ["fs"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "env-filter", "fmt", "std"] }
+url = "2.5.9"
+uuid = { version = "1.29", features = ["v4"] }
+webauthn-rs = { version = "0.6.3", features = ["conditional-ui", "danger-allow-state-serialisation", "danger-credential-internals"] }
+webpki-roots = "1.0.12"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[dev-dependencies]
+percent-encoding = "2.3.2"
+rand = "0.10"
+tokio-tungstenite = "0.30"
+webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1.1.6", features = ["process"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Every query runs in SQLite's C code. Build it optimized in development too, so `make serve`
+# runs queries at release speed while Postroom's own code stays debuggable.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3

@@ -1,0 +1,127 @@
+// Settings: Profile, Security, Notifications and Administration sections over fixture data.
+import { expect, test } from 'nsh/test'
+import { openAt } from './helpers'
+
+async function openSection(section: string, width = 1440, height = 900) {
+  const app = await openAt('./FixtureApp.tsx', 'id:settings-nav-' + section, { width, height, host: { params: { initialPath: '/settings' } } })
+  await app.press('id:settings-nav-' + section)
+  await app.waitFor('id:settings-section-' + section)
+  return app
+}
+
+test('saves the profile name after a pause and keeps it', async () => {
+  const app = await openSection('profile')
+  await app.waitUntil(() => app.value('id:profile-name') === 'Alex Morgan')
+  await app.clear('id:profile-name')
+  await app.type('id:profile-name', 'Alex R. Morgan')
+  await app.waitFor('text:Saved')
+  await app.press('id:settings-nav-security')
+  await app.waitFor('id:settings-section-security')
+  await app.press('id:settings-nav-profile')
+  await app.waitUntil(() => app.value('id:profile-name') === 'Alex R. Morgan')
+})
+
+test('changes the sign-in email with the password', async () => {
+  const app = await openSection('profile')
+  await app.waitFor('id:profile-email-change')
+  await app.press('id:profile-email-change')
+  await app.clear('id:profile-new-email')
+  await app.type('id:profile-new-email', 'alex.morgan@postroom.example')
+  await app.type('id:profile-email-password', 'not it')
+  await app.press('id:profile-email-save')
+  await app.waitFor('text:That password is not correct.')
+  await app.clear('id:profile-email-password')
+  await app.type('id:profile-email-password', 'correct horse battery staple')
+  await app.press('id:profile-email-save')
+  await app.waitFor('text:Email changed')
+  await app.waitFor('text:alex.morgan@postroom.example')
+})
+
+test('signs out another session and the rest', async () => {
+  const app = await openSection('security')
+  await app.waitFor('id:session-session-3')
+  expect(app.texts()).toContain('Firefox on Linux')
+  await app.press('id:session-end-session-3')
+  await app.waitFor('id:session-session-3', { state: 'gone' })
+  await app.press('id:sessions-end-others')
+  await app.waitFor('text:Signed out 1 other session')
+  expect(app.shows('id:session-session-2')).toBe(false)
+  expect(app.shows('id:session-session-1')).toBe(true)
+})
+
+test('rejects mismatched passwords and changes the password', async () => {
+  const app = await openSection('security')
+  await app.waitFor('id:password-current')
+  await app.type('id:password-current', 'correct horse battery staple')
+  await app.type('id:password-new', 'a longer passphrase')
+  await app.type('id:password-repeat', 'a longer passphrasf')
+  await app.waitFor('text:The passwords differ.')
+  expect(app.enabled('id:password-save')).toBe(false)
+  await app.clear('id:password-repeat')
+  await app.type('id:password-repeat', 'a longer passphrase')
+  await app.press('id:password-save')
+  await app.waitFor('text:Password changed')
+})
+
+test('enables a disabled user and creates an invite', async () => {
+  const app = await openSection('users')
+  await app.waitFor('id:admin-user-3')
+  expect(app.texts()).toContain('Disabled')
+  await app.press('id:admin-user-menu-3')
+  await app.press('text:Enable')
+  await app.waitUntil(() => !app.texts().includes('Disabled'))
+  await app.type('id:invite-email', 'casey@postroom.example')
+  await app.press('id:invite-create')
+  await app.waitFor('id:admin-link-url')
+  await app.waitFor('text:casey@postroom.example')
+  await app.press('id:settings-nav-audit')
+  await app.waitFor('id:audit-log')
+  await app.waitFor('text:alex@postroom.example enabled sam@postroom.example')
+})
+
+test('removes a notification device after confirming', async () => {
+  const app = await openSection('notifications')
+  await app.waitFor('id:device-device-2')
+  await app.press('id:device-test-device-2')
+  await app.waitFor('text:Test sent. Check that device.')
+  await app.press('id:device-remove-device-2')
+  await app.waitFor('text:Remove this device?')
+  await app.press('id:device-remove-confirm-device-2')
+  await app.waitFor('id:device-device-2', { state: 'gone' })
+})
+
+test('shows the admin system usage and about', async () => {
+  const app = await openSection('system')
+  await app.waitFor('id:system-usage')
+  expect(app.texts()).toContain('Robin Hale')
+  expect(app.texts()).toContain('3 days 4 hours')
+  await app.waitFor('text:SQLite 3.49.0')
+  // Server time reads as a date, not as the raw timestamp.
+  expect(app.texts().some(text => /\d{4}-\d{2}-\d{2}T/.test(text))).toBe(false)
+  await app.press('id:settings-nav-about')
+  await app.waitFor('text:Version 0.1.0-fixture')
+})
+
+test('Profile shows what the account stores, by kind', async () => {
+  const app = await openSection('profile')
+  await app.waitFor('id:storage-mail')
+  expect(app.texts()).toContain('135 MB')
+  expect(app.texts()).toContain('Semantic vectors')
+  expect(app.texts()).not.toContain('Estimated account usage is not reported by this server yet.')
+})
+
+test('authenticator setup shows the QR code from the setup response', async () => {
+  const app = await openAt('./FixtureApp.tsx', 'id:totp-setup', { width: 1440, height: 900, host: { params: { initialPath: '/settings/security', totpOff: true } } })
+  await app.press('id:totp-setup')
+  await app.waitFor('id:totp-qr-code')
+  expect(app.texts()).not.toContain('Enter the key by hand')
+  expect(app.texts()).toContain('JBSW Y3DP EHPK 3PXP FIXT URE')
+})
+
+test('About keeps a last feature alone on its row at the column width', async () => {
+  const app = await openSection('about')
+  await app.waitFor('id:about-features')
+  const first = app.layout('id:about-feature-Mail')!
+  const last = app.layout('id:about-feature-MCP server')!
+  expect(Math.abs(last.width - first.width)).toBeLessThan(2)
+})

@@ -1,0 +1,165 @@
+{
+  "messages": [
+    {
+      "uid": 100,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-100@example.test>\nSubject: Synthetic invitation\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"===============0422643238570988755==\"\n\n--===============0422643238570988755==\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\n\nSee the attached invitation.\n\n--===============0422643238570988755==\nContent-Type: text/calendar\nContent-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=\"event.ics\"\nMIME-Version: 1.0\n\nQkVHSU46VkNBTEVOREFSDQpWRVJTSU9OOjIuMA0KTUVUSE9EOlJFUVVFU1QNCkJFR0lOOlZFVkVO\nVA0KVUlEOnN5bnRoZXRpYy1ldmVudEBleGFtcGxlLnRlc3QNCkRUU1RBUlQ7VFpJRD1FdXJvcGUv\nQ29wZW5oYWdlbjoyMDI2MTIxMFQxMzMwMDANCkRURU5EO1RaSUQ9RXVyb3BlL0NvcGVuaGFnZW46\nMjAyNjEyMTBUMTQzMDAwDQpTVU1NQVJZOkZpeHR1cmUgcGxhbm5pbmcNCkxPQ0FUSU9OOk1lZXRp\nbmcgcm9vbQ0KVVJMOmh0dHBzOi8vZXhhbXBsZS5pbnZhbGlkL25ldmVyLWxvYWQNCkRFU0NSSVBU\nSU9OOlVucmVsYXRlZCBzeW50aGV0aWMgaW5mb3JtYXRpb24NCkVORDpWRVZFTlQNCkVORDpWQ0FM\nRU5EQVINCg==\n\n--===============0422643238570988755==\nContent-Type: image/png\nContent-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=\"fixture.png\"\nMIME-Version: 1.0\n\niVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQsIn6DwADDAG+Rtch\nkAAAAABJRU5ErkJggg==\n\n--===============0422643238570988755==--\n",
+      "flags": ""
+    },
+    {
+      "uid": 101,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-101@example.test>\nSubject: Your verification code\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"===============7577997384837345673==\"\n\n--===============7577997384837345673==\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\n\nSynthetic 123456.\n\n--===============7577997384837345673==\nContent-Type: text/calendar\nContent-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=\"event.ics\"\nMIME-Version: 1.0\n\nQkVHSU46VkNBTEVOREFSDQpWRVJTSU9OOjIuMA0KTUVUSE9EOlJFUVVFU1QNCkJFR0lOOlZFVkVO\nVA0KVUlEOnN5bnRoZXRpYy1ldmVudEBleGFtcGxlLnRlc3QNCkRUU1RBUlQ7VFpJRD1FdXJvcGUv\nQ29wZW5oYWdlbjoyMDI2MTIxMFQxMzMwMDANCkRURU5EO1RaSUQ9RXVyb3BlL0NvcGVuaGFnZW46\nMjAyNjEyMTBUMTQzMDAwDQpTVU1NQVJZOlNlY3JldCB0aXRsZQ0KTE9DQVRJT046TWVldGluZyBy\nb29tDQpVUkw6aHR0cHM6Ly9leGFtcGxlLmludmFsaWQvbmV2ZXItbG9hZA0KREVTQ1JJUFRJT046\nVW5yZWxhdGVkIHN5bnRoZXRpYyBpbmZvcm1hdGlvbg0KRU5EOlZFVkVOVA0KRU5EOlZDQUxFTkRB\nUg0K\n\n--===============7577997384837345673==--\n",
+      "flags": ""
+    },
+    {
+      "uid": 102,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-102@example.test>\nSubject: Broken calendar\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"===============3072465405966266427==\"\n\n--===============3072465405966266427==\nContent-Type: multipart/alternative;\n boundary=\"===============7219563655454196266==\"\n\n--===============7219563655454196266==\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\n\nPlain text\n\n--===============7219563655454196266==\nContent-Type: text/html; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\nMIME-Version: 1.0\n\n<script>fixture</script><img src=\"https://example.invalid/never-load\">\n\n--===============7219563655454196266==--\n\n--===============3072465405966266427==\nContent-Type: text/calendar\nContent-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=\"event.ics\"\nMIME-Version: 1.0\n\nQkVHSU46VkNBTEVOREFSDQpCRUdJTjpWRVZFTlQNClNVTU1BUlk6QnJva2VuDQo=\n\n--===============3072465405966266427==--\n",
+      "flags": ""
+    },
+    {
+      "uid": 103,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-103@example.test>\nSubject: Plain-text calendar\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\nMIME-Version: 1.0\n\nBEGIN:VCALENDAR\nVERSION:2.0\nMETHOD:REQUEST\nBEGIN:VEVENT\nUID:synthetic-event@example.test\nDTSTART;TZID=Europe/Copenhagen:20261210T133000\nDTEND;TZID=Europe/Copenhagen:20261210T143000\nSUMMARY:Standalone\nLOCATION:Meeting room\nURL:https://example.invalid/never-load\nDESCRIPTION:Unrelated synthetic information\nEND:VEVENT\nEND:VCALENDAR\n",
+      "flags": ""
+    },
+    {
+      "uid": 104,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-104@example.test>\nSubject: Junk calendar\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"===============5807549868298063894==\"\n\n--===============5807549868298063894==\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\n\nFixture\n\n--===============5807549868298063894==\nContent-Type: text/calendar\nContent-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=\"event.ics\"\nMIME-Version: 1.0\n\nQkVHSU46VkNBTEVOREFSDQpWRVJTSU9OOjIuMA0KTUVUSE9EOlJFUVVFU1QNCkJFR0lOOlZFVkVO\nVA0KVUlEOnN5bnRoZXRpYy1ldmVudEBleGFtcGxlLnRlc3QNCkRUU1RBUlQ7VFpJRD1FdXJvcGUv\nQ29wZW5oYWdlbjoyMDI2MTIxMFQxMzMwMDANCkRURU5EO1RaSUQ9RXVyb3BlL0NvcGVuaGFnZW46\nMjAyNjEyMTBUMTQzMDAwDQpTVU1NQVJZOkhpZGRlbg0KTE9DQVRJT046TWVldGluZyByb29tDQpV\nUkw6aHR0cHM6Ly9leGFtcGxlLmludmFsaWQvbmV2ZXItbG9hZA0KREVTQ1JJUFRJT046VW5yZWxh\ndGVkIHN5bnRoZXRpYyBpbmZvcm1hdGlvbg0KRU5EOlZFVkVOVA0KRU5EOlZDQUxFTkRBUg0K\n\n--===============5807549868298063894==--\n",
+      "flags": "$Junk"
+    },
+    {
+      "uid": 105,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-105@example.test>\nSubject: Reply\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"===============0633513764660246197==\"\n\n--===============0633513764660246197==\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\n\nFixture\n\n--===============0633513764660246197==\nContent-Type: text/calendar\nContent-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=\"event.ics\"\nMIME-Version: 1.0\n\nQkVHSU46VkNBTEVOREFSDQpWRVJTSU9OOjIuMA0KTUVUSE9EOlJFUExZDQpCRUdJTjpWRVZFTlQN\nClVJRDpzeW50aGV0aWMtZXZlbnRAZXhhbXBsZS50ZXN0DQpEVFNUQVJUO1RaSUQ9RXVyb3BlL0Nv\ncGVuaGFnZW46MjAyNjEyMTBUMTMzMDAwDQpEVEVORDtUWklEPUV1cm9wZS9Db3BlbmhhZ2VuOjIw\nMjYxMjEwVDE0MzAwMA0KU1VNTUFSWTpSZXBseQ0KTE9DQVRJT046TWVldGluZyByb29tDQpVUkw6\naHR0cHM6Ly9leGFtcGxlLmludmFsaWQvbmV2ZXItbG9hZA0KREVTQ1JJUFRJT046VW5yZWxhdGVk\nIHN5bnRoZXRpYyBpbmZvcm1hdGlvbg0KRU5EOlZFVkVOVA0KRU5EOlZDQUxFTkRBUg0K\n\n--===============0633513764660246197==--\n",
+      "flags": ""
+    },
+    {
+      "uid": 110,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-110@example.test>\nSubject: Order confirmation #NM-4821\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\nMIME-Version: 1.0\n\nMerchant: North Market\nItem: Notebook\nQuantity: 2\nOrder number: NM-4821\nOrder status: Confirmed\nOrder total: DKK 159.50\n",
+      "flags": ""
+    },
+    {
+      "uid": 111,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-111@example.test>\nSubject: Invoice: fixture services\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"===============0397647589612242444==\"\n\n--===============0397647589612242444==\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\n\nIssuer: Fixture Services\nAmount due: 205.00 DKK\nDue date: 2026-12-21\nMinimum due: DKK 80\n\n--===============0397647589612242444==\nContent-Type: image/png\nContent-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=\"fixture.png\"\nMIME-Version: 1.0\n\niVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQsIn6DwADDAG+Rtch\nkAAAAABJRU5ErkJggg==\n\n--===============0397647589612242444==--\n",
+      "flags": ""
+    },
+    {
+      "uid": 112,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-112@example.test>\nSubject: Hotel reservation confirmation\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\nMIME-Version: 1.0\n\nHotel: Fixture Hotel\nCheck-in: 2026-12-10\nCheck-out: 2026-12-13\nProperty address: Example Street 12, Copenhagen\nGuests: 2\nStatus: Confirmed\n",
+      "flags": ""
+    },
+    {
+      "uid": 113,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-113@example.test>\nSubject: Flight itinerary\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\nMIME-Version: 1.0\n\nTravel status: Confirmed\nLeg 1:\nAirline: Fixture Air\nFlight number: FA 123\nFrom: CPH\nTo: AMS\nDeparture: 2026-12-10T09:00:00+01:00\nArrival: 2026-12-10T10:30:00+01:00\nLeg 2:\nFrom: AMS\nTo: CDG\nDeparture: 2026-12-10T12:00:00+01:00\n",
+      "flags": ""
+    },
+    {
+      "uid": 114,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-114@example.test>\nSubject: Invoice\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\nMIME-Version: 1.0\n\nIssuer: Fixture\nAmount due: EUR 80,00\nDue date: 12/10/2026\n",
+      "flags": ""
+    },
+    {
+      "uid": 115,
+      "raw": "From: sender@example.test\nTo: reader@example.test\nMessage-ID: <highlight-115@example.test>\nSubject: Order confirmation\nMIME-Version: 1.0\nContent-Type: multipart/alternative;\n boundary=\"===============3530979556590899173==\"\n\n--===============3530979556590899173==\nContent-Type: text/plain; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\n\nNo order fields in the text.\n\n--===============3530979556590899173==\nContent-Type: text/html; charset=\"utf-8\"\nContent-Transfer-Encoding: 7bit\nMIME-Version: 1.0\n\n<script type=\"application/ld+json\">{\"@type\":\"Order\"}</script>\n\n--===============3530979556590899173==--\n",
+      "flags": ""
+    }
+  ],
+  "expected": {
+    "110": {
+      "kind": "order",
+      "merchant": "North Market",
+      "item": "Notebook",
+      "quantity": 2,
+      "reference": "NM-4821",
+      "status": "confirmed",
+      "total": {
+        "amount": "159.50",
+        "currency": "DKK"
+      },
+      "evidence": [
+        "line:1",
+        "line:2",
+        "line:3",
+        "line:4"
+      ],
+      "source": "text",
+      "confidence": "supported"
+    },
+    "111": {
+      "kind": "bill",
+      "issuer": "Fixture Services",
+      "status": "due",
+      "amount": {
+        "amount": "205.00",
+        "currency": "DKK"
+      },
+      "minimum": {
+        "amount": "80",
+        "currency": "DKK"
+      },
+      "dueAt": {
+        "iso": "2026-12-21"
+      },
+      "evidence": [
+        "line:1",
+        "line:2",
+        "line:3",
+        "line:4"
+      ],
+      "source": "text",
+      "confidence": "supported"
+    },
+    "112": {
+      "kind": "reservation",
+      "reservationType": "hotel",
+      "name": "Fixture Hotel",
+      "start": {
+        "iso": "2026-12-10"
+      },
+      "end": {
+        "iso": "2026-12-13"
+      },
+      "location": "Example Street 12, Copenhagen",
+      "partySize": 2,
+      "status": "confirmed",
+      "evidence": [
+        "line:1",
+        "line:2",
+        "line:3",
+        "line:4"
+      ],
+      "source": "text",
+      "confidence": "supported"
+    },
+    "113": {
+      "kind": "travel",
+      "travelType": "flight",
+      "status": "confirmed",
+      "evidence": [
+        "line:7",
+        "line:12"
+      ],
+      "legs": [
+        {
+          "operator": "Fixture Air",
+          "serviceNumber": "FA 123",
+          "origin": "CPH",
+          "destination": "AMS",
+          "departure": {
+            "iso": "2026-12-10T09:00:00+01:00"
+          },
+          "arrival": {
+            "iso": "2026-12-10T10:30:00+01:00"
+          }
+        },
+        {
+          "origin": "AMS",
+          "destination": "CDG",
+          "departure": {
+            "iso": "2026-12-10T12:00:00+01:00"
+          }
+        }
+      ],
+      "source": "text",
+      "confidence": "supported"
+    }
+  },
+  "updatedCalendar": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:CANCEL\r\nBEGIN:VEVENT\r\nUID:synthetic-event@example.test\r\nDTSTART;TZID=Europe/Copenhagen:20261210T133000\r\nDTEND;TZID=Europe/Copenhagen:20261210T143000\r\nSUMMARY:Updated display\r\nLOCATION:https://example.invalid/token\r\nURL:https://example.invalid/never-load\r\nDESCRIPTION:Unrelated synthetic information\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+}

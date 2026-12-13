@@ -1,0 +1,103 @@
+import { expect, test } from 'nsh/test'
+import { openAt } from './helpers'
+
+const openSettings = (params: Record<string, unknown> = { initialPath: '/settings' }, width = 1440, height = 900) =>
+  openAt('./FixtureApp.tsx', 'id:settings-page', { width, height, host: { params } })
+
+test('connects an AI provider and shows it as configured', async () => {
+  const app = await openSettings()
+  await app.press('id:settings-nav-ai')
+  await app.waitFor('id:ai-connection')
+  expect(app.texts()).toContain('Not connected')
+  await app.type('id:ai-api-key', 'sk-fixture-9876')
+  await app.press('id:ai-connect')
+  await app.waitFor('text:Connected to router.requesty.ai')
+  await app.waitFor('text:Save & test')
+  expect(app.texts()).toContain('router.requesty.ai')
+  expect(app.texts()).toContain('Saved key …9876. Leave blank to keep it.')
+  expect(app.texts()).toContain('Disconnect')
+})
+
+test('autosaves a tagging rule and saves a model', async () => {
+  const app = await openSettings()
+  await app.press('id:settings-nav-ai')
+  await app.waitFor('id:ai-rules')
+  expect(app.texts()).not.toContain('Minimum model score')
+  await app.press('id:ai-auto-apply')
+  await app.waitFor('text:Saved')
+  expect(app.texts()).toContain('Minimum model score')
+  await app.waitFor('id:model-qwen3:8b')
+  await app.press('id:model-qwen3:8b')
+  await app.waitFor('text:Unsaved changes')
+  await app.press('id:ai-save-model')
+  await app.waitFor('text:Model saved')
+  await app.press('id:ai-test-model')
+  await app.waitFor('id:ai-test-result')
+})
+
+test('shows MCP access, connected apps and the personal token', async () => {
+  const app = await openSettings()
+  await app.press('id:settings-nav-mcp')
+  await app.waitFor('id:mcp-access')
+  await app.waitFor('id:personal-token')
+  expect(app.texts()).toContain('Allow MCP clients')
+  expect(app.texts()).toContain('CONNECTED APPS')
+  await app.waitFor('text:Research Assistant')
+  await app.press('id:token-create')
+  await app.waitFor('id:token-value')
+  expect(app.texts()).toContain('Copy this token now')
+})
+
+test('keeps the MCP section usable when its routes are missing', async () => {
+  const app = await openSettings({ initialPath: '/settings/mcp', noMcp: true })
+  await app.waitFor('id:mcp-access')
+  await app.waitFor('text:Connected apps could not be loaded')
+  expect(app.texts()).toContain('MCP access could not be loaded.')
+  expect(app.texts()).toContain('Token status could not be loaded')
+  await app.press('id:settings-nav-ai')
+  await app.press('id:ai-tab-search')
+  await app.waitFor('id:embedding-settings')
+})
+
+test('AI tagging retries failed jobs', async () => {
+  const app = await openAt('./FixtureApp.tsx', 'id:ai-retry-failed', { width: 1440, height: 900, host: { params: { initialPath: '/settings/ai', aiOn: true } } })
+  expect(app.texts().some(text => text.endsWith(' · 2 failed'))).toBe(true)
+  await app.press('id:ai-retry-failed')
+  await app.waitFor('text:2 messages queued for AI tagging again')
+  await app.waitFor('id:ai-retry-failed', { state: 'gone' })
+})
+
+test('semantic search keeps vector dimensions between 32 and 4,096', async () => {
+  // The old Semantic search address opens its tab on the AI page.
+  const app = await openSettings({ initialPath: '/settings/search' })
+  await app.waitFor('id:embedding-dimensions-size')
+  expect(app.texts()).toContain('768 dimensions')
+  await app.press('id:embedding-dimensions-size')
+  await app.press('text:Custom…')
+  await app.waitFor('id:embedding-dimensions')
+  await app.clear('id:embedding-dimensions')
+  await app.type('id:embedding-dimensions', '16')
+  await app.waitFor('text:Use between 32 and 4,096 dimensions.')
+  expect(app.enabled('id:embedding-save')).toBe(false)
+  await app.clear('id:embedding-dimensions')
+  await app.type('id:embedding-dimensions', '5000')
+  await app.waitFor('text:Use between 32 and 4,096 dimensions.')
+  await app.clear('id:embedding-dimensions')
+  await app.type('id:embedding-dimensions', '700')
+  await app.waitFor('text:Use between 32 and 4,096 dimensions.', { state: 'gone' })
+})
+
+test('Inbox highlights save a separate chat model', async () => {
+  const app = await openSettings({ initialPath: '/settings/ai-highlights' })
+  await app.waitFor('id:highlight-settings')
+  expect(app.enabled('id:highlights-save')).toBe(false)
+  await app.press('id:highlights-enabled')
+  await app.press('id:highlights-separate')
+  await app.waitFor('id:highlight-model-picker')
+  await app.press('id:highlights-save')
+  await app.waitFor('text:Choose a chat model for highlights.')
+  await app.waitFor('id:model-qwen3:8b')
+  await app.press('id:model-qwen3:8b')
+  await app.press('id:highlights-save')
+  await app.waitFor('text:Highlight settings saved')
+})

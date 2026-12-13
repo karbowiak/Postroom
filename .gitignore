@@ -1,0 +1,5 @@
+.DS_Store
+# Local agent and editor settings.
+.claude/
+.idea/
+.vscode/

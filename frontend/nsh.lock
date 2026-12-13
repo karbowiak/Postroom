@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "postroom-native",
+      "version": "0.1.0",
+      "path": "ext/postroom-native",
+      "module": "postroom-native"
+    }
+  ]
+}

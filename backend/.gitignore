@@ -1,0 +1,10 @@
+/target/
+# Data directories and their backups: databases, master.key and session tokens.
+/data/
+/data.*/
+/data-*/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+__pycache__/

@@ -1,0 +1,12 @@
+# Advisories accepted after review, each with no fixed release reachable from Postroom's dependencies.
+[advisories]
+ignore = [
+  # rsa 0.9 (Marvin timing attack on decryption), via sequoia-openpgp. Postroom only verifies
+  # OpenPGP signatures and never decrypts with a private key.
+  "RUSTSEC-2023-0071",
+  # crypto-bigint 0.5, via sequoia-openpgp's elliptic-curve 0.13. No release of sequoia moves off it yet.
+  "RUSTSEC-2026-0387",
+  # chrono and pin-utils are unmaintained, via async-imap 0.12, its latest release.
+  "RUSTSEC-2026-0543",
+  "RUSTSEC-2026-0441",
+]

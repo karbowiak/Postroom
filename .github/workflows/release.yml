@@ -1,0 +1,477 @@
+name: Release
+
+# A version tag (v0.2.0, or v0.2.0-rc.1 for a pre-release) builds the server image and every client,
+# and publishes them as a GitHub release.
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  NSH_VERSION: v0.8.1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        name: Read the version from the tag
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-rc\.([1-9][0-9]?))?$ ]]; then
+            echo "::error::A release tag is vX.Y.Z, or vX.Y.Z-rc.N with N from 1 to 98, not $tag."
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]} rc=${BASH_REMATCH[5]}
+          base="$major.$minor.$patch"
+          if [[ "$rc" == 99 ]] || (( 10#$patch > 99 || 10#$minor > 99 )); then
+            echo "::error::$tag does not fit the build number scheme."
+            exit 1
+          fi
+          # The build number (Android's versionCode) grows with every release, and a release
+          # candidate comes before its release: 0.2.0-rc.1 is 20001, 0.2.0 is 20099.
+          build=$(( 10#$major * 1000000 + 10#$minor * 10000 + 10#$patch * 100 + ${rc:-99} ))
+          server=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/Cargo.toml | head -n 1)
+          app=$(jq -r .version frontend/nsh.json)
+          if [[ "$server" != "$base" || "$app" != "$base" ]]; then
+            echo "::error::The tag is $base, backend/Cargo.toml has $server and frontend/nsh.json has $app."
+            exit 1
+          fi
+          {
+            echo "version=${tag#v}"
+            echo "build=$build"
+            echo "prerelease=$([[ -n "$rc" ]] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+
+  web:
+    name: Web
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - name: Install nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Package
+        working-directory: frontend
+        run: nsh package --target web ApiApp.tsx --app-version "$VERSION" --build "$BUILD" -o "$RUNNER_TEMP/out"
+      - name: Collect
+        run: |
+          mkdir -p release
+          tar -czf "release/postroom-$VERSION-web.tar.gz" -C "$RUNNER_TEMP/out" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-web
+          path: release/
+          if-no-files-found: error
+
+  container:
+    name: Container (${{ matrix.arch }})
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          build-args: VERSION=${{ needs.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.title=Postroom
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=container-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=container-${{ matrix.arch }}
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+
+  image:
+    name: Container image
+    needs: [version, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the image for both architectures
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tags=(--tag "$image:$VERSION")
+          if [[ "$PRERELEASE" == false ]]; then
+            tags+=(--tag "$image:${VERSION%.*}" --tag "$image:latest")
+          fi
+          sources=()
+          for digest in "$RUNNER_TEMP"/digests/*; do sources+=("$image@sha256:$(basename "$digest")"); done
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          docker buildx imagetools inspect "$image:$VERSION"
+
+  android:
+    name: Android
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --target aarch64-linux-android,armv7-linux-androideabi && rustup default stable
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="${ANDROID_HOME:?no Android SDK}/cmdline-tools/latest/bin/sdkmanager"
+          # yes can receive SIGPIPE when sdkmanager stops reading the licenses.
+          (set +o pipefail; yes | "$sdkmanager" --licenses > /dev/null)
+          "$sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' > /dev/null
+      - name: Install nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Prepare the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.keystore"
+          # nsh takes one password: the same key in a PKCS12 keystore, whose key shares the store's.
+          keytool -importkeystore -noprompt \
+            -srckeystore "$RUNNER_TEMP/upload.keystore" -srcstorepass "$KEYSTORE_PASSWORD" \
+            -srcalias "$KEY_ALIAS" -srckeypass "$KEY_PASSWORD" \
+            -destkeystore "$RUNNER_TEMP/release.p12" -deststoretype PKCS12 \
+            -deststorepass "$KEYSTORE_PASSWORD" -destkeypass "$KEYSTORE_PASSWORD" -destalias "$KEY_ALIAS"
+          rm "$RUNNER_TEMP/upload.keystore"
+      - name: Package
+        working-directory: frontend
+        env:
+          NSH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          nsh package --target android ApiApp.tsx --app-version "$VERSION" --build "$BUILD" \
+            --keystore "$RUNNER_TEMP/release.p12" --key-alias "$KEY_ALIAS" -o "$RUNNER_TEMP/out"
+      - name: Collect
+        run: |
+          rm -f "$RUNNER_TEMP/release.p12"
+          mkdir -p release
+          apk=$(find "$RUNNER_TEMP/out" -maxdepth 2 -name '*.apk' | head -n 1)
+          cp "${apk:?no APK}" "release/postroom-$VERSION-android.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android
+          path: release/
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default stable
+      - name: Install nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Package
+        working-directory: frontend
+        run: nsh package --target macos ApiApp.tsx --arch universal --app-version "$VERSION" --build "$BUILD" -o "$RUNNER_TEMP/out"
+      - name: Collect
+        run: |
+          mkdir -p release
+          app=$(find "$RUNNER_TEMP/out" -maxdepth 2 -name '*.app' -type d | head -n 1)
+          ditto -c -k --keepParent "${app:?no app}" "release/postroom-$VERSION-macos-universal.zip"
+          hdiutil create -volname Postroom -srcfolder "$app" -ov -format UDZO "release/postroom-$VERSION-macos-universal.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: release/
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install nsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          Join-Path $env:LOCALAPPDATA 'nsh\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Package
+        working-directory: frontend
+        run: nsh package --target windows ApiApp.tsx --app-version $env:VERSION --build $env:BUILD -o (Join-Path $env:RUNNER_TEMP 'out')
+      - name: Collect
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          $zip = Get-ChildItem -Path $out -Filter *.zip -Recurse -Depth 1 | Select-Object -First 1
+          if (-not $zip) { throw 'no zip' }
+          Copy-Item $zip.FullName "release/postroom-$env:VERSION-windows-x64.zip"
+          $setup = Get-ChildItem -Path $out -Filter *-setup.exe -Recurse -Depth 1 | Select-Object -First 1
+          if ($setup) { Copy-Item $setup.FullName "release/postroom-$env:VERSION-windows-x64-setup.exe" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: release/
+          if-no-files-found: error
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
+      ARCH: ${{ matrix.arch }}
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install GTK 4, WebKitGTK and appimagetool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev clang
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "NSH_APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Install nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Package
+        working-directory: frontend
+        run: |
+          for format in deb rpm appimage; do
+            nsh package --target linux --format "$format" ApiApp.tsx --app-version "$VERSION" --build "$BUILD" -o "$RUNNER_TEMP/out"
+          done
+      - name: Collect
+        run: |
+          mkdir -p release
+          one() { find "$RUNNER_TEMP/out" -maxdepth 2 -name "$1" | head -n 1; }
+          cp "$(one '*.tar.gz')" "release/postroom-$VERSION-linux-$ARCH.tar.gz"
+          cp "$(one '*.AppImage')" "release/postroom-$VERSION-linux-$ARCH.AppImage"
+          cp "$(one '*.deb')" release/
+          cp "$(one '*.rpm')" release/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: release/
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install GTK 4, WebKitGTK and Flatpak
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev clang flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Install nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      # Without flatpak-builder nsh writes the manifest only: it names the GNOME runtime to install.
+      - name: Write the manifest
+        working-directory: frontend
+        run: nsh package --target linux --format flatpak ApiApp.tsx --app-version "$VERSION" --build "$BUILD" -o "$RUNNER_TEMP/out"
+      - name: Install the GNOME runtime and flatpak-builder
+        run: |
+          manifest=$(find "$RUNNER_TEMP/out/flatpak" -name '*.yml' | head -n 1)
+          runtime=$(sed -n "s/^runtime-version: *['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "${manifest:?no manifest}")
+          flatpak install --user -y --noninteractive flathub "org.gnome.Platform//${runtime:?no runtime version}" "org.gnome.Sdk//$runtime"
+          sudo apt-get install -y --no-install-recommends flatpak-builder
+      - name: Build the bundle
+        working-directory: frontend
+        run: nsh package --target linux --format flatpak ApiApp.tsx --app-version "$VERSION" --build "$BUILD" -o "$RUNNER_TEMP/out"
+      - name: Collect
+        run: |
+          mkdir -p release
+          bundle=$(find "$RUNNER_TEMP/out" -maxdepth 2 -name '*.flatpak' | head -n 1)
+          cp "${bundle:?no bundle}" "release/postroom-$VERSION-linux-x86_64.flatpak"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-flatpak
+          path: release/
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [version, web, image, android, macos, windows, linux, flatpak]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - name: Write the checksums and notes
+        run: |
+          (cd release && sha256sum -- * > SHA256SUMS)
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          # An annotated tag's message opens the notes.
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object.type + " " + .object.sha')
+          if [[ "$object" == tag\ * ]]; then
+            gh api "repos/$GH_REPO/git/tags/${object#tag }" --jq .message > notes.md
+            echo >> notes.md
+          fi
+          cat >> notes.md <<EOF
+          ## Server
+
+          \`\`\`sh
+          docker run -p 3210:3210 -v postroom-data:/data -e POSTROOM_PUBLIC_URL=http://localhost:3210 $image
+          \`\`\`
+
+          The image serves the web app, the API and MCP on one port. See [Deployment](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/deployment.md).
+
+          ## Apps
+
+          | Platform | Download |
+          | --- | --- |
+          | Android | \`postroom-$VERSION-android.apk\` |
+          | macOS (Apple silicon and Intel) | \`postroom-$VERSION-macos-universal.dmg\` |
+          | Windows | \`postroom-$VERSION-windows-x64-setup.exe\` or \`.zip\` |
+          | Linux | \`.deb\`, \`.rpm\`, \`.AppImage\`, \`.flatpak\` or \`.tar.gz\` (x86_64 and aarch64) |
+
+          The macOS and Windows apps are not signed yet: open the macOS app with Control-click → Open, and choose More info → Run anyway on Windows.
+          EOF
+      - name: Publish
+        run: |
+          flags=()
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "Postroom $VERSION" --notes-file notes.md "${flags[@]}"

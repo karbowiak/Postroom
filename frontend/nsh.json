@@ -1,0 +1,325 @@
+{
+  "name": "Postroom",
+  "id": "io.github.karbowiak.postroom",
+  "version": "0.2.0",
+  "build": 20099,
+  "icon": "assets/app-icon.png",
+  "theme": {
+    "cssVars": {
+      "theme": {
+        "radius": "14px",
+        "font-sans": "Public Sans Thin"
+      },
+      "light": {
+        "primary": "#047857",
+        "primary-foreground": "#ffffff",
+        "on-accent": "oklch(25% 0.06 165.61)",
+        "accent-fill": "oklch(74% 0.1049 165.61)",
+        "background": "oklch(96.8% 0.004 165.61)",
+        "background-muted": "oklch(95.3% 0.006 165.61)",
+        "card": "#ffffff",
+        "popover": "#ffffff",
+        "foreground": "#3f3f46",
+        "foreground-strong": "#18181b",
+        "card-foreground": "#3f3f46",
+        "muted-foreground": "oklch(50% 0.015 165.61)",
+        "border": "oklch(91.5% 0.006 165.61)",
+        "input": "oklch(62% 0.012 165.61)",
+        "muted": "oklch(95.8% 0.006 165.61)",
+        "hover": "oklch(96.2% 0.008 165.61)",
+        "active": "color-mix(in oklab, var(--primary) 14%, var(--card))",
+        "selected": "color-mix(in oklab, var(--primary) 11%, var(--card))",
+        "selected-ring": "color-mix(in oklab, var(--primary) 34%, transparent)",
+        "ring": "#047857",
+        "accent": "color-mix(in oklab, var(--primary) 11%, var(--card))",
+        "accent-foreground": "#047857",
+        "sidebar": "oklch(96.8% 0.004 165.61)",
+        "toast-background": "oklch(24% 0.012 165.61)",
+        "toast-accent": "oklch(74% 0.1049 165.61)",
+        "toast-info": "#60a5fa",
+        "toast-success": "#34d399",
+        "toast-warning": "#fbbf24",
+        "toast-error": "#f87171",
+        "destructive": "#b91c1c",
+        "c-red": "#b91c1c",
+        "c-orange": "#9a3412",
+        "c-yellow": "#92400e",
+        "c-green": "#046c4e",
+        "c-cyan": "#0369a1",
+        "c-blue": "#1d4ed8",
+        "c-purple": "#6d28d9",
+        "c-pink": "#be185d"
+      },
+      "dark": {
+        "primary": "#55dfa4",
+        "primary-foreground": "#18181b",
+        "on-accent": "oklch(24% 0.06 161.78)",
+        "accent-fill": "oklch(80% 0.1473 161.78)",
+        "background": "oklch(16.5% 0.007 161.78)",
+        "background-muted": "oklch(19% 0.008 161.78)",
+        "card": "oklch(21.5% 0.01 161.78)",
+        "popover": "oklch(21.5% 0.01 161.78)",
+        "foreground": "#e4e4e7",
+        "foreground-strong": "#ffffff",
+        "card-foreground": "#e4e4e7",
+        "muted-foreground": "oklch(74% 0.012 161.78)",
+        "border": "oklch(29% 0.012 161.78)",
+        "input": "oklch(55% 0.012 161.78)",
+        "muted": "oklch(24.5% 0.01 161.78)",
+        "hover": "oklch(25% 0.012 161.78)",
+        "active": "color-mix(in oklab, var(--primary) 22%, var(--card))",
+        "selected": "color-mix(in oklab, var(--primary) 16%, var(--card))",
+        "selected-ring": "color-mix(in oklab, var(--primary) 34%, transparent)",
+        "ring": "#55dfa4",
+        "accent": "color-mix(in oklab, var(--primary) 16%, var(--card))",
+        "accent-foreground": "#55dfa4",
+        "sidebar": "oklch(16.5% 0.007 161.78)",
+        "toast-background": "oklch(32% 0.014 161.78)",
+        "toast-accent": "#55dfa4",
+        "toast-info": "#60a5fa",
+        "toast-success": "#34d399",
+        "toast-warning": "#fbbf24",
+        "toast-error": "#f87171",
+        "destructive": "#f87171",
+        "c-red": "#f87171",
+        "c-orange": "#fb923c",
+        "c-yellow": "#fbbf24",
+        "c-green": "#34d399",
+        "c-cyan": "#38bdf8",
+        "c-blue": "#60a5fa",
+        "c-purple": "#a78bfa",
+        "c-pink": "#f472b6"
+      }
+    }
+  },
+  "tailwind": {
+    "breakpoints": {
+      "tablet": 700,
+      "desktop": 1180
+    },
+    "radius": {
+      "card": 14,
+      "card-soft": 8,
+      "card-square": 0,
+      "row": 10,
+      "row-soft": 6,
+      "row-square": 0,
+      "control": 8,
+      "control-soft": 5,
+      "control-square": 0,
+      "dialog": 18,
+      "dialog-soft": 10,
+      "dialog-square": 0
+    },
+    "fontSize": {
+      "tiny": [
+        10,
+        1.4
+      ],
+      "tiny-sm": [
+        9.5,
+        1.4
+      ],
+      "tiny-lg": [
+        10.5,
+        1.4
+      ],
+      "tiny-xl": [
+        11.5,
+        1.4
+      ],
+      "label": [
+        11,
+        1.4
+      ],
+      "label-sm": [
+        10,
+        1.4
+      ],
+      "label-lg": [
+        12,
+        1.4
+      ],
+      "label-xl": [
+        12.5,
+        1.4
+      ],
+      "meta": [
+        12,
+        1.4
+      ],
+      "meta-sm": [
+        11,
+        1.4
+      ],
+      "meta-lg": [
+        13,
+        1.4
+      ],
+      "meta-xl": [
+        14,
+        1.4
+      ],
+      "small": [
+        13,
+        1.4
+      ],
+      "small-sm": [
+        12,
+        1.4
+      ],
+      "small-lg": [
+        14,
+        1.4
+      ],
+      "small-xl": [
+        15,
+        1.4
+      ],
+      "body": [
+        14,
+        1.45
+      ],
+      "body-sm": [
+        13,
+        1.45
+      ],
+      "body-lg": [
+        15,
+        1.45
+      ],
+      "body-xl": [
+        16,
+        1.45
+      ],
+      "lead": [
+        15,
+        1.5
+      ],
+      "lead-sm": [
+        14,
+        1.5
+      ],
+      "lead-lg": [
+        16,
+        1.5
+      ],
+      "lead-xl": [
+        17.5,
+        1.5
+      ],
+      "heading": [
+        16,
+        1.4
+      ],
+      "heading-sm": [
+        15,
+        1.4
+      ],
+      "heading-lg": [
+        17,
+        1.4
+      ],
+      "heading-xl": [
+        18.5,
+        1.4
+      ],
+      "title": [
+        18,
+        1.35
+      ],
+      "title-sm": [
+        16.5,
+        1.35
+      ],
+      "title-lg": [
+        19.5,
+        1.35
+      ],
+      "title-xl": [
+        20.5,
+        1.35
+      ],
+      "page": [
+        22,
+        1.25
+      ],
+      "page-sm": [
+        20.5,
+        1.25
+      ],
+      "page-lg": [
+        23.5,
+        1.25
+      ],
+      "page-xl": [
+        25.5,
+        1.25
+      ],
+      "hero": [
+        24,
+        1.2
+      ],
+      "hero-sm": [
+        22.5,
+        1.2
+      ],
+      "hero-lg": [
+        25.5,
+        1.2
+      ],
+      "hero-xl": [
+        27.5,
+        1.2
+      ],
+      "display": [
+        32,
+        1.15
+      ],
+      "display-sm": [
+        30,
+        1.15
+      ],
+      "display-lg": [
+        34,
+        1.15
+      ],
+      "display-xl": [
+        37,
+        1.15
+      ]
+    }
+  },
+  "capabilities": {
+    "application": true,
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "webview": {
+      "hosts": [
+        "www.openstreetmap.org",
+        "*.openstreetmap.org"
+      ]
+    },
+    "openUrl": true,
+    "picker": true,
+    "clipboard": true,
+    "homeDir": true,
+    "fs": {
+      "read": [
+        "${homeDir}/Downloads"
+      ],
+      "write": [
+        "${homeDir}/Downloads"
+      ]
+    },
+    "windows": true
+  },
+  "dependencies": {
+    "postroom-native": {
+      "path": "ext/postroom-native"
+    }
+  }
+}

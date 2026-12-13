@@ -1,0 +1,157 @@
+import { expect, test } from 'nsh/test'
+import { openAt, pathText } from './helpers'
+import type { App } from './helpers'
+
+const openContacts = (width = 1440, height = 900) =>
+  openAt('./FixtureApp.tsx', 'id:contact-101', { width, height, host: { params: { initialPath: '/contacts', showRoute: true } } })
+const path = (app: App) => pathText(app, '/contacts', '/mail') ?? ''
+
+test('lists people under their letters, with the count and the A–Z rail', async () => {
+  const app = await openContacts()
+  for (const letter of ['A', 'B', 'G', 'L', 'M']) expect(app.shows('id:letter-' + letter)).toBe(true)
+  expect(app.texts()).toContain('7 people')
+  expect(app.texts()).toContain('Analytical Engines Ltd, Research')
+  expect(app.texts()).toContain('alan@example.test')
+  expect(app.shows('id:letter-rail')).toBe(true)
+  expect(app.shows('id:contacts-sidebar')).toBe(true)
+  expect(app.texts()).toContain('Pick someone to see their details')
+})
+
+test('filters by name, company, email or phone', async () => {
+  const app = await openContacts()
+  await app.type('id:contacts-filter', 'mit')
+  await app.waitFor('text:2 people')
+  expect(app.shows('id:contact-103')).toBe(true)
+  expect(app.shows('id:contact-106')).toBe(true)
+  expect(app.shows('id:contact-101')).toBe(false)
+  await app.clear('id:contacts-filter')
+  await app.type('id:contacts-filter', 'nobody-here')
+  await app.waitFor('id:contacts-empty')
+  expect(app.texts()).toContain('No one matches “nobody-here”')
+})
+
+test('opens a contact in the detail pane and puts it in the route', async () => {
+  const app = await openContacts()
+  await app.press('id:contact-101')
+  await app.waitFor('id:card-dates')
+  expect(path(app)).toBe('/contacts/101')
+  expect(app.texts()).toContain('“Ada”')
+  expect(app.texts()).toContain('Lead mathematician at Analytical Engines Ltd · Research')
+  expect(app.texts()).toContain('Birthday in 9 days')
+  expect(app.texts()).toContain('Turns 211 in 9 days')
+  expect(app.texts()).toContain('ada.home@example.test')
+  expect(app.texts()).toContain('Favourite machine')
+  await app.press('id:close-contact')
+  await app.waitFor('id:contact-empty')
+  expect(path(app)).toBe('/contacts')
+})
+
+test('creates a contact through the dialog', async () => {
+  const app = await openContacts()
+  await app.press('id:new-contact')
+  await app.waitFor('id:first-name')
+  expect(app.enabled('id:save-contact')).toBe(false)
+  await app.type('id:first-name', 'Katherine')
+  await app.type('id:last-name', 'Johnson')
+  await app.type('id:field-email', 'katherine@example.test')
+  await app.press('id:save-contact')
+  await app.waitFor('text:Contact created')
+  await app.waitFor('id:contact-name')
+  expect(path(app)).toBe('/contacts/200')
+  expect(app.texts()).toContain('Katherine Johnson')
+  expect(app.texts()).toContain('8 people')
+  expect(app.shows('id:letter-K')).toBe(true)
+})
+
+test('edits a field and the list and detail refresh', async () => {
+  const app = await openContacts()
+  await app.press('id:contact-104')
+  await app.waitFor('id:card-address')
+  await app.press('id:edit-contact')
+  await app.waitFor('id:company')
+  await app.type('id:company', 'Bletchley Park')
+  await app.press('id:save-contact')
+  await app.waitFor('text:Contact updated')
+  await app.waitFor('text:Bletchley Park')
+  expect(app.texts().filter(t => t === 'Bletchley Park').length).toBeGreaterThan(0)
+})
+
+test('deletes a contact after confirming', async () => {
+  const app = await openContacts()
+  await app.press('id:contact-105')
+  await app.waitFor('id:delete-contact')
+  await app.press('id:delete-contact')
+  expect(app.texts()).toContain('Delete Linus Torvalds?')
+  await app.press('id:confirm-delete')
+  await app.waitFor('text:Contact deleted')
+  await app.waitFor('id:contact-empty')
+  expect(app.shows('id:contact-105')).toBe(false)
+  expect(app.texts()).toContain('6 people')
+  expect(path(app)).toBe('/contacts')
+})
+
+test('a phone shows the list, then the contact with a way back', async () => {
+  const app = await openContacts(390, 800)
+  expect(app.shows('id:contact-pane')).toBe(false)
+  await app.press('id:contact-102')
+  await app.waitFor('id:contact-back')
+  expect(app.shows('id:contacts-list-pane')).toBe(false)
+  await app.press('id:contact-back')
+  await app.waitFor('id:contacts-list-pane')
+})
+
+test('finds mail with a contact from the hero', async () => {
+  const app = await openContacts()
+  await app.press('id:contact-105')
+  await app.waitFor('id:card-online')
+  await app.press('label:Find mail')
+  await app.waitFor('id:message-list-pane')
+  expect(path(app).startsWith('/mail')).toBe(true)
+  await app.waitFor('text:Search results')
+})
+
+test('a contact\'s address shows on a map when asked', async () => {
+  const app = await openContacts()
+  await app.press('id:contact-101')
+  await app.waitFor('id:card-address')
+  // The lookup sends the address to the geocoder, so it waits for the person to ask.
+  expect(app.shows('id:event-map')).toBe(false)
+  await app.press('id:show-address-map')
+  await app.waitFor('id:event-map')
+  expect(app.shows('label:Map of 12 St James Square, SW1Y 4JH London, United Kingdom')).toBe(true)
+})
+
+test('a picked photo shows in the editor and goes up with the save', async () => {
+  const app = await openContacts()
+  await app.press('id:new-contact')
+  await app.waitFor('id:first-name')
+  // A 1×1 PNG, synthetic.
+  const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3, 253, 227, 85, 242, 156, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
+  app.onPick(() => [{ name: 'face.png', type: 'image/png', data: png }])
+  await app.press('id:contact-photo-pick')
+  await app.waitFor('id:contact-photo')
+  expect(app.shows('id:contact-photo-remove')).toBe(true)
+  await app.press('id:contact-photo-remove')
+  await app.waitFor('id:contact-photo', { state: 'gone' })
+  await app.press('id:contact-photo-pick')
+  await app.waitFor('id:contact-photo')
+  await app.type('id:first-name', 'Photo')
+  await app.press('id:save-contact')
+  await app.waitFor('text:Contact created')
+})
+
+test('editing a custom field label keeps the label input mounted', async () => {
+  const app = await openContacts()
+  await app.press('id:new-contact')
+  await app.waitFor('id:first-name')
+  await app.press('label:Email type')
+  await app.waitFor('text:Custom label…')
+  await app.press('text:Custom label…')
+  await app.waitFor('id:editor-contact >> label:Label >> nth=0')
+  await app.clear('id:editor-contact >> label:Label >> nth=0')
+  await app.type('id:editor-contact >> label:Label >> nth=0', 'Studio')
+  expect(app.value('id:editor-contact >> label:Label >> nth=0')).toBe('Studio')
+  await app.clear('id:editor-contact >> label:Label >> nth=0')
+  await app.type('id:editor-contact >> label:Label >> nth=0', 'Work')
+  expect(app.value('id:editor-contact >> label:Label >> nth=0')).toBe('Work')
+})

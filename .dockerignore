@@ -1,0 +1,11 @@
+**/.DS_Store
+.git
+.github
+.claude
+docs
+backend/target
+backend/data
+backend/data.*
+backend/data-*
+frontend/.nsh
+**/target
