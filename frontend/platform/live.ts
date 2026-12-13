@@ -124,6 +124,10 @@ export interface LiveOptions {
   checkSession?: () => Promise<boolean>
   /** Presence at connection time (default active and visible). */
   presence?: () => Presence
+  /** This device's desktop notification registration, which presence carries (state/notifications.ts). */
+  subscription?: () => string | null
+  /** The server has notices waiting for that registration: claim them. */
+  onDesktopNotifications?: (subscriptionId: string) => void
   batchMs?: number
   /** Milliseconds between list refreshes while the open folder cannot be watched (default 60 s). */
   unwatchedRefreshMs?: number
@@ -149,6 +153,10 @@ export function connectLive(options: LiveOptions) {
   let presence: Presence = options.presence?.() ?? { active: true, visible: true }
 
   const send = (message: ClientMessage) => socket?.send(JSON.stringify(message))
+  const sendPresence = () => {
+    const subscriptionId = options.subscription?.()
+    send({ type: 'presence', ...presence, ...(subscriptionId ? { subscriptionId } : {}) })
+  }
   const flush = () => {
     timer = undefined
     const topics = pending
@@ -183,6 +191,7 @@ export function connectLive(options: LiveOptions) {
       // The server sends resync after ready on every connection, and after a gap: refresh everything.
       else if (message.type === 'resync') void options.invalidate([])
       else if (message.type === 'events') queue(message.events.map(event => event.topic))
+      else if (message.type === 'desktop-notifications') options.onDesktopNotifications?.(message.subscriptionId)
       else if (message.type === 'watch-unavailable') {
         // No IDLE for the open folder: refresh its list now and then instead, until the next watch.
         const current = options.watched?.()
@@ -207,7 +216,7 @@ export function connectLive(options: LiveOptions) {
       }
       schedule(code)
     })
-    send({ type: 'presence', ...presence })
+    sendPresence()
   }
   start()
   return {
@@ -217,8 +226,10 @@ export function connectLive(options: LiveOptions) {
     presence(next: Presence) {
       if (next.active === presence.active && next.visible === presence.visible) return
       presence = next
-      send({ type: 'presence', ...next })
+      sendPresence()
     },
+    /** Sends presence again with the current registration (call when it changes). */
+    subscribe: sendPresence,
     stop() {
       stopped = true
       clearTimeout(timer)
@@ -235,6 +246,9 @@ export interface LiveCallbacks {
   watched(): { folder: string; mailAccountId?: number | null } | null
   checkSession(): Promise<boolean>
   onUnauthorized(): void
+  /** This device's desktop notification registration, and the claim of its waiting notices. */
+  subscription?(): string | null
+  onDesktopNotifications?(subscriptionId: string): void
 }
 
 /**
@@ -251,11 +265,14 @@ export function startSessionLive(
     invalidate: callbacks.invalidate,
     watched: callbacks.watched,
     presence: () => presenceFor(lifecycle()),
+    subscription: callbacks.subscription,
+    onDesktopNotifications: callbacks.onDesktopNotifications,
     checkSession: callbacks.checkSession,
     onUnauthorized: callbacks.onUnauthorized,
   })
   effect(() => { callbacks.watched(); live.watch() })
   effect(() => { live.presence(presenceFor(lifecycle())) })
+  effect(() => { if (callbacks.subscription?.()) live.subscribe() })
   cleanup(() => live.stop())
   return live
 }

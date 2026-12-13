@@ -7,6 +7,7 @@ import brain from '../assets/icons/brain-circuit.svg'
 import database from '../assets/icons/database.svg'
 import { primaryViews, viewLabels } from '../data/types'
 import { AccountMenu } from './AccountMenu'
+import { DesktopApp } from './DesktopApp'
 import type { WorkspaceView } from '../data/routes'
 import { ActivityPage } from '../features/activity/ActivityPage'
 import { CalendarPage } from '../features/calendar/CalendarPage'
@@ -294,6 +295,7 @@ export function Shell() {
     <StatusBar />
     {isDesktop() ? null : <Drawer drawer={drawer} />}
     <DragLabel />
+    <DesktopApp />
     <ComposerModal />
     <SpotlightDialog spotlight={spotlight} help={() => help.set(true)} />
     <ShortcutHelp open={help()} close={() => help.set(false)} />

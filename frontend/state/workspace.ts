@@ -13,6 +13,7 @@ import { createMailDrag } from './drag'
 import { createPaneWidths } from './panes'
 import { createPaneFocus } from './paneFocus'
 import { createMcpState } from './mcp'
+import { createDeviceNotifications } from './notifications'
 import { createSettingsState } from './settings'
 
 /**
@@ -46,6 +47,7 @@ export function createWorkspace(options: CoreOptions) {
     mcp: createMcpState(core),
     activity: createActivityState(core),
     settings: createSettingsState(core),
+    notifications: createDeviceNotifications(core),
   }
 }
 

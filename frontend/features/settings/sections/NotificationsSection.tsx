@@ -1,16 +1,18 @@
 // Notifications: the reference's NotificationSettings ("This device"), NotificationDevices and
-// DesktopStartupSettings. This app cannot register a push subscription (the contract's
-// PUT /api/account/notifications needs a Web Push, UnifiedPush, FCM or desktop subscription), so
-// "This device" shows the reference's unsupported state. The desktop login item needs a desktop
-// host API, so that group stays hidden, as the reference hides it when the app cannot answer.
+// DesktopStartupSettings. The desktop app registers itself as a `desktop` device
+// (state/notifications.ts) and has the desktop group: open at login, keep running in the tray.
+// Browsers (Web Push) and Android cannot register yet, so there "This device" shows the reference's
+// unsupported state.
 import { signal, View } from 'nsh'
+import { Application } from 'nsh/desktop'
+import { keepInTray, setKeepInTray } from '../../../shell/DesktopApp'
 import { Text } from '../../../ui/text'
 import type { Schemas } from '../../../api/client'
 import { isStatus } from '../../../api/errors'
 import { relativeTime } from '../../../data/format'
 import { toMillis } from '../../../data/format'
 import { useWorkspace } from '../../../state/workspace'
-import { Alert, Badge, Button } from '../../../ui/controls'
+import { Alert, Badge, Button, Switch } from '../../../ui/controls'
 import { Icon } from '../../../ui/primitives'
 import { tokenColor } from '../../../ui/theme'
 import { si } from '../icons'
@@ -18,6 +20,55 @@ import { LoadError, Note, SettingsGroup, SettingsRow, useSettingsAction } from '
 
 type Device = Schemas['DeviceStatus']
 const icons: Record<Device['kind'], keyof typeof si> = { android: 'smartphone', browser: 'globe', desktop: 'monitor' }
+
+/** This desktop app's notifications: on or off, previews, and whether they come while it is in front. */
+function ThisDesktop() {
+  const { notifications: n } = useWorkspace()
+  void n.checkPermission()
+  const on = () => n.choices().enabled && n.permission() === 'granted'
+  const blocked = () => n.permission() === 'denied' || n.permission() === 'unavailable'
+  return <SettingsGroup title="This device" testID="notifications-this-device"
+    description="New unread mail in your Inbox shows as a notification here, and the Dock or taskbar counts it.">
+    <SettingsRow title="Notify me when mail arrives" toggle={() => void n.enable(!on())}
+      error={n.permission() === 'denied' ? 'Notifications are turned off for Postroom in your system settings. Turn them on there first.'
+        : n.permission() === 'unavailable' ? 'This build cannot show notifications. Use a Postroom release (the development host shows none on macOS).'
+        : n.error() || undefined}>
+      <Switch testID="notify-enabled" label="Notify me when mail arrives" checked={on()} disabled={n.busy() || (blocked() && !on())}
+        change={value => void n.enable(value)} />
+    </SettingsRow>
+    <SettingsRow title="Show the sender and subject" description="Off: the notification only says that new mail arrived."
+      toggle={() => void n.choose({ preview: !n.choices().preview })}>
+      <Switch testID="notify-preview" label="Show the sender and subject" checked={n.choices().preview}
+        change={value => void n.choose({ preview: value })} />
+    </SettingsRow>
+    <SettingsRow title="Also while Postroom is in front" description="Off: no notifications while you have the Postroom window open in front."
+      toggle={() => void n.choose({ alwaysNotify: !n.choices().alwaysNotify })}>
+      <Switch testID="notify-always" label="Also while Postroom is in front" checked={n.choices().alwaysNotify}
+        change={value => void n.choose({ alwaysNotify: value })} />
+    </SettingsRow>
+  </SettingsGroup>
+}
+
+/** The desktop app's startup and close: open at login (the system's setting) and keep running in the tray. */
+function DesktopApp() {
+  const atLogin = signal(false)
+  void Application.launchAtLogin().then(on => atLogin.set(on), () => {})
+  const setAtLogin = async (on: boolean) => {
+    atLogin.set(on)
+    await Application.setLaunchAtLogin(on).catch(() => {})
+    atLogin.set(await Application.launchAtLogin().catch(() => on))
+  }
+  return <SettingsGroup title="Desktop app" testID="notifications-desktop">
+    <SettingsRow title="Open Postroom at login" description="Starts in the tray when you log in to this computer."
+      toggle={() => void setAtLogin(!atLogin())}>
+      <Switch testID="open-at-login" label="Open Postroom at login" checked={atLogin()} change={value => void setAtLogin(value)} />
+    </SettingsRow>
+    <SettingsRow title="Keep running in the tray" description="Closing the window keeps Postroom running, so notifications keep coming. Quit from the tray."
+      toggle={() => void setKeepInTray(!keepInTray())}>
+      <Switch testID="keep-in-tray" label="Keep running in the tray" checked={keepInTray()} change={value => void setKeepInTray(value)} />
+    </SettingsRow>
+  </SettingsGroup>
+}
 
 function ThisDevice() {
   return <SettingsGroup title="This device" padded testID="notifications-this-device">
@@ -97,8 +148,9 @@ function Devices() {
 }
 
 export function NotificationsSection() {
+  const { notifications } = useWorkspace()
   return <View testID="settings-section-notifications" class="gap-4">
-    <ThisDevice />
+    {notifications.available ? <><ThisDesktop /><DesktopApp /></> : <ThisDevice />}
     <Devices />
   </View>
 }

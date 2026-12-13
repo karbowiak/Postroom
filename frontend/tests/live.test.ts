@@ -168,3 +168,23 @@ test('the native socket passes headers, queues writes until open and reports the
   expect(messages).toEqual(['{"type":"ready","cursor":1}'])
   expect(code).toBe(4401)
 })
+
+test('carries the desktop registration in presence and claims what the server wakes it for', () => {
+  const fake = fakeSocket()
+  let device: string | null = null
+  const claimed: string[] = []
+  const live = connectLive({
+    open: () => fake.socket, invalidate: () => {}, subscription: () => device,
+    onDesktopNotifications: id => claimed.push(id),
+  })
+  expect(JSON.parse(fake.sent[0]!)).toEqual({ type: 'presence', active: true, visible: true })
+  // Registered: presence says so again, with the device.
+  device = 'f'.repeat(64)
+  live.subscribe()
+  expect(JSON.parse(fake.sent.at(-1)!)).toEqual({ type: 'presence', active: true, visible: true, subscriptionId: device })
+  live.presence({ active: false, visible: true })
+  expect(JSON.parse(fake.sent.at(-1)!).subscriptionId).toBe(device)
+  fake.receive({ type: 'desktop-notifications', subscriptionId: device })
+  expect(claimed).toEqual([device])
+  live.stop()
+})

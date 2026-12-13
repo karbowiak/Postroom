@@ -160,8 +160,10 @@ impl OperationInput for LiveHandshake {
 /// affect queue or work views. The first stored event per topic in a batch is
 /// retained. A synthetic `queue` event uses the current cursor and can share an ID.
 ///
-/// While hidden, a client can receive `desktop-notifications` and claim pending
-/// deliveries through `POST /api/account/notifications/desktop`. `watch` holds
+/// While hidden, or while it reports a desktop subscription in `presence`, a client
+/// can receive `desktop-notifications` and claim pending deliveries through
+/// `POST /api/account/notifications/desktop`; the claim's `active` suppresses them
+/// for the app in front unless the device always notifies. `watch` holds
 /// a viewer-specific folder lease. Send it again after reconnecting if needed.
 /// Visible clients can receive a `status` snapshot on resync or workspace changes.
 /// `subscribe` replaces the optional panel subscriptions for this connection.
@@ -409,7 +411,10 @@ async fn session(
                 }
                 if peer.visible {
                     refresh(socket, peer, &mut cursor, &mut queue).await?;
-                } else {
+                }
+                // A desktop app notifies whenever it is not in front, visible behind other
+                // windows too; its claim says whether it is active, which suppresses the notices.
+                if peer.subscription.is_some() || !peer.visible {
                     for subscription_id in push::desktop_wakes(
                         &peer.server.store, peer.user, peer.session_id
                     ).await? {

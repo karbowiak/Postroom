@@ -396,6 +396,11 @@ async fn live_desktop_presence() {
     .execute(&server)
     .await
     .unwrap();
+    // A desktop app hears of pending notices while visible too: its claim says whether it is in front.
+    assert_eq!(
+        socket.wait("desktop-notifications").await,
+        json!({"type":"desktop-notifications","subscriptionId":device})
+    );
     presence(&mut socket, false, Some(&device)).await;
     assert_eq!(
         socket.wait("desktop-notifications").await,

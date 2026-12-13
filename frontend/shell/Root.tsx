@@ -43,6 +43,8 @@ function SignedIn(props: { options: RootProps; session: Session }) {
         }
       },
       onUnauthorized: () => session.expired(),
+      subscription: () => workspace.notifications.device(),
+      onDesktopNotifications: id => void workspace.notifications.claim(id).catch(() => {}),
     }, options.openLive ?? browserSocket)
   }
   return <WorkspaceContext.Provider value={workspace}><Shell /></WorkspaceContext.Provider>

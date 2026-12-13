@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+  <!-- The tray icon: a template on macOS (drawn in the menu bar's text color), the mark's green elsewhere. -->
+  <g fill="none" stroke="#55c995" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="5" width="16" height="12" rx="2"/>
+    <path d="m3.4 6 6.7 5.2a1.5 1.5 0 0 0 1.8 0L18.6 6"/>
+  </g>
+</svg>

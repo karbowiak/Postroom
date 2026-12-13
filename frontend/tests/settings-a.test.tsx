@@ -90,6 +90,17 @@ test('removes a notification device after confirming', async () => {
   await app.waitFor('id:device-device-2', { state: 'gone' })
 })
 
+test('the desktop app has its own notifications and keeps running in the tray by default', async () => {
+  const app = await openAt('./FixtureApp.tsx', 'id:settings-nav-notifications', { width: 1440, height: 900, platform: 'macos', host: { params: { initialPath: '/settings' } } })
+  await app.press('id:settings-nav-notifications')
+  await app.waitFor('id:notifications-desktop')
+  for (const id of ['notify-enabled', 'notify-preview', 'notify-always', 'open-at-login', 'keep-in-tray']) expect(app.shows('id:' + id)).toBe(true)
+  expect(app.accessibility('id:keep-in-tray')?.checked).toBe('true')
+  await app.press('id:keep-in-tray')
+  await app.waitUntil(() => app.storage()['postroom.tray'] === 'false')
+  expect(app.accessibility('id:keep-in-tray')?.checked).toBe('false')
+})
+
 test('shows the admin system usage and about', async () => {
   const app = await openSection('system')
   await app.waitFor('id:system-usage')

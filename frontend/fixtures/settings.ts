@@ -62,6 +62,8 @@ export interface SettingsFixture {
   mirroring: Record<number, S['LabelMirroringStatus']>
   push: S['PushSettings']
   devices: S['DeviceStatus'][]
+  /** Notices waiting for a desktop device, by its id: what POST /api/account/notifications/desktop hands out. */
+  desktopNotices: Record<string, S['DesktopNotificationNotice'][]>
   davAccounts: S['AccountView'][]
   groups: S['AccountView'][]
   groupware: S['DavGroupwarePreferences']
@@ -161,6 +163,7 @@ export function seedSettings(now: number): SettingsFixture {
       { id: 'device-1', name: 'Firefox on Linux', kind: 'browser', route: 'web', routeLabel: 'Web Push', current: false, preview: true, alwaysNotify: false, createdAt: ago(60 * day), lastUsedAt: ago(40 * minute), error: null },
       { id: 'device-2', name: 'Pixel phone', kind: 'android', route: 'unifiedpush', routeLabel: 'UnifiedPush', current: false, preview: false, alwaysNotify: true, createdAt: ago(25 * day), lastUsedAt: ago(1 * day), error: null },
     ],
+    desktopNotices: {},
     davAccounts: [
       dav(10, 'nextcloud', 'Home cloud', 'https://cloud.fieldnotes.example', 'alex', null, 900, ago(5 * minute), [
         dav(11, 'caldav', 'Home cloud', 'https://cloud.fieldnotes.example/remote.php/dav', 'alex', 10, 900, ago(5 * minute)),
