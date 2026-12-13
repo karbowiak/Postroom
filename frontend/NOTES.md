@@ -69,7 +69,7 @@ The Appearance settings reach the interface through `look` in `ui/look.ts`, a mo
 
 Scroll positions are remembered per context (`state/scroll.ts`, kept on the workspace): `useListMemory` for a `List` (by row, restored once per context when its rows arrive), `useScrollMemory` for a `Scroll` (by offset, retried while late content grows). A first showing without a saved place is left alone, and a switch to an unsaved context resets to the top once, so neither fights a list's own scroll (a deep-linked message) or the user's.
 
-Navigation history lives in `state/core.ts` (`history.back`, `history.forward`): the mouse's side buttons and ⌘[ / ⌘] step through it on the desktops, and a browser's own buttons move through its addresses (`platform/address.ts`). An event's dialog has its own address (`/calendar/<id>/open`), so Back returns to its card.
+Navigation history lives in `state/core.ts` (`history.back`, `history.forward`): the mouse's side buttons and ⌘[ / ⌘] step through it on the desktops, and a browser's own buttons move through its addresses (`platform/address.ts`). An event's dialog has its own address (`/calendar/<id>/open`), so Back returns to its card. Android's back button and gesture do not step through that history: `shell/back.ts` steps out of what is open (the drawer, a selection, the message, a contact, a settings section, an event), then back to the Inbox, and at the Inbox lets the system leave the app.
 
 Below the desktop width `shell/Drawer.tsx` holds the pages, the mailboxes and the secondary views; ☰ or a swipe from the left edge opens it. Phones get one 48pt top bar (`PhoneBar` in `shell/Shell.tsx`), a one-row list header and edge-to-edge panes; from 760pt to the desktop width Mail shows a folder rail.
 

@@ -15,15 +15,60 @@ function BulkAction(props: { label: string; icon: ImageAsset; tone: string; pres
   let ref: ViewRef | undefined
   return <View ref={r => { ref = r }} role="button" focusable testID={props.testID} accessibilityLabel={props.label} tooltip={tip(props.label)}
     onPress={() => { noteTrigger(ref); props.press() }}
-    class={lookClass(focusRing + ' flex-row items-center gap-1.5 min-h-9 px-2.5 rounded-control hover:bg-hover ')}>
+    class={lookClass(focusRing + ' flex-row items-center gap-1.5 rounded-control hover:bg-hover ' + (isPhone() ? 'w-10 min-h-11 justify-center active:bg-hover' : 'min-h-9 px-2.5'))}>
     <Icon src={props.icon} size={17} color={tokenColor(props.tone)} />
     {isPhone() ? null : <Text class="text-small font-medium text-foreground-strong">{props.label}</Text>}
   </View>
 }
 
 /**
+ * A phone's selection bar, edge to edge under the top bar: Clear selection and the count, then
+ * Archive, Delete, Move and read state, with the rest under More. All of it fits 320pt.
+ */
+function PhoneBulkBar(props: { moving: () => void }) {
+  const { mail } = useWorkspace()
+  const ids = () => mail.selected()
+  // Mark as read while any selected message is unread; Mark as unread once all are read.
+  const anyUnread = () => ids().some(id => mail.rowForPlacement(id)?.unread)
+  const readState = () => anyUnread() ? 'read' as const : 'unread' as const
+  const otherReadState = () => anyUnread() ? 'unread' as const : 'read' as const
+  const readLabel = { read: 'Mark as read', unread: 'Mark as unread' }
+  const looks = mailActionLooks
+  const more = () => [
+    ...(ids().length === 1 ? [{ id: 'open', label: 'Read message', icon: looks.open.icon, tone: looks.open.tone }] : []),
+    { id: 'junk', label: looks.junk.label, icon: looks.junk.icon, tone: looks.junk.tone },
+    { id: otherReadState(), label: readLabel[otherReadState()], icon: looks[otherReadState()].icon, tone: looks.read.tone },
+    { id: 'flag', label: looks.flag.label, icon: looks.flag.icon, tone: looks.flag.tone },
+    { id: 'unflag', label: looks.unflag.label, icon: looks.unflag.icon, tone: looks.unflag.tone },
+    ...((mail.tags.data() ?? []).length ? [{ id: 'tag', label: 'Tag', icon: looks.tag.icon, tone: looks.tag.tone,
+      items: [{ actions: (mail.tags.data() ?? []).map(t => ({ id: 'tag:' + t.id, label: t.name })) }] }] : []),
+    { id: 'suggest', label: 'Suggest tags', icon: looks.suggest.icon, tone: looks.suggest.tone },
+  ]
+  const choose = (id: string) => {
+    if (id === 'open') {
+      // The reader fills a phone's screen: the selection would sit over it.
+      const row = mail.rowForPlacement(ids()[0]!)
+      if (row) { mail.selected.set([]); mail.open(row.id, row.placementId) }
+    } else if (id.startsWith('tag:')) void mail.tag(Number(id.slice(4)), 'apply', mail.selectedMessageIds())
+    else if (id === 'suggest') void mail.suggestTags(mail.selectedMessageIds())
+    else void mail.act(id as 'junk' | 'read' | 'unread' | 'flag' | 'unflag', ids())
+  }
+  return <View testID="bulk-bar" class="flex-row items-center h-12 pl-1 pr-1 border-b border-selected-ring bg-active">
+    <Button icon={icon.close} variant="ghost" tone="neutral" accessibilityLabel="Clear selection" press={() => mail.selected.set([])} testID="clear-selection" />
+    <Text class="flex-1 min-w-0 truncate text-body font-semibold text-primary px-1">{`${ids().length} selected`}</Text>
+    <BulkAction label={looks.archive.label} icon={looks.archive.icon} tone={looks.archive.tone} press={() => void mail.act('archive', ids())} testID="bulk-archive" />
+    <BulkAction label="Trash" icon={looks.trash.icon} tone={looks.trash.tone} press={() => void mail.act('trash', ids())} testID="bulk-trash" />
+    <BulkAction label={looks.move.label} icon={looks.move.icon} tone={looks.move.tone} press={props.moving} testID="bulk-move" />
+    <BulkAction label={readLabel[readState()]} icon={looks[readState()].icon} tone={looks[readState()].tone} press={() => void mail.act(readState(), ids())} testID={'bulk-' + readState()} />
+    <Menu label="More actions" title={`${ids().length} selected`} testID="bulk-more" items={more()} select={choose}>
+      <View class={lookClass('w-10 min-h-11 items-center justify-center rounded-control active:bg-hover')}><Icon src={icon.ellipsis} size={17} /></View>
+    </Menu>
+  </View>
+}
+
+/**
  * The selection toolbar, the reference's `.mail-toolbar.has-selection`: the count, then the bulk
- * MailActions over every selected message, then Clear selection.
+ * MailActions over every selected message, then Clear selection. A phone gets `PhoneBulkBar`.
  */
 export function BulkBar() {
   const { mail } = useWorkspace()
@@ -31,7 +76,7 @@ export function BulkBar() {
   // Move to offers every account's folders: a folder in another account moves the messages there.
   const moving = signal(false)
   const tagItems = () => (mail.tags.data() ?? []).map(t => ({ id: String(t.id), label: t.name }))
-  return <View testID="bulk-bar" class={lookClass("flex-row items-center gap-1 h-12 px-2 rounded-card border border-selected-ring bg-active")}>
+  return <>{isPhone() ? <><PhoneBulkBar moving={() => moving.set(true)} /><MovePicker open={moving()} close={() => moving.set(false)} ids={ids()} /></> : <View testID="bulk-bar" class={lookClass("flex-row items-center gap-1 h-12 px-2 rounded-card border border-selected-ring bg-active")}>
     <Text class="text-body font-semibold text-primary px-2">{`${ids().length} selected`}</Text>
     {ids().length === 1 ? <Button label="Read message" variant="ghost" tone="neutral" press={() => {
       const row = mail.rowForPlacement(ids()[0]!)
@@ -56,5 +101,5 @@ export function BulkBar() {
     <Spacer />
     <Button label={isPhone() ? undefined : 'Clear selection'} icon={icon.close} variant="ghost" tone="neutral" accessibilityLabel="Clear selection" press={() => mail.selected.set([])} testID="clear-selection" />
     <MovePicker open={moving()} close={() => moving.set(false)} ids={ids()} />
-  </View>
+  </View>}</>
 }

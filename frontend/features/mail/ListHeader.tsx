@@ -34,7 +34,7 @@ function Tool(props: { icon: ImageAsset; label: string; active?: boolean; count?
  * Needs review, selection, refresh), the summary line, then the tabs.
  */
 export function ListHeader() {
-  const { mail, cards, queries, chrome } = useWorkspace()
+  const { mail, cards, queries } = useWorkspace()
   const page = () => mail.list.data()
   const tagId = () => mail.mailbox().tagId
   const activeTag = () => (mail.tags.data() ?? []).find(t => t.id === tagId())
@@ -99,7 +99,7 @@ export function ListHeader() {
     {refreshTool()}
     {select()}
   </View>
-  return <>{isPhone() ? <View class={lookClass("overflow-hidden transition-all duration-200 ease-out motion-reduce:transition-none")} style={{ height: chrome.hidden() ? 0 : 48 }}>{phoneRow()}</View> : <View testID="list-header" class="gap-2.5 px-4 pt-4 pb-3 border-b border-border">
+  return <>{isPhone() ? phoneRow() : <View testID="list-header" class="gap-2.5 px-4 pt-4 pb-3 border-b border-border">
     <View class="flex-row items-center gap-0.5">
       <Text class="text-page font-bold text-foreground-strong truncate shrink">{title()}</Text>
       <Spacer />

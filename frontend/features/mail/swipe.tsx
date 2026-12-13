@@ -68,6 +68,49 @@ export function claimsSwipe(dx: number, dy: number) {
   return Math.abs(dx) > claimDistance && Math.abs(dx) >= Math.abs(dy)
 }
 
+/** Travel after which a touch is a drag, not a press. */
+const touchSlop = 8
+/** How long after the finger lifts the touch still decides: the press arrives with the release. */
+const touchLinger = 400
+
+/**
+ * One touch on a swipeable row, for the row's press and long press. The row slides with the finger,
+ * so the finger never leaves it and Android still delivers the press under a swipe: a long press
+ * once a slow swipe passes half a second, a tap at the release. `press` and `longPress` wrap the
+ * row's handlers to drop those, and a long press that came first keeps the swipe out of that touch.
+ * Presses without a touch (a screen reader's, the keyboard's) always pass.
+ */
+export function rowTouch(now = () => Date.now()) {
+  let from = { x: 0, y: 0 }
+  let moved = false
+  let held = false
+  let down = false
+  let lifted = -Infinity
+  const touching = () => down || now() - lifted < touchLinger
+  return {
+    start(event: GestureResponderEvent) { from = { x: event.pageX, y: event.pageY }; moved = false; held = false; down = true },
+    move(event: GestureResponderEvent) {
+      if (Math.abs(event.pageX - from.x) > touchSlop || Math.abs(event.pageY - from.y) > touchSlop) moved = true
+    },
+    end() { if (down) { down = false; lifted = now() } },
+    /** The swipe took the touch. */
+    swiped() { moved = true },
+    /** A long press already answered this touch. */
+    held: () => touching() && held,
+    press<E>(run: (event: E) => void) {
+      return (event: E) => { if (!touching() || (!moved && !held)) run(event) }
+    },
+    longPress<E>(run: (event: E) => void) {
+      return (event: E) => {
+        if (touching() && moved) return
+        held = true
+        run(event)
+      }
+    },
+  }
+}
+export type RowTouch = ReturnType<typeof rowTouch>
+
 /**
  * Makes `children` swipeable on phones. `id` is the row's message; the list recycles rows, so a new
  * message puts the row back in place at once. `act` runs the action a released swipe arms. `class`
@@ -83,6 +126,8 @@ export function SwipeRow(props: {
   /** A bundle's swipe: left only, one action labelled `archiveLabel` that opens its review (it never files mail itself). */
   archiveLabel?: () => string
   act: (action: RowSwipeAction, id: number) => void
+  /** The touch the row's press and long press check (`rowTouch`). */
+  touch?: RowTouch
   class?: string
   surface?: string
   children?: any
@@ -114,11 +159,12 @@ export function SwipeRow(props: {
   }
 
   function claim(event: GestureResponderEvent, gesture: ResponderGestureState) {
-    if (!isPhone() || !claimsSwipe(gesture.dx, gesture.dy)) return false
+    if (!isPhone() || props.touch?.held() || !claimsSwipe(gesture.dx, gesture.dy)) return false
     start = event.pageX - gesture.dx
     return true
   }
   function grant(event: GestureResponderEvent) {
+    props.touch?.swiped()
     stopTimer()
     settling.set(false)
     move(event)
@@ -144,7 +190,8 @@ export function SwipeRow(props: {
   return <View class={'relative overflow-hidden ' + (props.class ?? '')}
     onLayout={event => { width = event.bounds.size.width || width }}
     panActivation={isPhone() ? { activeOffsetX: claimDistance, failOffsetY: claimDistance } : undefined}
-    onTouchStart={event => { start = event.pageX }}
+    onTouchStart={event => { start = event.pageX; props.touch?.start(event) }}
+    onTouchMove={props.touch?.move} onTouchEnd={props.touch?.end} onTouchCancel={props.touch?.end}
     onMoveShouldSetResponder={claim}
     onResponderGrant={grant}
     onResponderMove={move}

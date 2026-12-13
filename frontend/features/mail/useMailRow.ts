@@ -6,6 +6,7 @@ import { isPhone } from '../../ui/theme'
 import { useMailDragSource } from './dragSource'
 import { useMessageActions } from './messageActions'
 import { useRowPress } from './rowSelect'
+import { rowTouch } from './swipe'
 
 export function useMailRow(options: {
   id: () => number
@@ -25,7 +26,11 @@ export function useMailRow(options: {
   const showSelect = computed(() => mail.hasSelection() || (hovered() && !isPhone()))
   // A recycled row starts unhovered for its new message.
   effect(() => { options.placementId(); untracked(() => hovered.set(false)) })
-  const press = useRowPress(options.id, options.placementId)
+  // The row's SwipeRow follows its touches, so a swipe neither opens nor selects it.
+  const touch = rowTouch()
+  const press = touch.press(useRowPress(options.id, options.placementId))
+  /** A phone's long press selects the row. */
+  const longPress = touch.longPress(() => mail.toggleSelected(options.placementId()))
   const dragSource = useMailDragSource(() => ({ id: options.placementId(), subject: options.subject() }))
   paneFocus.paneStop('list', options.ref, options.active)
   const { Wrap } = useMessageActions()(() => ({
@@ -38,5 +43,5 @@ export function useMailRow(options: {
     mailAccountId: options.mailAccountId(),
     folder: options.folder(),
   }))
-  return { hovered, selected, showSelect, press, dragSource, Wrap }
+  return { hovered, selected, showSelect, touch, press, longPress, dragSource, Wrap }
 }

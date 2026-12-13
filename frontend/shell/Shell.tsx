@@ -1,7 +1,9 @@
 import { cleanup, effect, keymap, platform, signal, untracked, View } from 'nsh'
 import { Text } from '../ui/text'
 import type { ImageAsset, MouseEvent, ViewRef } from 'nsh/types'
+import { BackHandler } from 'nsh/mobile'
 import { HistorySwipes, Trackpad } from 'postroom-native'
+import { stepBack } from './back'
 import { scrollSwipes, swipeHistory } from './swipe'
 import brain from '../assets/icons/brain-circuit.svg'
 import database from '../assets/icons/database.svg'
@@ -98,15 +100,13 @@ function PhoneBar(props: { drawer: DrawerState }) {
  */
 function TopBar(props: { drawer: DrawerState }) {
   const composer = useComposer()
-  // A component runs once: the choice between the bars sits in an expression, so it follows the width.
-  const { chrome } = useWorkspace()
   // The search centers on the window: the two sides grow alike, and the side away from the window
   // controls starts as wide as their padding. A side wider than its half moves the search over.
   const insets = signal({ left: 0, right: 0 })
-  // On a phone the bar slides away while a list scrolls down (state/chrome.ts).
-  return <>{isPhone() ? <View class={lookClass("overflow-hidden transition-all duration-200 ease-out motion-reduce:transition-none")} style={{ height: chrome.hidden() ? 0 : topBarHeightPhone }}>
-    <PhoneBar drawer={props.drawer} />
-  </View> : <WindowBar outer="border-b border-border" inner="px-4 gap-1" insets={(left, right) => {
+  // A component runs once: the choice between the bars sits in an expression, so it follows the width.
+  // The phone's bar stays put while a list scrolls: resizing the list under a moving finger made the
+  // scroll judder and lose its fling.
+  return <>{isPhone() ? <PhoneBar drawer={props.drawer} /> : <WindowBar outer="border-b border-border" inner="px-4 gap-1" insets={(left, right) => {
     if (left !== insets().left || right !== insets().right) insets.set({ left, right })
   }}>
     {/* Windows and Linux: the application menu's bar, which the hidden title bar would have shown. */}
@@ -253,8 +253,8 @@ export function Shell() {
   const commands = createCommands(workspace, composer, spotlight, () => help.set(true))
   const typedKeys = bindShortcuts(commands.handlers)
   const drawer = createDrawer()
-  // A new page, mailbox or message brings the phone's chrome back.
-  effect(() => { workspace.route(); untracked(() => workspace.chrome.show()) })
+  // Android's back steps out of what is open before it leaves the app (shell/back.ts).
+  if (platform.os === 'android') BackHandler.on('press', () => stepBack(workspace, drawer))
   // Back and Forward on the desktops: the mouse's side buttons, the trackpad's page swipe and ⌘[ / ⌘].
   // The system's page swipe (three fingers on macOS) comes through HistorySwipes, for the whole
   // window; a two-finger scroll swipes too where the system's setting says so. A browser's own

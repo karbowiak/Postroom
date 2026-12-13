@@ -79,7 +79,7 @@ export { CardsEmpty } from '../MailListEmpty'
  * bundles and cards are one virtualized list with sticky day headers; older pages load near the end.
  */
 export function CardsInbox() {
-  const { mail, cards, chrome, scroll } = useWorkspace()
+  const { mail, cards, scroll } = useWorkspace()
   let list: ListRef | undefined
   // The list comes back where it was for each mailbox and tab (Back, the phone's back arrow, another page).
   const memory = useListMemory(scroll, () => 'cards:' + mailRoutePath(mail.mailbox()) + ':' + mail.tab(), () => cards.items().length > 0)
@@ -108,9 +108,10 @@ export function CardsInbox() {
     {state() === 'loading' ? <CardsSkeleton />
       : state() === 'error' ? <EmptyState title="Could not load mail" description={errorMessage(cards.first.error())} />
         : <List testID="cards-list" ref={ref => { list = ref; memory.ref(ref) }} each={cards.items()} keyExtractor={item => item.key} estimatedItemSize={104}
-          stickyHeaderIndices={stickies()} class="flex-1" contentClass="px-2.5 pb-2.5" empty={<MailListEmpty />}
+          // On a phone the last card scrolls up clear of the compose button (ComposeFab), past the footer.
+          stickyHeaderIndices={stickies()} class="flex-1" contentClass={'px-2.5 ' + (isPhone() ? 'pb-10' : 'pb-2.5')} empty={<MailListEmpty />}
           viewabilityConfig={{ itemVisibleThreshold: 1 }} onViewableItemsChange={info => viewable = new Set(info.viewableItems.map(token => token.key))}
-          onLoadMore={() => void cards.loadMore()} onScroll={event => { memory.onScroll(); if (isPhone()) chrome.follow(event) }}
+          onLoadMore={() => void cards.loadMore()} onScroll={memory.onScroll}
           footer={<View class="items-center justify-center h-10">
             {cards.loadingMore() ? <View testID="cards-loading-more" accessibilityLiveRegion="polite" accessibilityState={{ busy: true }} class="flex-row items-center gap-2">
               <Icon src={icon.loader} size={14} /><Text class="text-meta text-muted-foreground">Loading older mail…</Text>

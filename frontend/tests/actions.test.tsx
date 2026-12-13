@@ -77,6 +77,28 @@ test('on a phone a long press selects a message instead of opening a menu', asyn
   expect(app.shows('id:reader')).toBe(false)
 })
 
+test('on a phone the selection bar fits the screen, with the rest of its actions under More', async () => {
+  for (const width of [320, 390]) {
+    const app = await openRows('../App.tsx', 'id:message-2', width, 760)
+    await app.longPress('id:message-2')
+    await app.waitFor('id:bulk-bar')
+    for (const id of ['clear-selection', 'bulk-archive', 'bulk-trash', 'bulk-move', 'bulk-read', 'bulk-more']) {
+      const box = app.layout('id:' + id)
+      expect(box).not.toBeNull()
+      expect(box!.x).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+      expect(box!.clipped).toBe(false)
+    }
+  }
+  const app = await openRows('../App.tsx', 'id:message-2', 390, 844)
+  await app.longPress('id:message-2')
+  await app.press('id:bulk-more')
+  await app.waitFor('id:bulk-more-item-junk')
+  await app.press('id:bulk-more-item-open')
+  await app.waitFor('id:reader')
+  expect(app.shows('id:bulk-bar')).toBe(false)
+})
+
 test('on a phone menus slide up as sheets', async () => {
   const app = await openRows('../App.tsx', 'id:message-2', 390, 844)
   // The bundle's … button opens its actions as a sheet.
@@ -122,14 +144,17 @@ test('on a phone a swipe from the left edge pulls the drawer open', async () => 
   await app.waitFor('id:drawer-settings')
 })
 
-test('on a phone the top bar slides away while the list scrolls down and returns on the way up', async () => {
+test('on a phone the top bar and the list\'s tool row stay put while the list scrolls', async () => {
   const app = await openRows('../App.tsx', 'id:message-2', 390, 844)
-  // The list's tool row sits under the 48pt bar; with the bar and the row collapsed the list starts at the top.
-  expect(app.layout('id:list-header')?.y ?? 0).toBeGreaterThanOrEqual(48)
+  const header = app.layout('id:list-header')!
+  const list = app.layout('id:cards-list')!
+  expect(header.y).toBeGreaterThanOrEqual(48)
+  const before = app.layout('id:message-2')!.y
   await app.scroll('id:cards-list', 600)
-  await app.waitUntil(() => (app.layout('id:list-header')?.y ?? 0) < 20)
-  await app.scroll('id:cards-list', -300)
-  await app.waitUntil(() => (app.layout('id:list-header')?.y ?? 0) >= 48)
+  await app.waitUntil(() => app.layout('id:message-2') === null || app.layout('id:message-2')!.y < before - 100)
+  // Resizing the list under the finger made the scroll judder: neither moves, so the list keeps its size.
+  expect(app.layout('id:list-header')).toMatchObject({ y: header.y, height: header.height })
+  expect(app.layout('id:cards-list')).toMatchObject({ y: list.y, height: list.height })
 })
 
 test('dragging a card onto Archive in the sidebar archives it', async () => {

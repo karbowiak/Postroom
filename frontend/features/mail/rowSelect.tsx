@@ -6,6 +6,7 @@ import { useWorkspace } from '../../state/workspace'
 import { Icon } from '../../ui/primitives'
 import { focusRing, isPhone, tokenColor } from '../../ui/theme'
 import { tip } from '../../ui/tooltip'
+import type { RowTouch } from './swipe'
 
 /** The rows a Shift-click range runs over: the cards in display order, or the classic list. */
 function useRangeRows() {
@@ -15,8 +16,8 @@ function useRangeRows() {
 
 /**
  * The reference's row click (useMailListSelection): ⌘ or Ctrl toggles the row in the selection,
- * Shift selects the range from the last toggled row, a plain click opens it. On a phone, once
- * anything is selected, a tap selects too.
+ * Shift selects the range from the last toggled row, a plain click opens it. Once anything is
+ * selected, a plain click or tap selects too, so choosing several never opens one by accident.
  */
 export function useRowPress(id: () => number, placementId: () => number = id) {
   const { mail } = useWorkspace()
@@ -25,7 +26,7 @@ export function useRowPress(id: () => number, placementId: () => number = id) {
     const keys = event?.modifiers
     if (!isPhone() && keys && (keys.platform || keys.control)) mail.toggleSelected(placementId())
     else if (!isPhone() && keys?.shift) mail.selectRange(placementId(), rows())
-    else if (isPhone() && mail.selected().length) mail.toggleSelected(placementId())
+    else if (mail.selected().length) mail.toggleSelected(placementId())
     else mail.open(id(), placementId())
   }
 }
@@ -35,16 +36,17 @@ export function useRowPress(id: () => number, placementId: () => number = id) {
  * `size` is the pressable square, `mark` the circle inside it. Shift-click selects the range from the
  * last toggled row, as the reference's checkbox does.
  */
-export function SelectCircle(props: { id: number; placementId?: number; label: string; size?: number; mark?: number; class?: string }) {
+export function SelectCircle(props: { id: number; placementId?: number; label: string; size?: number; mark?: number; class?: string; touch?: RowTouch }) {
   const { mail } = useWorkspace()
   const rows = useRangeRows()
   const pid = () => props.placementId ?? props.id
   const on = () => mail.selected().includes(pid())
   const size = () => props.size ?? 32
   const mark = () => props.mark ?? 18
+  const press = (event?: PressEvent) => event?.modifiers?.shift ? mail.selectRange(pid(), rows()) : mail.toggleSelected(pid())
   return <View role="checkbox" focusable accessibilityLabel={props.label} accessibilityState={{ checked: on() }} testID={'select-' + props.id}
     tooltip={tip(on() ? 'Deselect' : 'Select')}
-    onPress={event => event?.modifiers?.shift ? mail.selectRange(pid(), rows()) : mail.toggleSelected(pid())}
+    onPress={props.touch ? props.touch.press(press) : press}
     class={focusRing + ' items-center justify-center rounded-full hover:bg-hover ' + (props.class ?? '')} style={{ width: size(), height: size() }}>
     <View class={'rounded-full border-2 items-center justify-center ' + (on() ? 'border-primary bg-primary' : 'border-muted-foreground/50 bg-card')}
       style={{ width: mark(), height: mark() }}>

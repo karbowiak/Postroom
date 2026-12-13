@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, List, untracked, View } from 'nsh'
+import { cleanup, computed, effect, List, View } from 'nsh'
 import { Text } from '../../ui/text'
 import { useListMemory } from '../../state/scroll'
 import { mailRoutePath } from '../../data/routes'
@@ -32,13 +32,13 @@ function MessageRow(props: { mail: () => MailSummary }) {
   const subject = () => mail().subject || '(No subject)'
   const sender = () => messageSender(mail()).name
   let row: ViewRef | undefined
-  const { hovered, selected, showSelect, press, dragSource, Wrap } = useMailRow({
+  const { hovered, selected, showSelect, touch, press, longPress, dragSource, Wrap } = useMailRow({
     id: () => mail().id, placementId: () => mail().placementId, subject, sender, unread, starred: () => isStarred(mail()),
     mailAccountId: () => mail().accountId, folder: () => mail().folder, active, ref: () => row,
   })
   // On a phone a swipe archives, trashes, marks read or junks the row (SwipeRow); the clip carries the row's margins.
   // A screen reader hears "Sender, Subject", then the row's state, time and tags, and gets the swipe's actions.
-  return <Wrap><SwipeRow id={() => mail().placementId} rowKey={() => mail().placementId} unread={() => isUnread(mail())} act={(kind, id) => void state.act(kind, [id])} class={lookClass('mx-2 rounded-row ' + (compact() ? 'mb-0.5' : 'mb-1'))}>
+  return <Wrap><SwipeRow id={() => mail().placementId} rowKey={() => mail().placementId} unread={() => isUnread(mail())} act={(kind, id) => void state.act(kind, [id])} touch={touch} class={lookClass('mx-2 rounded-row ' + (compact() ? 'mb-0.5' : 'mb-1'))}>
     <View ref={r => row = r} role="button" focusable testID={'message-' + mail().id} accessibilityLabel={`${sender()}, ${subject()}`}
     accessibilityDescription={mailRowDescription({
       unread: unread(), starred: isStarred(mail()), attachments: fileAttachments(mail().attachments).length > 0,
@@ -48,13 +48,13 @@ function MessageRow(props: { mail: () => MailSummary }) {
     onAccessibilityAction={event => { const kind = swipeActionNamed(event.actionName); if (kind) void state.act(kind, [mail().placementId]) }}
     accessibilityState={{ selected: active() || selected() }}
     onPress={press}
-    onLongPress={isPhone() ? () => state.toggleSelected(mail().placementId) : undefined}
+    onLongPress={isPhone() ? longPress : undefined}
     onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
     {...dragSource}
     class={lookClass(focusRing + ' ' + ('flex-row gap-2.5 px-3 rounded-row border hover:bg-hover ' + (compact() ? 'py-1.5 ' : 'py-2.5 ')
       + (active() || selected() ? 'bg-selected border-selected-ring' : 'border-transparent')))}>
     {/* With a pointer over the row the unread dot turns into the selection circle, as the cards' avatars do. */}
-    {showSelect() ? <SelectCircle id={mail().id} placementId={mail().placementId} label={`Select ${subject()}`} size={20} mark={16} class="mt-0.5" />
+    {showSelect() ? <SelectCircle id={mail().id} placementId={mail().placementId} label={`Select ${subject()}`} size={20} mark={16} class="mt-0.5" touch={touch} />
       : <View class="w-5 pt-1.5 items-center">{unread() ? <Dot /> : null}</View>}
     <View class="flex-1 min-w-0 gap-0.5">
       <View class="flex-row items-center gap-1.5">
@@ -78,7 +78,7 @@ function MessageRow(props: { mail: () => MailSummary }) {
  * stay cheap. Rows are recycled, so a row reads its message through an accessor.
  */
 export function MessageList() {
-  const { mail, cards, panes, paneFocus, chrome, scroll } = useWorkspace()
+  const { mail, cards, panes, paneFocus, scroll } = useWorkspace()
   let list: ListRef | undefined
   // The list comes back where it was for each mailbox and tab (Back, the phone's back arrow, another page).
   const memory = useListMemory(scroll, () => 'classic:' + mailRoutePath(mail.mailbox()) + ':' + mail.tab(), () => mail.visible().length > 0)
@@ -119,7 +119,8 @@ export function MessageList() {
       {state() === 'cards' ? <CardsInbox /> : state() === 'loading' ? <Skeleton />
         : state() === 'error' ? <EmptyState title="Could not load mail" description={errorMessage(mail.list.error())} />
           : <List testID="message-list" ref={ref => { list = ref; memory.ref(ref) }} each={mail.visible()} keyExtractor={m => String(m.placementId)} estimatedItemSize={109}
-            class="flex-1" contentClass="pt-2" viewabilityConfig={{ itemVisibleThreshold: 1 }} empty={<MailListEmpty testID="list-empty" />}
+            // On a phone the last row scrolls up clear of the compose button (ComposeFab).
+            class="flex-1" contentClass={isPhone() ? 'pt-2 pb-20' : 'pt-2'} viewabilityConfig={{ itemVisibleThreshold: 1 }} empty={<MailListEmpty testID="list-empty" />}
             onViewableItemsChange={info => {
               viewable = new Set(info.viewableItems.map(token => token.key))
               const focus = mail.focusId()
@@ -127,7 +128,7 @@ export function MessageList() {
               const key = pid !== null ? String(pid) : String(mail.visible().find(m => m.id === focus)?.placementId ?? focus)
               focusedWasVisible = focus !== null && viewable.has(key)
             }}
-            onLoadMore={() => void mail.loadMore()} onScroll={event => { memory.onScroll(); if (isPhone()) chrome.follow(event) }}>
+            onLoadMore={() => void mail.loadMore()} onScroll={memory.onScroll}>
             {item => <MessageRow mail={item} />}
           </List>}
     </View>

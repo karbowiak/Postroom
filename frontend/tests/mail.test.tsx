@@ -126,6 +126,20 @@ test('selects messages and archives them together', async () => {
   await app.waitUntil(() => app.texts().some(text => text.startsWith('3 messages on ')))
 })
 
+test('while messages are selected, a click on another one selects it instead of opening it', async () => {
+  const app = await openAt('./FixtureApp.tsx', 'id:message-1', { platform: 'macos', host: { params: { cards: false } } })
+  await app.hover('id:message-1')
+  await app.press('id:select-1')
+  await app.waitFor('text:1 selected')
+  await app.press('id:message-3')
+  await app.waitFor('text:2 selected')
+  expect(app.texts()).toContain('Select a message')
+  // With nothing selected, a click opens the message again.
+  await app.press('id:clear-selection')
+  await app.press('id:message-3')
+  await app.waitUntil(() => !app.texts().includes('Select a message'))
+})
+
 test('keeps a closed message in Drafts and sends it from there', async () => {
   const app = await openWide()
   await app.press('id:compose')

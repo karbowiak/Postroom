@@ -16,7 +16,7 @@ import chevronsUp from '../../../assets/icons/chevrons-down-up.svg'
 import tagIconSvg from '../../../assets/icons/tag.svg'
 import archiveIcon from '../../../assets/icons/archive.svg'
 import { MessageCard } from './MessageCard'
-import { SwipeRow } from '../swipe'
+import { rowTouch, SwipeRow } from '../swipe'
 import { tagIcon } from './parts'
 import { CardHighlights } from './Highlight'
 import { rowHighlights } from '../../../data/mailHighlight'
@@ -48,16 +48,18 @@ export function BundleCard(props: { bundle: () => InboxBundle; day: () => InboxD
     else if (id === 'view') mail.chooseMailbox({ ...mail.mailbox(), tagId: bundle().tag.id })
     else void cards.triage.archiveBundle(props.day(), bundle())
   }
+  // A swipe on the header neither toggles the bundle nor opens its sheet.
+  const touch = rowTouch()
   return <View testID={`bundle-card-${day()}-${bundle().tag.id}`}>
     {/* On a phone a left swipe on the bundle opens its Archive review, as its menu does. */}
     <SwipeRow id={() => -bundle().tag.id} rowKey={() => `${day()}-${bundle().tag.id}`} archiveLabel={() => `Archive ${formatCount(bundle().total)}…`}
-      act={() => void cards.triage.archiveBundle(props.day(), bundle())} class={lookClass("rounded-t-card")}><Wrap><View class="flex-row items-center gap-1 pt-1 pr-1 pl-1.5">
-      <View role="button" focusable testID={`bundle-toggle-${day()}-${bundle().tag.id}`} onLongPress={isPhone() ? openSheet : undefined}
+      act={() => void cards.triage.archiveBundle(props.day(), bundle())} touch={touch} class={lookClass("rounded-t-card")}><Wrap><View class="flex-row items-center gap-1 pt-1 pr-1 pl-1.5">
+      <View role="button" focusable testID={`bundle-toggle-${day()}-${bundle().tag.id}`} onLongPress={isPhone() ? touch.longPress(openSheet) : undefined}
         accessibilityLabel={`${name()}, ${bundleCountDescription(bundle())}. ${expanded() ? 'Collapse' : 'Expand'} bundle`}
         accessibilityState={{ expanded: expanded() }}
         accessibilityActions={[{ name: 'archive', label: `Archive ${countLabel(bundle().total, 'message')}…` }]}
         onAccessibilityAction={event => { if (event.actionName === 'archive') void cards.triage.archiveBundle(props.day(), bundle()) }}
-        onPress={toggle}
+        onPress={touch.press(toggle)}
         class={lookClass(focusRing + ' flex-1 min-w-0 flex-row items-center gap-2 px-1 rounded-row hover:bg-hover ' + (compact() ? 'min-h-8' : 'min-h-10'))}>
         <View class={`w-7 h-7 rounded-[8px] items-center justify-center bg-${tone()}/14`}>
           <Icon src={tagIcon(name())} size={15} color={tokenColor(tone())} />

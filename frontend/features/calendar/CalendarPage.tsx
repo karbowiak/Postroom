@@ -197,7 +197,7 @@ export function CalendarPage() {
   return <View testID="calendar-page" class="flex-1 flex-row min-w-0 min-h-0 gap-3">
     {isDesktop() ? <Sidebar /> : null}
     {layoutMode() === 'phone'
-      ? <Scroll testID="calendar-scroll" class="flex-1 -m-2 bg-card" {...memory}><MonthPane scrolls /><View class="border-t border-border bg-background"><PhoneAgenda /></View></Scroll>
+      ? <Scroll testID="calendar-scroll" class="flex-1 bg-card" {...memory}><MonthPane scrolls /><View class="border-t border-border bg-background"><PhoneAgenda /></View></Scroll>
       : layoutMode() === 'stacked'
         ? <Scroll testID="calendar-scroll" class="flex-1" {...memory}><View class="gap-3"><MonthPane scrolls /><Agenda stacked /></View></Scroll>
         : <><MonthPane /><Agenda width={agendaWidth()} /></>}

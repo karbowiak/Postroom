@@ -7,7 +7,6 @@ import { createCore } from './core'
 import type { CoreOptions } from './core'
 import { createMailState } from './mail'
 import { createMailCardsState } from './mailCards'
-import { createChrome } from './chrome'
 import { createScrollMemory } from './scroll'
 import { createMailDrag } from './drag'
 import { createPaneWidths } from './panes'
@@ -41,7 +40,6 @@ export function createWorkspace(options: CoreOptions) {
     ...core, go, status, mail, verification,
     panes: createPaneWidths(),
     paneFocus: createPaneFocus(),
-    chrome: createChrome(),
     scroll: createScrollMemory(),
     drag: createMailDrag(),
     cards: createMailCardsState(core, mail),

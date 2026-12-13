@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- On a phone, the top bar and the list's tool row stay in place while the list scrolls. Before, they slid away on the way down, which made the scroll judder and cut a fling short.
+- While messages are selected, a click on another message selects it instead of opening it, on every platform. Before, only phones did this.
+- On a phone, the selection bar fits the screen. It shows Clear selection, the count, Archive, Delete, Move and Mark as read or unread. Junk, flags, tags, AI tag suggestions and Read message are under More.
+
+### Fixed
+
+- Android's back button and back gesture step out of what is open: the drawer, a selection, the open message, a contact, a settings section or an event. Then they go back to the Inbox. At the Inbox, back leaves the app. Before, back always left the app.
+- On a phone, a swipe on a message no longer selects it or opens it. The phone took a slow swipe for a long press, or the release for a tap.
+- On a phone, the last message scrolls up clear of the compose button.
+- On a phone, the calendar no longer runs past the screen's edges.
+- On a narrow screen, the Activity page's tiles wrap their text instead of cutting it off.
+
 ## [0.4.1] - 2026-12-13
 
 The apps keep you signed in when you quit and open them again. Install this release over the earlier one; from here on, a restart keeps you signed in. On macOS, an update still asks you to sign in once.

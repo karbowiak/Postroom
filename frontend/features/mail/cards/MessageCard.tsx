@@ -40,14 +40,14 @@ export function MessageCard(props: { message: () => GroupedMessage; member?: boo
   const subject = () => m().subject || '(No subject)'
   let card: ViewRef | undefined
   // Cards show the Inbox only; the account's own Inbox decides Junk or Not junk in the menu.
-  const { hovered, selected, showSelect, press, dragSource, Wrap } = useMailRow({
+  const { hovered, selected, showSelect, touch, press, longPress, dragSource, Wrap } = useMailRow({
     id: () => m().id, placementId: () => m().placementId, subject, sender: () => sender().name, unread: () => m().unread,
     starred: () => m().starred, mailAccountId: () => m().accountId,
     folder: () => inboxPath(mail.folders.data() ?? [], m().accountId),
     active: current, ref: () => card,
   })
   // On a phone a swipe archives, trashes, marks read or junks the card (SwipeRow).
-  return <Wrap><SwipeRow id={() => m().placementId} rowKey={() => m().placementId} unread={() => m().unread} act={(kind, id) => void mail.act(kind, [id])} class={lookClass(props.member ? 'rounded-row' : 'rounded-card')}>
+  return <Wrap><SwipeRow id={() => m().placementId} rowKey={() => m().placementId} unread={() => m().unread} act={(kind, id) => void mail.act(kind, [id])} touch={touch} class={lookClass(props.member ? 'rounded-row' : 'rounded-card')}>
     <View ref={r => card = r} role="button" focusable testID={'message-' + m().id} accessibilityLabel={`${sender().name}, ${subject()}`}
     accessibilityDescription={mailRowDescription({
       unread: m().unread, starred: m().starred, attachments: m().hasAttachments, when: cardTime(m().date),
@@ -56,7 +56,7 @@ export function MessageCard(props: { message: () => GroupedMessage; member?: boo
     accessibilityActions={swipeAccessibilityActions(m().unread)}
     onAccessibilityAction={event => { const kind = swipeActionNamed(event.actionName); if (kind) void mail.act(kind, [m().placementId]) }}
     accessibilityState={{ selected: current() || selected() }} onPress={press}
-    onLongPress={isPhone() ? () => mail.toggleSelected(m().placementId) : undefined}
+    onLongPress={isPhone() ? longPress : undefined}
     onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
     {...dragSource}
     class={lookClass(focusRing + ' ' + ('flex-row items-start gap-2 border '
@@ -64,14 +64,14 @@ export function MessageCard(props: { message: () => GroupedMessage; member?: boo
       + (current() || selected() ? 'bg-selected border-selected-ring' : 'border-transparent hover:bg-hover')))}>
     {props.member
       ? <View class="w-5 items-center pt-0.5">
-          {selecting() ? <SelectCircle id={m().id} placementId={m().placementId} size={20} label={`Select ${subject()}`} />
+          {selecting() ? <SelectCircle id={m().id} placementId={m().placementId} size={20} label={`Select ${subject()}`} touch={touch} />
             : m().unread ? <View class="pt-1.5"><UnreadDot /></View> : null}
         </View>
       : <View class="w-8 h-8 mt-0.5">
           {/* With a pointer over the card its avatar turns into the selection circle, as in the reference. */}
-          {showSelect() ? <SelectCircle id={m().id} placementId={m().placementId} label={`Select ${subject()}`} /> : <>
+          {showSelect() ? <SelectCircle id={m().id} placementId={m().placementId} label={`Select ${subject()}`} touch={touch} /> : <>
             <View role="checkbox" focusable accessibilityLabel={`Select ${subject()}`} accessibilityState={{ checked: selected() }} testID={'select-' + m().id}
-              tooltip={tip('Select')} onPress={() => mail.toggleSelected(m().placementId)} class={lookClass(focusRing + ' rounded-row')}>
+              tooltip={tip('Select')} onPress={touch.press(() => mail.toggleSelected(m().placementId))} class={lookClass(focusRing + ' rounded-row')}>
               <Avatar name={sender().name} size={32} />
             </View>
             {m().unread ? <View class="absolute -top-0.5 -left-0.5"><UnreadDot onAvatar /></View> : null}

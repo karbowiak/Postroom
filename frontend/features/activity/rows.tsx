@@ -69,7 +69,8 @@ export function StatCard(props: {
     <Text class="text-hero font-bold text-foreground-strong tabular-nums tracking-[-0.02em]">{props.value}</Text>
     {/* The link arrow sits inline after the detail, as the reference's stat-detail slot. */}
     {props.detail || props.press ? <View class="flex-row flex-wrap items-center gap-1">
-      {props.detail ? <Text class="text-meta text-muted-foreground">{props.detail}</Text> : null}
+      {/* It wraps inside a narrow tile instead of running past its edge. */}
+      {props.detail ? <Text class="shrink min-w-0 text-meta text-muted-foreground">{props.detail}</Text> : null}
       {props.press ? <Icon src={arrowRight} size={12} /> : null}
     </View> : null}
     {props.progress === undefined ? null : <Meter value={props.progress} tone={color()} label={props.label} />}
