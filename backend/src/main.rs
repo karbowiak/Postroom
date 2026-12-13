@@ -170,12 +170,14 @@ async fn serve(root: &Path, args: ServeArgs, console: Console) -> Result<()> {
         queue: queue.clone(),
     })
     .layer(axum::Extension(shutdown.clone()));
-    let router = match &args.web {
-        Some(dir) => web_app::WebApp::open(dir)?.mount(router),
+    let web = args.web.as_deref().map(web_app::WebApp::open).transpose()?;
+    let served = web.as_ref().map(|web| web.dir().to_path_buf());
+    let router = match web {
+        Some(web) => web.mount(router),
         None => router,
     };
     console.success("server", format_args!("HTTP listening on http://{address}"));
-    if let Some(dir) = &args.web {
+    if let Some(dir) = &served {
         console.info(
             "web",
             format_args!("serving {} at http://{address}/", dir.display()),

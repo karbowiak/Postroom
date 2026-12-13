@@ -5,7 +5,10 @@
 //! page. The API's routes come first, and an unknown path under one of the API's own prefixes stays
 //! a 404.
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use anyhow::ensure;
 use axum::{
@@ -41,22 +44,25 @@ const REVALIDATED: &[&str] = &["/index.html", "/manifest.webmanifest"];
 const PUSH_WORKER: &str = "/push-worker.js";
 
 pub struct WebApp {
+    dir: PathBuf,
     files: ServeDir,
 }
 
 impl WebApp {
-    /// The web app in `dir`, the output directory of `nsh package --target web`.
+    /// The web app in `dir`, the output directory of `nsh package --target web`: the site itself,
+    /// or the one folder in it that holds the site, as nsh writes it (`<dir>/<app name>/`).
     pub fn open(dir: &Path) -> anyhow::Result<Self> {
-        ensure!(
-            dir.join("index.html").is_file(),
-            "{} has no index.html: give the output directory of `nsh package --target web`",
-            dir.display()
-        );
-        let files = ServeDir::new(dir)
+        let dir = site(dir)?;
+        let files = ServeDir::new(&dir)
             .precompressed_br()
             .precompressed_gzip()
             .append_index_html_on_directories(false);
-        Ok(Self { files })
+        Ok(Self { dir, files })
+    }
+
+    /// The directory the site is served from.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// Serves the app behind `router`'s routes. A browser's `GET /` loads the app's page; any other
@@ -96,6 +102,28 @@ impl WebApp {
         };
         with_headers(response, &file)
     }
+}
+
+/// The site in `dir`: `dir` when it holds `index.html`, else its one folder that does.
+fn site(dir: &Path) -> anyhow::Result<PathBuf> {
+    if dir.join("index.html").is_file() {
+        return Ok(dir.to_path_buf());
+    }
+    let sites: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.join("index.html").is_file())
+                .collect()
+        })
+        .unwrap_or_default();
+    ensure!(
+        sites.len() == 1,
+        "{} has no index.html: give the output directory of `nsh package --target web`",
+        dir.display()
+    );
+    Ok(sites.into_iter().next().unwrap_or_default())
 }
 
 /// Answers a browser's `GET /` with the app's page, and passes every other request on.

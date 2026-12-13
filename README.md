@@ -24,6 +24,19 @@ Open `http://localhost:3210` and register. The first account becomes the adminis
 
 Download an app from the [releases](https://github.com/karbowiak/Postroom/releases), and sign in with the server's address. The apps and browsers show notifications for new mail and calendar alerts; Android gets them through ntfy. The desktop apps live in the tray and update themselves. [Install and set up the apps](docs/apps.md)
 
+### macOS
+
+1. Open the `.dmg` and drag Postroom to Applications.
+2. Remove the quarantine flag that macOS sets on downloaded apps:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Postroom.app
+   ```
+
+3. Open Postroom.
+
+The app is not signed with an Apple Developer ID yet, so without step 2 macOS says that Postroom "is damaged and can't be opened". The app is not damaged.
+
 ## Develop
 
 ```sh

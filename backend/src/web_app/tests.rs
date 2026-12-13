@@ -188,3 +188,19 @@ fn a_directory_without_a_page_is_refused() {
     let error = WebApp::open(dir.path()).err().unwrap().to_string();
     assert!(error.contains("has no index.html"), "{error}");
 }
+
+#[test]
+fn nsh_output_with_the_site_in_a_folder_named_after_the_app_is_served_from_that_folder() {
+    // `nsh package --target web -o <dir>` writes the site to <dir>/<app name>/.
+    let dir = tempfile::tempdir().unwrap();
+    let site = dir.path().join("Postroom");
+    std::fs::create_dir(&site).unwrap();
+    std::fs::write(site.join("index.html"), "<!doctype html>").unwrap();
+    assert_eq!(WebApp::open(dir.path()).unwrap().dir(), site);
+    // Two sites leave the choice to the operator.
+    let other = dir.path().join("Other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("index.html"), "<!doctype html>").unwrap();
+    let error = WebApp::open(dir.path()).err().unwrap().to_string();
+    assert!(error.contains("has no index.html"), "{error}");
+}

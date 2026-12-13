@@ -21,7 +21,7 @@ This procedure installs a Postroom app, signs it in to your server and turns on 
 
 2. Install the app.
 3. Open Postroom.
-4. If macOS refuses to open it, choose **Open Anyway** in System Settings → Privacy & Security.
+4. If macOS says that Postroom "is damaged and can't be opened", run `xattr -dr com.apple.quarantine /Applications/Postroom.app`.
 5. If Windows SmartScreen stops the installer, choose **More info**, then **Run anyway**.
 6. Enter the server's address: the address you open Postroom at in a browser, not your mail server's.
 7. Sign in with your Postroom email and password.
@@ -29,7 +29,7 @@ This procedure installs a Postroom app, signs it in to your server and turns on 
 9. Turn on **Notify me when mail arrives**.
 10. Allow notifications when the system asks.
 
-The macOS and Windows apps are not signed by a known developer yet, so the system asks once.
+The macOS and Windows apps are not signed by a known developer yet. macOS marks a downloaded app as quarantined and refuses an app without a Developer ID; the command removes the mark. The app is not damaged.
 
 For a server on the same computer, such as `make serve`, enter `127.0.0.1:3210`.
 

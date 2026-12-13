@@ -547,7 +547,7 @@ jobs:
 
           The desktop apps offer each new release themselves; the \`Postroom-$VERSION-*.tar.gz\` and \`.zip\` archives and \`latest.json\` are what they update from.
 
-          The macOS and Windows apps are not signed yet. On macOS, choose Open Anyway in System Settings → Privacy & Security. On Windows, choose More info → Run anyway. See [Install and set up the apps](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/apps.md).
+          The macOS and Windows apps are not signed yet. On macOS, drag Postroom to Applications, then run \`xattr -dr com.apple.quarantine /Applications/Postroom.app\` before you open it. On Windows, choose More info → Run anyway. See [Install and set up the apps](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/apps.md).
           EOF
       - name: Publish
         run: |

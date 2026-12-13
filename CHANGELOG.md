@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- The container image starts. The 0.2.0 and 0.2.1 images stop with "has no index.html": `nsh package` writes the web app into a folder named after the app, and the server looked one folder up. The server now finds the app in that folder. With those images, set `POSTROOM_WEB_DIR=/usr/share/postroom/web/Postroom`.
+
+### Documentation
+
+- How to open the macOS app, which is not signed with an Apple Developer ID yet: remove the quarantine flag with `xattr`.
+- Kubernetes: turn off service links, whose `POSTROOM_PORT` stops the server.
+
 ## [0.2.1] - 2026-12-13
 
 Notifications on the desktop, in browsers and on Android, calendar alerts, and apps that update themselves. The 0.2.0 apps cannot update themselves: install 0.2.1 over them once, and the apps offer each later release.

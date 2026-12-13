@@ -55,6 +55,7 @@ Each user sets their own preferences in the app, such as default calendars, defa
 | A process cannot lock the data directory | Stop the other server, worker or scheduler that uses it. |
 | The IMAP login check fails | Check the host, the TLS mode and the password. For a private provider, check `POSTROOM_PRIVATE_SERVERS` and the trusted roots. |
 | Sign-in from an app fails at the origin check | Set `POSTROOM_PUBLIC_URL` to the address the app uses. |
+| In Kubernetes, the server stops with "invalid value 'tcp://…' for '--port <PORT>'" | A Service named `postroom` sets `POSTROOM_PORT` in its namespace's pods. Set `enableServiceLinks: false` in the pod spec. |
 
 ## Source
 
