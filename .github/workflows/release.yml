@@ -297,11 +297,11 @@ jobs:
           mkdir -p release
           app=$(find "$RUNNER_TEMP/out" -maxdepth 2 -name '*.app' -type d | head -n 1)
           hdiutil create -volname Postroom -srcfolder "${app:?no app}" -ov -format UDZO "release/postroom-$VERSION-macos-universal.dmg"
-          # The updater's archive. One universal build runs on both processors, and the update
-          # manifest names an archive per processor, so it goes out under both names.
-          update=$(find "$RUNNER_TEMP/out" -maxdepth 1 -name 'Postroom-*-macos-*.tar.gz' | head -n 1)
-          cp "${update:?no update archive}" "release/Postroom-$VERSION-macos-aarch64.tar.gz"
-          cp "$update" "release/Postroom-$VERSION-macos-x86_64.tar.gz"
+          # The updater's archives: nsh writes one per processor (Postroom-<version>-macos-aarch64
+          # and -x86_64.tar.gz), and the update manifest names each by its name.
+          for arch in aarch64 x86_64; do
+            cp "$RUNNER_TEMP/out/Postroom-$VERSION-macos-$arch.tar.gz" release/
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos
