@@ -3,7 +3,7 @@
   "info": {
     "title": "Postroom",
     "description": "Postroom keeps the mail, calendars and contacts of connected IMAP, SMTP, CalDAV and CardDAV accounts in a local store. This API reads and changes that data, the user's settings and the server administration.\n\nBrowser clients authenticate with the `imapmcp_session` session cookie that sign-in sets. Requests that change data with this cookie, and the sign-in requests, must send one `Origin` header that matches the configured public origin. Each user sees only their own data, and the `/api/admin` routes require the administrator role.\n\nMCP clients call `/mcp` with a bearer token: a personal token or an OAuth access token. The bearer token does not authenticate the other routes.\n\nErrors return a `Problem` object with a `message` for the user, and a `code` for the errors that a client handles itself. The MCP and OAuth routes return the error formats of their protocols.",
-    "version": "0.3.0"
+    "version": "0.3.1"
   },
   "paths": {
     "/health": {
@@ -5367,7 +5367,7 @@
           "Administration"
         ],
         "summary": "Create an invitation link.",
-        "description": "Creates a single-use registration link with a role, an optional email address and a lifetime of 1 to 30 days. The link holds the token and appears only in this answer. Only administrators can call this operation. Returns 400 for an invalid email address, lifetime or note.",
+        "description": "Creates a single-use registration link with a role, an optional email address and a lifetime of 1 to 30 days. The link holds the token and appears only in this answer. Only administrators can call this operation. It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); without one it returns 403 with the code `verification-required`. Returns 400 for an invalid email address, lifetime or note.",
         "operationId": "postAdminInvites",
         "requestBody": {
           "description": "A single-use invitation to register on this server.",

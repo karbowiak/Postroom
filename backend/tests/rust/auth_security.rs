@@ -213,6 +213,7 @@ async fn sensitive_changes_need_a_recent_proof_of_identity() {
         (Method::PATCH, "/api/mcp/access", json!({"enabled":true})),
         (Method::POST, "/api/mcp/token", json!({})),
         (Method::POST, reset.as_str(), json!({})),
+        (Method::POST, "/api/admin/invites", json!({})),
         (Method::PATCH, manage.as_str(), json!({"role":"admin"})),
         (Method::PATCH, manage.as_str(), json!({"disabled":true})),
         (Method::DELETE, manage.as_str(), json!({})),

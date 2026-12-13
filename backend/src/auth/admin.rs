@@ -28,6 +28,8 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     "Creates a single-use registration link with a role, an optional email address \
                      and a lifetime of 1 to 30 days. The link holds the token and appears only in this answer. \
                      Only administrators can call this operation. \
+                     It needs a proof of identity from the last ten minutes (`POST /api/account/verify`); \
+                     without one it returns 403 with the code `verification-required`. \
                      Returns 400 for an invalid email address, lifetime or note.",
                 )
             }),
@@ -305,6 +307,8 @@ async fn create_invite(
     admin: Admin,
     Body(input): Body<NewInvitation>,
 ) -> Result<Json<EnrollmentLink>, ApiError> {
+    // An invitation hands over an account, an administrator's included.
+    admin.require_recent_proof()?;
     let email = input
         .email
         .as_deref()

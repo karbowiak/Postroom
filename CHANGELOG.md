@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - changes to passkeys and to two-step sign-in
   - turning on MCP access, and new MCP tokens
   - approving an OAuth app
-  - an administrator's reset links, role changes, disabling and deleting
+  - an administrator's invitations, reset links, role changes, disabling and deleting
 
   The apps ask for the password (and a code), or a passkey, then finish the change. New endpoints: `POST /api/account/verify`, `POST /api/account/verify/passkey/options` and `POST /api/account/verify/passkey`.
 - Each HTTP response has an `X-Request-Id` header, and that request's log lines carry the same ID. A failed request logs one `Request failed` line with its status and failure category. Jobs log their ID, kind and attempt, and a failed job logs `Job failed`.
@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - turn on MCP or create a token
   - approve an OAuth app
   - change two-step sign-in, or other users' access
+  - create an invitation
 - Logs name a failure by its category, such as `connection refused` or `AI provider returned HTTP 503`, never by its text. Before, `RUST_LOG=debug` could log what an IMAP, SMTP, DAV or AI provider answered, and the scheduler logged whole error chains.
 
 - CI, the release and the container image install NSH only after its archive matches a SHA-256 pinned in the repository. Before, they ran nsh.dev's installer as it was at the time, which checked the archive only against a checksum from the same release.

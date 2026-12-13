@@ -1,7 +1,7 @@
 {
-  "backendCommit": "e7a94ad07986f1f49c68800400525aadeca0cb27",
+  "backendCommit": "6b19c10b46e6989a1c945b6ce1fe7cafcb9e5fa3",
   "backendDirty": true,
-  "apiVersion": "0.3.0",
+  "apiVersion": "0.3.1",
   "generator": "openapi-typescript@7.13.0",
-  "generatedAt": "2026-12-13T15:05:34.496Z"
+  "generatedAt": "2026-12-13T15:17:47.167Z"
 }
