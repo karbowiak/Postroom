@@ -1,8 +1,8 @@
 {
   "name": "Postroom",
   "id": "io.github.karbowiak.postroom",
-  "version": "0.4.3",
-  "build": 40399,
+  "version": "0.4.4",
+  "build": 40499,
   "updater": {
     "github": "karbowiak/Postroom",
     "publicKey": "pmJ8J7u6WWxubxyr89DnW+tPKsqvyDuTeqkO4CSE3rU="

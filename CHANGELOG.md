@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-13
+
+Wide HTML mail fits a phone's screen and uses its whole width, and a selection offers Mark as unread. Update the server too: it scales the mail.
+
 ### Changed
 
 - Mark as unread shows a closed envelope, as mail apps draw it. Before, it was an envelope with a plus, which read as new mail.
@@ -217,7 +221,8 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.4
 [0.4.3]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.3
 [0.4.2]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.2
 [0.4.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.1
