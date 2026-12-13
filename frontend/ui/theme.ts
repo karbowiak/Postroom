@@ -1,7 +1,7 @@
 // Layout scale and token accessors. Colors live in nsh.json "theme" (generated from ui/palette.ts)
 // and are best used as classes (`bg-card`, `text-muted-foreground`). `color` is for props that take
 // a value, such as an icon's tint. The scale follows the reference (app/assets/postroom.css).
-import { colorScheme, computed, token, windowSize } from 'nsh'
+import { colorScheme, computed, platform, token, windowSize } from 'nsh'
 import type { Tokens } from 'nsh'
 import { tagPalette, tagTone } from '../data/tones'
 import type { PaletteName } from '../data/tones'
@@ -54,6 +54,20 @@ export const elevation = {
   floating: () => look().depth === 'flat' ? '' : colorScheme() === 'dark'
     ? 'shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_24px_60px_-18px_rgb(0_0_0),0_6px_18px_-8px_rgb(0_0_0/0.8)]'
     : 'shadow-[0_2px_6px_rgb(0_0_0/0.06),0_24px_60px_-20px_rgb(0_0_0/0.32)]',
+}
+
+/**
+ * The page behind a dialog, a sheet or the drawer: darkened, and blurred where the host draws
+ * backdrop filters (macOS, iOS, Windows, the web, Android 12 and later; Linux keeps the darkening
+ * alone). The blur is drawn again whenever the page behind changes, so its radius stays small.
+ * Sheets and the drawer, on phones, darken a little more. Give the view `scrim.style` too: on macOS
+ * and iOS an unmasked blur is the system's frosted material, which hides the page behind; a mask
+ * that keeps all of it makes the blur plain, at the class's radius, as elsewhere.
+ */
+export const scrim = {
+  dialog: 'bg-black/40 backdrop-blur-sm',
+  sheet: 'bg-black/50 backdrop-blur-sm',
+  style: platform.os === 'macos' || platform.os === 'ios' ? { maskImage: 'linear-gradient(black, black)' } : undefined,
 }
 
 /**

@@ -15,6 +15,7 @@ import { Button, ColorModeButton, openModals, recentTrigger, restoreFocus } from
 import { icon, viewIcon } from '../ui/icons'
 import { NavButton } from '../ui/primitives'
 import { lookClass } from '../ui/look'
+import { scrim } from '../ui/theme'
 
 
 export function Drawer(props: { drawer: DrawerState }) {
@@ -51,7 +52,7 @@ export function Drawer(props: { drawer: DrawerState }) {
     <NavButton testID={'drawer-' + name} label={viewLabels[name]} icon={viewIcon[name]} selected={view() === name} press={() => go(name)} />
   return <>{d.shown() ? <View class="absolute inset-0" testID="drawer">
     <View role="button" focusable={false} accessibilityLabel="Close navigation" onPress={() => d.set(false)}
-      class={lookClass('absolute inset-0 bg-black/50' + motion())} style={{ opacity: progress() }} />
+      class={lookClass('absolute inset-0 ' + scrim.sheet + motion())} style={{ ...scrim.style, opacity: progress() }} />
     <View role="dialog" accessibilityLabel="Navigation" {...d.panel}
       class={lookClass('absolute top-0 bottom-0 left-0 bg-background border-r border-border shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]' + motion())}
       style={{ width: width(), transform: [{ translateX: (progress() - 1) * width() }] }}>

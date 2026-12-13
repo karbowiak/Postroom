@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Dialogs, search, the phone's action sheets and the side menu blur the page behind them as well as darkening it. On Linux, and on Android before 12, the page is only darkened.
+
 ### Security
 
 - `POSTROOM_TRUSTED_PROXIES` lists proxies on other hosts, such as a cluster's ingress, whose forwarded client address counts. Before, only a proxy on loopback was trusted, so behind any other proxy every client shared the proxy's address and its sign-in rate limit: someone guessing passwords could lock everyone out.
@@ -16,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- `?` opens the keyboard shortcuts on keyboard layouts that type it with another key than the US layout, such as Danish, Norwegian, Swedish and German (Shift and the key right of 0). `/` (search) and `!` (Move to Junk) also work by the character typed, so a Danish `/` (Shift+7) opens search.
 - The container image starts. The 0.2.0 and 0.2.1 images stop with "has no index.html": `nsh package` writes the web app into a folder named after the app, and the server looked one folder up. The server now finds the app in that folder. With those images, set `POSTROOM_WEB_DIR=/usr/share/postroom/web/Postroom`.
 - Syncing a large folder holds up other writes for much less time. A folder of 74,000 messages held the mailbox's write lock for about a second while it read its cached messages, so other writes waited. It now reads them first.
 - Settings → System opens at once on a large mailbox. The storage breakdown reads the whole database, which took 20 seconds on a server's disk, so the server now measures it in the background and the panel shows it when it is ready.

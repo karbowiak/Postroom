@@ -245,7 +245,8 @@ export function Shell() {
     if (ids.length) void mail.act(kind, [...ids])
     else if (mail.focusId() !== null) void mail.act(kind)
   }
-  bindShortcuts({
+  // `?`, `/` and `!` also go by the character typed, on the page's outermost view (bindShortcuts).
+  const typedKeys = bindShortcuts({
     goInbox: () => { if (!openModals()) mail.chooseMailbox({ kind: 'folder', folder: 'INBOX' }) },
     goAll: () => { if (!openModals()) mail.chooseMailbox({ kind: 'all' }) },
     goCalendar: () => { if (!openModals()) go('calendar') },
@@ -285,7 +286,7 @@ export function Shell() {
   }
   const swipe = swipeHistory(() => workspace.history.back(), () => workspace.history.forward())
   if (native) void Trackpad.swipesFromScrolls().then(on => scrollSwipes.set(on), () => scrollSwipes.set(false))
-  return <DrawerContext.Provider value={drawer}><SpotlightContext.Provider value={spotlight}><ComposerContext.Provider value={composer}><View {...drawer.edge} onMouseUp={native ? mouseHistory : undefined} onWheel={native && scrollSwipes() ? swipe : undefined} class="flex-1 bg-background text-foreground font-sans pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]" style={{ backgroundImage: glowImage() }}>
+  return <DrawerContext.Provider value={drawer}><SpotlightContext.Provider value={spotlight}><ComposerContext.Provider value={composer}><View {...drawer.edge} onKeyDown={typedKeys} onMouseUp={native ? mouseHistory : undefined} onWheel={native && scrollSwipes() ? swipe : undefined} class="flex-1 bg-background text-foreground font-sans pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]" style={{ backgroundImage: glowImage() }}>
     <TopBar drawer={drawer} />
     <AccountNotice />
     {/* A phone's views run edge to edge below the bar, without a card frame. */}

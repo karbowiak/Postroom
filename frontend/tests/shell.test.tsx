@@ -1,14 +1,8 @@
 import { expect, test } from 'nsh/test'
 import { fromAccountMenu, openAt, selected } from './helpers'
-import type { App } from './helpers'
 
 const openWide = (width: number, entry?: string, height = 900) =>
   openAt(entry ?? './FixtureApp.tsx', 'id:message-2', { width, height, ...(entry ? {} : { host: { params: { cards: false } } }) })
-// The macOS host does not report Shift+/ (?) to keymap bindings, though Shift+1 (!) arrives: only the
-// headless engine (where holding a modifier works) and a browser (which has Forward) press it.
-const pressesQuestionMark = async (app: App) =>
-  await app.keyboard.down('shift').then(() => app.keyboard.up('shift')).then(() => true, () => false)
-  || await app.forward().then(() => true, () => false)
 
 test('the empty spotlight offers quick actions, recent searches and what is coming up', async () => {
   const app = await openWide(1440)
@@ -111,9 +105,14 @@ test('the spotlight footer opens the shortcut sheet; ? opens it too', async () =
   }
   await app.keyboard.press('escape')
   await app.waitFor('id:shortcut-help', { state: 'gone' })
-  if (!(await pressesQuestionMark(app))) return
+  // The keymap's Shift+/ opens it. On --target macos the host reads the key through the machine's
+  // layout: on a non-US one (Danish: Shift and the - key) the keymap misses, and the typed ? opens it.
   await app.keyboard.press('shift+/')
   await app.waitFor('id:shortcut-help')
+  await app.keyboard.press('escape')
+  await app.waitFor('id:shortcut-help', { state: 'gone' })
+  await app.keyboard.press('/')
+  await app.waitFor('id:spotlight')
 })
 
 test('Delete moves the open message to Trash and ! moves it to Junk', async () => {

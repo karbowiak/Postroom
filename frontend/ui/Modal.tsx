@@ -5,7 +5,7 @@ import { Dialog } from 'nsh/base'
 import { Alert, Button } from './controls'
 import { openModals, recentTrigger, restoreFocus } from './focus'
 import { icon } from './icons'
-import { elevation, isPhone } from './theme'
+import { elevation, isPhone, scrim } from './theme'
 import { lookClass } from './look'
 
 /** The reference's PostroomModal: a centered card with a title, optional description and close button. */
@@ -36,7 +36,7 @@ export function Modal(props: {
     accessibilityDescription={props.description} role={props.role}
     closeOnEscape={dismissable()} closeOnBackdropPress={dismissable()} closeOnSwipe={dismissable()}
     onOpenChange={event => { if (!event.open) props.close(event.reason === 'cancel' ? 'back' : 'dismiss') }}
-    backdropClass="bg-black/40"
+    backdropClass={scrim.dialog} backdropStyle={scrim.style}
     class={lookClass(filling()
       ? 'flex-1 self-stretch bg-card overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'
       : 'self-center my-auto max-w-[94%] bg-card rounded-dialog border border-border overflow-hidden ' + elevation.floating())}

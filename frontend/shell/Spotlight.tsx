@@ -39,7 +39,7 @@ import { Skeleton } from '../ui/layout'
 import { useWorkspace } from '../state/workspace'
 import { Button, recentTrigger, restoreFocus, Select } from '../ui/controls'
 import { Avatar, Icon, Kbd, Spacer } from '../ui/primitives'
-import { isPhone, tokenColor, elevation, focusRing } from '../ui/theme'
+import { isPhone, tokenColor, elevation, focusRing, scrim } from '../ui/theme'
 import { formatCount, shortMonths } from '../data/format'
 import { zonedParts } from '../data/time'
 import { lookClass } from '../ui/look'
@@ -310,7 +310,7 @@ export function SpotlightDialog(props: { spotlight: Spotlight; help: () => void 
 
   const phone = () => isPhone()
   return <Dialog open={s.open()} testID="spotlight" accessibilityLabel="Search your archive" onOpen={() => input?.focus()}
-    onOpenChange={event => { if (!event.open) close() }} backdropClass="bg-black/40"
+    onOpenChange={event => { if (!event.open) close() }} backdropClass={scrim.dialog} backdropStyle={scrim.style}
     class={lookClass(phone()
       ? 'flex-1 self-stretch bg-card overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'
       : 'self-center mt-[110px] max-w-[94%] bg-card rounded-dialog border border-border overflow-hidden ' + elevation.floating())}

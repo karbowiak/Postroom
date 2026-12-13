@@ -10,7 +10,7 @@ import chevronLeft from '../assets/icons/chevron-left.svg'
 import chevronRight from '../assets/icons/chevron-right.svg'
 import { ConfirmModal } from './Modal'
 import { Icon } from './primitives'
-import { isPhone, tokenColor, focusRing, focusRingInset } from './theme'
+import { isPhone, tokenColor, focusRing, focusRingInset, scrim } from './theme'
 import { lookClass } from './look'
 
 export interface Action {
@@ -100,7 +100,7 @@ export function ActionSheet(props: { open: boolean; close: () => void; title?: s
   </View>
   return <Sheet open={props.open} side="bottom" closeOnSwipe grabber testID={props.testID} accessibilityLabel={props.title ?? 'Actions'}
     onOpenChange={event => { if (!event.open) close() }}
-    backdropClass="bg-black/50"
+    backdropClass={scrim.sheet} backdropStyle={scrim.style}
     grabberClass="self-center w-10 h-1.5 mt-2 mb-1 rounded-full bg-muted-foreground/40"
     popupClass={lookClass("bg-background rounded-t-[22px] border-t border-border shadow-2xl px-3 pb-8")}>
     {sub()

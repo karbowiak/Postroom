@@ -9,8 +9,10 @@ import { inboxPath, mailboxSections, mailboxTitle } from '../data/mailboxes'
 import { parseWorkspacePath, routePath } from '../data/routes'
 import { createFixtureStore } from '../fixtures/store'
 import { mailQuery } from '../state/mail'
+import { typedShortcut } from '../state/shortcuts'
 import { hexToOklch, postroomTheme } from '../ui/palette'
 import config from '../nsh.json'
+import type { KeyEvent } from 'nsh/types'
 
 test('parses and formats workspace paths as the reference does', () => {
   for (const path of ['/mail/inbox', '/mail/all', '/mail/42', '/mail/archive', '/mail/deleted', '/mail/account/2/sent',
@@ -161,4 +163,22 @@ test('shares people\'s initials, the Inbox path and highlight equality', () => {
   expect(sameData({ a: [1, { b: 'x' }] }, { a: [1, { b: 'x' }] })).toBe(true)
   expect(sameData({ a: [1, { b: 'x' }] }, { a: [1, { b: 'y' }] })).toBe(false)
   expect(sameData([1], { 0: 1 })).toBe(false)
+})
+
+test('?, / and ! are their shortcuts by the character typed, on any layout', () => {
+  const key = (key: string, code: string, held: Partial<KeyEvent['modifiers']> = {}, repeat = false) =>
+    ({ key, repeat, modifiers: { control: false, alt: false, shift: false, platform: false, altGraph: false, ...held } })
+  // Danish: ? is Shift and the key right of 0 (the US layout's -), / is Shift+7.
+  expect(typedShortcut(key('?', 'Minus', { shift: true }))).toEqual({ id: 'help', keys: 'shift+/' })
+  expect(typedShortcut(key('/', 'Digit7', { shift: true }))).toEqual({ id: 'search', keys: '/' })
+  // US, and French AZERTY's unshifted ! key.
+  expect(typedShortcut(key('?', 'Slash', { shift: true }))).toEqual({ id: 'help', keys: 'shift+/' })
+  expect(typedShortcut(key('!', 'Slash'))).toEqual({ id: 'junk', keys: 'shift+1' })
+  // AltGr types with Control on Windows; Command and Control alone make a command, not a character.
+  expect(typedShortcut(key('?', 'Minus', { control: true, alt: true, altGraph: true }))?.id).toBe('help')
+  expect(typedShortcut(key('?', 'Minus', { shift: true, platform: true }))).toBe(undefined)
+  expect(typedShortcut(key('?', 'Minus', { shift: true, control: true }))).toBe(undefined)
+  // A held key fires once; the key's place without its character is no shortcut.
+  expect(typedShortcut(key('?', 'Minus', { shift: true }, true))).toBe(undefined)
+  expect(typedShortcut(key('_', 'Slash', { shift: true }))).toBe(undefined)
 })
