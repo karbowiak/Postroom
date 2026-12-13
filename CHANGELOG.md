@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
+The rest of the security review: sessions that end, a confirmation before changes that grant access, a stronger password rule, logs without provider text, and a release pipeline that installs only pinned tools. A session from before the upgrade ends if it was last used more than 30 days ago, or signed in more than 180 days ago.
+
 ### Added
 
 - "Confirm it's you". Some changes need a sign-in or a confirmation from the last 10 minutes:
@@ -135,7 +139,8 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.3.1
 [0.3.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.3.0
 [0.2.2]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.2
 [0.2.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.1
