@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
+Notifications on the desktop, in browsers and on Android, calendar alerts, and apps that update themselves. The 0.2.0 apps cannot update themselves: install 0.2.1 over them once, and the apps offer each later release.
+
 ### Added
 
 - Desktop notifications for new Inbox mail, with the sender and subject. Pressing one opens the message. Settings → Notifications turns them on and sends a test.
@@ -42,5 +46,6 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.1
 [0.2.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.0
