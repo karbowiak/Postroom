@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-13
+
+On a phone, an HTML message scrolls as one page with its header, and a mail list refreshes when you pull it down.
+
 ### Added
 
 - On a phone, pull a mail list down from its top to refresh it.
@@ -202,7 +206,8 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.3
 [0.4.2]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.2
 [0.4.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.1
 [0.4.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.0
