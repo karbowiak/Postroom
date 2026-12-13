@@ -107,7 +107,7 @@ pub(super) fn routes() -> ApiRouter<Server> {
             aide::axum::routing::get_with(reset_details, |op| {
                 op.summary("Check a password reset link.").description(
                     "Returns whether the reset token is valid, the email address of its user, \
-                     and whether redeeming it turns off two-step sign-in. \
+                     and whether redeeming it turns off two-step sign-in and disconnects the user's apps. \
                      This operation needs no authentication. \
                      Returns 400 for a missing token and 429 after too many checks.",
                 )
@@ -115,7 +115,9 @@ pub(super) fn routes() -> ApiRouter<Server> {
             .post_with(reset_password, |op| {
                 op.summary("Set a new password with a reset link.").description(
                     "Consumes the reset token, sets the new password and ends every session of the user. \
-                     When the link says so, it also removes the authenticator and recovery codes. \
+                     When the link says so, it also removes the authenticator and recovery codes, \
+                     and disconnects the user's apps: the personal MCP token, connected OAuth apps \
+                     and authorizations waiting for their code exchange. \
                      Returns 400 for an invalid password, 403 for an expired or used link, \
                      and 429 after too many attempts.",
                 )
@@ -833,15 +835,19 @@ struct ResetStatus {
     /// Omitted when the link is not valid.
     #[serde(skip_serializing_if = "Option::is_none")]
     clears_two_step: Option<bool>,
+    /// Whether the reset also disconnects the user's apps: the personal MCP token and connected
+    /// OAuth apps. Omitted when the link is not valid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revokes_apps: Option<bool>,
 }
 
 async fn find_reset(
     db: &mut SqliteConnection,
     token: &str,
     at: i64,
-) -> sqlx::Result<Option<(i64, String, bool)>> {
+) -> sqlx::Result<Option<(i64, String, bool, bool)>> {
     sqlx::query_as(
-        "SELECT a.id AS user_id, a.email, r.clear_two_step FROM password_resets r JOIN users a ON a.id = r.user_id
+        "SELECT a.id AS user_id, a.email, r.clear_two_step, r.revoke_apps FROM password_resets r JOIN users a ON a.id = r.user_id
          WHERE r.token_digest = ? AND r.used_at IS NULL AND r.expires_at > ? AND a.disabled_at IS NULL AND a.purge_requested_at IS NULL",
     ).bind(token_digest(token)).bind(at).fetch_optional(db).await
 }
@@ -863,15 +869,17 @@ async fn reset_details(
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(match reset {
-        Some((_, email, clear_two_step)) => ResetStatus {
+        Some((_, email, clear_two_step, revoke_apps)) => ResetStatus {
             valid: true,
             email: Some(email),
             clears_two_step: Some(clear_two_step),
+            revokes_apps: Some(revoke_apps),
         },
         None => ResetStatus {
             valid: false,
             email: None,
             clears_two_step: None,
+            revokes_apps: None,
         },
     }))
 }
@@ -900,7 +908,7 @@ async fn reset_password(
         .map_err(ApiError::internal)?;
     let mut tx = write_transaction(&state.store).await?;
     let at = now();
-    let (id, email, clear_two_step) = find_reset(&mut tx, &input.token, at)
+    let (id, email, clear_two_step, revoke) = find_reset(&mut tx, &input.token, at)
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(|| forbidden("This reset link is no longer valid. Ask for a new one."))?;
@@ -922,14 +930,23 @@ async fn reset_password(
         .execute(&mut *tx)
         .await
         .map_err(ApiError::internal)?;
-    let detail = if clear_two_step {
+    if clear_two_step {
         factors::clear(&mut tx, id).await?;
-        "Two-step sign-in turned off"
     } else {
         factors::invalidate_challenges(&mut tx, id).await?;
-        ""
-    };
-    audit(&mut tx, id, "account.password-reset", Some(id), detail).await?;
+    }
+    if revoke {
+        revoke_apps(&mut tx, id).await?;
+    }
+    let detail = [
+        clear_two_step.then_some("Two-step sign-in turned off"),
+        revoke.then_some("Apps disconnected"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    audit(&mut tx, id, "account.password-reset", Some(id), &detail).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(Json(Email { email }))
 }

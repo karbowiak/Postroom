@@ -701,6 +701,23 @@ pub async fn create_admin(store: &Store, email: &str, password: &str) -> anyhow:
     Ok(id)
 }
 
+/// Disconnects a user's apps: the personal MCP token, connected OAuth apps (their grants and
+/// tokens) and authorizations still waiting for their code exchange.
+pub(crate) async fn revoke_apps(db: &mut SqliteConnection, user: i64) -> Result<(), ApiError> {
+    for statement in [
+        "DELETE FROM personal_tokens WHERE user_id = ?",
+        "DELETE FROM oauth_grants WHERE user_id = ?",
+        "DELETE FROM oauth_codes WHERE user_id = ?",
+    ] {
+        sqlx::query(statement)
+            .bind(user)
+            .execute(&mut *db)
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn audit(
     db: &mut SqliteConnection,
     actor: i64,

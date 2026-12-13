@@ -113,6 +113,8 @@ pub(super) fn routes() -> ApiRouter<Server> {
                 op.summary("Create a password reset link for a user.").description(
                     "Replaces any pending reset of the user with a link that is valid for one day. \
                      The body is optional. `clearTwoStep` makes the reset also remove the authenticator. \
+                     `revokeApps`, true unless the body sets it false, makes the reset also disconnect \
+                     the user's apps: the personal MCP token and connected OAuth apps. \
                      The link holds the token and appears only in this answer. \
                      Only administrators can call this operation. Returns 404 for an unknown or disabled user.",
                 )
@@ -663,11 +665,9 @@ async fn update_user(
                 .execute(&mut *tx)
                 .await
                 .map_err(ApiError::internal)?;
-            sqlx::query("DELETE FROM personal_tokens WHERE user_id = ?")
-                .bind(id)
-                .execute(&mut *tx)
-                .await
-                .map_err(ApiError::internal)?;
+            // Disabling disconnects the user's apps for good: enabling again must not bring back
+            // a grant made before.
+            super::revoke_apps(&mut tx, id).await?;
             super::account::delete_pending_reset(&mut tx, id).await?;
             factors::invalidate_challenges(&mut tx, id).await?;
         }
@@ -744,6 +744,14 @@ struct ResetCreation {
     /// Remove the authenticator and invalidate all recovery codes on redemption.
     #[serde(default)]
     clear_two_step: bool,
+    /// Also disconnect the user's apps on redemption: the personal MCP token, connected OAuth
+    /// apps and their pending authorizations. Defaults to true.
+    #[serde(default = "revoke_apps_by_default")]
+    revoke_apps: bool,
+}
+
+fn revoke_apps_by_default() -> bool {
+    true
 }
 
 async fn create_reset(
@@ -752,7 +760,9 @@ async fn create_reset(
     AuthPath(ResourceId { id }): AuthPath<ResourceId<i64>>,
     body: Option<OptionalBody<ResetCreation>>,
 ) -> Result<Json<EnrollmentLink>, ApiError> {
-    let clear_two_step = body.is_some_and(|OptionalBody(input)| input.clear_two_step);
+    let (clear_two_step, revoke_apps) = body.map_or((false, true), |OptionalBody(input)| {
+        (input.clear_two_step, input.revoke_apps)
+    });
     let token = random_token().map_err(ApiError::internal)?;
     let mut tx = write_transaction(&state.store).await?;
     admin.require_live(&mut tx).await?;
@@ -770,21 +780,24 @@ async fn create_reset(
     let at = now();
     let expiry = at + DAY;
     sqlx::query(
-        "INSERT INTO password_resets (token_digest, user_id, created_by, created_at, expires_at, clear_two_step)
-         VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind(token_digest(&token)).bind(id).bind(admin.user_id()).bind(at).bind(expiry).bind(clear_two_step)
+        "INSERT INTO password_resets (token_digest, user_id, created_by, created_at, expires_at, clear_two_step, revoke_apps)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).bind(token_digest(&token)).bind(id).bind(admin.user_id()).bind(at).bind(expiry).bind(clear_two_step).bind(revoke_apps)
         .execute(&mut *tx).await.map_err(ApiError::internal)?;
-    let detail = if clear_two_step {
-        "Turns off two-step sign-in"
-    } else {
-        ""
-    };
+    let detail = [
+        clear_two_step.then_some("Turns off two-step sign-in"),
+        revoke_apps.then_some("Disconnects apps"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
     audit(
         &mut tx,
         admin.user_id(),
         "user.reset-link",
         Some(id),
-        detail,
+        &detail,
     )
     .await?;
     let link = enrollment_link("reset", &token, expiry)?;

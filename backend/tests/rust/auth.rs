@@ -596,7 +596,7 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
     );
     assert_eq!(
         details(&app, "reset", &reset).await,
-        json!({"valid":true,"email":email,"clearsTwoStep":false})
+        json!({"valid":true,"email":email,"clearsTwoStep":false,"revokesApps":true})
     );
     let statuses = join_all((0..2).map(|_| {
         app.mutation(Method::POST, RESET, None)
@@ -625,8 +625,7 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
     .await;
     assert_eq!(user(&app, &member).await["role"], "admin");
     app.get("/api/admin/users", Some(&member), 200).await;
-    sqlx::query("INSERT INTO personal_tokens(user_id,token_digest,scopes,created_at) VALUES (?,randomblob(32),'mail.read',0)")
-        .bind(&member.id).execute(&db).await.unwrap();
+    seed_app_access(&db, &member.id, "before-disable").await;
     send(
         &app,
         Method::PATCH,
@@ -636,6 +635,8 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
         200,
     )
     .await;
+    // Disabling disconnects the apps for good: enabling again brings none back.
+    assert_eq!(app_access(&db, &member.id).await, [0, 0, 0]);
     assert!(user(&app, &member).await.is_null());
     app.write(
         Method::POST,
@@ -823,6 +824,38 @@ async fn auth_rate_limit_persists_and_respects_proxy_configuration() {
         401,
     )
     .await;
+}
+
+/// Gives a user an app's access: a personal MCP token, a connected OAuth app's grant and an
+/// authorization waiting for its code exchange. `tag` keeps each call's rows apart.
+async fn seed_app_access(db: &sqlx::SqlitePool, user: &str, tag: &str) {
+    sqlx::query("INSERT INTO personal_tokens(user_id,token_digest,scopes,created_at) VALUES (?,randomblob(32),'mail.read',0)")
+        .bind(user).execute(db).await.unwrap();
+    sqlx::query("INSERT OR IGNORE INTO oauth_clients(id,name,redirect_uris,created_at) VALUES ('fixture','Fixture','[]',0)")
+        .execute(db).await.unwrap();
+    sqlx::query("INSERT INTO oauth_grants(id,client_id,user_id,resource,scopes,redirect_host,created_at,access_digest,access_expires_at,refresh_digest,refresh_expires_at)
+        VALUES (?,'fixture',?,'fixture','mail.read','localhost',0,randomblob(32),9999999999999,randomblob(32),9999999999999)")
+        .bind(tag).bind(user).execute(db).await.unwrap();
+    sqlx::query("INSERT INTO oauth_codes(code_digest,client_id,user_id,redirect_uri,challenge,resource,scopes,expires_at)
+        VALUES (randomblob(32),'fixture',?,'http://localhost/cb',?,'fixture','mail.read',9999999999999)")
+        .bind(user).bind("c".repeat(43)).execute(db).await.unwrap();
+}
+
+/// How many personal tokens, OAuth grants and pending OAuth codes a user has.
+async fn app_access(db: &sqlx::SqlitePool, user: &str) -> [i64; 3] {
+    let mut counts = [0; 3];
+    for (count, query) in counts.iter_mut().zip([
+        "SELECT count(*) FROM personal_tokens WHERE user_id=?",
+        "SELECT count(*) FROM oauth_grants WHERE user_id=?",
+        "SELECT count(*) FROM oauth_codes WHERE user_id=?",
+    ]) {
+        *count = sqlx::query_scalar(query)
+            .bind(user)
+            .fetch_one(db)
+            .await
+            .unwrap();
+    }
+    counts
 }
 
 fn totp(secret: &str, step: i64) -> String {
@@ -1087,6 +1120,9 @@ async fn auth_two_step_one_time_codes_and_recovery() {
     )
     .await;
     let reset_path = format!("/api/admin/users/{}/reset", member.id);
+    let db = app.db(None).await;
+    // A reset disconnects the user's apps unless the administrator says otherwise.
+    seed_app_access(&db, &member.id, "before-reset").await;
     let reset = token(
         &send(
             &app,
@@ -1099,6 +1135,7 @@ async fn auth_two_step_one_time_codes_and_recovery() {
         .await,
         "reset",
     );
+    assert_eq!(details(&app, "reset", &reset).await["revokesApps"], true);
     app.write(
         Method::POST,
         RESET,
@@ -1108,20 +1145,24 @@ async fn auth_two_step_one_time_codes_and_recovery() {
     )
     .await;
     assert!(user(&app, &member).await.is_null());
+    assert_eq!(app_access(&db, &member.id).await, [0, 0, 0]);
     let pre_reset = challenge(&app, email, RESET_PASSWORD).await;
+    seed_app_access(&db, &member.id, "kept-by-reset").await;
     let reset = token(
         &send(
             &app,
             Method::POST,
             &reset_path,
             &admin,
-            Some(json!({"clearTwoStep":true})),
+            Some(json!({"clearTwoStep":true,"revokeApps":false})),
             200,
         )
         .await,
         "reset",
     );
-    assert_eq!(details(&app, "reset", &reset).await["clearsTwoStep"], true);
+    let status = details(&app, "reset", &reset).await;
+    assert_eq!(status["clearsTwoStep"], true);
+    assert_eq!(status["revokesApps"], false);
     app.write(
         Method::POST,
         RESET,
@@ -1130,6 +1171,7 @@ async fn auth_two_step_one_time_codes_and_recovery() {
         200,
     )
     .await;
+    assert_eq!(app_access(&db, &member.id).await, [1, 1, 1]);
     app.write(
         Method::POST,
         verify,
