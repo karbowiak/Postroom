@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-13
+
+The apps keep you signed in when you quit and open them again. Install this release over the earlier one; from here on, a restart keeps you signed in. On macOS, an update still asks you to sign in once.
+
 ### Changed
 
 - The macOS app is signed with Postroom's own certificate, with Hardened Runtime, not ad hoc. Opening it the first time still needs the `xattr` step, until an Apple Developer ID signs it.
@@ -170,7 +174,8 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.1
 [0.4.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.0
 [0.3.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.3.1
 [0.3.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.3.0
