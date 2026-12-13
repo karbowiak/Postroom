@@ -57,6 +57,8 @@ jobs:
     env:
       # The fixtures' zone; nsh knows the device's zone and those nsh.json lists.
       TZ: Europe/Copenhagen
+      # One build directory for the native module's check and tests and the test runner nsh builds.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/frontend/target
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,9 +78,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            frontend/ext/postroom-native/target
-          key: frontend-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-${{ hashFiles('frontend/nsh.lock', 'frontend/ext/postroom-native/Cargo.*', 'frontend/ext/postroom-native/src/**') }}
-          restore-keys: frontend-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-
+            frontend/target
+          key: frontend-target-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-${{ hashFiles('frontend/nsh.lock', 'frontend/ext/postroom-native/Cargo.*', 'frontend/ext/postroom-native/src/**') }}
+          restore-keys: frontend-target-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-
       - name: Install nsh
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
@@ -94,5 +96,5 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            frontend/ext/postroom-native/target
+            frontend/target
           key: ${{ steps.build.outputs.cache-primary-key }}
