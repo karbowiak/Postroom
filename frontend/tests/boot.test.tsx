@@ -46,6 +46,20 @@ test('a page loads its queries when it opens', async () => {
   expect(matching(app, 'GET /api/calendars').length).toBe(1)
 })
 
+test('typing a search letter by letter searches mail by meaning once, when typing pauses', async () => {
+  const app = await openBoot()
+  await app.press('id:search-trigger')
+  await app.waitFor('id:search')
+  for (const letter of 'anthropic bills') {
+    await app.type('id:search', letter)
+    await app.wait(40)
+  }
+  await app.wait(600)
+  const searches = matching(app, 'GET /api/messages?').filter(line => line.includes('mode=hybrid'))
+  expect(searches.length).toBe(1)
+  expect(searches[0]!.includes('anthropic')).toBe(true)
+})
+
 test('Mail and Activity share one review count', async () => {
   const app = await openBoot()
   expect(matching(app, 'review=true').length).toBe(1)

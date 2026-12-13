@@ -15,6 +15,8 @@ export const placeholders: Record<Scope, string> = {
 const recentKey = 'postroom.recent-searches'
 /** Quick action tiles per row; Up and Down move a row. */
 export const tileColumns = 4
+/** How long typing pauses before mail is searched by meaning: each such search embeds the query. */
+export const semanticPause = 300
 
 export function createSpotlight(core: WorkspaceCore) {
   const open = core.spotlightOpen
@@ -29,10 +31,20 @@ export function createSpotlight(core: WorkspaceCore) {
   const tile = signal(0)
   const recent = signal<string[]>([])
   const term = computed(() => query().trim())
+  // The term mail is searched by meaning with: the query once typing pauses, so a word typed letter
+  // by letter is one semantic search, not one per letter. Clearing the query is immediate.
+  const settled = signal('')
+  effect(() => {
+    const next = term()
+    if (!next) return untracked(() => settled.set(''))
+    const pause = setTimeout(() => settled.set(next), semanticPause)
+    return () => clearTimeout(pause)
+  })
+  const mailTerm = () => mode() === 'keyword' ? term() : settled()
   const searchesMail = computed(() => scope() === 'all' || scope() === 'mail')
   const enabled = (which: Scope) => () => open() && term().length > 0 && (scope() === 'all' || scope() === which)
   const limit = () => scope() === 'all' ? 5 : 20
-  const mail = core.queries.query(() => enabled('mail')() ? ['spotlight', 'mail', term(), mode(), account(), limit()] : false,
+  const mail = core.queries.query(() => enabled('mail')() && mailTerm() ? ['spotlight', 'mail', mailTerm(), mode(), account(), limit()] : false,
     key => core.api.get('/api/messages', { query: { query: key[2] as string, mode: key[3] as Mode, limit: key[5] as number, ...(key[4] ? { accountId: key[4] as number } : {}) } }), { keepPrevious: true })
   const contacts = core.queries.query(() => enabled('contacts')() ? ['spotlight', 'contacts', term(), limit()] : false,
     key => core.api.get('/api/contacts', { query: { query: key[2] as string, limit: key[3] as number } }), { keepPrevious: true })

@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Search waits for a pause in typing before it searches mail by meaning. Before, every letter typed started a semantic search, each embedding the query and reading every stored vector, so they queued up behind each other.
 - `?` opens the keyboard shortcuts on keyboard layouts that type it with another key than the US layout, such as Danish, Norwegian, Swedish and German (Shift and the key right of 0). `/` (search) and `!` (Move to Junk) also work by the character typed, so a Danish `/` (Shift+7) opens search.
 - The container image starts. The 0.2.0 and 0.2.1 images stop with "has no index.html": `nsh package` writes the web app into a folder named after the app, and the server looked one folder up. The server now finds the app in that folder. With those images, set `POSTROOM_WEB_DIR=/usr/share/postroom/web/Postroom`.
 - Syncing a large folder holds up other writes for much less time. A folder of 74,000 messages held the mailbox's write lock for about a second while it read its cached messages, so other writes waited. It now reads them first.
