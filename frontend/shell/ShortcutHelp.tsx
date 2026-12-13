@@ -1,21 +1,24 @@
 // The keyboard shortcut sheet, the reference's ShortcutHelp: every shortcut in the table, by group.
-// Alternative keys for one action (J and Shift+↓) share a row; a sequence reads "G then I".
-import { platform, View } from 'nsh'
+// Alternative keys for one action (J and ⇧↓) share a row; a sequence reads "G then I". Keys are
+// written as the platform writes them (data/keys.ts): ⌥← and ⇧⌘K on a Mac, Alt+← and Ctrl+Shift+K elsewhere.
+import { View } from 'nsh'
 import { Text } from '../ui/text'
-import { shortcutCaps, shortcutGroups, shortcuts } from '../state/shortcuts'
+import { shortcutSteps } from '../data/keys'
+import { shortcutGroups, shortcutKeys, shortcuts } from '../state/shortcuts'
 import { Modal } from '../ui/Modal'
 import { Kbd } from '../ui/primitives'
 import { isPhone } from '../ui/theme'
 
 type Row = { label: string; combos: string[][] }
 
+/** The sheet's groups and rows: the shortcuts that have keys where the app runs, one key cap per keystroke. */
 function helpRows() {
-  const native = platform.os !== 'web'
   return shortcutGroups.map(group => {
     const rows: Row[] = []
     for (const item of shortcuts) {
-      if (item.group !== group || ('nativeOnly' in item && item.nativeOnly && !native)) continue
-      const combos = item.keys.map(keys => keys.split(' ').flatMap((step, i) => [...(i ? ['then'] : []), ...shortcutCaps(step)]))
+      const keys = item.group === group ? shortcutKeys(item.id) : []
+      if (!keys.length) continue
+      const combos = keys.map(combo => shortcutSteps(combo).flatMap((step, i) => [...(i ? ['then'] : []), step]))
       const row = rows.find(entry => entry.label === item.label)
       if (row) row.combos.push(...combos)
       else rows.push({ label: item.label, combos })
@@ -42,7 +45,7 @@ export function ShortcutHelp(props: { open: boolean; close: () => void }) {
   </View>
   // Two columns as in the reference's grid (groups fill across, then down), one on a phone.
   return <Modal open={props.open} close={props.close} testID="shortcut-help" width={640} title="Keyboard shortcuts"
-    description="Shortcuts work anywhere except while typing in a field or with a dialog open.">
+    description="Shortcuts work while no dialog is open. Single-key shortcuts wait while you type in a field.">
     {isPhone()
       ? column(groups)
       : <View class="flex-row gap-7">{column(groups.filter((_, i) => i % 2 === 0))}{column(groups.filter((_, i) => i % 2 === 1))}</View>}

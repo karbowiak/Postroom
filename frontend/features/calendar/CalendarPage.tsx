@@ -24,6 +24,7 @@ import { TimeGrid } from './TimeGrid'
 import loader from '../../assets/icons/loader.svg'
 import { lookClass } from '../../ui/look'
 import { tip } from '../../ui/tooltip'
+import { hintKeys } from '../../state/shortcuts'
 
 const modeLabels: Record<CalendarMode, string> = { day: 'Day', days: '3 days', week: 'Week', month: 'Month' }
 
@@ -84,9 +85,9 @@ function Stepper() {
   const unit = () => calendar.mode() === 'month' ? 'month' : calendar.mode() === 'week' ? 'week' : 'day'
   const atToday = () => calendar.month() === calendar.today().slice(0, 7) && calendar.selectedDay() === calendar.today()
   return <View class="flex-row items-center gap-0.5">
-    {isPhone() ? null : <Button testID="calendar-previous" icon={calendarIcon.chevronLeft} variant="ghost" tone="neutral" size="sm" accessibilityLabel={`Previous ${unit()}`} press={() => calendar.shift(-1)} />}
+    {isPhone() ? null : <Button testID="calendar-previous" icon={calendarIcon.chevronLeft} variant="ghost" tone="neutral" size="sm" accessibilityLabel={`Previous ${unit()}`} keys={hintKeys('calendarPrevious')} press={() => calendar.shift(-1)} />}
     <Button testID="calendar-today" label="Today" variant="soft" size="xs" disabled={atToday()} press={calendar.goToday} />
-    {isPhone() ? null : <Button testID="calendar-next" icon={calendarIcon.chevronRight} variant="ghost" tone="neutral" size="sm" accessibilityLabel={`Next ${unit()}`} press={() => calendar.shift(1)} />}
+    {isPhone() ? null : <Button testID="calendar-next" icon={calendarIcon.chevronRight} variant="ghost" tone="neutral" size="sm" accessibilityLabel={`Next ${unit()}`} keys={hintKeys('calendarNext')} press={() => calendar.shift(1)} />}
   </View>
 }
 

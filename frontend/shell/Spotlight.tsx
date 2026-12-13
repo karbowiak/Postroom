@@ -41,6 +41,7 @@ import { Button, recentTrigger, restoreFocus, Select } from '../ui/controls'
 import { Avatar, Icon, Kbd, Spacer } from '../ui/primitives'
 import { isPhone, tokenColor, elevation, focusRing, scrim } from '../ui/theme'
 import { formatCount, shortMonths } from '../data/format'
+import { keyLabel } from '../data/keys'
 import { zonedParts } from '../data/time'
 import { lookClass } from '../ui/look'
 
@@ -323,7 +324,7 @@ export function SpotlightDialog(props: { spotlight: Spotlight; help: () => void 
         accessibilityActiveDescendant={(s.term() ? refs.get(hits()[s.active()]?.key ?? '') : refs.get('tile-' + s.tile())) ?? null}
         onChange={event => s.query.set(event.value)} class={lookClass("flex-1 h-10 text-heading bg-transparent border-0 text-foreground-strong")} />
       {hasQuery() ? <Button icon={closeIcon} variant="ghost" tone="neutral" size="sm" accessibilityLabel="Clear search" press={() => s.query.set('')} /> : null}
-      {phone() ? null : <View class={focusRing + ' rounded-[5px]'} role="button" focusable testID="spotlight-close" accessibilityLabel="Close search" tooltip={tip('Close (Esc)')} onPress={close}><Kbd keys="ESC" /></View>}
+      {phone() ? null : <View class={focusRing + ' rounded-[5px]'} role="button" focusable testID="spotlight-close" accessibilityLabel="Close search" tooltip={tip('Close', undefined, 'escape')} onPress={close}><Kbd keys={keyLabel('escape')} /></View>}
     </View>
     {phone()
       // A phone shows one row of filters: the categories, then the modes when mail is searched.
@@ -345,13 +346,13 @@ export function SpotlightDialog(props: { spotlight: Spotlight; help: () => void 
       {warnings().map(text => <View class="flex-row items-center gap-2"><Icon src={warning} size={13} /><Text class="text-meta text-muted-foreground">{text}</Text></View>)}
     </View> : null}
     {phone() ? null : <View class="flex-row items-center gap-3 px-5 h-11 border-t border-border bg-background-muted">
-      <Kbd keys="↑" /><Kbd keys="↓" /><Text class="text-meta text-muted-foreground">navigate</Text>
-      <Kbd keys="↵" /><Text class="text-meta text-muted-foreground">open</Text>
-      <Kbd keys={keymap.label('ctrl+tab')} /><Text class="text-meta text-muted-foreground">category</Text>
+      <Kbd keys={keyLabel('up')} /><Kbd keys={keyLabel('down')} /><Text class="text-meta text-muted-foreground">navigate</Text>
+      <Kbd keys={keyLabel('enter')} /><Text class="text-meta text-muted-foreground">open</Text>
+      <Kbd keys={keyLabel('ctrl+tab')} /><Text class="text-meta text-muted-foreground">category</Text>
       <Spacer />
       <Text class="text-meta text-muted-foreground">{footerContext()}</Text>
       <View role="button" focusable testID="spotlight-help" accessibilityLabel="Keyboard shortcuts" onPress={showHelp} class={focusRing + ' flex-row items-center gap-1.5'}>
-        <Kbd keys="?" /><Text class="text-meta text-muted-foreground">shortcuts</Text>
+        <Kbd keys={keyLabel('shift+/')} /><Text class="text-meta text-muted-foreground">shortcuts</Text>
       </View>
     </View>}
   </Dialog>

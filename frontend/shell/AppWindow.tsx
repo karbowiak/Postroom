@@ -5,7 +5,8 @@ import { topBarHeight } from './titleBar'
 
 /**
  * The app's one desktop window. Off the desktops `<Window>` renders its content as the app's
- * surface, so `Root` stays the same on every host. Menus and more windows come later.
+ * surface, so `Root` stays the same on every host. The application menu is shell/AppMenu.tsx;
+ * more windows come later.
  */
 export function AppWindow(props: CoreOptions) {
   // The app's top bar is the window's title bar: the system draws only its window controls (macOS's

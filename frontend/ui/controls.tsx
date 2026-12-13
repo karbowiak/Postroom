@@ -42,11 +42,14 @@ const sizes = { xs: 'min-h-6 px-1.5 gap-1', sm: 'min-h-7 px-2 gap-1.5', md: 'min
 const textSizes = { xs: 'text-meta', sm: 'text-small', md: 'text-small', lg: 'text-body' } as const
 const iconSizes = { xs: 13, sm: 14, md: 16, lg: 17 } as const
 
-/** The reference's UButton. Icon-only when it has no label; `accessibilityLabel` then names it, and shows on hover. */
+/**
+ * The reference's UButton. Icon-only when it has no label; `accessibilityLabel` then names it, and
+ * shows on hover. `keys`, the shortcut that does the same, shows on hover with the name.
+ */
 export function Button(props: {
   label?: string; icon?: ImageAsset; trailingIcon?: ImageAsset; tone?: Tone; variant?: Variant; size?: keyof typeof sizes
   disabled?: boolean; loading?: boolean; selected?: boolean; accessibilityLabel?: string; testID?: string; class?: string; press?: () => void
-  ref?: (ref: ViewRef) => void
+  ref?: (ref: ViewRef) => void; keys?: string
 }) {
   const tone = () => props.tone ?? 'primary'
   const variant = () => props.variant ?? 'solid'
@@ -55,7 +58,7 @@ export function Button(props: {
   const busy = () => props.disabled || props.loading
   let ref: ViewRef | undefined
   return <View ref={r => { ref = r; props.ref?.(r) }} role="button" focusable={!busy()} testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label}
-    tooltip={props.label ? undefined : tip(props.accessibilityLabel)}
+    tooltip={props.label && !props.keys ? undefined : tip(props.accessibilityLabel ?? props.label, undefined, props.keys)}
     accessibilityState={{ disabled: !!busy(), selected: props.selected, busy: !!props.loading }} disabled={busy()} onPress={() => { noteTrigger(ref); props.press?.() }}
     class={lookClass(focusRing + ' ' + (`flex-row items-center justify-center rounded-control border ${props.label ? sizes[size()] : sizes[size()].replace('min-h-', 'h-')} ${variantClass(tone(), variant())} `
       + 'disabled:opacity-50 ' + (props.label ? '' : 'aspect-square px-0 ') + (props.class ?? '')))}>

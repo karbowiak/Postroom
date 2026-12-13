@@ -39,7 +39,8 @@ After these steps, the desktop apps work as follows:
 - The tray shows the unread count. Closing the window keeps Postroom running in the tray, so notifications keep coming. **Keep running in the tray** in Settings → Notifications turns this off.
 - **Open Postroom at login** in Settings → Notifications starts Postroom when you log in.
 - The apps look for a new release when they start and every six hours. They ask before they update, and show what changed.
-- **Check for updates…** in the account menu looks for a new release at once.
+- **Check for updates…** in the account menu looks for a new release at once. On macOS it is also in the Postroom menu, and on Windows and Linux in the Help menu.
+- The application menu holds what the app can do, with each command's shortcut: About, Settings, New Message, the mail, calendar and contacts pages, search, the folder list, and Reply, Forward, Archive, Junk, Trash, read state and flags for the open or selected message. On macOS it is the menu bar; on Windows and Linux it starts the top bar. **Keyboard Shortcuts** in the Help menu, or `?`, lists every shortcut.
 
 The desktop apps download and install an update themselves. They restart into it, or install it when you quit. The Android app opens the new APK's download.
 

@@ -7,8 +7,8 @@ export type App = Awaited<ReturnType<typeof open>>
 export interface OpenOptions {
   width?: number
   height?: number
-  /** `macos` for right-clicks, Tab focus and held modifier keys headless; `web` for a browser; `android` for the phone app. */
-  platform?: 'macos' | 'web' | 'android'
+  /** `macos` for right-clicks, Tab focus and held modifier keys headless; `windows` and `linux` for their menu bar; `web` for a browser; `android` for the phone app. */
+  platform?: 'macos' | 'windows' | 'linux' | 'web' | 'android'
   /** Stand-ins for native module exports, by module and export (`'postroom-native': { 'Push.opened': null }`). */
   modules?: Record<string, Record<string, unknown>>
   /** A manual clock that only the test moves. */

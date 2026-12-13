@@ -39,10 +39,12 @@ export function NavButton(props: {
   /** What a screen reader reads, when the label alone is not enough ("Inbox, Work, 3 unread"). */
   accessibilityLabel?: string
   ref?: (ref: ViewRef) => void
+  /** The shortcut that does the same, shown with the label on hover. */
+  keys?: string
 }) {
   return (
     <View ref={r => props.ref?.(r)} role="button" focusable testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label}
-      tooltip={props.iconOnly ? tip(props.label) : undefined}
+      tooltip={props.iconOnly || props.keys ? tip(props.label, undefined, props.keys) : undefined}
       accessibilityState={{ selected: !!props.selected, current: props.selected ? 'page' : undefined }}
       onPress={props.press} onLongPress={props.longPress}
       class={lookClass(focusRing + ' ' + ('flex-row items-center gap-2 rounded-control border px-2.5 hover:bg-hover '

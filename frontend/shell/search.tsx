@@ -2,7 +2,7 @@ import { context, View } from 'nsh'
 import { Text } from '../ui/text'
 import type { ViewRef } from 'nsh/types'
 import { noteTrigger } from '../ui/controls'
-import { shortcutLabel } from '../state/shortcuts'
+import { keyLabel } from '../data/keys'
 import { icon } from '../ui/icons'
 import { Icon, Kbd } from '../ui/primitives'
 import { focusRing } from '../ui/theme'
@@ -26,6 +26,6 @@ export function SearchField(props: { class?: string }) {
     class={lookClass(focusRing + ' ' + ('flex-row items-center gap-2 min-h-9 rounded-control border border-input bg-background-muted px-2.5 hover:bg-hover ' + (props.class ?? '')))}>
     <Icon src={icon.search} size={15} />
     <Text class="flex-1 text-body text-muted-foreground truncate">Search your archive</Text>
-    <Kbd keys={shortcutLabel('mod+k')} />
+    <Kbd keys={keyLabel('mod+k')} />
   </View>
 }

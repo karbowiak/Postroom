@@ -9,6 +9,7 @@ import { EmptyState, SideNav, SideNavItem, SideNavSection, StatTile } from '../u
 import { Card, CardTitle } from '../ui/dashboard'
 import { SettingsGroup, SettingsRow } from '../features/settings/kit'
 import { Avatar, Kbd, SegmentedControl } from '../ui/primitives'
+import { keyLabel } from '../data/keys'
 import { icon } from '../ui/icons'
 import '../ui/fonts'
 
@@ -38,7 +39,7 @@ function Gallery() {
         <Button label="Open" disabled />
         <Badge label="Success" tone="success" /><Badge label="Failed" tone="error" /><Badge label="Partial" tone="warning" />
         <Badge label="Running" tone="info" /><Badge label="Default" tone="primary" variant="outline" /><Badge label="Queued" />
-        <Kbd keys="⌘K" /><Avatar name="Ada Lovelace" />
+        <Kbd keys={keyLabel('mod+k')} /><Avatar name="Ada Lovelace" />
       </View>
       <SegmentedControl label="Range" items={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} value={tab()} change={tab.set} />
       <Alert title="Local connection" description="Local MCP clients can connect now." tone="warning" icon={alert} />

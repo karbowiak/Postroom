@@ -18,7 +18,10 @@ import { ComposerModal } from '../features/mail/ComposerModal'
 import { MailPage } from '../features/mail/MailPage'
 import { McpPage } from '../features/mcp/McpPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { bindShortcuts } from '../state/shortcuts'
+import { bindShortcuts, hintKeys, menuShortcut } from '../state/shortcuts'
+import type { ShortcutId } from '../state/shortcuts'
+import { AppMenu, AppMenuBar, hasMenuBar } from './AppMenu'
+import { createCommands } from './commands'
 import { useWorkspace } from '../state/workspace'
 import { Button, noteTrigger, openModals } from '../ui/controls'
 import { icon, viewIcon } from '../ui/icons'
@@ -42,10 +45,15 @@ import { tip } from '../ui/tooltip'
 /** The phone's one bar. */
 const topBarHeightPhone = 48
 
+/** The shortcut of each page of the top bar, which its hint shows: ⌘1 to ⌘3 outside a browser. */
+const viewShortcuts: Partial<Record<WorkspaceView, ShortcutId>> = { mail: 'goMail', calendar: 'goCalendar', contacts: 'goContacts' }
+
 function ViewButton(props: { view: WorkspaceView }) {
   const { view, go } = useWorkspace()
+  const shortcut = viewShortcuts[props.view]
+  // Beside the application menu's bar (Windows and Linux) the other pages are icons, as on narrower windows.
   return <NavButton testID={'nav-' + props.view} label={viewLabels[props.view]} icon={viewIcon[props.view]} selected={view() === props.view}
-    iconOnly={!isDesktop() && props.view !== view()} press={() => go(props.view)} />
+    iconOnly={(!isDesktop() || hasMenuBar()) && props.view !== view()} keys={shortcut && (menuShortcut(shortcut) ?? hintKeys(shortcut))} press={() => go(props.view)} />
 }
 
 /** A 44pt icon button of the phone's top bar. */
@@ -100,6 +108,8 @@ function TopBar(props: { drawer: DrawerState }) {
   </View> : <WindowBar outer="border-b border-border" inner="px-4 gap-1" insets={(left, right) => {
     if (left !== insets().left || right !== insets().right) insets.set({ left, right })
   }}>
+    {/* Windows and Linux: the application menu's bar, which the hidden title bar would have shown. */}
+    {hasMenuBar() ? <AppMenuBar /> : null}
     <View testID="top-bar-start" class="flex-1 flex-row items-center gap-1" style={{ flexBasis: Math.max(0, insets().right - insets().left) }}>
       {isDesktop() ? null : <BarIcon icon={menu} label="Open navigation" testID="drawer-open" press={() => props.drawer.set(true)} />}
       {primaryViews.map(name => <ViewButton view={name} />)}
@@ -107,7 +117,7 @@ function TopBar(props: { drawer: DrawerState }) {
     <SearchField class="flex-1 min-w-[240px] max-w-[500px] mx-3" />
     <View testID="top-bar-end" class="flex-1 flex-row items-center justify-end gap-1" style={{ flexBasis: Math.max(0, insets().left - insets().right) }}>
       <Button label={isDesktop() ? 'New mail' : undefined} icon={compose} accessibilityLabel="Compose message" testID="compose" class="mr-2"
-        press={() => composer.open('new')} />
+        keys={hintKeys('newMessage')} press={() => composer.open('new')} />
       {isDesktop() ? <AccountMenu /> : null}
     </View>
   </WindowBar>}</>
@@ -228,7 +238,6 @@ function Page() {
 
 export function Shell() {
   const workspace = useWorkspace()
-  const { view, mail, cards, go } = workspace
   const composer = createComposer(workspace)
   const spotlight = createSpotlight(workspace)
   const help = signal(false)
@@ -238,38 +247,10 @@ export function Shell() {
     untracked(() => openModals.set(openModals() + 1))
     cleanup(() => openModals.set(openModals() - 1))
   })
-  /** Delete and ! file the selection, else the open message, as the reference's filingShortcut. */
-  const file = (kind: 'trash' | 'junk') => () => {
-    if (view() !== 'mail' || openModals()) return
-    const ids = mail.selected()
-    if (ids.length) void mail.act(kind, [...ids])
-    else if (mail.focusId() !== null) void mail.act(kind)
-  }
-  // `?`, `/` and `!` also go by the character typed, on the page's outermost view (bindShortcuts).
-  const typedKeys = bindShortcuts({
-    goInbox: () => { if (!openModals()) mail.chooseMailbox({ kind: 'folder', folder: 'INBOX' }) },
-    goAll: () => { if (!openModals()) mail.chooseMailbox({ kind: 'all' }) },
-    goCalendar: () => { if (!openModals()) go('calendar') },
-    goContacts: () => { if (!openModals()) go('contacts') },
-    goSettings: () => { if (!openModals()) go('settings') },
-    // In the cards Inbox, j and k follow the cards' order (bundles collapsed), as in the reference.
-    next: () => { if (!openModals() && view() === 'mail') (cards.active() ? cards.step(1) : mail.step(1)) },
-    previous: () => { if (!openModals() && view() === 'mail') (cards.active() ? cards.step(-1) : mail.step(-1)) },
-    // Escape clears a selection first, then closes the open message, as in the reference.
-    close: () => { if (view() !== 'mail' || openModals()) return; mail.selected().length ? mail.selected.set([]) : mail.close() },
-    // ⌘K opens and closes the spotlight, as in the reference; / only opens it.
-    search: keys => {
-      if (keys === 'mod+k') {
-        if (spotlight.open()) spotlight.open.set(false)
-        else if (!openModals()) spotlight.open.set(true)
-      } else if (!openModals()) {
-        spotlight.open.set(true)
-      }
-    },
-    trash: file('trash'),
-    junk: file('junk'),
-    help: () => { if (!openModals()) help.set(true) },
-  })
+  // The shortcuts and the application menu run the same commands. `?`, `/` and `!` also go by the
+  // character typed, on the page's outermost view (bindShortcuts).
+  const commands = createCommands(workspace, composer, spotlight, () => help.set(true))
+  const typedKeys = bindShortcuts(commands.handlers)
   const drawer = createDrawer()
   // A new page, mailbox or message brings the phone's chrome back.
   effect(() => { workspace.route(); untracked(() => workspace.chrome.show()) })
@@ -286,7 +267,9 @@ export function Shell() {
   }
   const swipe = swipeHistory(() => workspace.history.back(), () => workspace.history.forward())
   if (native) void Trackpad.swipesFromScrolls().then(on => scrollSwipes.set(on), () => scrollSwipes.set(false))
-  return <DrawerContext.Provider value={drawer}><SpotlightContext.Provider value={spotlight}><ComposerContext.Provider value={composer}><View {...drawer.edge} onKeyDown={typedKeys} onMouseUp={native ? mouseHistory : undefined} onWheel={native && scrollSwipes() ? swipe : undefined} class="flex-1 bg-background text-foreground font-sans pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]" style={{ backgroundImage: glowImage() }}>
+  return <DrawerContext.Provider value={drawer}><SpotlightContext.Provider value={spotlight}><ComposerContext.Provider value={composer}><View {...drawer.edge}
+    onKeyDown={typedKeys.onKeyDown} onKeyUp={typedKeys.onKeyUp} onFocusIn={typedKeys.onFocusIn} onFocusOut={typedKeys.onFocusOut} captureKeys={typedKeys.capture()}
+    onMouseUp={native ? mouseHistory : undefined} onWheel={native && scrollSwipes() ? swipe : undefined} class="flex-1 bg-background text-foreground font-sans pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]" style={{ backgroundImage: glowImage() }}>
     <TopBar drawer={drawer} />
     <AccountNotice />
     {/* A phone's views run edge to edge below the bar, without a card frame. */}
@@ -297,6 +280,7 @@ export function Shell() {
     {isDesktop() ? null : <Drawer drawer={drawer} />}
     <DragLabel />
     <DesktopApp />
+    <AppMenu commands={commands} />
     <ComposerModal />
     <SpotlightDialog spotlight={spotlight} help={() => help.set(true)} />
     <ShortcutHelp open={help()} close={() => help.set(false)} />

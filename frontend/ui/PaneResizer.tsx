@@ -50,7 +50,8 @@ export function PaneResizer(props: PaneResizerProps) {
       else if (event.key === 'Home') props.set(props.min)
       else if (event.key === 'End') props.set(props.max)
     }}
-    captureKeys={['ArrowLeft', 'ArrowRight', 'Home', 'End']}
+    // Shift takes bigger steps: its arrows are captured too, or macOS beeps after the step.
+    captureKeys={['ArrowLeft', 'ArrowRight', 'shift+ArrowLeft', 'shift+ArrowRight', 'Home', 'End']}
     class="group w-3 self-stretch items-center justify-center focus-visible:outline-none" style={{ cursor: 'col-resize' }}>
     <View class={'w-0.5 h-10 rounded-full group-hover:bg-primary/60 group-focus:bg-primary ' + (dragging() ? 'bg-primary' : 'bg-transparent')} />
   </View>

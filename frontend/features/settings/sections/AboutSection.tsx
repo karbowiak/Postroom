@@ -3,6 +3,7 @@
 // comes from /api/status and the stack chips name the parts this build is known to use.
 import { View } from 'nsh'
 import { Text } from '../../../ui/text'
+import { keyLabel } from '../../../data/keys'
 import { useWorkspace } from '../../../state/workspace'
 import { Badge } from '../../../ui/controls'
 import { Icon, Kbd } from '../../../ui/primitives'
@@ -87,7 +88,7 @@ export function AboutSection() {
         </View>)}
       </View>
       <View class="flex-row items-center gap-1">
-        <Text class="text-meta text-muted-foreground">Press</Text><Kbd keys="?" /><Text class="text-meta text-muted-foreground">anywhere for keyboard shortcuts.</Text>
+        <Text class="text-meta text-muted-foreground">Press</Text><Kbd keys={keyLabel('shift+/')} /><Text class="text-meta text-muted-foreground">anywhere for keyboard shortcuts.</Text>
       </View>
     </SettingsGroup>
   </View>

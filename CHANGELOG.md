@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- The desktop apps have an application menu. On macOS: the Postroom menu (About, Check for Updates…, Settings…), File, Edit, View, Message, Window and Help. On Windows and Linux the same menus start the top bar. The Message commands work only while a message is open or selected.
+- Command shortcuts in the desktop and mobile apps, which the menu shows: New Message ⌘N, Reply ⌘R, Reply All ⇧⌘R, Forward ⇧⌘F, Archive ⌃⌘A, Move to Junk ⇧⌘J, Mark as Read or Unread ⇧⌘U, Flag ⇧⌘L, Mail, Calendar and Contacts ⌘1 to ⌘3, Settings ⌘,, Show or Hide Sidebar ⌃⌘S and Keyboard Shortcuts ⌘/. On Windows and Linux they use Ctrl, with Archive on Ctrl+Shift+A and the sidebar on F9.
+
+### Changed
+
+- Shortcuts show as each platform writes them: ⌥←, ⇧⌘J and ⌫ on a Mac, Alt+←, Ctrl+Shift+J and Backspace on Windows and Linux. The tooltips of the message toolbar, the calendar arrows and the top bar show their shortcut.
+- `!` and Move to Junk mark a message in a Junk folder as not junk.
+
+### Fixed
+
+- On macOS, typing `?` or `/` on a keyboard layout that types them with Shift, such as Danish, no longer plays the system alert sound.
+- Shift with the arrow keys on a pane divider no longer plays the system alert sound on macOS.
+
 ## [0.2.2] - 2026-12-13
 
 Security fixes from a review of the server, semantic search through a vector index, and mail sync that reads only what changed. The first start builds the search index before the server answers, which takes seconds to a few minutes on a large mailbox. A new server asks for its setup code, printed in the log, at the first registration.
