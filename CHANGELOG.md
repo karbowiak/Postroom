@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+Scheduled backups of a running server, to a directory or S3, encrypted with age when you give a recipient. And an export of your own mail, calendars and contacts in standard formats. Backups stay off until `POSTROOM_BACKUP_DIR` or `POSTROOM_BACKUP_S3_URL` is set.
+
 ### Added
 
 - A running server backs itself up on a schedule: to a directory (`POSTROOM_BACKUP_DIR`), to S3-compatible storage (`POSTROOM_BACKUP_S3_URL`), or to both.
@@ -155,7 +159,8 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.4.0
 [0.3.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.3.1
 [0.3.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.3.0
 [0.2.2]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.2
