@@ -1,8 +1,9 @@
 // Notifications: the reference's NotificationSettings ("This device"), NotificationDevices and
-// DesktopStartupSettings. The desktop app registers itself as a `desktop` device, and a browser its
-// Web Push subscription as a `web` device (state/notifications.ts). The desktop app also has the
-// desktop group: open at login, keep running in the tray. Android cannot register yet, so there
-// "This device" shows the reference's unsupported state.
+// DesktopStartupSettings. The desktop app registers itself as a `desktop` device, a browser its Web
+// Push subscription as a `web` device, and the Android app its ntfy subscription as a `unifiedpush`
+// device (state/notifications.ts). The desktop app also has the desktop group: open at login, keep
+// running in the tray. Elsewhere (a development host) "This device" shows the reference's
+// unsupported state.
 import { signal, View } from 'nsh'
 import { Application } from 'nsh/desktop'
 import { keepInTray, setKeepInTray } from '../../../shell/DesktopApp'
@@ -28,16 +29,25 @@ function ThisDesktop() {
   void n.checkPermission()
   const on = () => n.choices().enabled && n.permission() === 'granted'
   const blocked = () => n.permission() === 'denied' || n.permission() === 'unavailable'
-  const denied = n.browser
-    ? 'Your browser blocks notifications from this site. Allow them in the site settings first.'
-    : 'Notifications are turned off for Postroom in your system settings. Turn them on there first.'
-  const unavailable = n.browser
-    ? 'This browser cannot show notifications from Postroom. Use a current browser at the server’s HTTPS address.'
-    : 'This build cannot show notifications. Use a Postroom release (the development host shows none on macOS).'
-  return <SettingsGroup title="This device" testID="notifications-this-device"
-    description={n.browser
-      ? 'New unread mail in your Inbox and calendar alerts show as notifications from this browser, also with Postroom closed.'
-      : 'New unread mail in your Inbox and calendar alerts show as notifications here, and the Dock or taskbar counts unread mail.'}>
+  const text = {
+    desktop: {
+      about: 'New unread mail in your Inbox and calendar alerts show as notifications here, and the Dock or taskbar counts unread mail.',
+      denied: 'Notifications are turned off for Postroom in your system settings. Turn them on there first.',
+      unavailable: 'This build cannot show notifications. Use a Postroom release (the development host shows none on macOS).',
+    },
+    browser: {
+      about: 'New unread mail in your Inbox and calendar alerts show as notifications from this browser, also with Postroom closed.',
+      denied: 'Your browser blocks notifications from this site. Allow them in the site settings first.',
+      unavailable: 'This browser cannot show notifications from Postroom. Use a current browser at the server’s HTTPS address.',
+    },
+    android: {
+      about: 'New unread mail in your Inbox and calendar alerts show as notifications on this phone, also with Postroom closed. They come through ntfy, which must be installed.',
+      denied: 'Notifications are turned off for Postroom in Android’s settings. Turn them on there first.',
+      unavailable: 'This phone cannot show notifications from Postroom.',
+    },
+  }[n.kind]
+  const { denied, unavailable } = text
+  return <SettingsGroup title="This device" testID="notifications-this-device" description={text.about}>
     <SettingsRow title="Notify me when mail arrives" toggle={() => void n.enable(!on())}
       error={n.permission() === 'denied' ? denied : n.permission() === 'unavailable' ? unavailable : n.error() || undefined}>
       <Switch testID="notify-enabled" label="Notify me when mail arrives" checked={on()} disabled={n.busy() || (blocked() && !on())}

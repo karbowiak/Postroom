@@ -229,6 +229,8 @@ jobs:
           # yes can receive SIGPIPE when sdkmanager stops reading the licenses.
           (set +o pipefail; yes | "$sdkmanager" --licenses > /dev/null)
           "$sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' > /dev/null
+      - name: Compile the push receiver
+        run: sh frontend/ext/postroom-native/android/build.sh
       - name: Install nsh
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh

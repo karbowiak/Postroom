@@ -1,2 +1,5 @@
 .nsh/
 target/
+# Built from ext/postroom-native/android/src by its build.sh.
+ext/postroom-native/android/push.jar
+ext/postroom-native/android/classes/

@@ -6,6 +6,7 @@ This procedure installs a Postroom app, signs it in to your server and turns on 
 
 - A Postroom server and its address. [Run a Postroom server](installation.md)
 - Your Postroom email and password.
+- On Android, for notifications: [ntfy](https://ntfy.sh), from F-Droid or Google Play. Postroom receives its notifications through it.
 
 ## Procedure
 
@@ -42,6 +43,8 @@ After these steps, the desktop apps work as follows:
 
 The desktop apps download and install an update themselves. They restart into it, or install it when you quit. The Android app opens the new APK's download.
 
+On Android, the switch registers Postroom with ntfy. Notifications then come through ntfy, also with Postroom closed. The server encrypts each one, so ntfy and its server cannot read it. ntfy uses its own server, `ntfy.sh` unless you set another in ntfy. Pressing one opens Postroom at the message or the event.
+
 In a browser, the same switch in Settings → Notifications turns on notifications for that browser. The browser shows them with Web Push while it runs, also with no Postroom tab open. Pressing one opens Postroom at the message or the event. The browser must reach the server at its HTTPS address, or at a loopback address.
 
 Calendar alerts come from each event's alerts, which the event editor sets. Settings → Calendar & contacts holds the alerts that new events start with.
@@ -62,5 +65,6 @@ Calendar alerts come from each event's alerts, which the event editor sets. Sett
 | No notifications on Linux | Run a desktop notification daemon. Most desktops include one. |
 | "Your browser blocks notifications from this site." | Allow notifications for the server's address in the browser's site settings. |
 | "This browser cannot show notifications from Postroom." | Open Postroom at the server's HTTPS address in a current browser. |
-
-The Android app does not show notifications yet.
+| "Install ntfy (or another UnifiedPush app), then turn this on again." | Install ntfy, then turn on **Notify me when mail arrives** again. |
+| "ntfy did not answer." | Open ntfy once, so Android lets it run, then turn the switch on again. |
+| No notifications on Android | In ntfy, check that Postroom is listed among its subscriptions. Turn on notifications for Postroom in Android's settings. |

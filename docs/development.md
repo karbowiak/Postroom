@@ -30,6 +30,7 @@ Run these commands from `frontend/`.
 | `nsh run ApiApp.tsx --target macos` | Run the app over a server. Sign in to `127.0.0.1:3210` for `make serve`. |
 | `bun scripts/sync-api.ts` | Write `api/` again from a built server, after an API change. |
 | `swift scripts/render-icon.swift` | Render the app icons in `assets/icon/` from their SVG sources. Needs macOS. |
+| `sh ext/postroom-native/android/build.sh` | Compile the Android push receiver into `push.jar`, before an Android build. Needs a JDK and `ANDROID_HOME` with platform 35. |
 
 The fixture backend in `fixtures/` answers the app's API requests with synthetic data. It types its routes against `api/schema.ts`. [Frontend notes](../frontend/NOTES.md)
 

@@ -14,6 +14,7 @@ function fakeHost(granting: Permission = 'granted') {
   let permission: Permission = 'default'
   let active = false
   const host: NotificationHost = {
+    kind: 'desktop',
     permission: async () => permission,
     requestPermission: async () => (permission = granting),
     show: async notice => { shown.push(notice); return true },
@@ -92,6 +93,7 @@ function browserHost() {
   let press: (id: string, url?: string) => void = () => {}
   const host: NotificationHost = {
     ...fake.host,
+    kind: 'browser',
     onPress: listener => { press = listener; return () => {} },
     subscribe: async publicKey => {
       keys.push(publicKey)
@@ -107,7 +109,7 @@ test('a browser registers its Web Push subscription for the server key, and drop
   const core = createCore({ api: createApi(createFixtureServer({ store }).transport) })
   const browser = browserHost()
   const notifications = createDeviceNotifications(core, browser.host, true)
-  expect(notifications.browser).toBe(true)
+  expect(notifications.kind).toBe('browser')
   await notifications.enable(true)
   expect(browser.keys.length > 0 && browser.keys.every(key => key === store.settings.push.publicKey)).toBe(true)
   const device = store.settings.devices.find(d => d.id === notifications.device())!

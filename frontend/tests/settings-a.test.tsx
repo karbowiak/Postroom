@@ -117,6 +117,37 @@ test('a browser turns on Web Push through the page host, without the desktop gro
   await app.waitFor('text:Sent. It shows in a moment, even with Postroom in front.')
 })
 
+test('the Android app registers its ntfy subscription and opens a pressed notification', async () => {
+  const state = { endpoint: 'https://ntfy.example.test/upAbc123?up=1', p256dh: 'B'.repeat(87), auth: 'A'.repeat(22), error: '' }
+  let opened: string | null = null
+  const app = await openAt('./FixtureApp.tsx', 'id:settings-nav-notifications', {
+    width: 412, height: 900, platform: 'android',
+    host: { params: { initialPath: '/settings' } },
+    modules: {
+      'postroom-native': {
+        'Push.distributors': () => ['org.example.other', 'io.heckel.ntfy'],
+        'Push.register': (distributor: unknown) => { if (distributor !== 'io.heckel.ntfy') throw new Error('not ntfy') },
+        'Push.subscription': () => JSON.stringify(state),
+        'Push.unregister': () => null,
+        'Push.opened': () => { const url = opened; opened = null; return url },
+      },
+      nsh: { 'Notifications.permission': () => 'granted', 'Notifications.requestPermission': () => 'granted' },
+    },
+  })
+  await app.press('id:settings-nav-notifications')
+  await app.waitFor('id:notify-enabled')
+  expect(app.texts().some(text => text.includes('They come through ntfy'))).toBe(true)
+  await app.press('id:notify-enabled')
+  await app.waitFor('id:notify-test')
+  expect(app.shows('id:notifications-desktop')).toBe(false)
+  // A pressed notification opens the app, which opens its message once in front.
+  await app.setLifecycle('background')
+  opened = '/mail/4'
+  await app.setLifecycle('active')
+  await app.waitFor('id:reader')
+  expect(opened).toBe(null)
+})
+
 test('shows the admin system usage and about', async () => {
   const app = await openSection('system')
   await app.waitFor('id:system-usage')

@@ -74,7 +74,13 @@ The Model Context Protocol (MCP) endpoint lets assistants, such as Claude, read 
 
 ### Notifications
 
-The desktop apps and browsers show notifications for new Inbox mail and for calendar alerts. Pressing one opens the message or the event. A browser shows them with Web Push, also with no Postroom tab open. The desktop apps' tray shows the unread count, and the apps can open at login. [Install and set up the apps](apps.md)
+The desktop apps, browsers and the Android app show notifications for new Inbox mail and for calendar alerts. Pressing one opens the message or the event.
+
+- A browser shows them with Web Push, also with no Postroom tab open.
+- The Android app gets them through ntfy, a UnifiedPush app, also with Postroom closed. The server encrypts each one, so ntfy cannot read it.
+- The desktop apps' tray shows the unread count, and the apps can open at login.
+
+[Install and set up the apps](apps.md)
 
 ### Appearance
 
@@ -105,7 +111,7 @@ Postroom has 12 color schemes, such as Catppuccin, Nord and Solarized, each with
 | macOS | Universal, for Apple silicon and Intel. Notifications, tray and automatic updates. |
 | Windows | Installer and archive. Notifications, tray and automatic updates. |
 | Linux | `.deb`, `.rpm`, AppImage, Flatpak and archive. Notifications, tray and automatic updates. |
-| Android | APK. It tells you about a new release. |
+| Android | APK. Notifications through ntfy. It tells you about a new release. |
 
 On a phone, the app shows one pane at a time. A side menu holds the folders and the pages.
 
@@ -128,7 +134,7 @@ On a phone, the app shows one pane at a time. A side menu holds the folders and 
 
 Postroom does not do these yet:
 
-- Notifications in the Android app. The server sends UnifiedPush (such as ntfy) and Firebase Cloud Messaging (FCM), but the app does not subscribe yet.
+- Android notifications through Firebase Cloud Messaging (FCM). The server can send them, but the app uses ntfy only.
 - Sign-in to Gmail or Outlook with OAuth. Use the provider's IMAP access with an app password instead.
 - Microsoft Exchange and JMAP accounts.
 - Answering or sending calendar invitations. A highlight card shows an invitation's event, and opens the invitation.

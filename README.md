@@ -22,7 +22,7 @@ Open `http://localhost:3210` and register. The first account becomes the adminis
 
 ## Install the apps
 
-Download an app from the [releases](https://github.com/karbowiak/Postroom/releases), and sign in with the server's address. The desktop apps show notifications, live in the tray and update themselves. [Install and set up the apps](docs/apps.md)
+Download an app from the [releases](https://github.com/karbowiak/Postroom/releases), and sign in with the server's address. The apps and browsers show notifications for new mail and calendar alerts; Android gets them through ntfy. The desktop apps live in the tray and update themselves. [Install and set up the apps](docs/apps.md)
 
 ## Develop
 

@@ -7,8 +7,10 @@ export type App = Awaited<ReturnType<typeof open>>
 export interface OpenOptions {
   width?: number
   height?: number
-  /** `macos` for right-clicks, Tab focus and held modifier keys headless; `web` for a browser. */
-  platform?: 'macos' | 'web'
+  /** `macos` for right-clicks, Tab focus and held modifier keys headless; `web` for a browser; `android` for the phone app. */
+  platform?: 'macos' | 'web' | 'android'
+  /** Stand-ins for native module exports, by module and export (`'postroom-native': { 'Push.opened': null }`). */
+  modules?: Record<string, Record<string, unknown>>
   /** A manual clock that only the test moves. */
   clock?: boolean
   storage?: Record<string, string>
@@ -18,10 +20,11 @@ export interface OpenOptions {
 
 /** Opens `entry` (relative to tests/) at a size, sets the viewport to it and waits for `ready`. */
 export async function openAt(entry: string, ready: string, options: OpenOptions = {}) {
-  const { width = 1440, height = 900, platform, clock, storage, safeArea, host } = options
+  const { width = 1440, height = 900, platform, clock, storage, safeArea, host, modules } = options
   const app = await open(entry, {
     width, height,
     ...(platform ? { platform } : {}),
+    ...(modules ? { modules: modules as Record<string, Record<string, {} | null>> } : {}),
     ...(clock ? { clock: {} } : {}),
     ...(storage ? { storage } : {}),
     ...(safeArea ? { safeArea } : {}),

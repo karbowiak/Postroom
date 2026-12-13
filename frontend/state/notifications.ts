@@ -8,9 +8,12 @@
 //   (web/host.js). The server pushes each notice; the service worker it serves shows it, and a
 //   press reaches the open app as the host's `push.open` event. /live presence says whether the tab
 //   is in front.
-//
-// Android (UnifiedPush through ntfy) comes later.
-import { cleanup, host as pageHost, lifecycle, Notifications, platform, signal, Storage } from 'nsh'
+// - The Android app registers with a UnifiedPush distributor (ntfy) through postroom-native's
+//   `Push`, and registers that subscription as a `unifiedpush` device. The server pushes each
+//   notice through the distributor; postroom-native's Java decrypts and shows it, also with the
+//   app closed, and a press opens the app at the notice's path (`Push.opened`).
+import { cleanup, effect, host as pageHost, lifecycle, Notifications, platform, signal, Storage } from 'nsh'
+import { Push } from 'postroom-native'
 import type { Schemas } from '../api/client'
 import type { WorkspaceCore } from './core'
 
@@ -19,8 +22,9 @@ export type Permission = 'default' | 'granted' | 'denied' | 'unavailable'
 type Registration = Schemas['NotificationDeviceRegistration']
 type BrowserSubscription = Schemas['EncryptedSubscription']
 
-/** What shows notifications: nsh's Notifications in a desktop app, the page's Web Push in a browser, a fake in tests. */
+/** What shows notifications: nsh's Notifications in a desktop app, the page's Web Push in a browser, ntfy on Android, a fake in tests. */
 export interface NotificationHost {
+  kind: 'desktop' | 'browser' | 'android'
   permission(): Promise<Permission>
   requestPermission(): Promise<Permission>
   show(notice: { id: string; title: string; body: string }): Promise<unknown>
@@ -33,9 +37,12 @@ export interface NotificationHost {
   subscribe?(publicKey: string): Promise<Pick<Registration, 'transport' | 'subscription'>>
   /** Drops the subscription when the user turns notifications off. */
   unsubscribe?(): Promise<void>
+  /** The path of a notification pressed outside the app since the last call (Android's, which open the app). */
+  pressed?(): Promise<string | null>
 }
 
 export const systemNotifications: NotificationHost = {
+  kind: 'desktop',
   permission: () => Notifications.permission(),
   requestPermission: () => Notifications.requestPermission(),
   show: notice => Notifications.show(notice),
@@ -49,6 +56,7 @@ const browserPermission = (request: boolean) =>
 
 /** A browser's Web Push, through the page's host: its service worker shows the notices. */
 export const browserNotifications: NotificationHost = {
+  kind: 'browser',
   permission: () => browserPermission(false),
   requestPermission: () => browserPermission(true),
   show: async () => {},
@@ -63,6 +71,35 @@ export const browserNotifications: NotificationHost = {
     subscription: await pageHost.call<BrowserSubscription>('push.subscribe', { publicKey }),
   }),
   unsubscribe: () => pageHost.call('push.unsubscribe').then(() => {}, () => {}),
+}
+
+/** ntfy's package: the distributor to use when several are installed. */
+const NTFY = 'io.heckel.ntfy'
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Android's UnifiedPush through a distributor app such as ntfy: postroom-native's Java shows the notices. */
+export const androidNotifications: NotificationHost = {
+  ...systemNotifications,
+  kind: 'android',
+  subscribe: async () => {
+    const distributors = await Push.distributors()
+    const distributor = distributors.includes(NTFY) ? NTFY : distributors[0]
+    if (!distributor) throw new Error('Install ntfy (or another UnifiedPush app), then turn this on again.')
+    const failed = await Push.register(distributor).then(() => '', (error: unknown) => error instanceof Error ? error.message : String(error))
+    if (failed) throw new Error(failed)
+    // The distributor answers with a broadcast, which the Java keeps: wait for it.
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const state = JSON.parse(await Push.subscription()) as { endpoint?: string; p256dh?: string; auth?: string; error?: string }
+      if (state.endpoint && state.p256dh && state.auth) {
+        return { transport: 'unifiedpush', subscription: { endpoint: state.endpoint, expirationTime: null, keys: { p256dh: state.p256dh, auth: state.auth } } }
+      }
+      if (state.error) throw new Error(`ntfy refused the registration: ${state.error}`)
+      await pause(250)
+    }
+    throw new Error('ntfy did not answer. Open ntfy once, then turn this on again.')
+  },
+  unsubscribe: () => Push.unregister().catch(() => {}),
+  pressed: () => Push.opened(),
 }
 
 /** This device's choices, kept on the device: the server's device row ends with the session. */
@@ -95,9 +132,12 @@ export const desktopChannel = () => ['macos', 'windows', 'linux'].includes(platf
 /** Whether this device is a browser whose page can subscribe to Web Push (the packaged web app's host). */
 export const browserChannel = () => platform.os === 'web' && pageHost.available()
 
+/** This device's notification host: a browser's, Android's, or a desktop app's. */
+const deviceHost = () => browserChannel() ? browserNotifications : platform.os === 'android' ? androidNotifications : systemNotifications
+
 export function createDeviceNotifications(core: WorkspaceCore,
-  host: NotificationHost = browserChannel() ? browserNotifications : systemNotifications,
-  available = desktopChannel() || browserChannel()) {
+  host: NotificationHost = deviceHost(),
+  available = desktopChannel() || browserChannel() || platform.os === 'android') {
   const choices = signal<DeviceChoices>(defaults)
   const permission = signal<Permission>('default')
   /** The registered device's id, the `subscriptionId` /live presence carries. */
@@ -200,6 +240,16 @@ export function createDeviceNotifications(core: WorkspaceCore,
     pressTarget = open
   }
   try { cleanup(() => { if (pressTarget === open) pressTarget = null }) } catch { /* outside a component (a test) */ }
+  // A notification pressed outside the app (Android's) opens it: each time it comes to the front,
+  // it opens what a press named.
+  const pressed = host.pressed
+  if (available && pressed) {
+    try {
+      effect(() => {
+        if (lifecycle() === 'active') void pressed().then(url => { if (url) core.navigatePath(url) }, () => {})
+      })
+    } catch { /* outside a component (a test) */ }
+  }
 
   /** Reads the permission from the system (Settings asks when it opens). */
   async function checkPermission() {
@@ -221,7 +271,7 @@ export function createDeviceNotifications(core: WorkspaceCore,
   void start()
 
   return {
-    available, browser: !!host.subscribe, choices, permission, device, error, busy, enable, choose, claim, checkPermission, test,
+    available, kind: host.kind, choices, permission, device, error, busy, enable, choose, claim, checkPermission, test,
     setBadge: (count: number) => host.setBadge(count),
   }
 }

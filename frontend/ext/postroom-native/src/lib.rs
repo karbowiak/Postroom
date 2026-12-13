@@ -8,15 +8,157 @@
 //!
 //! An attachment saved to Downloads opens in its app or shows in Finder (`Files`): NSH offers both
 //! to Rust only. On macOS the native component `postroom.pdf` shows a PDF with PDFKit.
+//!
+//! On Android, `Push` registers with a UnifiedPush distributor (ntfy) for Postroom's server. The
+//! Java in `android/src` keeps the subscription, and decrypts and shows each message, also while
+//! the app is not running; a press opens the app, and `Push.opened` names the path it opens.
 
 use nsh_core::prelude::*;
 
 #[native_module("postroom-native")]
 fn native(registry: &mut Registry) {
+    // A pressed push notification opens the app with its path; this hears it, also the press that
+    // started the app.
+    #[cfg(target_os = "android")]
+    nsh::notifications::set_foreign_handler(android::Opened);
     registry
         .register::<HistorySwipes>()
         .module::<Trackpad>()
-        .module::<Files>();
+        .module::<Files>()
+        .module::<Push>();
+}
+
+/// Push notifications through UnifiedPush on Android: the distributor apps installed, the
+/// subscription Postroom's server sends to, and the path of a pressed notification. Elsewhere
+/// there are no distributors and no subscription.
+#[module]
+pub struct Push;
+
+#[module]
+impl Push {
+    /// The packages of the installed UnifiedPush distributors; ntfy's is `io.heckel.ntfy`.
+    pub async fn distributors() -> Vec<String> {
+        #[cfg(target_os = "android")]
+        {
+            android::call("distributors", None)
+                .ok()
+                .and_then(|list| serde_json::from_str(&list).ok())
+                .unwrap_or_default()
+        }
+        #[cfg(not(target_os = "android"))]
+        Vec::new()
+    }
+
+    /// Asks `distributor` for an endpoint. `subscription` has it once the distributor answers.
+    pub async fn register(distributor: String) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        {
+            match android::call("register", Some(&distributor))? {
+                error if error.is_empty() => Ok(()),
+                error => Err(error),
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = distributor;
+            Err("Push notifications through UnifiedPush are for Android.".into())
+        }
+    }
+
+    /// The subscription as JSON: `distributor`, `endpoint` (empty until the distributor answers),
+    /// `p256dh` and `auth` (the Web Push keys), and `error` (why the distributor refused).
+    pub async fn subscription() -> String {
+        #[cfg(target_os = "android")]
+        {
+            android::call("state", None).unwrap_or_else(|_| "{}".into())
+        }
+        #[cfg(not(target_os = "android"))]
+        "{}".into()
+    }
+
+    /// Tells the distributor to drop the endpoint, and forgets the subscription and its keys.
+    pub async fn unregister() -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        android::call("unregister", None)?;
+        Ok(())
+    }
+
+    /// The path of the push notification the user pressed since the last call, once.
+    pub async fn opened() -> Option<String> {
+        #[cfg(target_os = "android")]
+        {
+            android::OPENED.lock().ok()?.take()
+        }
+        #[cfg(not(target_os = "android"))]
+        None
+    }
+}
+
+#[cfg(target_os = "android")]
+mod android {
+    use nsh::jni::objects::{JClass, JObject, JString, JValue};
+    use std::sync::Mutex;
+
+    const CLASS: &str = "io.github.karbowiak.postroom.push.UnifiedPush";
+
+    /// The path of the last pressed push notification, until `Push.opened` takes it.
+    pub static OPENED: Mutex<Option<String>> = Mutex::new(None);
+
+    /// Calls `UnifiedPush.<method>(Context[, String])`, which answers with a string. The class is
+    /// the app's, so it loads through the application's class loader, from any thread.
+    pub fn call(method: &str, argument: Option<&str>) -> Result<String, String> {
+        nsh::with_env(|env| {
+            // SAFETY: NSH keeps the application Context as a global reference for the process's life.
+            let context = unsafe { JObject::from_raw(ndk_context::android_context().context().cast()) };
+            let loader = env
+                .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+                .l()?;
+            let name = env.new_string(CLASS)?;
+            let class = JClass::from(
+                env.call_method(
+                    &loader,
+                    "loadClass",
+                    "(Ljava/lang/String;)Ljava/lang/Class;",
+                    &[JValue::Object(&name)],
+                )?
+                .l()?,
+            );
+            let answer = match argument {
+                None => env.call_static_method(
+                    &class,
+                    method,
+                    "(Landroid/content/Context;)Ljava/lang/String;",
+                    &[JValue::Object(&context)],
+                )?,
+                Some(value) => {
+                    let value = env.new_string(value)?;
+                    env.call_static_method(
+                        &class,
+                        method,
+                        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                        &[JValue::Object(&context), JValue::Object(&value)],
+                    )?
+                }
+            }
+            .l()?;
+            let answer: String = env.get_string(&JString::from(answer))?.into();
+            Ok(answer)
+        })
+        .map_err(|error| format!("Push notifications are not available: {error}"))
+    }
+
+    /// Hears presses of the notifications `UnifiedPush.show` posted: their path is an extra of the
+    /// intent that opens the app.
+    pub struct Opened;
+
+    impl nsh::notifications::ForeignNotificationHandler for Opened {
+        fn pressed(&self, notification: &nsh::notifications::ForeignNotification) {
+            let url = notification.extras.get("postroom.url").and_then(|url| url.as_str());
+            if let (Some(url), Ok(mut opened)) = (url, OPENED.lock()) {
+                *opened = Some(url.to_owned());
+            }
+        }
+    }
 }
 
 /// The native components on macOS: `postroom.pdf` (`nativeComponent` in TSX) shows the PDF its
