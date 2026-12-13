@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="0 0 432 432">
+  <!-- Android 13+ themed icon: the mark in one color on transparent, which the launcher tints. -->
+  <g transform="translate(216 216) scale(0.66) translate(-256 -256)" fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="108" y="150" width="296" height="212" rx="24"/>
+    <path d="m112 168 128 98a26 26 0 0 0 32 0l128-98"/>
+  </g>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Windows, Linux and the web: the artwork fills the canvas. -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262c2d"/>
+      <stop offset="1" stop-color="#141718"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#86e6bf"/>
+      <stop offset="1" stop-color="#55c995"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#body)"/>
+  <g transform="scale(2)" fill="none" stroke="url(#mark)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="108" y="150" width="296" height="212" rx="24"/>
+    <path d="m112 168 128 98a26 26 0 0 0 32 0l128-98"/>
+  </g>
+</svg>

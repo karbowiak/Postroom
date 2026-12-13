@@ -3,7 +3,17 @@
   "id": "io.github.karbowiak.postroom",
   "version": "0.2.0",
   "build": 20099,
-  "icon": "assets/app-icon.png",
+  "icon": {
+    "macos": "assets/icon/macos.png",
+    "windows": "assets/icon/full.png",
+    "linux": "assets/icon/full.png",
+    "web": "assets/icon/full.png",
+    "android": {
+      "foreground": "assets/icon/android-foreground.png",
+      "background": "#1b1f20",
+      "monochrome": "assets/icon/android-monochrome.png"
+    }
+  },
   "theme": {
     "cssVars": {
       "theme": {
