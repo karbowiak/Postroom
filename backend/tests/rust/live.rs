@@ -582,7 +582,10 @@ async fn live_snapshots_match_rest_and_preserve_small_messages() {
         .into_iter()
         .collect()
     );
-    assert_eq!(system["storage"], json!({"total": 0, "parts": []}));
+    assert_eq!(
+        system["storage"],
+        json!({"total": 0, "parts": [], "measuring": false})
+    );
     assert!(
         members(&system)
             .filter(|(name, _)| *name != "storage")

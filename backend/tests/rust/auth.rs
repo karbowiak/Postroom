@@ -348,7 +348,17 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
     assert!(usage["database"].as_i64().unwrap() > 0);
     let started = usage["startedAt"].as_i64().unwrap();
     assert!(started > 1_700_000_000 && started <= jiff::Timestamp::now().as_second());
-    let mine = app.get("/api/system", Some(&member), 200).await;
+    // The breakdown is measured in the background: the first answer says so, a later one has it.
+    let mut mine = app.get("/api/system", Some(&member), 200).await;
+    assert_eq!(mine["storage"]["measuring"], true);
+    for _ in 0..50 {
+        if mine["storage"]["measuring"] == false {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        mine = app.get("/api/system", Some(&member), 200).await;
+    }
+    assert_eq!(mine["storage"]["measuring"], false);
     let parts = elements(&mine["storage"]["parts"]);
     let total = mine["storage"]["total"].as_i64().unwrap();
     assert!(total > 0);

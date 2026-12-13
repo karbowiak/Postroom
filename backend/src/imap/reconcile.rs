@@ -585,37 +585,48 @@ async fn prepare_folder(
     remote: &BTreeSet<u32>,
     high_uid: u32,
 ) -> Result<(HashMap<u32, CachedMessage>, u32)> {
+    // Read the folder's cached messages before taking the write lock: in a large folder (an
+    // archive of 74,000) they take about a second to read, and every other writer of the mailbox
+    // would wait that long. A message cached or removed meanwhile is settled by the next pass.
+    let local: Vec<CachedMessage> = sqlx::query_as(
+        "SELECT uid,seen,flagged,answered,draft,deleted,junk,keywords FROM placements WHERE folder_id=?",
+    )
+    .bind(folder)
+    .fetch_all(db)
+    .await?;
+    let (mut cached, gone): (HashMap<u32, CachedMessage>, Vec<u32>) =
+        local
+            .into_iter()
+            .fold(Default::default(), |(mut cached, mut gone), message| {
+                if remote.contains(&message.uid) {
+                    cached.insert(message.uid, message);
+                } else {
+                    gone.push(message.uid);
+                }
+                (cached, gone)
+            });
     let mut tx = fenced(db, service).await?;
     let (old, high): (Option<u32>, Option<u32>) =
         sqlx::query_as("SELECT uid_validity,arrival_high_uid FROM folders WHERE id=?")
             .bind(folder)
             .fetch_one(&mut *tx)
             .await?;
-    let mut cached = HashMap::new();
     let mut removed = 0;
     if old != Some(validity) {
+        cached.clear();
         removed += sqlx::query("DELETE FROM placements WHERE folder_id=?")
             .bind(folder)
             .execute(&mut *tx)
             .await?
             .rows_affected();
     } else {
-        let local: Vec<CachedMessage> =
-            sqlx::query_as("SELECT uid,seen,flagged,answered,draft,deleted,junk,keywords FROM placements WHERE folder_id=?")
+        for uid in gone {
+            removed += sqlx::query("DELETE FROM placements WHERE folder_id=? AND uid=?")
                 .bind(folder)
-                .fetch_all(&mut *tx)
-                .await?;
-        for message in local {
-            if remote.contains(&message.uid) {
-                cached.insert(message.uid, message);
-            } else {
-                removed += sqlx::query("DELETE FROM placements WHERE folder_id=? AND uid=?")
-                    .bind(folder)
-                    .bind(message.uid)
-                    .execute(&mut *tx)
-                    .await?
-                    .rows_affected();
-            }
+                .bind(uid)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
         }
     }
     // Arrivals count only above a complete UID snapshot. Empty Inbox and a new UIDVALIDITY are

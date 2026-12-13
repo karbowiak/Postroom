@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - The container image starts. The 0.2.0 and 0.2.1 images stop with "has no index.html": `nsh package` writes the web app into a folder named after the app, and the server looked one folder up. The server now finds the app in that folder. With those images, set `POSTROOM_WEB_DIR=/usr/share/postroom/web/Postroom`.
+- Syncing a large folder holds up other writes for much less time. A folder of 74,000 messages held the mailbox's write lock for about a second while it read its cached messages, so other writes waited. It now reads them first.
+- Settings → System opens at once on a large mailbox. The storage breakdown reads the whole database, which took 20 seconds on a server's disk, so the server now measures it in the background and the panel shows it when it is ready.
 
 ### Documentation
 

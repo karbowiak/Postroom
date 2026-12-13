@@ -21,8 +21,10 @@ pub(super) fn routes() -> ApiRouter<Server> {
                     "Returns the server version, runtime, platform and SQLite version, \
                      and the size of the signed-in user's database by kind of data. \
                      Any signed-in user can call this operation. \
-                     The total size is current. The breakdown by kind can be up to five minutes old, \
-                     because measuring it takes a moment on a large mailbox.",
+                     The total size is current. Measuring the breakdown by kind reads the whole \
+                     database, so it runs in the background, at most every 30 minutes: \
+                     `measuring` is true while it runs, and `parts` are the last measurement's, \
+                     or empty before the first. Ask again for the new one.",
                 )
         }),
     )
@@ -107,18 +109,47 @@ struct StoragePart {
 struct Storage {
     /// The whole database file, in bytes.
     total: i64,
-    /// What it holds, largest first, measured at most every five minutes. Other includes free
-    /// pages and anything written since, so the parts add up to `total`.
+    /// What it holds, largest first, as last measured. Other includes free pages and anything
+    /// written since, so the parts add up to `total`. Empty until the first measurement.
     parts: Vec<StoragePart>,
+    /// A measurement is running: ask again for its result. `parts` are the last one's meanwhile.
+    measuring: bool,
 }
 
-/// How long a measured breakdown stands. dbstat walks every page of the database, about a second
-/// for 5 GB, so the System panel measures at most this often per user.
-const MEASURED_FOR: Duration = Duration::from_secs(300);
+/// How long a measured breakdown stands. dbstat walks every page of the database: about a second
+/// for 5 GB in the page cache, 20 seconds read cold from a server's disk. So it runs in the
+/// background, at most this often per user, and the System panel shows the last one meanwhile.
+const MEASURED_FOR: Duration = Duration::from_secs(30 * 60);
 
-/// Each user's last measured bytes by table, with when they were measured.
-type Measured = HashMap<i64, (Instant, Vec<(String, i64)>)>;
-static MEASURED: LazyLock<Mutex<Measured>> = LazyLock::new(Default::default);
+/// A user's last measured bytes by table, when they were measured, and whether a measurement runs.
+#[derive(Default)]
+struct Measurement {
+    at: Option<Instant>,
+    tables: Vec<(String, i64)>,
+    running: bool,
+}
+
+static MEASURED: LazyLock<Mutex<HashMap<i64, Measurement>>> = LazyLock::new(Default::default);
+
+/// Measures what each table of a user's database takes up, and keeps it for the System panel.
+async fn measure(db: SqlitePool, user: i64) {
+    let tables: Result<Vec<(String, i64)>, _> = sqlx::query_as(
+        "SELECT s.tbl_name, sum(d.pgsize) FROM dbstat AS d JOIN sqlite_schema AS s ON s.name = d.name
+         WHERE d.aggregate = TRUE GROUP BY s.tbl_name",
+    )
+    .fetch_all(&db)
+    .await;
+    let mut measured = MEASURED.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = measured.entry(user).or_default();
+    entry.running = false;
+    match tables {
+        Ok(tables) => {
+            entry.at = Some(Instant::now());
+            entry.tables = tables;
+        }
+        Err(error) => tracing::warn!(%error, "measure a mailbox's storage"),
+    }
+}
 
 impl Storage {
     async fn read(db: &SqlitePool, user: i64) -> Result<Self, sqlx::Error> {
@@ -127,28 +158,23 @@ impl Storage {
         )
         .fetch_one(db)
         .await?;
-        let measured = MEASURED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&user)
-            .filter(|(at, _)| at.elapsed() < MEASURED_FOR)
-            .map(|(_, tables)| tables.clone());
-        let tables = match measured {
-            Some(tables) => tables,
-            None => {
-                let tables: Vec<(String, i64)> = sqlx::query_as(
-                    "SELECT s.tbl_name, sum(d.pgsize) FROM dbstat AS d JOIN sqlite_schema AS s ON s.name = d.name
-                     WHERE d.aggregate = TRUE GROUP BY s.tbl_name",
-                )
-                .fetch_all(db)
-                .await?;
-                MEASURED
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(user, (Instant::now(), tables.clone()));
-                tables
+        let (tables, measuring) = {
+            let mut measured = MEASURED.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = measured.entry(user).or_default();
+            let fresh = entry.at.is_some_and(|at| at.elapsed() < MEASURED_FOR);
+            if !fresh && !entry.running {
+                entry.running = true;
+                tokio::spawn(measure(db.clone(), user));
             }
+            (entry.tables.clone(), entry.running)
         };
+        if tables.is_empty() {
+            return Ok(Self {
+                total,
+                parts: Vec::new(),
+                measuring,
+            });
+        }
         let mut parts: Vec<StoragePart> = Vec::new();
         for (table, bytes) in tables {
             let kind = StorageKind::of(&table);
@@ -170,7 +196,11 @@ impl Storage {
             }),
         }
         parts.sort_by_key(|part| std::cmp::Reverse(part.bytes));
-        Ok(Self { total, parts })
+        Ok(Self {
+            total,
+            parts,
+            measuring,
+        })
     }
 }
 
@@ -184,7 +214,7 @@ struct SystemInfo {
 }
 
 /// Read the runtime and SQLite information shown in the workspace system panel, and what the
-/// signed-in account stores. Measuring the storage takes a moment on a large mailbox.
+/// signed-in account stores. The breakdown is measured in the background (`Storage::read`).
 async fn get_system(
     Actor(user): Actor,
     State(server): State<Server>,
@@ -205,6 +235,7 @@ async fn get_system(
         None => Storage {
             total: 0,
             parts: Vec::new(),
+            measuring: false,
         },
     };
     Ok(Json(SystemInfo { system, storage }))
