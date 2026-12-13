@@ -43,6 +43,11 @@ export function authErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
     if (error.status === 0) return error.message + '. Check your connection and the server address.'
     const message = (error.body as { message?: unknown } | null)?.message
+    // The server takes writes only from its own address (POSTROOM_PUBLIC_URL): another name for it
+    // (localhost for 127.0.0.1) reaches it but cannot sign in.
+    if (error.status === 403 && message === 'Request origin is not allowed.') {
+      return 'This server takes sign-ins only at its own address, its POSTROOM_PUBLIC_URL. Change the server to that address.'
+    }
     if (typeof message === 'string' && message) return message
     if (error.status === 429) return 'Too many attempts. Try again later.'
     if (error.status >= 500) return 'The server had a problem. Try again in a moment.'

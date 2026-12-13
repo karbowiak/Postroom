@@ -152,7 +152,16 @@ export function createSignInState(props: { session: Session; askServer?: boolean
 
   const chooseServer = () => run(async () => {
     const origin = normalizeServerUrl(server())
-    if (!origin) throw new Error('Enter the address of your Postroom, such as mail.example.com.')
+    if (!origin) throw new Error('Enter the address of your Postroom server, such as postroom.example.com.')
+    // A Postroom server answers its sign-in options; a mail server's own site at the address does not.
+    const previous = serverUrl()
+    serverUrl.set(origin)
+    try {
+      await api.get('/api/auth/options')
+    } catch {
+      serverUrl.set(previous)
+      throw new Error(`No Postroom server answers at ${origin.replace(/^https?:\/\//, '')}. Enter the address you open Postroom at in a browser, not your mail server's.`)
+    }
     await saveServerUrl(origin)
     server.set(origin)
     show('signin')

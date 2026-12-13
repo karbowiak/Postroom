@@ -12,6 +12,10 @@ test('normalizes the server a native user enters', () => {
   expect(normalizeServerUrl(' https://mail.example.com/login?x=1 ')).toBe('https://mail.example.com')
   expect(normalizeServerUrl('http://127.0.0.1:3010')).toBe('http://127.0.0.1:3010')
   expect(normalizeServerUrl('http://postroom.local')).toBe('http://postroom.local')
+  // A server on this computer without a scheme is plain http, as `make serve` runs it.
+  expect(normalizeServerUrl('localhost:3210')).toBe('http://localhost:3210')
+  expect(normalizeServerUrl('127.0.0.1:3210')).toBe('http://127.0.0.1:3210')
+  expect(normalizeServerUrl('https://localhost:3210')).toBe('https://localhost:3210')
   // Plain http only for development hosts; no credentials in the address.
   expect(normalizeServerUrl('http://mail.example.com')).toBe(null)
   expect(normalizeServerUrl('https://user:pw@mail.example.com')).toBe(null)
@@ -72,6 +76,8 @@ test('the fixture second step takes the authenticator code once the password is 
 test('sign-in errors read as the server says, or say what went wrong', () => {
   expect(authErrorMessage(new ApiError(0, { message: 'Could not reach the server' }), 'x')).toBe('Could not reach the server. Check your connection and the server address.')
   expect(authErrorMessage(new ApiError(401, { message: 'Email or password is not correct.' }), 'x')).toBe('Email or password is not correct.')
+  expect(authErrorMessage(new ApiError(403, { message: 'Request origin is not allowed.' }), 'x'))
+    .toBe('This server takes sign-ins only at its own address, its POSTROOM_PUBLIC_URL. Change the server to that address.')
   expect(authErrorMessage(new ApiError(429, ''), 'x')).toBe('Too many attempts. Try again later.')
   expect(authErrorMessage(new ApiError(502, ''), 'x')).toBe('The server had a problem. Try again in a moment.')
 })

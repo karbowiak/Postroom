@@ -56,9 +56,10 @@ export function SignIn(props: SignInProps) {
   // Each step's fields. A branch reads `step()` only, so typing does not rebuild the inputs.
   const fields = () => {
     const current = step()
-    if (current === 'server') return <Field label="Server" description="The address you open Postroom at in a browser.">
+    if (current === 'server') return <Field label="Postroom server"
+      description="The address you open Postroom at in a browser, not your mail server's. A server on this computer: 127.0.0.1:3210.">
       <TextField {...authFieldProps} testID="signin-server" value={server()} change={server.set} autoComplete="url" keyboardType="url"
-        placeholder="mail.example.com" autoFocus returnKeyType="go" submit={submit} />
+        placeholder="postroom.example.com" autoFocus returnKeyType="go" submit={submit} />
     </Field>
     if (current === 'second-factor') return <Field label="Code">
       <TextField {...authFieldProps} testID="signin-code" value={code()} change={code.set} autoComplete="one-time-code" placeholder="123456" autoFocus returnKeyType="go" submit={submit} />

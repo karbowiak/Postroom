@@ -6,6 +6,7 @@ import { createApi } from '../api/client'
 import type { Api, Schemas } from '../api/client'
 import { base64 } from '../api/http'
 import { connect } from '../connect'
+import { serverUrl } from '../features/auth/server'
 import { endFixtureSession, setFixtureAuth } from '../fixtures/auth'
 import { createFixtureServer } from '../fixtures/server'
 import { createFixtureStore } from '../fixtures/store'
@@ -93,8 +94,15 @@ if (p.signIn) {
       <View testID="fixture-end-session" role="button" accessibilityLabel="End the session on the server" onPress={() => endFixtureSession(store)}
         class="absolute left-2 bottom-12 w-3 h-3 opacity-0" />
     </View>)
+  } else if (p.signIn === 'server') {
+    // mail.provider.test stands for a mail server's own site at the address: no Postroom API there.
+    const fixture = createFixtureServer({ store })
+    const api = createApi(async request => serverUrl() === 'https://mail.provider.test'
+      ? { status: 404, body: { type: 'about:blank', status: 404, title: 'Not Found' } }
+      : fixture.transport(request))
+    mount(() => <Root {...options} api={api} askServer />)
   } else {
-    mount(() => <Root {...options} askServer={p.signIn === 'server'} />)
+    mount(() => <Root {...options} />)
   }
 } else if (p.noMcp) {
   const server = createFixtureServer({ store })

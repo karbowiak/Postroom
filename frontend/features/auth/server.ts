@@ -14,19 +14,24 @@ export function needsServerUrl(mode: 'fixtures' | 'api', os: string = platform.o
   return mode === 'api' && os !== 'web'
 }
 
+const loopback = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/
+
 /**
- * The origin of what the user typed: `mail.example.test` → `https://mail.example.test`. Plain http
- * is kept only for loopback and `.local`/`.test` hosts (development); null for anything else unusable.
+ * The origin of what the user typed: `postroom.example.test` → `https://postroom.example.test`, and
+ * a server on this computer over plain http (`localhost:3210` → `http://localhost:3210`, as
+ * `make serve` runs). Plain http is kept only for loopback and `.local`/`.test` hosts
+ * (development); null for anything else unusable.
  */
 export function normalizeServerUrl(input: string): string | null {
   const text = input.trim()
   if (!text) return null
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : 'https://' + text
+  const schemed = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
   let url: URL
-  try { url = new URL(withScheme) } catch { return null }
+  try { url = new URL(schemed ? text : 'https://' + text) } catch { return null }
+  if (!schemed && loopback.test(url.hostname)) url = new URL('http://' + text)
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
   if (!url.hostname || url.username || url.password) return null
-  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(url.hostname) || /\.(local|test)$/.test(url.hostname)
+  const local = loopback.test(url.hostname) || /\.(local|test)$/.test(url.hostname)
   if (url.protocol === 'http:' && !local) return null
   return url.origin
 }

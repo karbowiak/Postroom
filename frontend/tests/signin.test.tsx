@@ -148,6 +148,13 @@ test('a native host in API mode asks for the server first and keeps it', async (
   await app.type('id:signin-server', 'http://mail.example.com')
   await app.press('id:signin-submit')
   await app.waitFor('id:signin-error')
+  // A mail server's own site at the address: the server step says so and keeps asking.
+  await app.clear('id:signin-server')
+  await app.type('id:signin-server', 'mail.provider.test')
+  await app.press('id:signin-submit')
+  await app.waitFor('text:No Postroom server answers at mail.provider.test. Enter the address you open Postroom at in a browser, not your mail server\'s.')
+  expect(app.shows('id:signin-email')).toBe(false)
+  expect(app.storage()['postroom.server']).toBe(undefined)
   await app.clear('id:signin-server')
   await app.type('id:signin-server', 'mail.example.test')
   await app.press('id:signin-submit')
