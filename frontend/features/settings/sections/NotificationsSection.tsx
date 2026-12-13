@@ -46,7 +46,25 @@ function ThisDesktop() {
       <Switch testID="notify-always" label="Also while Postroom is in front" checked={n.choices().alwaysNotify}
         change={value => void n.choose({ alwaysNotify: value })} />
     </SettingsRow>
+    {n.device() ? <TestRow /> : null}
   </SettingsGroup>
+}
+
+/** Sends a test notice through the whole path: the server, this app's live connection and the system's notifications. */
+function TestRow() {
+  const { notifications: n } = useWorkspace()
+  const result = signal<{ message: string; failed: boolean } | null>(null)
+  const { busy, act } = useSettingsAction(async () => {}, { onError: message => result.set({ message, failed: true }) })
+  const send = () => act('test', async () => {
+    result.set(null)
+    await n.test()
+    result.set({ message: 'Sent. It shows in a moment, even with Postroom in front.', failed: false })
+  }, 'The test could not be sent. Try again.')
+  return <SettingsRow title="Send a test notification" description="Checks that notifications reach this computer."
+    error={result()?.failed ? result()!.message : undefined}
+    extra={result() && !result()!.failed ? <Text accessibilityLiveRegion="polite" class="text-meta text-muted-foreground">{result()!.message}</Text> : undefined}>
+    <Button testID="notify-test" label="Send test" icon={si['bell-ring']} loading={busy() === 'test'} press={() => void send()} />
+  </SettingsRow>
 }
 
 /** The desktop app's startup and close: open at login (the system's setting) and keep running in the tray. */
@@ -138,7 +156,7 @@ function Devices() {
         <Button testID={'device-remove-confirm-' + device.id} label="Remove" size="sm" tone="error" loading={busy() === `remove:${device.id}`} press={() => void remove(device.id)} />
         <Button label="Cancel" size="sm" variant="ghost" tone="neutral" press={() => confirming.set('')} />
       </View> : <View class="flex-row flex-wrap items-center gap-2">
-        <Button testID={'device-test-' + device.id} label="Send test" icon={si['bell-ring']} size="sm" variant="ghost" tone="neutral"
+        <Button testID={'device-test-' + device.id} label="Send test" icon={si['bell-ring']} size="sm" variant="outline" tone="primary"
           loading={busy() === `test:${device.id}`} disabled={!!busy() && busy() !== `test:${device.id}`} press={() => void sendTest(device)} />
         {device.current ? null : <Button testID={'device-remove-' + device.id} label="Remove" icon={si['trash-2']} size="sm" variant="ghost" tone="neutral"
           disabled={!!busy()} press={() => confirming.set(device.id)} />}

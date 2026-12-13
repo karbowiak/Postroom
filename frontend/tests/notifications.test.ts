@@ -83,3 +83,11 @@ test('in front, notices wait unless the device always notifies', async () => {
   await notifications.claim(id)
   expect(fake.shown.map(shown => shown.id)).toEqual(['n2'])
 })
+
+test('a test notice goes to this device, once it is registered', async () => {
+  const { store, notifications } = setup()
+  await expect(notifications.test()).rejects.toThrow('Turn on notifications on this device first.')
+  await notifications.enable(true)
+  await notifications.test()
+  expect(store.settings.devices.find(device => device.id === notifications.device())?.lastUsedAt).not.toBe(null)
+})

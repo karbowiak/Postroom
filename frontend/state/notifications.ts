@@ -123,6 +123,13 @@ export function createDeviceNotifications(core: WorkspaceCore, host: Notificatio
     if (device()) await register().catch(failure => error.set(failure instanceof Error ? failure.message : 'The change was not saved.'))
   }
 
+  /** Asks the server for a test notice: it comes the way mail's notices come, over /live and a claim. */
+  async function test() {
+    const id = device()
+    if (!id) throw new Error('Turn on notifications on this device first.')
+    await core.api.post('/api/account/notifications/test', { body: { id } })
+  }
+
   /** Claims the notices waiting for `id` and shows them (at most a few batches at a time). */
   async function claim(id: string) {
     if (id !== device()) return
@@ -168,7 +175,7 @@ export function createDeviceNotifications(core: WorkspaceCore, host: Notificatio
   void start()
 
   return {
-    available, choices, permission, device, error, busy, enable, choose, claim, checkPermission,
+    available, choices, permission, device, error, busy, enable, choose, claim, checkPermission, test,
     setBadge: (count: number) => host.setBadge(count),
   }
 }
