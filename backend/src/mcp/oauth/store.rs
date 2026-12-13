@@ -31,6 +31,9 @@ use crate::mcp::transport::Credential;
 const CODE_LIFETIME_MS: i64 = 120_000;
 const ACCESS_LIFETIME: u32 = 3600;
 const REFRESH_LIFETIME_MS: i64 = 30 * 86_400_000;
+/// How long after its rotation a retired refresh token is only refused: a client that sends two
+/// refreshes at once loses one of them. Presented later, it was copied, and its grant is revoked.
+const REUSE_LEEWAY_MS: i64 = 30_000;
 
 pub(super) fn settings_routes() -> ApiRouter<Server> {
     ApiRouter::new()
@@ -270,18 +273,23 @@ pub(super) async fn refresh(
         .await
         .map_err(OAuthError::internal)?;
     let at = now();
-    let row: RefreshGrant = sqlx::query_as(
+    let digest = token_digest(refresh_token);
+    let row: Option<RefreshGrant> = sqlx::query_as(
         "SELECT id, user_id, scopes FROM oauth_grants
          WHERE refresh_digest = ? AND client_id = ? AND resource = ? AND refresh_expires_at > ?",
     )
-    .bind(token_digest(refresh_token))
+    .bind(&digest)
     .bind(client)
     .bind(resource)
     .bind(at)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(OAuthError::internal)?
-    .ok_or_else(invalid)?;
+    .map_err(OAuthError::internal)?;
+    let Some(row) = row else {
+        revoke_on_reuse(&mut tx, &digest, client, at).await?;
+        tx.commit().await.map_err(OAuthError::internal)?;
+        return Err(invalid());
+    };
     let scopes = match &input.scope {
         None => row.scopes,
         Some(requested) => normalize_scopes(requested.split_whitespace())
@@ -292,6 +300,21 @@ pub(super) async fn refresh(
         return Err(OAuthError::mcp_disabled());
     }
     let new = new_tokens(scopes)?;
+    // Keep the retired token's digest: presenting it again after the leeway revokes the grant.
+    sqlx::query("DELETE FROM oauth_retired_refresh WHERE expires_at <= ?")
+        .bind(at)
+        .execute(&mut *tx)
+        .await
+        .map_err(OAuthError::internal)?;
+    sqlx::query(
+        "INSERT INTO oauth_retired_refresh(refresh_digest, grant_id, retired_at, expires_at)
+         SELECT refresh_digest, id, ?, refresh_expires_at FROM oauth_grants WHERE id = ?",
+    )
+    .bind(at)
+    .bind(&row.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(OAuthError::internal)?;
     sqlx::query(
         "UPDATE oauth_grants SET scopes = ?, last_used_at = ?, access_digest = ?, access_expires_at = ?,
            refresh_digest = ?, refresh_expires_at = ? WHERE id = ?",
@@ -308,6 +331,47 @@ pub(super) async fn refresh(
     .map_err(OAuthError::internal)?;
     tx.commit().await.map_err(OAuthError::internal)?;
     Ok(new)
+}
+
+/// Revokes the grant whose rotation retired `digest`, when `client` presents it again after the
+/// leeway: the client moved on to the new token, so this copy is someone else's (RFC 9700
+/// §4.14.2). The current tokens die with the grant. The audit log names the app, never a token.
+async fn revoke_on_reuse(
+    db: &mut SqliteConnection,
+    digest: &[u8],
+    client: &str,
+    at: i64,
+) -> Result<(), OAuthError> {
+    let retired: Option<(String, i64, i64)> = sqlx::query_as(
+        "SELECT g.id, g.user_id, r.retired_at FROM oauth_retired_refresh r
+         JOIN oauth_grants g ON g.id = r.grant_id
+         WHERE r.refresh_digest = ? AND g.client_id = ? AND r.expires_at > ?",
+    )
+    .bind(digest)
+    .bind(client)
+    .bind(at)
+    .fetch_optional(&mut *db)
+    .await
+    .map_err(OAuthError::internal)?;
+    let Some((grant, user, retired_at)) = retired else {
+        return Ok(());
+    };
+    if at - retired_at <= REUSE_LEEWAY_MS {
+        return Ok(());
+    }
+    sqlx::query("DELETE FROM oauth_grants WHERE id = ?")
+        .bind(&grant)
+        .execute(&mut *db)
+        .await
+        .map_err(OAuthError::internal)?;
+    let name: String = sqlx::query_scalar("SELECT name FROM oauth_clients WHERE id = ?")
+        .bind(client)
+        .fetch_one(&mut *db)
+        .await
+        .map_err(OAuthError::internal)?;
+    tracing::warn!(user_id = user, "OAuth refresh token reused: grant revoked");
+    audit(db, user, "oauth.refresh-reuse", None, &name).await?;
+    Ok(())
 }
 
 fn new_tokens(scope: String) -> Result<TokenResponse, OAuthError> {

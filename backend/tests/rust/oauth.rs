@@ -797,6 +797,63 @@ async fn oauth_discovery_consent_pkce_refresh_and_tenant_revocation() {
     );
 }
 
+#[tokio::test]
+async fn oauth_refresh_token_reuse_after_the_leeway_revokes_the_grant() {
+    let mut app = App::new();
+    app.start("--http-only").await;
+    let (alice, _) = app.users().await;
+    crate::mcp::enable(&app, &alice).await;
+    let db = app.db(None).await;
+    let client = app
+        .write(
+            Method::POST,
+            "/oauth/register",
+            None,
+            json!({"client_name":"Reuse fixture","redirect_uris":[CALLBACK]}),
+            201,
+        )
+        .await;
+    let fields = json!({"client_id":client["client_id"],"redirect_uri":CALLBACK,"response_type":"code",
+        "code_challenge":URL_SAFE_NO_PAD.encode(Sha256::digest(VERIFIER)),"code_challenge_method":"S256","state":"reuse"});
+    let consent = Consent { app: &app, fields };
+    let code = consent
+        .approve(Some(&alice), &["mail.read"], json!({}), false, 200)
+        .await;
+    let first = exchange(&app, consent.exchange(&code), 200).await;
+    let refresh = |token: &Value| json!({"client_id":client["client_id"],"grant_type":"refresh_token","refresh_token":token});
+    let second = exchange(&app, refresh(&first["refresh_token"]), 200).await;
+    // Within the leeway the retired token is only refused: a client's own concurrent refresh.
+    assert_eq!(
+        exchange(&app, refresh(&first["refresh_token"]), 400).await["error"],
+        "invalid_grant"
+    );
+    ping(&app, "/mcp", Some(string(&second["access_token"])), 200).await;
+    // Later, someone else holds a copy: the grant goes, with every token it issued since.
+    sqlx::query("UPDATE oauth_retired_refresh SET retired_at = retired_at - 60000")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        exchange(&app, refresh(&first["refresh_token"]), 400).await["error"],
+        "invalid_grant"
+    );
+    ping(&app, "/mcp", Some(string(&second["access_token"])), 401).await;
+    assert_eq!(
+        exchange(&app, refresh(&second["refresh_token"]), 400).await["error"],
+        "invalid_grant"
+    );
+    assert_eq!(
+        app.get(GRANTS, Some(&alice), 200).await,
+        json!({"grants":[]})
+    );
+    let audited: Vec<String> =
+        sqlx::query_scalar("SELECT detail FROM audit_log WHERE action='oauth.refresh-reuse'")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(audited, ["Reuse fixture"]);
+}
+
 fn schema_references(value: &Value, refs: &mut BTreeSet<String>) {
     if let Some(reference) = value.get("$ref") {
         refs.insert(string(reference).to_owned());

@@ -19,6 +19,7 @@ const auditLabels: Record<string, string> = {
   'account.email': 'changed their sign-in email',
   'account.password-reset': 'reset their password',
   'oauth.revoke': 'revoked MCP access',
+  'oauth.refresh-reuse': 'had a connected app disconnected: its refresh token was used twice',
   'token.revoke': 'revoked a personal MCP token',
 }
 
