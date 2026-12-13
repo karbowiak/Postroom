@@ -3,7 +3,7 @@
   "info": {
     "title": "Postroom",
     "description": "Postroom keeps the mail, calendars and contacts of connected IMAP, SMTP, CalDAV and CardDAV accounts in a local store. This API reads and changes that data, the user's settings and the server administration.\n\nBrowser clients authenticate with the `imapmcp_session` session cookie that sign-in sets. Requests that change data with this cookie, and the sign-in requests, must send one `Origin` header that matches the configured public origin. Each user sees only their own data, and the `/api/admin` routes require the administrator role.\n\nMCP clients call `/mcp` with a bearer token: a personal token or an OAuth access token. The bearer token does not authenticate the other routes.\n\nErrors return a `Problem` object with a `message` for the user. The MCP and OAuth routes return the error formats of their protocols.",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "paths": {
     "/health": {
@@ -19498,7 +19498,7 @@
           "Status"
         ],
         "summary": "Read runtime facts and the user's storage use.",
-        "description": "Returns the server version, runtime, platform and SQLite version, and the size of the signed-in user's database by kind of data. Any signed-in user can call this operation. The total size is current. The breakdown by kind can be up to five minutes old, because measuring it takes a moment on a large mailbox.",
+        "description": "Returns the server version, runtime, platform and SQLite version, and the size of the signed-in user's database by kind of data. Any signed-in user can call this operation. The total size is current. Measuring the breakdown by kind reads the whole database, so it runs in the background, at most every 30 minutes: `measuring` is true while it runs, and `parts` are the last measurement's, or empty before the first. Ask again for the new one.",
         "operationId": "getSystem",
         "responses": {
           "200": {
@@ -42742,8 +42742,12 @@
         "description": "The signed-in account's database on disk.",
         "type": "object",
         "properties": {
+          "measuring": {
+            "description": "A measurement is running: ask again for its result. `parts` are the last one's meanwhile.",
+            "type": "boolean"
+          },
           "parts": {
-            "description": "What it holds, largest first, measured at most every five minutes. Other includes free\npages and anything written since, so the parts add up to `total`.",
+            "description": "What it holds, largest first, as last measured. Other includes free pages and anything\nwritten since, so the parts add up to `total`. Empty until the first measurement.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/StoragePart"
@@ -42757,7 +42761,8 @@
         },
         "required": [
           "total",
-          "parts"
+          "parts",
+          "measuring"
         ]
       },
       "StorageKind": {

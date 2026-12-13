@@ -2757,7 +2757,7 @@ export interface paths {
         };
         /**
          * Read runtime facts and the user's storage use.
-         * @description Returns the server version, runtime, platform and SQLite version, and the size of the signed-in user's database by kind of data. Any signed-in user can call this operation. The total size is current. The breakdown by kind can be up to five minutes old, because measuring it takes a moment on a large mailbox.
+         * @description Returns the server version, runtime, platform and SQLite version, and the size of the signed-in user's database by kind of data. Any signed-in user can call this operation. The total size is current. Measuring the breakdown by kind reads the whole database, so it runs in the background, at most every 30 minutes: `measuring` is true while it runs, and `parts` are the last measurement's, or empty before the first. Ask again for the new one.
          */
         get: operations["getSystem"];
         put?: never;
@@ -11888,9 +11888,11 @@ export interface components {
         };
         /** @description The signed-in account's database on disk. */
         Storage: {
+            /** @description A measurement is running: ask again for its result. `parts` are the last one's meanwhile. */
+            measuring: boolean;
             /**
-             * @description What it holds, largest first, measured at most every five minutes. Other includes free
-             *     pages and anything written since, so the parts add up to `total`.
+             * @description What it holds, largest first, as last measured. Other includes free pages and anything
+             *     written since, so the parts add up to `total`. Empty until the first measurement.
              */
             parts: components["schemas"]["StoragePart"][];
             /**

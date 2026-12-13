@@ -112,6 +112,7 @@ export function statusRoutes(store: FixtureStore): Routes {
           { kind: 'embeddings' as const, bytes: 11_800_000 }, { kind: 'search' as const, bytes: 6_200_000 },
           { kind: 'groupware' as const, bytes: 1_900_000 }, { kind: 'other' as const, bytes: 2_400_000 },
         ],
+        measuring: false,
       },
     }),
   }

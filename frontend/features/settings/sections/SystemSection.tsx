@@ -1,6 +1,6 @@
 // System: Scope 'user' (under Profile) shows your own index and groupware figures from /api/status,
 // /api/system and /api/configuration/ai/tagging; scope 'admin' uses /api/admin/system and /api/admin/overview.
-import { View } from 'nsh'
+import { effect, View } from 'nsh'
 import { Text } from '../../../ui/text'
 import type { Schemas } from '../../../api/client'
 import { dateTime, duration, fileSize, formatCount, plural } from '../../../data/format'
@@ -33,7 +33,7 @@ function StorageBreakdown(props: { storage?: Schemas['Storage'] }) {
         <Text class="text-small text-muted-foreground tabular-nums">{fileSize(part.bytes)}</Text>
       </View>)}
     </View> : null}
-    <Note>{props.storage ? 'Your account’s database on disk. Original messages are kept for viewing their source and attachments.' : 'Measuring your account…'}</Note>
+    <Note>{props.storage && parts().length ? 'Your account’s database on disk. Original messages are kept for viewing their source and attachments.' : 'Measuring your account…'}</Note>
   </SettingsGroup>
 }
 
@@ -45,6 +45,12 @@ function UserFigures() {
   const { status, api, queries, activity, shared } = useWorkspace()
   const classifier = queries.query(() => ['configuration', 'ai', 'tagging'], () => api.get('/api/configuration/ai/tagging'))
   const sys = queries.query(() => ['system'], () => api.get('/api/system'))
+  // The server measures the storage breakdown in the background: ask again until it has it.
+  effect(() => {
+    if (!sys.data()?.storage.measuring) return
+    const again = setTimeout(() => void sys.refetch(), 3000)
+    return () => clearTimeout(again)
+  })
   const tags = shared.tags()
   const usage = activity.usage
   const s = () => status.data()
