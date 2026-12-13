@@ -108,7 +108,7 @@ Postroom has 12 color schemes, such as Catppuccin, Nord and Solarized, each with
 | App | Notes |
 | --- | --- |
 | Web | Served by the server at its address. Notifications through Web Push. It updates with the server. |
-| macOS | Universal, for Apple silicon and Intel. Notifications, tray and automatic updates. |
+| macOS | Apple silicon. Notifications, tray and automatic updates. |
 | Windows | Installer and archive. Notifications, tray and automatic updates. |
 | Linux | `.deb`, `.rpm`, AppImage, Flatpak and archive. Notifications, tray and automatic updates. |
 | Android | APK. Notifications through ntfy. It tells you about a new release. |
@@ -140,7 +140,7 @@ Postroom does not do these yet:
 - Answering or sending calendar invitations. A highlight card shows an invitation's event, and opens the invitation.
 - S/MIME, and OpenPGP encryption and signing of the mail you send.
 - Server-side mail filters (Sieve), vacation replies and snoozing.
-- An iOS app.
+- An iOS app, and a macOS app for Intel Macs. The web app runs on them in a browser.
 - Signed macOS and Windows apps. The first start needs an extra step. [Install and set up the apps](apps.md)
 
 ## Source

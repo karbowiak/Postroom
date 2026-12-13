@@ -284,24 +284,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default stable
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin && rustup default stable
       - name: Install nsh
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      # Apple silicon only: an Intel build would double the job's time for Macs Apple no longer sells.
       - name: Package
         working-directory: frontend
-        run: nsh package --target macos ApiApp.tsx --arch universal --app-version "$VERSION" --build "$BUILD" -o "$RUNNER_TEMP/out"
+        run: nsh package --target macos ApiApp.tsx --arch arm64 --app-version "$VERSION" --build "$BUILD" -o "$RUNNER_TEMP/out"
       - name: Collect
         run: |
           mkdir -p release
           app=$(find "$RUNNER_TEMP/out" -maxdepth 2 -name '*.app' -type d | head -n 1)
-          hdiutil create -volname Postroom -srcfolder "${app:?no app}" -ov -format UDZO "release/postroom-$VERSION-macos-universal.dmg"
-          # The updater's archives: nsh writes one per processor (Postroom-<version>-macos-aarch64
-          # and -x86_64.tar.gz), and the update manifest names each by its name.
-          for arch in aarch64 x86_64; do
-            cp "$RUNNER_TEMP/out/Postroom-$VERSION-macos-$arch.tar.gz" release/
-          done
+          hdiutil create -volname Postroom -srcfolder "${app:?no app}" -ov -format UDZO "release/postroom-$VERSION-macos-arm64.dmg"
+          # The updater's archive, under the name the update manifest gives it.
+          cp "$RUNNER_TEMP/out/Postroom-$VERSION-macos-aarch64.tar.gz" release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos
@@ -543,11 +541,11 @@ jobs:
           | Platform | Download |
           | --- | --- |
           | Android | \`postroom-$VERSION-android.apk\` |
-          | macOS (Apple silicon and Intel) | \`postroom-$VERSION-macos-universal.dmg\` |
+          | macOS (Apple silicon) | \`postroom-$VERSION-macos-arm64.dmg\` |
           | Windows | \`postroom-$VERSION-windows-x64-setup.exe\` or \`Postroom-$VERSION-windows-x86_64.zip\` |
           | Linux | \`.deb\`, \`.rpm\`, \`.AppImage\` or \`.tar.gz\` (x86_64 and aarch64), or \`.flatpak\` (x86_64) |
 
-          The desktop apps offer each new release themselves; the \`Postroom-$VERSION-macos-*.tar.gz\` archives and \`latest.json\` are what they update from.
+          The desktop apps offer each new release themselves; the \`Postroom-$VERSION-*.tar.gz\` and \`.zip\` archives and \`latest.json\` are what they update from.
 
           The macOS and Windows apps are not signed yet. On macOS, choose Open Anyway in System Settings → Privacy & Security. On Windows, choose More info → Run anyway. See [Install and set up the apps](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/apps.md).
           EOF

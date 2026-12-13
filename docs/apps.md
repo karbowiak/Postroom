@@ -14,7 +14,7 @@ This procedure installs a Postroom app, signs it in to your server and turns on 
 
    | Platform | File |
    | --- | --- |
-   | macOS (Apple silicon and Intel) | `postroom-<version>-macos-universal.dmg` |
+   | macOS (Apple silicon) | `postroom-<version>-macos-arm64.dmg` |
    | Windows | `postroom-<version>-windows-x64-setup.exe` |
    | Linux | `.deb`, `.rpm` or `.AppImage` for x86_64 or aarch64, or `.flatpak` for x86_64 |
    | Android | `postroom-<version>-android.apk` |

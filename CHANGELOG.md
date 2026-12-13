@@ -24,6 +24,7 @@ Notifications on the desktop, in browsers and on Android, calendar alerts, and a
 
 ### Changed
 
+- The macOS app is for Apple silicon only, which halves its build time. On an Intel Mac, keep the 0.2.0 app or use Postroom in a browser.
 - Sign-in checks that a Postroom server answers at the address before it keeps it, and says when the address is a mail server instead. A local address such as `127.0.0.1:3210` uses plain HTTP.
 - The server tells a desktop app about new notices while its window is visible behind other windows, not only while it is hidden.
 

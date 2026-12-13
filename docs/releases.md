@@ -25,7 +25,7 @@ Keep a copy of `NSH_UPDATE_KEY` outside GitHub, such as in a password manager. I
 7. Tag the commit `v0.2.1`.
 8. Push the tag.
 
-To test a release first, tag `v0.2.1-rc.1`. A release candidate publishes a pre-release. Its notes are the version's section of `CHANGELOG.md`, or the **Unreleased** changes before that section exists. The apps never offer a pre-release.
+A release takes about 25 minutes, and a release candidate takes as long. Tag a release candidate only when the change touches how the release builds, such as the workflow, packaging or native code. A release candidate publishes a pre-release, such as `v0.2.1-rc.1`. Its notes are the version's section of `CHANGELOG.md`, or the **Unreleased** changes before that section exists. The apps never offer a pre-release, and the release builds everything again.
 
 The workflow builds these:
 
@@ -33,7 +33,7 @@ The workflow builds these:
 | --- | --- |
 | Server image | `ghcr.io/karbowiak/postroom`, for amd64 and arm64. A release also moves the `0.2` and `latest` tags. A release candidate gets only its own tag. |
 | Android | An APK signed with the Postroom release key. |
-| macOS | A universal `.dmg`, signed ad hoc. |
+| macOS | A `.dmg` for Apple silicon, signed ad hoc. |
 | Windows | An installer and a `.zip`, not signed. |
 | Linux | A `.deb`, `.rpm`, AppImage and archive for x86_64 and aarch64, and a Flatpak for x86_64. |
 | Web app | `postroom-<version>-web.tar.gz` |
