@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- CI, the release and the container image install NSH only after its archive matches a SHA-256 pinned in the repository. Before, they ran nsh.dev's installer as it was at the time, which checked the archive only against a checksum from the same release.
+- CI checks the server's dependencies against the RustSec advisories with `cargo audit`.
+
 ## [0.3.0] - 2026-12-13
 
 Encryption at rest, backups without the master key, and an application menu in the desktop apps. Restoring a backup made with this release needs the master key: keep a copy of `master.key` apart from the backups, such as in a password manager. Encryption is off until `POSTROOM_ENCRYPT_DATABASES=true` turns it on.

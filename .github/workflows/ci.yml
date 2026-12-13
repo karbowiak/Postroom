@@ -45,6 +45,11 @@ jobs:
           cache-on-failure: true
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
+      # RustSec advisories against Cargo.lock; .cargo/audit.toml lists the reviewed exceptions.
+      # The Rust cache keeps the installed tool, so only its first run compiles it.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit
       - run: cargo test --locked
 
   frontend:
@@ -81,9 +86,10 @@ jobs:
             frontend/target
           key: frontend-target-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-${{ hashFiles('frontend/nsh.lock', 'frontend/ext/postroom-native/Cargo.*', 'frontend/ext/postroom-native/src/**') }}
           restore-keys: frontend-target-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ steps.rust.outputs.version }}-
+      # NSH_VERSION's archive, checked against the SHA-256 that scripts/nsh.sha256 pins.
       - name: Install nsh
         run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
+          sh scripts/install-nsh.sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
       - run: nsh check
       - run: nsh test

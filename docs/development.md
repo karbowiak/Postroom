@@ -38,8 +38,12 @@ The fixture backend in `fixtures/` answers the app's API requests with synthetic
 
 | Area | Commands |
 | --- | --- |
-| Server, in `backend/` | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
+| Server, in `backend/` | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo audit`, `cargo test --locked` |
 | Apps, in `frontend/` | `nsh check`, `nsh test` |
+
+`cargo audit` checks `Cargo.lock` against the RustSec advisories. `backend/.cargo/audit.toml` lists the advisories accepted after review, each with its reason. Review the list when a dependency changes.
+
+CI, the release and the image install NSH with `frontend/scripts/install-nsh.sh` (`install-nsh.ps1` on Windows). The script installs `NSH_VERSION` only after its archive matches the SHA-256 in `frontend/scripts/nsh.sha256`. To move to a new NSH release, add its lines to `nsh.sha256`, then change `NSH_VERSION` in both workflows and the `Dockerfile`.
 
 The server builds SQLite as SQLCipher, with OpenSSL and sqlite-vec compiled in, so a build needs a C compiler, Make and Perl. The first build takes a few minutes longer.
 

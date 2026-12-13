@@ -1,0 +1,12 @@
+# NSH release archives that CI, the release workflow and the image install, with their SHA-256:
+# install-nsh.sh and install-nsh.ps1 refuse any other bytes. Add a version's lines when
+# NSH_VERSION moves, from `gh release view <tag> -R longbridge/nsh --json assets`, which lists
+# the digest GitHub recorded at upload.
+#
+# version  sha256  asset
+v0.8.1 3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076 nsh-linux-x86_64.tar.gz
+v0.8.1 abce29ca4316c14785978327860d378a9e44701bb3c91d1468073841166ba63e nsh-linux-arm64.tar.gz
+v0.8.1 9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55 nsh-macos-arm64.tar.gz
+v0.8.1 a33ea6be3e9bfbdc15506d17cd7502d9b95a8c6df77be1808e84311c09f59b6d nsh-macos-x86_64.tar.gz
+v0.8.1 8f9f818b5fa36c576adc910689842fe241c919b59fe4fff51d45caacda79d274 nsh-windows-x86_64.zip
+v0.8.1 0ba46ef7462fd21d5492fd21f31f64c37d0a15e9b0cb5eeab748feac981f36ea nsh-windows-arm64.zip

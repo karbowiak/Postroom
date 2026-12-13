@@ -56,4 +56,6 @@ The build number is `major × 1000000 + minor × 10000 + patch × 100 + N`. `N` 
 | The workflow stops at "Version" | Make the tag, `backend/Cargo.toml` and `frontend/nsh.json` agree. Give a release its section in `CHANGELOG.md`. |
 | A build job fails | Fix it on `main`, then tag a new release candidate. Do not move a published tag. |
 | "Update manifest" fails | Check that `NSH_UPDATE_KEY` matches `updater.publicKey`. Restore the key from your copy. |
+| "Install nsh" stops with "does not match its pinned SHA-256" | The NSH release's archive changed after it was pinned. Do not update the pin until you know why. Ask the NSH maintainers. |
+| "Install nsh" stops with "pins no" | `NSH_VERSION` moved without its lines in `frontend/scripts/nsh.sha256`. Add them from the NSH release. |
 | A broken release is out | Publish a new patch release. The apps update to the newest release. |

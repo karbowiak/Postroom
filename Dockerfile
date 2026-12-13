@@ -23,11 +23,13 @@ RUN --mount=type=cache,id=postroom-cargo-registry,target=/usr/local/cargo/regist
 FROM ${RUST_IMAGE} AS web
 ARG NSH_VERSION=v0.8.1
 ARG VERSION=0.2.0
+# NSH_VERSION's archive, checked against the SHA-256 that nsh.sha256 pins.
+COPY frontend/scripts/install-nsh.sh frontend/scripts/nsh.sha256 /tmp/nsh/
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang llvm \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add wasm32-unknown-unknown \
-    && curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=${NSH_VERSION} sh
+    && NSH_VERSION=${NSH_VERSION} sh /tmp/nsh/install-nsh.sh
 ENV PATH=/root/.nsh/bin:${PATH}
 WORKDIR /src/frontend
 COPY frontend/ ./
