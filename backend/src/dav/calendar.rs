@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    Body, Kind, ObjectDetail, calendar_read, contacts::Removed, content, invalid, not_found, write,
+    Body, Kind, ObjectDetail, alerts, calendar_read, contacts::Removed, content, invalid,
+    not_found, write,
 };
 use crate::api::{Actor, ApiError, Server};
 
@@ -89,6 +90,10 @@ pub(crate) struct Changes {
     pub(crate) start: Option<String>,
     /// New exclusive end in the same format as `start`. When omitted, the server keeps the event length.
     pub(crate) end: Option<String>,
+    /// The event's alerts, replacing all of the series' alerts: up to 16. An empty list removes them.
+    /// Changed occurrences of a repeating event keep their own.
+    #[serde(default)]
+    pub(crate) alerts: Option<Vec<alerts::Alert>>,
 }
 
 /// A new calendar event.
@@ -110,6 +115,9 @@ pub(crate) struct Create {
     pub(crate) start: String,
     /// Exclusive end in the same format as `start`. It must be after the start.
     pub(crate) end: String,
+    /// The event's alerts: up to 16.
+    #[serde(default)]
+    pub(crate) alerts: Option<Vec<alerts::Alert>>,
 }
 
 /// Event changes and an optional move to another calendar. Send at least one field.
@@ -196,6 +204,7 @@ pub(crate) async fn create(
             all_day: Some(input.all_day),
             start: Some(input.start),
             end: Some(input.end),
+            alerts: input.alerts,
         },
     )?;
     let mailbox = state
@@ -715,6 +724,17 @@ fn patch(raw: &str, changes: Changes) -> Result<String, ApiError> {
             (!value.is_empty()).then(|| format!("{name}:{}", content::escape_text(value))),
         );
     }
+    if let Some(list) = changes.alerts {
+        alerts::validate(&list).map_err(|error| invalid(error.to_string()))?;
+        let range = series(&lines)?;
+        let title = properties(&lines, range.clone())
+            .iter()
+            .find(|line| line.name == "SUMMARY")
+            .map(|line| content::decoded(line.value))
+            .unwrap_or_default();
+        alerts::write(&mut lines, range, &list, &title)
+            .map_err(|error| invalid(error.to_string()))?;
+    }
     let range = series(&lines)?;
     modified(&mut lines, range);
     Ok(content::serialize(&lines))
@@ -728,6 +748,7 @@ impl Changes {
             && self.all_day.is_none()
             && self.start.is_none()
             && self.end.is_none()
+            && self.alerts.is_none()
     }
 }
 

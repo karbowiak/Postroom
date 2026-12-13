@@ -98,6 +98,38 @@ async fn fan_out(store: &Store, user: i64, db: &SqlitePool, at: i64) -> anyhow::
     Ok(())
 }
 
+/// Queues a notice that is not about a message (an event's alert) for every device of `user`, as
+/// new mail's notices are queued. `notice` names it: a device gets it once.
+pub(crate) async fn enqueue(
+    store: &Store,
+    user: i64,
+    notice: &str,
+    prepared: &Prepared,
+    at: i64,
+    expires_at: i64,
+) -> anyhow::Result<()> {
+    let text = serde_json::to_string(prepared)?;
+    sqlx::query(
+        "INSERT INTO push_deliveries(device_id,user_id,notice_id,message_id,available_at,expires_at,notice)
+         SELECT d.id,d.user_id,?,NULL,?,?,? FROM push_devices d
+         JOIN sessions s ON (s.id,s.user_id)=(d.session_id,d.user_id)
+         JOIN users u ON u.id=d.user_id
+         WHERE d.user_id=? AND s.expires_at>? AND u.disabled_at IS NULL
+           AND NOT EXISTS(SELECT 1 FROM push_outcomes o WHERE (o.user_id,o.device_id,o.notice_id)=(d.user_id,d.id,?))
+         ON CONFLICT(device_id,notice_id) DO NOTHING",
+    )
+    .bind(notice)
+    .bind(at)
+    .bind(expires_at)
+    .bind(text)
+    .bind(user)
+    .bind(at)
+    .bind(notice)
+    .execute(&store.server)
+    .await?;
+    Ok(())
+}
+
 #[derive(FromRow)]
 struct Pending {
     device_id: String,
@@ -107,6 +139,8 @@ struct Pending {
     expires_at: i64,
     attempts: i64,
     retry_generation: Option<String>,
+    /// The prepared text of a notice that is not about a message: {"title", "body", "url"}.
+    notice: Option<String>,
 }
 
 macro_rules! eligible_sql {
@@ -118,6 +152,14 @@ macro_rules! eligible_sql {
                  AND p.uid_validity=f.uid_validity AND p.seen=0 AND p.deleted=0 AND p.draft=0 AND p.junk=0 AND f.selectable=1"
         )
     };
+}
+
+/// The text of a notice prepared when it came due (`push_deliveries.notice`).
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct Prepared {
+    pub(crate) title: String,
+    pub(crate) body: String,
+    pub(crate) url: String,
 }
 
 #[derive(FromRow)]
@@ -149,6 +191,33 @@ async fn payload(
 ) -> anyhow::Result<Option<Notice>> {
     if item.expires_at <= auth::now() {
         return Ok(None);
+    }
+    // An event's alert: its text was prepared when it came due. It shows while the app is in front
+    // too, as it is time for something; a private device shows only that an event is coming up.
+    if let Some(prepared) = item
+        .notice
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<Prepared>(text).ok())
+    {
+        let (title, body) = if device.preview {
+            (prepared.title, prepared.body)
+        } else {
+            (
+                "Postroom".into(),
+                "An event in your calendar is coming up.".into(),
+            )
+        };
+        return Ok(Some(Notice {
+            id: item.notice_id.clone(),
+            account_id: device.user_id.to_string(),
+            title,
+            body,
+            url: prepared.url,
+            expires_at: item.expires_at,
+            device_id: matches!(device.transport.as_str(), "unifiedpush" | "fcm")
+                .then(|| device.id.clone()),
+            test: None,
+        }));
     }
     let Some(message_id) = item.message_id else {
         return Ok(Some(test_notice(
@@ -480,7 +549,7 @@ pub(super) async fn claim_desktop(
         .ok_or_else(missing)?;
     let at = auth::now();
     let pending: Vec<Pending> = sqlx::query_as(
-        "SELECT device_id,user_id,notice_id,message_id,expires_at,attempts,retry_generation FROM push_deliveries
+        "SELECT device_id,user_id,notice_id,message_id,expires_at,attempts,retry_generation,notice FROM push_deliveries
          WHERE device_id=? AND user_id=? AND finished=0 AND available_at<=? AND expires_at>?
          ORDER BY available_at,notice_id LIMIT ?",
     )
@@ -607,7 +676,7 @@ async fn claim_background(db: &SqlitePool, at: i64, lease: &str) -> sqlx::Result
          )
          UPDATE push_deliveries SET lease_token=?,lease_until=?,attempts=attempts+1
          WHERE (device_id,notice_id) IN (SELECT device_id,notice_id FROM due)
-         RETURNING device_id,user_id,notice_id,message_id,expires_at,attempts,retry_generation"
+         RETURNING device_id,user_id,notice_id,message_id,expires_at,attempts,retry_generation,notice"
     ).bind(at).bind(at).bind(at).bind(at).bind(BACKGROUND_BATCH).bind(lease).bind(at + LEASE_MS)
         .fetch_all(db).await
 }
@@ -757,7 +826,7 @@ async fn expire_deliveries(db: &SqlitePool, at: i64) -> sqlx::Result<()> {
          )
          UPDATE push_deliveries SET finished=1,lease_token=NULL,lease_until=NULL
          WHERE (device_id,notice_id) IN (SELECT device_id,notice_id FROM expired)
-         RETURNING device_id,user_id,notice_id,message_id,expires_at,attempts,retry_generation,
+         RETURNING device_id,user_id,notice_id,message_id,expires_at,attempts,retry_generation,notice,
                    send_started_at IS NOT NULL AS started",
     )
     .bind(at)

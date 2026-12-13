@@ -63,6 +63,7 @@ pub(super) async fn calendar_create(
             all_day: input.all_day,
             start: input.start,
             end: input.end,
+            alerts: None,
         }),
     )
     .await?;
@@ -121,6 +122,7 @@ pub(super) async fn calendar_update(
                 all_day: patch.all_day,
                 start: patch.start,
                 end: patch.end,
+                alerts: None,
             },
         }),
     )

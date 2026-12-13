@@ -44,6 +44,13 @@ pub(crate) struct Preferences {
     pub(crate) sync_interval_minutes: i64,
     /// Allow event location lookups through the configured geocoder.
     pub(crate) event_maps: bool,
+    /// The time zone that alerts of all-day and floating events fire in, an IANA name such as
+    /// `Europe/Copenhagen`. The apps set it from the device. Null: UTC.
+    pub(crate) time_zone: Option<String>,
+    /// Alerts a new timed event starts with, as seconds from its start (negative before it).
+    pub(crate) default_alerts: Vec<i64>,
+    /// Alerts a new all-day event starts with, as seconds from the start of its day (negative before it).
+    pub(crate) default_all_day_alerts: Vec<i64>,
 }
 
 impl Default for Preferences {
@@ -53,8 +60,20 @@ impl Default for Preferences {
             default_address_book: None,
             sync_interval_minutes: 5,
             event_maps: true,
+            time_zone: None,
+            default_alerts: Vec::new(),
+            default_all_day_alerts: Vec::new(),
         }
     }
+}
+
+/// The user's time zone for alerts of all-day and floating events (UTC when not set).
+pub(crate) async fn time_zone(conn: &mut SqliteConnection) -> anyhow::Result<jiff::tz::TimeZone> {
+    let preferences: Preferences = configuration::read(conn).await?;
+    Ok(preferences
+        .time_zone
+        .and_then(|name| jiff::tz::TimeZone::get(&name).ok())
+        .unwrap_or(jiff::tz::TimeZone::UTC))
 }
 
 impl Area for Preferences {
@@ -88,6 +107,18 @@ struct CalendarPatch {
     #[serde(default, deserialize_with = "supplied")]
     #[schemars(with = "bool")]
     event_maps: Option<bool>,
+    /// An IANA time zone name, or null for UTC.
+    #[serde(default, deserialize_with = "supplied")]
+    #[schemars(with = "Option<String>")]
+    time_zone: Option<Option<String>>,
+    /// Alerts for new timed events: up to 16 offsets in seconds, each within a year.
+    #[serde(default, deserialize_with = "supplied")]
+    #[schemars(with = "Vec<i64>")]
+    default_alerts: Option<Vec<i64>>,
+    /// Alerts for new all-day events: up to 16 offsets in seconds, each within a year.
+    #[serde(default, deserialize_with = "supplied")]
+    #[schemars(with = "Vec<i64>")]
+    default_all_day_alerts: Option<Vec<i64>>,
 }
 
 fn supplied<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -205,6 +236,35 @@ async fn save_groupware_preferences(
     }
     if let Some(enabled) = patch.event_maps {
         prefs.event_maps = enabled;
+    }
+    if let Some(zone) = patch.time_zone {
+        if zone
+            .as_deref()
+            .is_some_and(|name| jiff::tz::TimeZone::get(name).is_err())
+        {
+            return Err(invalid(
+                "Choose a time zone by its IANA name, such as Europe/Copenhagen.",
+            ));
+        }
+        prefs.time_zone = zone;
+    }
+    for (field, value) in [
+        (&mut prefs.default_alerts, patch.default_alerts),
+        (
+            &mut prefs.default_all_day_alerts,
+            patch.default_all_day_alerts,
+        ),
+    ] {
+        if let Some(offsets) = value {
+            if offsets.len() > super::alerts::LIMIT
+                || offsets.iter().any(|offset| offset.abs() > 366 * 86_400)
+            {
+                return Err(invalid(
+                    "Default alerts are up to 16 offsets, each within a year of the event.",
+                ));
+            }
+            *field = offsets;
+        }
     }
     let changed = configuration::write(&mut tx, &prefs)
         .await

@@ -15,6 +15,8 @@ use crate::{
     outbound,
 };
 
+pub(crate) mod alarms;
+pub(crate) mod alerts;
 pub(crate) mod calendar;
 pub(crate) mod calendar_read;
 pub(crate) mod capabilities;

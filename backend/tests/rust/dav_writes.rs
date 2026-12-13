@@ -255,6 +255,20 @@ async fn dav_calendar_save_occurrences_reflect_provider_confirmed_content() {
     )
     .await;
     assert_ne!(timed["etag"], updated["etag"]);
+    // Alerts: written as VALARMs, and read back on the occurrence as they were sent.
+    let alerts = json!({"alerts":[{"offset":-600},{"offset":0,"fromEnd":true}]});
+    let updated = projected(
+        &app,
+        &owner,
+        calendar_patch(&app, &owner, &updated, alerts.clone()).await,
+        alerts,
+    )
+    .await;
+    let raw = string(&updated["raw"]);
+    assert!(
+        raw.contains("TRIGGER:-PT10M") && raw.contains("TRIGGER;RELATED=END:PT0S"),
+        "{raw}"
+    );
     let moved = projected(
         &app,
         &owner,

@@ -22,7 +22,7 @@ mod provider;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use delivery::{desktop_wakes, process, record_presence, schedule};
+pub(crate) use delivery::{Prepared, desktop_wakes, enqueue, process, record_presence, schedule};
 
 const DEVICE_LIMIT: i64 = 20;
 

@@ -713,7 +713,8 @@ async fn dav_groupware_defaults_inherit_schedules_and_scope_geocoding() {
         paths[format!("{SERVICES}/{{id}}")]["delete"]["parameters"][0]["schema"]["type"],
         "integer"
     );
-    let defaults = json!({"defaultCalendar":null,"defaultAddressBook":null,"syncIntervalMinutes":5,"eventMaps":true});
+    let defaults = json!({"defaultCalendar":null,"defaultAddressBook":null,"syncIntervalMinutes":5,"eventMaps":true,
+        "timeZone":null,"defaultAlerts":[],"defaultAllDayAlerts":[]});
     assert_eq!(app.get(PREFS, Some(&owner), 200).await, defaults);
     for location in ["https://meet.example.test/call", "Room 4"] {
         assert_eq!(
@@ -807,11 +808,15 @@ async fn dav_groupware_defaults_inherit_schedules_and_scope_geocoding() {
         .find(|row| row["writable"] == false)
         .unwrap());
     let book = id(&app.get(BOOKS, Some(&owner), 200).await[0]);
-    let settings = json!({"defaultCalendar":calendar,"defaultAddressBook":book,"syncIntervalMinutes":0,"eventMaps":false});
+    let settings = json!({"defaultCalendar":calendar,"defaultAddressBook":book,"syncIntervalMinutes":0,"eventMaps":false,
+        "timeZone":"Europe/Copenhagen","defaultAlerts":[-600],"defaultAllDayAlerts":[-54000]});
     for invalid in [
         json!({"defaultCalendar":readonly}),
         json!({"defaultCalendar":book}),
         json!({"syncIntervalMinutes":2}),
+        json!({"timeZone":"Mars/Olympus_Mons"}),
+        json!({"defaultAlerts":[-400 * 86_400]}),
+        json!({"defaultAllDayAlerts":vec![0; 17]}),
     ] {
         app.write(
             Method::PATCH,

@@ -32,6 +32,9 @@ pub async fn run(store: Store, queue: Client, shutdown: CancellationToken, conso
                 if push::schedule(&store).await.is_err() {
                     console.error("Could not schedule notifications");
                 }
+                if let Err(error) = dav::alarms::fire_all(&store).await {
+                    console.error(format_args!("cron: event alerts: {error:#}"));
+                }
             }
         }
     }
@@ -45,7 +48,18 @@ pub async fn run_once(store: &Store, queue: &Client, console: Console) -> Result
 }
 
 async fn schedule_jobs(store: &Store, queue: &Client, console: Console) -> Result<()> {
-    let (imap, dav, outbox, embeddings, classifications, highlights, purges, sign_ins, maintenance) = tokio::join!(
+    let (
+        imap,
+        dav,
+        outbox,
+        embeddings,
+        classifications,
+        highlights,
+        purges,
+        sign_ins,
+        maintenance,
+        alarms,
+    ) = tokio::join!(
         sync::enqueue_due(store, queue),
         dav::enqueue_due(store, queue),
         outbox::enqueue_due(store, queue),
@@ -55,7 +69,9 @@ async fn schedule_jobs(store: &Store, queue: &Client, console: Console) -> Resul
         auth::recover_purges(store),
         auth::recover_sign_ins(store, queue),
         maintain(store, console),
+        dav::alarms::refresh_all(store),
     );
+    alarms.context("build the event alert schedules")?;
     console.info(
         "cron",
         format_args!(

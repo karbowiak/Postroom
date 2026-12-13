@@ -295,7 +295,7 @@ async fn workspace_snapshots_distinguish_held_counts_live_observations_and_refre
     assert_eq!(
         calendar,
         json!({"defaultCalendar":1,"defaultAddressBook":null,
-        "syncIntervalMinutes":15,"eventMaps":false})
+        "syncIntervalMinutes":15,"eventMaps":false,"timeZone":null,"defaultAlerts":[],"defaultAllDayAlerts":[]})
     );
     assert_eq!(
         dav["preferences"],

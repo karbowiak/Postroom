@@ -8,7 +8,7 @@ use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 
 use super::{
-    ObjectDetail,
+    ObjectDetail, alerts,
     calendar::{
         Time, Zone, basic_time, compare_time, duration, event_ranges, parse_api_time, properties,
     },
@@ -54,6 +54,75 @@ pub(crate) struct Occurrence {
     floating: bool,
     /// Whether this occurrence comes from a repeating event.
     recurring: bool,
+    /// The event's alerts. An occurrence of a repeating event has the series' alerts, unless the
+    /// provider changed that occurrence on its own.
+    alerts: Vec<alerts::Alert>,
+    /// Start and end as Unix seconds: of UTC for a time with a zone, of the wall clock for a date or
+    /// a floating time (the alarm schedule places those in the user's time zone).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(super) instants: (i64, i64),
+}
+
+impl Occurrence {
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(super) fn summary(&self) -> &str {
+        &self.summary
+    }
+
+    pub(super) fn location(&self) -> &str {
+        &self.location
+    }
+
+    pub(super) fn all_day(&self) -> bool {
+        self.all_day
+    }
+
+    /// Whether its instants are wall-clock times (a date or a floating time).
+    pub(super) fn local(&self) -> bool {
+        self.all_day || self.floating
+    }
+
+    pub(super) fn alerts(&self) -> &[alerts::Alert] {
+        &self.alerts
+    }
+}
+
+/// Every occurrence with alerts between `start` and `end` (Unix seconds), with the object it is in:
+/// what the alarm schedule fires from.
+pub(super) async fn upcoming(
+    db: &SqlitePool,
+    start: i64,
+    end: i64,
+) -> anyhow::Result<Vec<(i64, Occurrence)>> {
+    let window = Window { start, end };
+    let mut rows = sqlx::query_as::<_, Row>(
+        "SELECT o.id,o.collection_id,c.name AS collection_name,o.etag,o.raw
+         FROM items o JOIN collections c ON c.id=o.collection_id
+         WHERE c.kind='calendar' AND json_extract(o.summary,'$.fields.component')='VEVENT'
+           AND instr(o.raw,'VALARM')>0 ORDER BY o.id",
+    )
+    .fetch(db);
+    let mut found = Vec::new();
+    while let Some(row) = rows.try_next().await? {
+        // An object this server cannot expand has no alarms it can fire.
+        let Ok((occurrences, _)) = expand(&row, window, "") else {
+            continue;
+        };
+        found.extend(
+            occurrences
+                .into_iter()
+                .filter(|(_, occurrence)| !occurrence.alerts.is_empty())
+                .map(|(_, occurrence)| (row.id, occurrence)),
+        );
+        if found.len() >= MAX_STEPS {
+            break;
+        }
+    }
+    Ok(found)
 }
 
 /// A page of event occurrences in a time range.
@@ -210,6 +279,8 @@ pub(super) async fn occurrence(db: &SqlitePool, id: &str) -> Result<Occurrence, 
 
 struct Event<'a> {
     properties: Vec<content::Line<'a>>,
+    /// Its VALARMs: an occurrence takes those of the component it comes from.
+    alerts: Vec<alerts::Alert>,
 }
 
 impl<'a> Event<'a> {
@@ -348,6 +419,8 @@ fn output(
             timezone: timezone.into(),
             floating: start.zone == Zone::Floating,
             recurring,
+            alerts: event.alerts.clone(),
+            instants: (begin, finish),
         },
     )))
 }
@@ -363,6 +436,7 @@ pub(super) fn saved_occurrence(saved: &ObjectDetail) -> Option<Occurrence> {
     };
     let event = Event {
         properties: properties(&lines, range.clone()),
+        alerts: alerts::read(&lines, range.clone()),
     };
     if event.value("UID").is_empty()
         || event.properties.iter().any(|property| {
@@ -408,7 +482,8 @@ fn expand(row: &Row, window: Window, query: &str) -> Result<(Vec<(i64, Occurrenc
     let events = event_ranges(&lines)?
         .into_iter()
         .map(|range| Event {
-            properties: properties(&lines, range),
+            properties: properties(&lines, range.clone()),
+            alerts: alerts::read(&lines, range),
         })
         .collect::<Vec<_>>();
     let mut output_events = Vec::new();
