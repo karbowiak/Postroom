@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- On a phone, search's quick actions show their whole names, on two lines where needed. Before, "Needs review", "Appearance" and "Connect MCP" were cut off.
+- On a phone, a contact's job title is centered without its icon. Before, the icon sat apart from a title that wrapped.
+
 ## [0.4.2] - 2026-12-13
 
 The phone app scrolls smoothly, swipes without selecting, and Android's back gesture steps back through the app instead of leaving it.

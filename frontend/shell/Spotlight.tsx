@@ -218,12 +218,14 @@ export function SpotlightDialog(props: { spotlight: Spotlight; help: () => void 
     <View class="gap-1">
       <Heading label="Quick actions" />
       <View class="flex-row flex-wrap">
-        {quickActions.map((item, index) => <View style={{ width: '25%' }} class="p-1">
+        {quickActions.map((item, index) => <View style={{ width: '25%' }} class={isPhone() ? 'p-0.5' : 'p-1'}>
           <View ref={ref => refs.set('tile-' + index, ref)} role="button" focusable testID={'quick-action-' + index} accessibilityLabel={item.label}
             accessibilityState={{ selected: s.tile() === index }} onPress={() => visit(item.run)} onMouseEnter={() => s.tile.set(index)}
-            class={lookClass(focusRing + ' ' + ('items-center gap-1.5 rounded-control border px-1 ' + (isPhone() ? 'py-2.5 ' : 'py-3 ') + (s.tile() === index ? 'bg-active border-selected-ring' : 'border-border hover:bg-hover')))}>
+            class={lookClass(focusRing + ' ' + ('flex-1 items-center gap-1.5 rounded-control border ' + (isPhone() ? 'px-0.5 py-2.5 ' : 'px-1 py-3 ') + (s.tile() === index ? 'bg-active border-selected-ring' : 'border-border hover:bg-hover')))}>
             <Icon src={item.icon} size={18} color={s.tile() === index ? tokenColor('primary') : undefined} />
-            <Text class={'text-small text-center truncate ' + (s.tile() === index ? 'font-semibold text-primary' : 'text-foreground-strong')}>{item.label}</Text>
+            {/* A phone's tile is too narrow for "Needs review" on one line: it wraps at the space, a size
+                smaller so one word ("Appearance") still fits, and the row's tiles grow alike. */}
+            <Text class={'text-center ' + (isPhone() ? 'text-meta line-clamp-2 ' : 'text-small truncate ') + (s.tile() === index ? 'font-semibold text-primary' : 'text-foreground-strong')}>{item.label}</Text>
           </View>
         </View>)}
       </View>

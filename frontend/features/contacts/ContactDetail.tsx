@@ -280,7 +280,8 @@ export function ContactBody() {
             <Text testID="contact-name" class={(phone() ? 'text-page text-center' : narrow() ? 'text-hero' : 'text-display') + ' font-bold leading-[1.1] tracking-[-0.025em] text-foreground-strong'}>{name()}</Text>
             {nicknames().length ? <Text class="mt-1 text-lead italic text-muted-foreground">{'“' + nicknames().join('”, “') + '”'}</Text> : null}
             {headline() ? <View class={'flex-row items-center gap-2 mt-2 max-w-full ' + (phone() ? 'justify-center' : '')}>
-              <Icon src={ci.briefcase} size={15} color={tokenColor('foreground')} />
+              {/* Centered on a phone, a headline that wraps would leave the icon stranded at its far side. */}
+              {phone() ? null : <Icon src={ci.briefcase} size={15} color={tokenColor('foreground')} />}
               <Text class={'shrink min-w-0 text-body text-foreground ' + (phone() ? 'text-center' : '')}>{headline()}</Text>
             </View> : null}
             {groups().length || nextBirthday() || zoneTime() ? <View testID="contact-chips" class={'flex-row flex-wrap gap-1.5 mt-3 ' + (phone() ? 'justify-center' : '')}>
