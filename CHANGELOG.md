@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
+Security fixes from a review of the server, semantic search through a vector index, and mail sync that reads only what changed. The first start builds the search index before the server answers, which takes seconds to a few minutes on a large mailbox. A new server asks for its setup code, printed in the log, at the first registration.
+
 ### Changed
 
 - Dialogs, search, the phone's action sheets and the side menu blur the page behind them as well as darkening it. On Linux, and on Android before 12, the page is only darkened.
@@ -76,6 +80,7 @@ The first release of the Rust server and the Native Shell apps. It replaces the 
 - Mail: an Inbox of highlights and conversations, AI tags and highlights for Inbox mail, search by words and by meaning, and a conversation view with a map of the reader.
 - Apps for the web, macOS, Windows, Linux (`.deb`, `.rpm`, AppImage, Flatpak) and Android. The Android app installs as an update over the 0.1.x app.
 
-[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/karbowiak/Postroom/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.2
 [0.2.1]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.1
 [0.2.0]: https://github.com/karbowiak/Postroom/releases/tag/v0.2.0
