@@ -193,9 +193,12 @@ export function createSignInState(props: { session: Session; askServer?: boolean
     if (current === 'forgot') return 'An administrator can send you a reset link. Paste it here to choose a new password.'
     if (current === 'reset') {
       if (!reset()?.valid) return 'This reset link is no longer valid. Ask an administrator for a new one.'
-      return reset()!.clearsTwoStep
-        ? 'This also turns off two-step sign-in, so you can set it up again with a new phone.'
-        : 'Every device signed in to this account is signed out.'
+      const status = reset()!
+      return [
+        'Every device signed in to this account is signed out.',
+        status.revokesApps ? 'Connected apps and the MCP token are disconnected; set them up again after.' : '',
+        status.clearsTwoStep ? 'Two-step sign-in is turned off, so you can set it up again with a new phone.' : '',
+      ].filter(Boolean).join(' ')
     }
     if (current === 'register') {
       if (options()?.setup) return 'Create the first account. It administers this Postroom.'

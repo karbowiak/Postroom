@@ -69,16 +69,20 @@ export function UsersSection() {
     else if (id === 'admin') void update(user, { role: 'admin' })
     else if (id === 'enable') void update(user, { disabled: false })
     else if (id === 'disable') void update(user, { disabled: true })
-    else if (id === 'reset') { resetting.set(user); resetClears.set(false); resetLink.set(null); deleting.set(null) }
+    else if (id === 'reset') { resetting.set(user); resetClears.set(false); resetRevokes.set(true); resetLink.set(null); deleting.set(null) }
     else if (id === 'delete') { deleting.set(user); deleteConfirm.set(''); resetting.set(null) }
   }
 
   // Password reset links
   const resetting = signal<User | null>(null)
   const resetClears = signal(false)
+  // A reset after a lost password or a takeover disconnects the user's apps too, unless unticked.
+  const resetRevokes = signal(true)
   const resetLink = signal<Link | null>(null)
   const createReset = () => act('reset', async () => {
-    resetLink.set(await api.post('/api/admin/users/{id}/reset', { params: { id: adminUserId(resetting()!.id) }, body: { clearTwoStep: resetClears() } }))
+    resetLink.set(await api.post('/api/admin/users/{id}/reset', {
+      params: { id: adminUserId(resetting()!.id) }, body: { clearTwoStep: resetClears(), revokeApps: resetRevokes() },
+    }))
   }, 'Could not create the reset link.')
 
   // Invites
@@ -158,7 +162,11 @@ export function UsersSection() {
       </View>
 
       {resetting() ? <View testID="admin-reset" class="gap-3 pt-3 border-t border-border">
-        <Text class="text-meta text-foreground leading-[1.7]">{`A reset link lets ${resetting()!.email} choose a new password. It works once, for 24 hours, and signs them out everywhere. Send it to them yourself; Postroom does not email it.`}</Text>
+        <Text class="text-meta text-foreground leading-[1.7]">{`A reset link lets ${resetting()!.email} choose a new password. It works once, for 24 hours, and signs them out of every browser and app session. Send it to them yourself; Postroom does not email it.`}</Text>
+        <View class="flex-row items-center gap-2">
+          <Checkbox testID="admin-reset-revoke" checked={resetRevokes()} change={resetRevokes.set} label="Also disconnect their apps: the MCP token and connected apps" />
+          <Text focusable={false} importantForAccessibility="no" class="text-small text-foreground" onPress={() => resetRevokes.set(!resetRevokes())}>Also disconnect their apps: the MCP token and connected apps</Text>
+        </View>
         {resetting()!.has_totp ? <View class="flex-row items-center gap-2">
           <Checkbox checked={resetClears()} change={resetClears.set} label="Also turn off two-step sign-in (they lost their phone too)" />
           <Text focusable={false} importantForAccessibility="no" class="text-small text-foreground" onPress={() => resetClears.set(!resetClears())}>Also turn off two-step sign-in (they lost their phone too)</Text>

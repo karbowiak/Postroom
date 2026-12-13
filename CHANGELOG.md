@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `POSTROOM_TRUSTED_PROXIES` lists proxies on other hosts, such as a cluster's ingress, whose forwarded client address counts. Before, only a proxy on loopback was trusted, so behind any other proxy every client shared the proxy's address and its sign-in rate limit: someone guessing passwords could lock everyone out.
 - The first registration needs the server's setup code, which the server prints in its log when it starts without users (or takes from `POSTROOM_SETUP_CODE`). Before, whoever reached a new server first became its administrator.
+- A reset link also disconnects the user's apps: the personal MCP token, connected apps and their pending authorizations. It is on by default, and the administrator can turn it off. Before, a reset ended only browser sessions. Disabling an account now disconnects the apps for good, so enabling it again brings none back.
 
 ### Fixed
 

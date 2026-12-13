@@ -725,13 +725,13 @@ export interface paths {
         };
         /**
          * Check a password reset link.
-         * @description Returns whether the reset token is valid, the email address of its user, and whether redeeming it turns off two-step sign-in. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.
+         * @description Returns whether the reset token is valid, the email address of its user, and whether redeeming it turns off two-step sign-in and disconnects the user's apps. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.
          */
         get: operations["getAuthReset"];
         put?: never;
         /**
          * Set a new password with a reset link.
-         * @description Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes. Returns 400 for an invalid password, 403 for an expired or used link, and 429 after too many attempts.
+         * @description Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes, and disconnects the user's apps: the personal MCP token, connected OAuth apps and authorizations waiting for their code exchange. Returns 400 for an invalid password, 403 for an expired or used link, and 429 after too many attempts.
          */
         post: operations["postAuthReset"];
         delete?: never;
@@ -1047,7 +1047,7 @@ export interface paths {
         put?: never;
         /**
          * Create a password reset link for a user.
-         * @description Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. The link holds the token and appears only in this answer. Only administrators can call this operation. Returns 404 for an unknown or disabled user.
+         * @description Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. `revokeApps`, true unless the body sets it false, makes the reset also disconnect the user's apps: the personal MCP token and connected OAuth apps. The link holds the token and appears only in this answer. Only administrators can call this operation. Returns 404 for an unknown or disabled user.
          */
         post: operations["postAdminUsersByIdReset"];
         delete?: never;
@@ -11168,6 +11168,11 @@ export interface components {
         ResetCreation: {
             /** @description Remove the authenticator and invalidate all recovery codes on redemption. */
             clearTwoStep?: boolean;
+            /**
+             * @description Also disconnect the user's apps on redemption: the personal MCP token, connected OAuth
+             *     apps and their pending authorizations. Defaults to true.
+             */
+            revokeApps?: boolean;
         };
         /** @description Account and recovery options for a valid reset link. */
         ResetStatus: {
@@ -11178,6 +11183,11 @@ export interface components {
             clearsTwoStep?: boolean | null;
             /** @description Email address of the user. Omitted when the link is not valid. */
             email?: string | null;
+            /**
+             * @description Whether the reset also disconnects the user's apps: the personal MCP token and connected
+             *     OAuth apps. Omitted when the link is not valid.
+             */
+            revokesApps?: boolean | null;
             /** @description Whether the link is unused, unexpired and belongs to an active user. */
             valid: boolean;
         };

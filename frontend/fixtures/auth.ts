@@ -116,8 +116,8 @@ export function authRoutes(store: FixtureStore): Routes {
   }
   const resetStatus = (token: string): Schemas['ResetStatus'] => {
     const known = token === fixtureResetTokens.valid || token === fixtureResetTokens.clearsTwoStep
-    if (!known || auth().resetsUsed.includes(token)) return { valid: false, email: null, clearsTwoStep: null }
-    return { valid: true, email: profile().email, clearsTwoStep: token === fixtureResetTokens.clearsTwoStep }
+    if (!known || auth().resetsUsed.includes(token)) return { valid: false, email: null, clearsTwoStep: null, revokesApps: null }
+    return { valid: true, email: profile().email, clearsTwoStep: token === fixtureResetTokens.clearsTwoStep, revokesApps: true }
   }
 
   return {

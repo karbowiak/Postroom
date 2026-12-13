@@ -27,9 +27,11 @@ export function adminRoutes(store: FixtureStore, context: SettingsContext): Rout
       audit('user.delete', '', row.email)
       return { ok: true }
     },
-    'POST /api/admin/users/{id}/reset': ({ params }) => {
+    'POST /api/admin/users/{id}/reset': ({ params, body }) => {
       const row = user(params.id)
-      audit('user.reset-link', 'Valid 24 hours', row.email)
+      // As the server: the link disconnects the user's apps unless the body turns that off.
+      const does = [body?.clearTwoStep && 'Turns off two-step sign-in', body?.revokeApps !== false && 'Disconnects apps']
+      audit('user.reset-link', does.filter(Boolean).join(' · '), row.email)
       return { url: `https://postroom.example/reset?token=fixture-${row.id}`, expiresAt: store.now + day }
     },
     'GET /api/admin/invites': () => s().invites,

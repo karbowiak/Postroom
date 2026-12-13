@@ -4257,7 +4257,7 @@
           "Authentication"
         ],
         "summary": "Check a password reset link.",
-        "description": "Returns whether the reset token is valid, the email address of its user, and whether redeeming it turns off two-step sign-in. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.",
+        "description": "Returns whether the reset token is valid, the email address of its user, and whether redeeming it turns off two-step sign-in and disconnects the user's apps. This operation needs no authentication. Returns 400 for a missing token and 429 after too many checks.",
         "operationId": "getAuthReset",
         "parameters": [
           {
@@ -4350,7 +4350,7 @@
           "Authentication"
         ],
         "summary": "Set a new password with a reset link.",
-        "description": "Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes. Returns 400 for an invalid password, 403 for an expired or used link, and 429 after too many attempts.",
+        "description": "Consumes the reset token, sets the new password and ends every session of the user. When the link says so, it also removes the authenticator and recovery codes, and disconnects the user's apps: the personal MCP token, connected OAuth apps and authorizations waiting for their code exchange. Returns 400 for an invalid password, 403 for an expired or used link, and 429 after too many attempts.",
         "operationId": "postAuthReset",
         "requestBody": {
           "description": "Consume a reset link and revoke existing sessions.",
@@ -6313,7 +6313,7 @@
           "Administration"
         ],
         "summary": "Create a password reset link for a user.",
-        "description": "Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. The link holds the token and appears only in this answer. Only administrators can call this operation. Returns 404 for an unknown or disabled user.",
+        "description": "Replaces any pending reset of the user with a link that is valid for one day. The body is optional. `clearTwoStep` makes the reset also remove the authenticator. `revokeApps`, true unless the body sets it false, makes the reset also disconnect the user's apps: the personal MCP token and connected OAuth apps. The link holds the token and appears only in this answer. Only administrators can call this operation. Returns 404 for an unknown or disabled user.",
         "operationId": "postAdminUsersByIdReset",
         "parameters": [
           {
@@ -40866,6 +40866,11 @@
             "description": "Remove the authenticator and invalidate all recovery codes on redemption.",
             "type": "boolean",
             "default": false
+          },
+          "revokeApps": {
+            "description": "Also disconnect the user's apps on redemption: the personal MCP token, connected OAuth\napps and their pending authorizations. Defaults to true.",
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -40884,6 +40889,13 @@
             "description": "Email address of the user. Omitted when the link is not valid.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "revokesApps": {
+            "description": "Whether the reset also disconnects the user's apps: the personal MCP token and connected\nOAuth apps. Omitted when the link is not valid.",
+            "type": [
+              "boolean",
               "null"
             ]
           },

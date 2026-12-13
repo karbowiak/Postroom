@@ -79,6 +79,18 @@ test('enables a disabled user and creates an invite', async () => {
   await app.waitFor('text:alex@postroom.example enabled sam@postroom.example')
 })
 
+test('a reset link disconnects the user\'s apps unless the administrator unticks it', async () => {
+  const app = await openSection('users')
+  await app.waitFor('id:admin-user-3')
+  await app.press('id:admin-user-menu-3')
+  await app.press('text:Create reset link…')
+  await app.waitFor('id:admin-reset')
+  expect(app.texts().some(text => text.includes('signs them out of every browser and app session'))).toBe(true)
+  expect(app.accessibility('id:admin-reset-revoke')?.checked).toBe('true')
+  await app.press('id:admin-reset-create')
+  await app.waitFor('id:admin-link-url')
+})
+
 test('removes a notification device after confirming', async () => {
   const app = await openSection('notifications')
   await app.waitFor('id:device-device-2')
