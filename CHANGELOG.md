@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- On a phone, pull a mail list down from its top to refresh it.
+
 ### Fixed
 
 - On a phone, search's quick actions show their whole names, on two lines where needed. Before, "Needs review", "Appearance" and "Connect MCP" were cut off.

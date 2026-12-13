@@ -1,6 +1,7 @@
 import { computed, effect, List, signal, untracked, View } from 'nsh'
 import { Text } from '../../../ui/text'
 import { useListMemory } from '../../../state/scroll'
+import { usePullRefresh } from '../../../state/mailNav'
 import { mailRoutePath } from '../../../data/routes'
 import type { ListRef } from 'nsh'
 import type { CardItem, GroupedMessage, InboxBundle, InboxDay } from '../../../data/mailCards'
@@ -83,6 +84,7 @@ export function CardsInbox() {
   let list: ListRef | undefined
   // The list comes back where it was for each mailbox and tab (Back, the phone's back arrow, another page).
   const memory = useListMemory(scroll, () => 'cards:' + mailRoutePath(mail.mailbox()) + ':' + mail.tab(), () => cards.items().length > 0)
+  const pull = usePullRefresh()
   let viewable = new Set<string>()
   const width = signal(0)
   // The reference drops the Mark all done label in a list narrower than 480pt.
@@ -111,6 +113,7 @@ export function CardsInbox() {
           // On a phone the last card scrolls up clear of the compose button (ComposeFab), past the footer.
           stickyHeaderIndices={stickies()} class="flex-1" contentClass={'px-2.5 ' + (isPhone() ? 'pb-10' : 'pb-2.5')} empty={<MailListEmpty />}
           viewabilityConfig={{ itemVisibleThreshold: 1 }} onViewableItemsChange={info => viewable = new Set(info.viewableItems.map(token => token.key))}
+          refreshing={pull.refreshing()} onRefresh={pull.onRefresh}
           onLoadMore={() => void cards.loadMore()} onScroll={memory.onScroll}
           footer={<View class="items-center justify-center h-10">
             {cards.loadingMore() ? <View testID="cards-loading-more" accessibilityLiveRegion="polite" accessibilityState={{ busy: true }} class="flex-row items-center gap-2">

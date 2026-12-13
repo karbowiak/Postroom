@@ -1,4 +1,5 @@
 // Shared mail header/reader navigation computations used by both the shell bar and mail views.
+import { signal } from 'nsh'
 import { mailboxTitle } from '../data/mailboxes'
 import { useWorkspace } from './workspace'
 
@@ -7,6 +8,23 @@ export function useMailTitle() {
   const { mail } = useWorkspace()
   const activeTag = () => (mail.tags.data() ?? []).find(t => t.id === mail.mailbox().tagId)
   return () => mail.searching() ? 'Search results' : activeTag()?.name ?? mailboxTitle(mail.mailbox(), mail.accounts.data())
+}
+
+/**
+ * Pull to refresh for a mail list (`List`'s `refreshing` and `onRefresh`): it reloads the mail as the
+ * header's Refresh does, and the spinner shows until the reload lands. Only a finger can pull.
+ */
+export function usePullRefresh() {
+  const { queries } = useWorkspace()
+  const refreshing = signal(false)
+  return {
+    refreshing,
+    onRefresh() {
+      if (refreshing()) return
+      refreshing.set(true)
+      void queries.invalidate(['mail']).finally(() => refreshing.set(false))
+    },
+  }
 }
 
 /** The messages the reader steps through: the cards in the cards Inbox, else the classic list. */

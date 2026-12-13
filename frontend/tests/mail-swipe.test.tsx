@@ -100,6 +100,17 @@ test('a tap still opens and a long press still selects', async () => {
   await app.waitFor('text:1 selected')
 })
 
+// The pull's reload itself is the Refresh button's (state/mailNav.ts usePullRefresh); fixtures answer at once.
+test('pulling a list down from its top neither opens nor selects a row', async () => {
+  for (const [params, list, row] of [[undefined, 'cards-list', 'message-2'], [{ initialPath: '/mail/all' }, 'message-list', 'message-1']] as const) {
+    const app = await openPhone(params ? './FixtureApp.tsx' : '../App.tsx', 'id:' + row, 390, 844, params)
+    await app.drag('id:' + list, { y: 220 })
+    await app.waitFor('id:' + row)
+    expect(app.shows('id:reader')).toBe(false)
+    expect(app.shows('id:bulk-bar')).toBe(false)
+  }
+})
+
 test('the classic list swipes its rows too', async () => {
   const app = await openPhone('./FixtureApp.tsx', 'id:message-1', 390, 844, { cards: false })
   await app.drag('id:message-1', { x: -120 })

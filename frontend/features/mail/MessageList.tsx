@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, List, View } from 'nsh'
 import { Text } from '../../ui/text'
 import { useListMemory } from '../../state/scroll'
+import { usePullRefresh } from '../../state/mailNav'
 import { mailRoutePath } from '../../data/routes'
 import type { ListRef } from 'nsh'
 import { fileAttachments, isStarred, isUnread, mailListDate, messageSender } from '../../data/mail'
@@ -82,6 +83,7 @@ export function MessageList() {
   let list: ListRef | undefined
   // The list comes back where it was for each mailbox and tab (Back, the phone's back arrow, another page).
   const memory = useListMemory(scroll, () => 'classic:' + mailRoutePath(mail.mailbox()) + ':' + mail.tab(), () => mail.visible().length > 0)
+  const pull = usePullRefresh()
   let viewable = new Set<string>()
   let focusedWasVisible = false
   let lastIndex = 0
@@ -128,6 +130,7 @@ export function MessageList() {
               const key = pid !== null ? String(pid) : String(mail.visible().find(m => m.id === focus)?.placementId ?? focus)
               focusedWasVisible = focus !== null && viewable.has(key)
             }}
+            refreshing={pull.refreshing()} onRefresh={pull.onRefresh}
             onLoadMore={() => void mail.loadMore()} onScroll={memory.onScroll}>
             {item => <MessageRow mail={item} />}
           </List>}
