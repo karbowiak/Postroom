@@ -2,6 +2,8 @@
 # Local secrets: the update signing key (NSH_UPDATE_KEY) and the like.
 .env
 .env.*
+# Private security review for this checkout.
+/SECURITY.md
 # Local agent and editor settings.
 .claude/
 .idea/

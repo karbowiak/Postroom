@@ -101,6 +101,8 @@ Postroom has 12 color schemes, such as Catppuccin, Nord and Solarized, each with
 - The administrator manages users and invites, reads the audit log, and watches the server in Settings → System.
 - **Activity**, in the account menu, lists the server's syncs and other jobs.
 
+[Server data directory](configuration.md#data-directory) · [Back up and restore a server](backup.md)
+
 ![The account menu](images/account-menu.webp)
 
 ### Apps

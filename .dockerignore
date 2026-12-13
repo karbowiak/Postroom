@@ -4,6 +4,7 @@
 .git
 .github
 .claude
+SECURITY.md
 docs
 backend/target
 backend/data
