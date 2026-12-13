@@ -11,8 +11,11 @@ This procedure publishes a Postroom release: the server image, the apps for ever
   | --- | --- |
   | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Sign the Android app. The same key lets it install over earlier Postroom apps. |
   | `NSH_UPDATE_KEY` | Sign `latest.json`, which the apps update from. Its public half is `updater.publicKey` in `frontend/nsh.json`. |
+  | `MACOS_SIGNING_CERTIFICATE`, `MACOS_SIGNING_PASSWORD` | Sign the macOS app: the Base64 of a `.p12` with the self-signed certificate "Postroom Code Signing", and its password. |
 
 Keep a copy of `NSH_UPDATE_KEY` outside GitHub, such as in a password manager. Installed apps accept only updates signed with this key. A new key needs a new public key in the apps, so the installed apps cannot update to that release.
+
+Keep a copy of the signing certificate there too. macOS ties the app's keychain items, such as the saved session, to its signature. With the same certificate, an update keeps them. With a new certificate, macOS asks once to let Postroom read them. The release checks that the app's signature names the certificate's hash.
 
 ## Procedure
 
@@ -33,7 +36,7 @@ The workflow builds these:
 | --- | --- |
 | Server image | `ghcr.io/karbowiak/postroom`, for amd64 and arm64. A release also moves the `0.2` and `latest` tags. A release candidate gets only its own tag. |
 | Android | An APK signed with the Postroom release key. |
-| macOS | A `.dmg` for Apple silicon, signed ad hoc. |
+| macOS | A `.dmg` for Apple silicon, signed with Postroom's own certificate, not an Apple Developer ID. |
 | Windows | An installer and a `.zip`, not signed. |
 | Linux | A `.deb`, `.rpm`, AppImage and archive for x86_64 and aarch64, and a Flatpak for x86_64. |
 | Web app | `postroom-<version>-web.tar.gz` |

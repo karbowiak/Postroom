@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The macOS app is signed with Postroom's own certificate, not ad hoc. Its signature stays the same from release to release, so macOS keeps the app's keychain items through updates. Opening it the first time still needs the `xattr` step, until an Apple Developer ID signs it.
+
 ## [0.4.0] - 2026-12-13
 
 Scheduled backups of a running server, to a directory or S3, encrypted with age when you give a recipient. And an export of your own mail, calendars and contacts in standard formats. Backups stay off until `POSTROOM_BACKUP_DIR` or `POSTROOM_BACKUP_S3_URL` is set.
