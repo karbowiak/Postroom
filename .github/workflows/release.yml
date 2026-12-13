@@ -534,7 +534,7 @@ jobs:
           docker run -p 3210:3210 -v postroom-data:/data -e POSTROOM_PUBLIC_URL=http://localhost:3210 $image
           \`\`\`
 
-          The image serves the web app, the API and MCP on one port. See [Deployment](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/deployment.md).
+          The image serves the web app, the API and MCP on one port. See [Run a Postroom server](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/installation.md) and [Upgrade a server](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/upgrade.md).
 
           ## Apps
 
@@ -543,11 +543,11 @@ jobs:
           | Android | \`postroom-$VERSION-android.apk\` |
           | macOS (Apple silicon and Intel) | \`postroom-$VERSION-macos-universal.dmg\` |
           | Windows | \`postroom-$VERSION-windows-x64-setup.exe\` or \`Postroom-$VERSION-windows-x86_64.zip\` |
-          | Linux | \`.deb\`, \`.rpm\`, \`.AppImage\`, \`.flatpak\` or \`.tar.gz\` (x86_64 and aarch64) |
+          | Linux | \`.deb\`, \`.rpm\`, \`.AppImage\` or \`.tar.gz\` (x86_64 and aarch64), or \`.flatpak\` (x86_64) |
 
           The desktop apps offer each new release themselves; the \`Postroom-$VERSION-macos-*.tar.gz\` archives and \`latest.json\` are what they update from.
 
-          The macOS and Windows apps are not signed yet: open the macOS app with Control-click → Open, and choose More info → Run anyway on Windows.
+          The macOS and Windows apps are not signed yet. On macOS, choose Open Anyway in System Settings → Privacy & Security. On Windows, choose More info → Run anyway. See [Install and set up the apps](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/apps.md).
           EOF
       - name: Publish
         run: |

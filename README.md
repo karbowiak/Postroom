@@ -1,52 +1,42 @@
 # Postroom
 
-Postroom is a self-hosted workspace for mail, calendars and contacts, with a Model Context Protocol (MCP) endpoint for AI assistants. The Rust server in `backend/` serves the API, MCP and the web app. The Native Shell apps in `frontend/` run in a browser and on macOS, Windows, Linux and Android.
+Postroom is a self-hosted workspace for mail, calendars and contacts. One server syncs your IMAP, CalDAV and CardDAV accounts, and serves the web app and a Model Context Protocol (MCP) endpoint for AI assistants. Apps for macOS, Windows, Linux and Android sign in to it.
+
+![Postroom on macOS: the Inbox with a message open](docs/images/inbox-dark.webp)
+
+| | |
+| --- | --- |
+| ![The month view of the calendar](docs/images/calendar.webp) | ![A contact card](docs/images/contacts.webp) |
+| ![Search across mail, contacts and calendars](docs/images/search.webp) | ![The Catppuccin color scheme](docs/images/theme.webp) |
+
+[What Postroom does, and what it does not do yet](docs/index.md)
 
 ## Run the server
-
-Run the container image with a volume for the data directory. Set `POSTROOM_PUBLIC_URL` to the address that browsers and apps use.
 
 ```sh
 docker run -d --name postroom -p 3210:3210 -v postroom-data:/data \
   -e POSTROOM_PUBLIC_URL=http://localhost:3210 ghcr.io/karbowiak/postroom:latest
 ```
 
-Open the public URL and register. The first account becomes the administrator. Then connect a mailbox in Settings → Accounts.
-
-Behind a reverse proxy, set `POSTROOM_PUBLIC_URL` to the external HTTPS origin. [Deployment and updates](docs/deployment.md)
+Open `http://localhost:3210` and register. The first account becomes the administrator. Then add your accounts in Settings → Accounts. [Run a Postroom server](docs/installation.md)
 
 ## Install the apps
 
-Download the apps from the [releases](https://github.com/karbowiak/Postroom/releases). Sign in with the server's public URL, your email and your password.
-
-| Platform | Files |
-| --- | --- |
-| Android | `.apk` |
-| macOS | `.dmg` or `.zip` (Apple silicon and Intel) |
-| Windows | `-setup.exe` or `.zip` |
-| Linux | `.deb`, `.rpm`, `.AppImage`, `.flatpak` or `.tar.gz` |
+Download an app from the [releases](https://github.com/karbowiak/Postroom/releases), and sign in with the server's address. The desktop apps show notifications, live in the tray and update themselves. [Install and set up the apps](docs/apps.md)
 
 ## Develop
 
-With Rust, Cargo and Make installed, run the server from the project root. The default data directory is `backend/data/`.
-
 ```sh
-make cli
-make serve
+make serve                          # the server, from the project root
+cd frontend && nsh run --target macos   # the app, on sample data
 ```
 
-`make cli` lists the commands. `make serve` starts HTTP, the queue worker and the scheduler. Browse and try the API in Scalar at `http://127.0.0.1:3210/docs`.
-
-With [Native Shell](https://nsh.dev) installed, run the app from `frontend/`. `App.tsx` runs on sample data. `ApiApp.tsx` connects to a server.
-
-```sh
-nsh run --target macos
-nsh run ApiApp.tsx --target macos
-```
+The server needs Rust and Make. The app needs [Native Shell](https://nsh.dev). [Development](docs/development.md)
 
 ## Documentation
 
-- Server entry points, configuration, database layout and checks. [Backend development](docs/development.md) · [Backend acceptance coverage](backend/tests/RUST-COVERAGE.md)
-- Container, releases and app updates. [Deployment and updates](docs/deployment.md)
-- Frontend layout, state pattern and checked Native Shell capabilities. [Frontend notes](frontend/NOTES.md)
-- House style for contributors. [Documentation style](docs/STYLE.md)
+- [Overview](docs/index.md): features, limits and every guide
+- [Run a Postroom server](docs/installation.md) · [Back up and restore](docs/backup.md) · [Upgrade](docs/upgrade.md) · [Configuration](docs/configuration.md)
+- [Install and set up the apps](docs/apps.md)
+- [Development](docs/development.md) · [Publish a release](docs/releases.md) · [Documentation style](docs/STYLE.md)
+- [Changelog](CHANGELOG.md)

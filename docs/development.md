@@ -1,103 +1,72 @@
-# Backend development
+# Development
 
-Use these commands and settings to develop and verify the Rust backend locally.
+This reference lists the commands and checks for working on Postroom: the Rust server in `backend/` and the Native Shell (nsh) apps in `frontend/`.
 
 ## Contract
 
-### Entry points
+### Server
 
 Run Make targets from the project root. Add `ARGS='…'` to pass options to the binary.
 
 | Command | Purpose |
 | --- | --- |
-| `make cli` | List commands. Pass a subcommand or request its `--help`. |
 | `make serve` | Run HTTP, the queue worker and the scheduler in one process. |
-| `make dev` | Run the same services with Watchexec restarts on Rust, migration and Cargo file changes. |
-| `make cli ARGS='queue:status'` | Count jobs by state in the selected data directory. |
-| `make cli ARGS='mail:sync --user operator@example.test --wait --timeout 300'` | Queue IMAP sync and wait up to 300 seconds for its result from a running worker. Jobs continue after the wait times out. |
-| `make cli ARGS='cron:run --once'` | Run one scheduler pass and exit. |
-| `make cli ARGS='database:migrate'` | Apply server migrations and migrate existing user databases. |
+| `make dev` | Run the same, restarting on changes to Rust files, migrations and Cargo files. Needs Watchexec. |
+| `make cli` | List the commands. Pass a command, or its `--help`. |
+| `make cli ARGS='queue:status'` | Count jobs by state. |
+| `make cli ARGS='mail:sync --user operator@example.test --wait'` | Queue an IMAP sync and wait for a running worker to finish it. |
+| `make cli ARGS='cron:run --once'` | Run one scheduler pass. |
+| `make cli ARGS='database:migrate'` | Apply the server migrations and migrate the user databases. |
 
-Install Watchexec for `make dev`. For separate processes, use `make cli` with `serve`, `queue:work` and `cron:run`. Share one data directory across the three processes. The queue worker also supervises the IMAP IDLE listeners.
+The server documents its API with Scalar at `/docs` and as OpenAPI at `/openapi.json`. Register each operation with aide's `api_route`. Describe request bodies, responses and query parameters with Serde and schemars `JsonSchema`. Document each operation's authentication, status codes and errors.
 
-### Services and data
+### Apps
 
-Axum serves HTTP on Tokio. River runs durable jobs in SQLite. SQLx opens the server and per-user databases in write-ahead logging (WAL) mode.
+Run these commands from `frontend/`.
 
-| Path under the data directory | Owner and contents |
+| Command | Purpose |
 | --- | --- |
-| `server.sqlite` | User identities, authentication and session state, Activity and the shared River queue. |
-| `users/<user-id>/postroom.sqlite` | One user's provider connections, mail and search index, sync state and DAV cache. |
-| `master.key` | Local key used to derive encryption keys for stored credentials. |
+| `nsh run --target macos` | Run `App.tsx`, the app over fixture data. |
+| `nsh run ApiApp.tsx --target macos` | Run the app over a server. Sign in to `127.0.0.1:3210` for `make serve`. |
+| `bun scripts/sync-api.ts` | Write `api/` again from a built server, after an API change. |
+| `swift scripts/render-icon.swift` | Render the app icons in `assets/icon/` from their SVG sources. Needs macOS. |
 
-SQLx applies the server migrations when the store opens. It applies the user migrations when each database opens. River manages its own schema in `server.sqlite`.
+The fixture backend in `fixtures/` answers the app's API requests with synthetic data. It types its routes against `api/schema.ts`. [Frontend notes](../frontend/NOTES.md)
 
-### Backup and restore
+### Checks
 
-Stop the server, worker and scheduler. Wait for CLI commands using the same data directory to exit.
-Run these commands with existing parents and new destinations outside their source directories.
+| Area | Commands |
+| --- | --- |
+| Server, in `backend/` | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
+| Apps, in `frontend/` | `nsh check`, `nsh test` |
 
-```sh
-make cli ARGS='--data-dir /path/to/data database:backup /path/to/new-backup'
-make cli ARGS='--data-dir /path/to/restored-data database:restore /path/to/new-backup'
-```
+The server's acceptance suite starts the built server with disposable data directories, synthetic accounts and loopback fixtures. It needs no Docker, external providers or credentials. A Cargo filter runs part of it, such as `cargo test --locked --test backend_acceptance cli::`. [Acceptance coverage](../backend/tests/RUST-COVERAGE.md)
 
-Keep the backup directory private. It contains cached data and the key for any stored credentials.
-Start Postroom with `--data-dir /path/to/restored-data` to use the restored databases.
+`nsh test` runs the app's tests headless over fixture data. Add `--target macos` to run a test in a real window, for example to take a screenshot. The screenshots in `docs/images/` come from the fixture app this way, at 1600 × 1000.
 
-### HTTP contract
-
-The server hosts Scalar at `/docs` and exposes the generated contract at `/openapi.json`. Register HTTP operations with the OpenAPI router (aide's `api_route`). Define request bodies, response bodies and query parameters with Serde and schemars `JsonSchema`. Include authentication, response status codes and errors in the operation metadata.
-
-The session API includes account and admin operations, IMAP setup, indexed mail, mail actions and DAV sync and reads. Disposable Inbox routes use demo bearer tokens. The MCP transport has its own credentials. Use the served contract to find the operations available in the running build.
-
-### Disposable verification
-
-Run the backend unit, integration and acceptance suite from `backend/`.
-
-```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-```
-
-The acceptance suite starts the Cargo-built server and CLI with disposable data directories, synthetic accounts and loopback fixtures. It needs no Python, Docker, external providers or saved credentials. It verifies the published OpenAPI contract by fetching `/openapi.json` from the server.
-
-Use a Cargo test filter for a focused run. For example, `cargo test --locked --test backend_acceptance cli::` runs the CLI scenarios, and `cargo test --locked --test backend_acceptance published_openapi_contract` checks the HTTP contract. [Backend acceptance coverage](../backend/tests/RUST-COVERAGE.md)
-
-Keep manual verification on a separate data directory. Set `POSTROOM_DATA_DIR` to a directory created with `mktemp -d` for that run.
+A push to `main` runs these checks in `.github/workflows/ci.yml`. A warm run takes about three minutes. Pull requests run no workflows.
 
 ## Defaults
 
-| Setting | Default or use |
+| Setting | Default |
 | --- | --- |
-| `POSTROOM_DATA_DIR` | `data` relative to the binary's working directory. Make runs it from `backend/`. |
-| `POSTROOM_BIND`, `POSTROOM_PORT` | HTTP binds to `127.0.0.1:3210`. |
-| `POSTROOM_PUBLIC_URL` | Defaults to the loopback HTTP origin. Set it to the external HTTPS origin behind a proxy. Use `http://localhost:3210` for local passkey tests. |
-| `POSTROOM_WEB_DIR` | Not set: no web app. Set it to the output directory of `nsh package --target web ApiApp.tsx` to serve the web app at the origin, behind the API. Same as `serve --web`. |
-| `POSTROOM_TRUST_PROXY` | `false`. Set it to `true` when a trusted proxy controls forwarded client addresses. |
-| `POSTROOM_QUEUE_CONCURRENCY` | Four concurrent jobs per worker. |
-| `POSTROOM_PRIVATE_SERVERS` | Comma-separated allowlist of provider hostnames or IPs that can use private addresses. |
-| `POSTROOM_PROVIDER_CA_FILE` | Optional PEM bundle of additional provider trust roots. Use the same settings for the CLI and worker. |
-| `POSTROOM_AI_ORIGINS` | Comma-separated hosted AI provider origins a user can select. Defaults to Requesty, OpenRouter and OpenAI. |
-| `POSTROOM_OLLAMA_ORIGINS` | Comma-separated local Ollama origins. Defaults to port 11434 on `127.0.0.1`, `localhost` and `[::1]`. |
-| `POSTROOM_MODEL_CATALOG_URL` | Model prices for hosted AI requests whose provider reports tokens but no cost, after the provider's own model list. Defaults to `https://models.dev/api.json`. Set it empty to use provider lists only. |
-| `POSTROOM_NOMINATIM_URL` | Place search for event maps. Defaults to `https://nominatim.openstreetmap.org/search`. |
-| `POSTROOM_WEB_PUSH_SUBJECT` | The VAPID contact for Web Push, an `https://` or `mailto:` URL. Defaults to the HTTPS public origin, otherwise `mailto:postmaster@localhost`. |
-| `POSTROOM_FCM_SERVICE_ACCOUNT_FILE` | A Firebase service account JSON file. Android push delivery is off without it. |
-| `POSTROOM_SLOW_QUERY_MS` | `1000`. A database statement slower than this many milliseconds logs a warning with its SQL, never its values. Sync reads of a large folder take a few hundred milliseconds. Set a lower value to find slow queries. |
-| `RUST_LOG` | `info` by default. Tracing emits Postroom events and slow statement warnings only. |
+| Data directory of `make serve` | `backend/data/`. Use a disposable directory, such as `POSTROOM_DATA_DIR=$(mktemp -d)`, for tests by hand. |
+| Server address | `http://127.0.0.1:3210` |
+| Fixture time zone | `Europe/Copenhagen`. CI runs the app tests with `TZ=Europe/Copenhagen`. |
+
+Every server setting is in [Configuration](configuration.md).
 
 ## Failure modes
 
 | Symptom | Action |
 | --- | --- |
-| HTTP answers but jobs stay queued | Start the worker with `make serve` or `queue:work` on the same data directory. |
-| A role cannot lock the data directory | Check for an existing HTTP server, worker or scheduler with that role. |
-| The IMAP login check fails | Check the host, TLS mode and provider credentials. For a private provider, check the allowlist and certificate trust. |
+| App tests fail with "Invalid time zone specified: Europe/Copenhagen" | Run them with `TZ=Europe/Copenhagen`: nsh knows only the device's time zone. |
+| `nsh run` on macOS shows no notifications | Package the app: `nsh package --target macos ApiApp.tsx`. Only a packaged app shows them. |
+| A CI run takes about 15 minutes | Wait for it. The first run after a new Rust, nsh or dependency version builds the cache again. |
+| The web package fails with "can't find crate for `core`" | Install the WebAssembly target: `rustup target add wasm32-unknown-unknown`. |
 
 ## Source
 
-- Commands and startup. [Makefile](../Makefile) · [CLI](../backend/src/cli.rs) · [Server entry point](../backend/src/main.rs)
-- Database layout and migration sets. [Storage](../backend/src/storage.rs) · [Migrations](../backend/migrations/)
-- API routing and acceptance checks. [HTTP router](../backend/src/api.rs) · [Tests](../backend/tests/)
+- Commands: [Makefile](../Makefile), [CLI](../backend/src/cli.rs), [server entry point](../backend/src/main.rs)
+- API and checks: [HTTP router](../backend/src/api.rs), [server tests](../backend/tests/), [app tests](../frontend/tests/)
+- CI: [ci.yml](../.github/workflows/ci.yml)

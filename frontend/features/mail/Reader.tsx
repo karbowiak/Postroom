@@ -84,7 +84,7 @@ function ReaderHeader(props: { message: MailMessage; hasHtml: boolean }) {
             <Icon src={expanded() ? icon.up : icon.down} size={12} />
           </View>
           {/* One group at the right, so the status and the toggle wrap together on a narrow reader. */}
-          <View class="ml-auto flex-row items-center gap-3">
+          <View class="ml-auto shrink max-w-full flex-row flex-wrap items-center gap-x-3 gap-y-1">
             <RemoteNotice />
             {props.hasHtml ? <View class={focusRing + ' rounded-[6px]'} role="button" focusable onPress={() => mail.textView.set(!mail.textView())} testID="toggle-text-view"
               accessibilityLabel={mail.textView() ? 'Show formatted email' : 'Show text version'}>
@@ -118,16 +118,16 @@ function RemoteNotice() {
   const allowed = () => formatted() && !!render()!.externalCount && render()!.externalAllowed
   const omitted = () => `${render()?.failed} ${render()?.failed === 1 ? 'resource was' : 'resources were'} omitted from the safe view.`
   return <>
-    {blocked() ? <View testID="remote-blocked" class="flex-row items-center gap-1.5">
+    {blocked() ? <View testID="remote-blocked" class="shrink max-w-full flex-row flex-wrap items-center gap-1.5">
       <Icon src={shieldIcon} size={14} color={tokenColor('c-orange')} />
       <Text class="text-meta font-medium text-foreground-strong" accessibilityLabel={`External content blocked, ${render()!.externalCount} ${render()!.externalCount === 1 ? 'resource' : 'resources'}`}>
         {`Remote content blocked (${render()!.externalCount})`}</Text>
       <Button label="Allow once" variant="soft" tone="neutral" size="xs" press={() => mail.external.set('once')} testID="remote-allow-once" />
       <AlwaysAllow address={render()!.senderAddress} />
     </View> : null}
-    {allowed() ? <View testID="remote-allowed" class="flex-row items-center gap-1.5">
+    {allowed() ? <View testID="remote-allowed" class="shrink max-w-full flex-row flex-wrap items-center gap-1.5">
       <Icon src={shieldCheckIcon} size={14} color={tokenColor('c-green')} />
-      <Text class="text-meta text-muted-foreground" tooltip={tip('External content allowed')}>{render()!.alwaysAllowed ? `Allowed for ${render()!.allowedBy ?? render()!.senderAddress}` : 'Allowed for this message'}</Text>
+      <Text class="shrink text-meta text-muted-foreground" tooltip={tip('External content allowed')}>{render()!.alwaysAllowed ? `Allowed for ${render()!.allowedBy ?? render()!.senderAddress}` : 'Allowed for this message'}</Text>
       {render()!.alwaysAllowed
         ? <Button label="Block sender" variant="ghost" tone="neutral" size="xs" press={() => void mail.senderPolicy(false)} testID="remote-block" />
         : <AlwaysAllow address={render()!.senderAddress} ghost />}

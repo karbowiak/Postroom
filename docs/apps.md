@@ -1,0 +1,62 @@
+# Install and set up the apps
+
+This procedure installs a Postroom app, signs it in to your server and turns on its notifications. The apps run on macOS, Windows, Linux and Android. The web app runs in a browser at the server's address.
+
+## Prerequisites
+
+- A Postroom server and its address. [Run a Postroom server](installation.md)
+- Your Postroom email and password.
+
+## Procedure
+
+1. Download the file for your computer or phone from the [releases](https://github.com/karbowiak/Postroom/releases):
+
+   | Platform | File |
+   | --- | --- |
+   | macOS (Apple silicon and Intel) | `postroom-<version>-macos-universal.dmg` |
+   | Windows | `postroom-<version>-windows-x64-setup.exe` |
+   | Linux | `.deb`, `.rpm` or `.AppImage` for x86_64 or aarch64, or `.flatpak` for x86_64 |
+   | Android | `postroom-<version>-android.apk` |
+
+2. Install the app.
+3. Open Postroom.
+4. If macOS refuses to open it, choose **Open Anyway** in System Settings → Privacy & Security.
+5. If Windows SmartScreen stops the installer, choose **More info**, then **Run anyway**.
+6. Enter the server's address: the address you open Postroom at in a browser, not your mail server's.
+7. Sign in with your Postroom email and password.
+8. Open Settings → Notifications.
+9. Turn on **Notify me when mail arrives**.
+10. Allow notifications when the system asks.
+
+The macOS and Windows apps are not signed by a known developer yet, so the system asks once.
+
+For a server on the same computer, such as `make serve`, enter `127.0.0.1:3210`.
+
+After these steps, the desktop apps work as follows:
+
+- New Inbox mail and calendar alerts show as notifications. Pressing one opens the message or the event.
+- The tray shows the unread count. Closing the window keeps Postroom running in the tray, so notifications keep coming. **Keep running in the tray** in Settings → Notifications turns this off.
+- **Open Postroom at login** in Settings → Notifications starts Postroom when you log in.
+- The apps look for a new release when they start and every six hours. They ask before they update, and show what changed.
+- **Check for updates…** in the account menu looks for a new release at once.
+
+The desktop apps download and install an update themselves. They restart into it, or install it when you quit. The Android app opens the new APK's download.
+
+Calendar alerts come from each event's alerts, which the event editor sets. Settings → Calendar & contacts holds the alerts that new events start with.
+
+## Verification
+
+1. In Settings → Notifications, press **Send test**. A test notification shows within seconds.
+2. Check the status bar at the bottom of the window. It says **Mail live**.
+
+## Recovery
+
+| Symptom | Action |
+| --- | --- |
+| "No Postroom server answers at …" | Enter the address you open Postroom at in a browser. |
+| "This server takes sign-ins only at its own address, its POSTROOM_PUBLIC_URL." | Enter the server's `POSTROOM_PUBLIC_URL`. For `make serve`, that is `127.0.0.1:3210`. |
+| No notifications on macOS | Turn on notifications for Postroom in System Settings → Notifications. |
+| No notifications from `nsh run` on macOS | Use a packaged app. Only a packaged app shows notifications. |
+| No notifications on Linux | Run a desktop notification daemon. Most desktops include one. |
+
+Browsers and the Android app do not show notifications yet.

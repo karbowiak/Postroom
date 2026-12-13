@@ -6,7 +6,7 @@
 #   docker run -p 3210:3210 -v postroom-data:/data \
 #     -e POSTROOM_PUBLIC_URL=http://localhost:3210 postroom
 #
-# Behind a proxy, set POSTROOM_PUBLIC_URL to the external HTTPS origin. See docs/deployment.md.
+# Behind a proxy, set POSTROOM_PUBLIC_URL to the external HTTPS origin. See docs/installation.md.
 
 ARG RUST_IMAGE=rust:1-trixie
 

@@ -1,6 +1,6 @@
 # Changelog
 
-This file records the notable changes of each Postroom release. A release's section is its GitHub release notes. Add changes under **Unreleased** as they land, and give them the version when you release. [Releases](docs/deployment.md#releases)
+This file records the notable changes of each Postroom release. A release's section is its GitHub release notes. Add changes under **Unreleased** as they land, and give them the version when you release. [Publish a release](docs/releases.md)
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
@@ -24,6 +24,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - A sign-in at another name of the server than its `POSTROOM_PUBLIC_URL` says how to fix it, instead of "Request origin is not allowed".
+- On a phone, the reader's remote content controls, such as **Block sender**, wrap onto a new line instead of running off the screen.
+
+### Documentation
+
+- A feature overview with screenshots, and separate guides for running, backing up and upgrading a server, setting up the apps and publishing a release.
 
 ## [0.2.0] - 2026-12-13
 
