@@ -527,20 +527,29 @@ pub(crate) async fn adopt_keywords(db: &SqlitePool, account: i64) -> anyhow::Res
     if !mirroring {
         return Ok(0);
     }
-    let keywords: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT k.value FROM placements p
+    // Find the copies that carry a Postroom keyword before taking the write lock: it reads every
+    // copy in the account, which other writers of the mailbox would wait for. Under the lock each
+    // copy is checked again by its ID.
+    let carried: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT DISTINCT k.value,p.id FROM placements p
          JOIN folders f ON f.id=p.folder_id AND f.uid_validity=p.uid_validity, json_each(p.keywords) k
          WHERE f.account_id=? AND f.selectable=1 AND k.value LIKE 'postroom-%'",
     )
     .bind(account)
     .fetch_all(db)
     .await?;
-    if keywords.is_empty() {
+    if carried.is_empty() {
         return Ok(0);
+    }
+    // In the order the keywords were found, which orders the tags they create.
+    let mut copies: indexmap::IndexMap<String, Vec<i64>> = indexmap::IndexMap::new();
+    for (keyword, placement) in carried {
+        copies.entry(keyword).or_default().push(placement);
     }
     let mut tx = begin_sqlite_write(db).await?;
     let mut tagged = 0;
-    for keyword in keywords {
+    for (keyword, placements) in copies {
+        let placements = SqlJson(placements);
         let Some((named, truncated)) = canonical_slug(&keyword) else {
             continue;
         };
@@ -603,7 +612,7 @@ pub(crate) async fn adopt_keywords(db: &SqlitePool, account: i64) -> anyhow::Res
             "INSERT INTO message_tags(message_id,tag_id,source,state)
              SELECT DISTINCT p.message_id,?1,'manual','accepted' FROM placements p
              JOIN folders f ON f.id=p.folder_id AND f.uid_validity=p.uid_validity
-             WHERE f.account_id=?2 AND f.selectable=1
+             WHERE p.id IN (SELECT value FROM json_each(?4)) AND f.account_id=?2 AND f.selectable=1
                AND EXISTS(SELECT 1 FROM json_each(p.keywords) k WHERE k.value=?3 COLLATE NOCASE)
                AND NOT EXISTS(SELECT 1 FROM work w WHERE w.kind='keyword'
                  AND w.target='placement:'||p.id||':tag:'||?1)
@@ -614,6 +623,7 @@ pub(crate) async fn adopt_keywords(db: &SqlitePool, account: i64) -> anyhow::Res
         .bind(tag)
         .bind(account)
         .bind(&keyword)
+        .bind(&placements)
         .fetch_all(&mut *tx)
         .await?;
         tagged += applied.len();
@@ -622,11 +632,13 @@ pub(crate) async fn adopt_keywords(db: &SqlitePool, account: i64) -> anyhow::Res
                 "SELECT DISTINCT p.message_id FROM placements p
                  JOIN folders f ON f.id=p.folder_id AND f.uid_validity=p.uid_validity
                  JOIN message_tags mt ON mt.message_id=p.message_id AND mt.tag_id=?1 AND mt.state='accepted'
-                 WHERE f.account_id=?2 AND EXISTS(SELECT 1 FROM json_each(p.keywords) k WHERE k.value=?3 COLLATE NOCASE)",
+                 WHERE p.id IN (SELECT value FROM json_each(?4)) AND f.account_id=?2
+                   AND EXISTS(SELECT 1 FROM json_each(p.keywords) k WHERE k.value=?3 COLLATE NOCASE)",
             )
             .bind(tag)
             .bind(account)
             .bind(&keyword)
+            .bind(&placements)
             .fetch_all(&mut *tx)
             .await?;
             if !carrying.is_empty() {

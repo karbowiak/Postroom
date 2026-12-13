@@ -63,12 +63,7 @@ pub(crate) async fn queue_inbox(
 }
 
 pub(crate) async fn due(conn: &mut SqliteConnection, kind: Kind) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM work WHERE kind=? AND
-        ((state='queued' AND due_at<=unixepoch()) OR (state='running' AND lease_until<unixepoch())))",
-    )
-    .bind(kind)
-    .fetch_one(conn).await
+    work::due(conn, kind).await
 }
 
 /// The lease token distinguishes an expired claim from its replacement.
@@ -126,6 +121,10 @@ impl Claim {
 }
 
 pub(crate) async fn claim(db: &SqlitePool, kind: Kind, limit: i64) -> Result<Vec<Claim>> {
+    // Workers poll every few seconds, and most polls find nothing due: they take no write lock.
+    if !work::due(&mut *db.acquire().await?, kind).await? {
+        return Ok(Vec::new());
+    }
     let mut tx = begin_sqlite_write(db).await?;
     let items = work::claim(&mut tx, kind, limit, 240).await?;
     let Some(first) = items.first() else {
@@ -170,11 +169,17 @@ pub(crate) async fn rebuild(
 /// A disabled model never needs the newly synced items. Changes to model settings
 /// serialize with this write so a concurrent enable cannot lose a freshly rebuilt queue.
 pub(super) async fn skip_disabled(conn: &mut SqliteConnection, kind: Kind) -> Result<bool> {
-    let items = work::claim(conn, kind, 512, 240).await?;
-    let released = items.len();
-    for item in items {
-        work::finish(conn, item.id).await?;
-    }
+    // One statement for the batch, not a claim and a delete for each item.
+    let released = sqlx::query(concat!(
+        "DELETE FROM work WHERE id IN (SELECT id FROM (",
+        crate::db::work::due_work!("?1", "?2"),
+        ") ORDER BY due_at,id LIMIT ?2)"
+    ))
+    .bind(kind)
+    .bind(512)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     if released > 0 && kind == Kind::Classify {
         crate::live::publish(&mut *conn, crate::live::Topic::Mail).await?;
     }

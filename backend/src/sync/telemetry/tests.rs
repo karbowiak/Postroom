@@ -2,7 +2,7 @@ use anyhow::{Result, anyhow};
 use riverqueue::Client;
 
 use super::*;
-use crate::{imap::SyncStats, storage::Store, sync::enqueue_watched_service};
+use crate::{imap::SyncStats, storage::Store, sync::enqueue_watched_folder};
 
 async fn claimed(
     db: &SqlitePool,
@@ -43,12 +43,10 @@ async fn telemetry_fences_reclaims_and_keeps_original_trigger_until_job_retentio
         assert_eq!(id, 1);
     }
     let queue = Client::builder(db.clone()).build()?;
-    let id = enqueue_watched_service(&store, &queue, 1, 1, ImapSyncTrigger::WatchStart).await?;
-    assert_eq!(
-        enqueue_watched_service(&store, &queue, 1, 1, ImapSyncTrigger::Idle).await?,
-        id
-    );
-    let other = enqueue_watched_service(&store, &queue, 2, 1, ImapSyncTrigger::Idle).await?;
+    let watched = |user, trigger| enqueue_watched_folder(&store, &queue, user, 1, "INBOX", trigger);
+    let id = watched(1, ImapSyncTrigger::WatchStart).await?;
+    assert_eq!(watched(1, ImapSyncTrigger::Idle).await?, id);
+    let other = watched(2, ImapSyncTrigger::Idle).await?;
     assert_ne!(other, id);
 
     let old = claimed(db, &queue, id, 1, "2026-01-02 03:04:05.001").await?;
@@ -74,6 +72,7 @@ async fn telemetry_fences_reclaims_and_keeps_original_trigger_until_job_retentio
             folders_synced: 3,
             messages_remote: 22,
             messages_imported: 11,
+            every_folder: true,
         })
     };
     record_result(db, &old, &Ok(stats())).await?;

@@ -369,15 +369,28 @@ pub(crate) async fn active_user(store: &Store, user: i64) -> Result<bool> {
     .await?)
 }
 
-/// Delete messages that have had no folder copy for seven days. Cron calls it per user.
+/// Delete messages that have had no folder copy for seven days. Cron calls it per user. Each
+/// message takes its source, attachments, search text and embeddings with it, so a statement
+/// deletes a batch: a folder of thousands deleted elsewhere does not hold the write lock for them
+/// all at once.
 pub(crate) async fn purge_orphans(db: &SqlitePool) -> Result<u64> {
-    Ok(sqlx::query(
-        "DELETE FROM messages WHERE orphaned_at < unixepoch() - 7 * 86400
-                    AND NOT EXISTS (SELECT 1 FROM placements WHERE message_id=messages.id)",
-    )
-    .execute(db)
-    .await?
-    .rows_affected())
+    const BATCH: u64 = 100;
+    let mut purged = 0;
+    loop {
+        let deleted = sqlx::query(
+            "DELETE FROM messages WHERE id IN (SELECT id FROM messages
+               WHERE orphaned_at < unixepoch() - 7 * 86400
+                 AND NOT EXISTS (SELECT 1 FROM placements WHERE message_id=messages.id) LIMIT ?)",
+        )
+        .bind(BATCH as i64)
+        .execute(db)
+        .await?
+        .rows_affected();
+        purged += deleted;
+        if deleted < BATCH {
+            return Ok(purged);
+        }
+    }
 }
 
 pub(crate) enum RawSource {
@@ -415,12 +428,55 @@ pub(crate) async fn raw_source(
     })
 }
 
+/// What one sync job reads from the mail server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SyncScope {
+    /// Every folder: a request, such as Sync now, a new or changed account, or a sign-in. A folder
+    /// is read from its CONDSTORE changes where the server has them, else in full.
+    Account,
+    /// The scheduled check of every folder. Each folder's STATUS decides whether it is read, so an
+    /// unchanged folder costs one command until its daily full pass.
+    Check,
+    /// One folder, by ID: an IDLE notification or a watch starting on a watched folder.
+    Folder(i64),
+}
+
+impl SyncScope {
+    /// Whether a sync job of this scope also reads what a job of `other` would.
+    pub(crate) fn covers(self, other: Self) -> bool {
+        match self {
+            Self::Account => true,
+            // A check skips a folder whose STATUS is unchanged, so it misses flag changes on a
+            // server without CONDSTORE: it stands in only for another check.
+            Self::Check => other == Self::Check,
+            Self::Folder(_) => self == other,
+        }
+    }
+
+    /// The scope's name in logs, which never name a folder.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::Check => "check",
+            Self::Folder(_) => "folder",
+        }
+    }
+}
+
+/// How often the scheduled check of every folder runs, in seconds, unless the account sets its own
+/// interval: every 15 minutes while IDLE keeps the Inbox and Junk current in between, and every 5
+/// minutes while the account's IDLE connection is down or the server has no IDLE.
+const CHECK_INTERVAL: i64 = 15 * 60;
+const POLL_INTERVAL: i64 = 5 * 60;
+
 #[derive(Default)]
 pub(crate) struct SyncStats {
     pub folders_discovered: usize,
     pub folders_synced: usize,
     pub messages_remote: i64,
     pub messages_imported: usize,
+    /// The pass listed the folders and visited every one, not only the folder a job named.
+    pub every_folder: bool,
 }
 
 fn lock_file(store: &Store, user: i64, service: i64, suffix: &str) -> Result<File> {
@@ -566,6 +622,7 @@ pub(crate) async fn sync(
     user: i64,
     id: i64,
     generation: i64,
+    scope: SyncScope,
     lock: &mut SyncLock,
 ) -> Result<Option<SyncStats>> {
     if !active_user(store, user).await? {
@@ -578,7 +635,21 @@ pub(crate) async fn sync(
     else {
         return Ok(None);
     };
-    if !accounts::start_mail_sync(&mut *mailbox.db.acquire().await?, id, generation, 300).await? {
+    // A pass of every folder also sets when the next scheduled check is due; one folder does not.
+    let every_folder = !matches!(scope, SyncScope::Folder(_));
+    let interval = if service.account.current_idle_state().as_deref() == Some("idle") {
+        CHECK_INTERVAL
+    } else {
+        POLL_INTERVAL
+    };
+    if !accounts::start_mail_sync(
+        &mut *mailbox.db.acquire().await?,
+        id,
+        generation,
+        every_folder.then_some(interval),
+    )
+    .await?
+    {
         return Ok(None);
     }
     let result = tokio::time::timeout(std::time::Duration::from_secs(8 * 60), async {
@@ -589,7 +660,7 @@ pub(crate) async fn sync(
             .await
             .context("IMAP connection or login failed")?;
         drop(password);
-        reconcile::run(&mailbox.db, &service, &mut session, Some(lock))
+        reconcile::run(&mailbox.db, &service, &mut session, Some(lock), scope)
             .await
             .context("IMAP folder reconciliation did not finish")
     })
@@ -606,9 +677,15 @@ pub(crate) async fn sync(
     {
         return Ok(None);
     }
-    if result.is_err() {
+    let stats = match result {
+        Ok(stats) => stats,
         // Queue history must never include provider-supplied diagnostic text.
-        return Err(anyhow::anyhow!("IMAP synchronization did not finish"));
+        Err(_) => return Err(anyhow::anyhow!("IMAP synchronization did not finish")),
+    };
+    if !stats.every_folder {
+        // One folder says nothing about the others: actions and keywords settle at the next
+        // pass of every folder.
+        return Ok(Some(stats));
     }
     // The index now shows the server, so interrupted mail actions on this account can settle.
     if crate::mail_actions::settle_uncertain(&mailbox.db, id)
@@ -632,5 +709,5 @@ pub(crate) async fn sync(
             "reading Postroom keywords back as tags failed"
         );
     }
-    result.map(Some)
+    Ok(Some(stats))
 }

@@ -238,22 +238,33 @@ pub(crate) async fn status_validity(session: &mut Session<impl Wire>, folder: &s
     validity.context("STATUS omitted destination UIDVALIDITY")
 }
 
-/// A folder's UIDVALIDITY and, on CONDSTORE servers, its HIGHESTMODSEQ (None for a folder
-/// without mod-sequences).
+/// A folder's UIDVALIDITY, UIDNEXT and message count and, on CONDSTORE servers, its
+/// HIGHESTMODSEQ (None for a folder without mod-sequences).
 pub(crate) struct FolderStatus {
     pub validity: u32,
+    pub uid_next: Option<u32>,
+    pub messages: Option<u32>,
     pub modseq: Option<u64>,
 }
 
+/// One STATUS command: what a check needs to tell whether a folder changed, without selecting it.
 pub(crate) async fn folder_status(
     session: &mut Session<impl Wire>,
     folder: &str,
+    condstore: bool,
 ) -> Result<FolderStatus> {
     let mut validity = None;
+    let mut uid_next = None;
+    let mut messages = None;
     let mut modseq = None;
+    let items = if condstore {
+        "UIDVALIDITY UIDNEXT MESSAGES HIGHESTMODSEQ"
+    } else {
+        "UIDVALIDITY UIDNEXT MESSAGES"
+    };
     command(
         session,
-        &format!("STATUS {} (UIDVALIDITY HIGHESTMODSEQ)", quote(folder)?),
+        &format!("STATUS {} ({items})", quote(folder)?),
         |response| {
             if let Response::MailboxData(MailboxDatum::Status { mailbox, status }) = response
                 && (mailbox == folder || folder == "INBOX" && mailbox.eq_ignore_ascii_case(folder))
@@ -263,6 +274,8 @@ pub(crate) async fn folder_status(
                         StatusAttribute::UidValidity(value) if *value != 0 => {
                             validity = Some(*value)
                         }
+                        StatusAttribute::UidNext(value) if *value != 0 => uid_next = Some(*value),
+                        StatusAttribute::Messages(value) => messages = Some(*value),
                         StatusAttribute::HighestModSeq(value) if *value != 0 => {
                             modseq = Some(*value)
                         }
@@ -276,7 +289,9 @@ pub(crate) async fn folder_status(
     .await?;
     Ok(FolderStatus {
         validity: validity.context("STATUS omitted UIDVALIDITY")?,
-        modseq,
+        uid_next,
+        messages,
+        modseq: modseq.filter(|_| condstore),
     })
 }
 

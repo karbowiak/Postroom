@@ -198,23 +198,25 @@ pub(in crate::outbox) async fn discard(db: &mut SqliteConnection, id: &str) -> R
 }
 
 pub(super) async fn due(db: &SqlitePool) -> Result<bool> {
-    // A folder may have synchronized for the first time since the draft was saved.
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let missing:Vec<String>=sqlx::query_scalar("SELECT DISTINCT d.id FROM drafts d JOIN accounts a ON a.id=d.account_id
+    // A folder may have synchronized for the first time since the draft was saved. The scheduler
+    // asks every minute: a read finds whether any draft waits, and only then is the write lock
+    // taken to queue them.
+    const MISSING: &str = "SELECT DISTINCT d.id FROM drafts d JOIN accounts a ON a.id=d.account_id
         JOIN folders f ON a.id=f.account_id WHERE d.state='draft' AND f.selectable AND f.uid_validity IS NOT NULL
         AND coalesce(f.role_override,f.role)='drafts'
         AND (d.mirror_revision IS NOT d.revision OR d.mirror_generation IS NOT a.generation
              OR d.mirror_folder_id IS NOT f.id OR d.mirror_uid_validity IS NOT f.uid_validity)
-        AND NOT EXISTS(SELECT 1 FROM work WHERE kind='mirror' AND target='draft:'||d.id) LIMIT 50")
-        .fetch_all(&mut *tx).await?;
-    for id in missing {
-        schedule(&mut tx, &id, 0).await?;
+        AND NOT EXISTS(SELECT 1 FROM work WHERE kind='mirror' AND target='draft:'||d.id) LIMIT 50";
+    let waiting: Vec<String> = sqlx::query_scalar(MISSING).fetch_all(db).await?;
+    if !waiting.is_empty() {
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        let missing: Vec<String> = sqlx::query_scalar(MISSING).fetch_all(&mut *tx).await?;
+        for id in missing {
+            schedule(&mut tx, &id, 0).await?;
+        }
+        tx.commit().await?;
     }
-    let due=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM work WHERE kind='mirror' AND
-        ((state='queued' AND due_at<=unixepoch()) OR (state='running' AND lease_until<unixepoch())))")
-        .fetch_one(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(due)
+    Ok(work::due(&mut *db.acquire().await?, Kind::Mirror).await?)
 }
 
 const CLEAR:&str="UPDATE drafts SET mirror_token=NULL,mirror_phase=NULL,mirror_uid=NULL,

@@ -241,18 +241,22 @@ pub(crate) async fn update(
     Ok(updated)
 }
 
-/// Claim the current mail login for a scheduled or interactive attempt.
+/// Claim the current mail login for a scheduled or interactive attempt. With `default_interval`,
+/// the attempt also sets when the next scheduled one is due: the account's own interval from now,
+/// or that default.
 pub(crate) async fn start_mail_sync(
     conn: &mut SqliteConnection,
     id: i64,
     generation: i64,
-    default_interval: i64,
+    default_interval: Option<i64>,
 ) -> Result<bool> {
     Ok(sqlx::query(
         "UPDATE accounts SET last_attempt_at=unixepoch(),
-        next_sync_at=unixepoch()+coalesce(sync_interval_seconds,?)
+        next_sync_at=CASE WHEN ? IS NULL THEN next_sync_at
+          ELSE unixepoch()+coalesce(sync_interval_seconds,?) END
         WHERE type='mail' AND id=? AND generation=?",
     )
+    .bind(default_interval)
     .bind(default_interval)
     .bind(id)
     .bind(generation)
@@ -443,10 +447,14 @@ mod tests {
         assert!(open_secret(&store, user, &latest)? == b"changed");
         assert!(open_smtp_secret(&store, user, &latest)? == b"outgoing");
         assert!(!update(&mut tx, &store, user, &renamed, input("stale", None)).await?);
-        assert!(!start_mail_sync(&mut tx, id, 1, 300).await?);
+        assert!(!start_mail_sync(&mut tx, id, 1, Some(300)).await?);
         assert!(!finish_mail_sync(&mut tx, id, 1, Some("failed")).await?);
         assert!(!set_idle_state(&mut tx, id, 1, "idle").await?);
-        assert!(start_mail_sync(&mut tx, id, 2, 300).await?);
+        // One folder's sync leaves the schedule; a pass of every folder sets the next one.
+        assert!(start_mail_sync(&mut tx, id, 2, None).await?);
+        assert_eq!(get(&mut tx, id).await?.unwrap().next_sync_at, 0);
+        assert!(start_mail_sync(&mut tx, id, 2, Some(300)).await?);
+        assert!(get(&mut tx, id).await?.unwrap().next_sync_at > 300);
         assert!(finish_mail_sync(&mut tx, id, 2, None).await?);
         assert!(set_idle_state(&mut tx, id, 2, "idle").await?);
         Ok(())

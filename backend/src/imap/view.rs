@@ -89,11 +89,15 @@ pub(crate) async fn clear_view_interest(db: &SqlitePool, peer: &str) -> Result<(
     Ok(())
 }
 
-/// Inbox is always watched. Share each extra selected mailbox among all peers
-/// and release it after the last peer leaves or its lease expires.
+/// The Inbox and Junk are always watched: new mail lands in them. Share each extra selected
+/// mailbox among all peers and release it after the last peer leaves or its lease expires.
 pub(super) async fn targets(db: &SqlitePool) -> Result<Vec<(i64, i64, Option<String>)>> {
     Ok(sqlx::query_as(
         "SELECT id,generation,NULL FROM accounts WHERE type='mail'
+         UNION
+         SELECT s.id,s.generation,f.path FROM folders f
+         JOIN accounts s ON s.id=f.account_id AND s.type='mail'
+         WHERE f.selectable=1 AND f.role='junk' AND f.path<>'INBOX'
          UNION
          SELECT s.id,s.generation,f.path
          FROM folder_watches i

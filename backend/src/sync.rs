@@ -52,6 +52,23 @@ struct SyncImap {
     user_id: i64,
     service_id: i64,
     generation: i64,
+    /// The one folder to read, by ID in the user's mailbox: a watched folder's IDLE notification.
+    /// Without it, the job reads every folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<i64>,
+    /// The scheduled check of every folder, which reads only the folders whose STATUS changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    check: bool,
+}
+
+impl SyncImap {
+    fn scope(&self) -> imap::SyncScope {
+        match (self.folder_id, self.check) {
+            (Some(folder), _) => imap::SyncScope::Folder(folder),
+            (None, true) => imap::SyncScope::Check,
+            (None, false) => imap::SyncScope::Account,
+        }
+    }
 }
 
 struct ImapWorker {
@@ -95,10 +112,12 @@ enum ImapResult {
 impl ImapWorker {
     async fn run(&self, ctx: &WorkContext, job: &Job<SyncImap>) -> Result<ImapResult> {
         let job_id = job.id();
+        let scope = job.args.scope();
         let SyncImap {
             user_id,
             service_id,
             generation,
+            ..
         } = job.args;
         self.store.mailbox(user_id).await?;
         let Some(mut lock) = imap::SyncLock::try_acquire(&self.store, user_id, service_id)? else {
@@ -110,12 +129,13 @@ impl ImapWorker {
             service_id,
             job_id,
             attempt = job.row.attempt,
+            scope = scope.label(),
             "IMAP sync started"
         );
         let result = tokio::select! {
             _ = self.shutdown.cancelled() => None,
             _ = ctx.cancellation_token().cancelled() => None,
-            result = imap::sync(&self.store, user_id, service_id, generation, &mut lock) => Some(result),
+            result = imap::sync(&self.store, user_id, service_id, generation, scope, &mut lock) => Some(result),
         };
         let Some(result) = result else {
             tracing::info!(user_id, service_id, job_id, "IMAP sync paused");
@@ -128,6 +148,7 @@ impl ImapWorker {
                 service_id,
                 job_id,
                 elapsed_ms,
+                scope = scope.label(),
                 folders_discovered = stats.folders_discovered,
                 folders_synced = stats.folders_synced,
                 messages_remote = stats.messages_remote,
@@ -157,6 +178,7 @@ pub(crate) async fn enqueue_service(
         river,
         user,
         service,
+        imap::SyncScope::Account,
         true,
         Some(ImapSyncTrigger::Requested),
     )
@@ -164,25 +186,40 @@ pub(crate) async fn enqueue_service(
     .0)
 }
 
-pub(crate) async fn enqueue_watched_service(
+/// Queues a sync of the watched folder `path` after an IDLE notification or a watch starting. A
+/// folder the mailbox does not know yet, such as the Inbox of a new account, gets a sync of every
+/// folder.
+pub(crate) async fn enqueue_watched_folder(
     store: &Store,
     river: &Client,
     user: i64,
     service: i64,
+    path: &str,
     trigger: ImapSyncTrigger,
 ) -> Result<i64> {
+    let mailbox = store.mailbox(user).await?;
+    let folder: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM folders WHERE account_id=? AND path=? AND selectable")
+            .bind(service)
+            .bind(path)
+            .fetch_optional(&mailbox.db)
+            .await?;
+    let scope = folder.map_or(imap::SyncScope::Account, imap::SyncScope::Folder);
     Ok(
-        enqueue_imap(store, river, user, service, true, Some(trigger))
+        enqueue_imap(store, river, user, service, scope, true, Some(trigger))
             .await?
             .0,
     )
 }
 
+/// Queues a sync of `scope`, unless a queued job already covers it. With `follow_up`, a running
+/// job does not count: it may have read the folder before the change that asks for this one.
 async fn enqueue_imap(
     store: &Store,
     river: &Client,
     user: i64,
     service: i64,
+    scope: imap::SyncScope,
     follow_up: bool,
     trigger: Option<ImapSyncTrigger>,
 ) -> Result<(i64, bool)> {
@@ -193,20 +230,31 @@ async fn enqueue_imap(
         .ok_or_else(|| anyhow::anyhow!("Mail account does not exist."))?
         .generation;
     let mut tx = riverqueue::database::begin_sqlite_write(&store.server).await?;
-    let active: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT j.id,j.state FROM job_runs r JOIN river_job j ON j.id=r.job_id
+    let active: Vec<(i64, String, Option<i64>, bool)> = sqlx::query_as(
+        "SELECT j.id,j.state,json_extract(j.args,'$.folder_id'),
+           coalesce(json_extract(j.args,'$.check'),0)
+         FROM job_runs r JOIN river_job j ON j.id=r.job_id
          WHERE r.user_id=? AND j.kind='sync_imap' AND r.account_id=? AND json_extract(j.args,'$.generation')=?
            AND j.state IN ('available','scheduled','retryable','pending','running')
-         ORDER BY (j.state='running'),j.id DESC LIMIT 2",
+         ORDER BY (j.state='running'),j.id DESC",
     )
     .bind(user)
     .bind(service)
     .bind(generation)
     .fetch_all(&mut *tx)
     .await?;
-    if let Some((id, state)) = active.first()
-        && (!follow_up || state != "running" || active.len() > 1)
-    {
+    // Waiting jobs come first, so one is reused before a running one.
+    let queued = active.iter().find(|(_, state, folder_id, check)| {
+        let job = SyncImap {
+            user_id: user,
+            service_id: service,
+            generation,
+            folder_id: *folder_id,
+            check: *check,
+        };
+        job.scope().covers(scope) && (!follow_up || state != "running")
+    });
+    if let Some((id, ..)) = queued {
         tx.commit().await?;
         return Ok((*id, false));
     }
@@ -215,6 +263,11 @@ async fn enqueue_imap(
             user_id: user,
             service_id: service,
             generation,
+            folder_id: match scope {
+                imap::SyncScope::Folder(folder) => Some(folder),
+                _ => None,
+            },
+            check: scope == imap::SyncScope::Check,
         })
         .opts(InsertOpts::default().with_max_attempts(3))
         .tx(&mut tx)
@@ -253,9 +306,17 @@ pub(crate) async fn enqueue_waiting(
     let trigger = Some(ImapSyncTrigger::Requested);
     if let Some(service) = service {
         return Ok(vec![
-            enqueue_imap(store, river, user, service, false, trigger)
-                .await?
-                .0,
+            enqueue_imap(
+                store,
+                river,
+                user,
+                service,
+                imap::SyncScope::Account,
+                false,
+                trigger,
+            )
+            .await?
+            .0,
         ]);
     }
     enqueue_configured_imap(store, river, user, false, trigger).await
@@ -274,14 +335,24 @@ async fn enqueue_configured_imap(
     let mut jobs = Vec::new();
     for service in services {
         jobs.push(
-            enqueue_imap(store, river, user, service.id, follow_up, trigger)
-                .await?
-                .0,
+            enqueue_imap(
+                store,
+                river,
+                user,
+                service.id,
+                imap::SyncScope::Account,
+                follow_up,
+                trigger,
+            )
+            .await?
+            .0,
         );
     }
     Ok(jobs)
 }
 
+/// Queues the scheduled check of each mail account that is due. A queued or running sync of every
+/// folder stands in for it.
 pub async fn enqueue_due(store: &Store, river: &Client) -> Result<usize> {
     let mut inserted = 0;
     let mut failure = None;
@@ -309,6 +380,7 @@ pub async fn enqueue_due(store: &Store, river: &Client) -> Result<usize> {
                         river,
                         user,
                         service,
+                        imap::SyncScope::Check,
                         false,
                         Some(ImapSyncTrigger::Scheduled),
                     )

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Dialogs, search, the phone's action sheets and the side menu blur the page behind them as well as darkening it. On Linux, and on Android before 12, the page is only darkened.
+- Mail syncs much less. An IDLE notification syncs only the folder it names, where before it synced every folder of the account. IDLE watches the Inbox, Junk and the folder open in the app. The other folders are checked every 15 minutes, with one STATUS command each (every 5 minutes while IDLE is unavailable), and each folder is read in full once a day instead of every 6 hours. Each mail account keeps a second IMAP connection open, for Junk.
 
 ### Security
 
@@ -23,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Search waits for a pause in typing before it searches mail by meaning. Before, every letter typed started a semantic search, each embedding the query and reading every stored vector, so they queued up behind each other.
 - `?` opens the keyboard shortcuts on keyboard layouts that type it with another key than the US layout, such as Danish, Norwegian, Swedish and German (Shift and the key right of 0). `/` (search) and `!` (Move to Junk) also work by the character typed, so a Danish `/` (Shift+7) opens search.
 - The container image starts. The 0.2.0 and 0.2.1 images stop with "has no index.html": `nsh package` writes the web app into a folder named after the app, and the server looked one folder up. The server now finds the app in that folder. With those images, set `POSTROOM_WEB_DIR=/usr/share/postroom/web/Postroom`.
+- Writes no longer wait up to a second behind background work, which logged them as slow statements. Each claim of AI work read every queued item while it held the mailbox's write lock. Embedding, tagging, highlights, notifications, keyword mirroring and large folder changes also read or deleted in bulk while they held it. Now they read first, then write in short transactions.
 - Syncing a large folder holds up other writes for much less time. A folder of 74,000 messages held the mailbox's write lock for about a second while it read its cached messages, so other writes waited. It now reads them first.
 - Settings → System opens at once on a large mailbox. The storage breakdown reads the whole database, which took 20 seconds on a server's disk, so the server now measures it in the background and the panel shows it when it is ready.
 

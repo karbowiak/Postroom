@@ -62,6 +62,36 @@ pub(crate) async fn enqueue(
     Ok(())
 }
 
+/// The due items of `kind`, oldest due first: queued ones whose time came, and running ones whose
+/// lease ran out. Each half reads its own partial index (`work_due`, `work_leased`) and stops at
+/// the limit, so a claim under the write lock reads the rows it takes, not every row of its kind:
+/// a backlog of 70,000 embeddings made each claim scan and sort them all.
+macro_rules! due_work {
+    ($kind:literal, $limit:literal) => {
+        concat!(
+            "SELECT id,due_at FROM (SELECT id,due_at FROM work WHERE kind=",
+            $kind,
+            " AND state='queued' AND due_at<=unixepoch() ORDER BY due_at,id LIMIT ",
+            $limit,
+            ") UNION ALL SELECT id,due_at FROM (SELECT id,due_at FROM work WHERE kind=",
+            $kind,
+            " AND state='running' AND lease_until<unixepoch() ORDER BY due_at,id LIMIT ",
+            $limit,
+            ")"
+        )
+    };
+}
+pub(crate) use due_work;
+
+const CLAIM: &str = concat!(
+    "UPDATE work SET state='running', lease=?1, lease_until=unixepoch()+?2,
+       attempts=attempts+1, updated_at=unixepoch()
+     WHERE id IN (SELECT id FROM (",
+    due_work!("?3", "?4"),
+    ") ORDER BY due_at,id LIMIT ?4)
+     RETURNING id,kind,target,generation,attempts"
+);
+
 /// Lease up to `limit` due items of `kind` for `seconds`, oldest due first. Running items whose
 /// lease ran out are taken again.
 pub(crate) async fn claim(
@@ -71,22 +101,21 @@ pub(crate) async fn claim(
     seconds: i64,
 ) -> Result<Vec<Work>> {
     let lease = uuid::Uuid::new_v4().to_string();
-    Ok(sqlx::query_as(
-        "UPDATE work SET state='running', lease=?, lease_until=unixepoch()+?,
-           attempts=attempts+1, updated_at=unixepoch()
-         WHERE id IN (
-           SELECT id FROM work WHERE kind=?
-             AND ((state='queued' AND due_at<=unixepoch())
-                  OR (state='running' AND lease_until<unixepoch()))
-           ORDER BY due_at,id LIMIT ?)
-         RETURNING id,kind,target,generation,attempts",
-    )
-    .bind(&lease)
-    .bind(seconds)
-    .bind(kind)
-    .bind(limit)
-    .fetch_all(conn)
-    .await?)
+    Ok(sqlx::query_as(CLAIM)
+        .bind(&lease)
+        .bind(seconds)
+        .bind(kind)
+        .bind(limit)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// Whether `kind` has an item a claim would take now.
+pub(crate) async fn due(conn: &mut SqliteConnection, kind: Kind) -> sqlx::Result<bool> {
+    sqlx::query_scalar(concat!("SELECT EXISTS(", due_work!("?1", "1"), ")"))
+        .bind(kind)
+        .fetch_one(conn)
+        .await
 }
 
 /// The work is done: remove it.
@@ -177,6 +206,48 @@ mod tests {
         assert_eq!((again.len(), again[0].generation), (1, 2));
         finish(&mut conn, again[0].id).await?;
         assert_eq!(counts(&mut conn, Kind::Embed).await?.failed, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_claim_reads_its_indexes_and_takes_back_expired_leases() -> Result<()> {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await?;
+        sqlx::migrate!("./migrations/user").run(&db).await?;
+        let mut conn = db.acquire().await?;
+        // A backlog, an item whose lease ran out and one still leased.
+        sqlx::raw_sql(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
+             INSERT INTO work(kind,target,due_at) SELECT 'embed','message:'||i,i FROM n;
+             INSERT INTO work(kind,target,state,due_at,lease,lease_until) VALUES
+               ('embed','message:expired','running',0,'old',unixepoch()-1),
+               ('embed','message:leased','running',0,'current',unixepoch()+60);
+             ANALYZE;",
+        )
+        .execute(&mut *conn)
+        .await?;
+        // Under the write lock, the claim must not read every row of its kind and sort them.
+        let plan: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {CLAIM}")))
+                .bind("lease")
+                .bind(60)
+                .bind(Kind::Embed)
+                .bind(3)
+                .fetch_all(&mut *conn)
+                .await?;
+        let plan: Vec<String> = plan.into_iter().map(|row| row.3).collect();
+        let plan = plan.join("\n");
+        assert!(plan.contains("work_due"), "{plan}");
+        assert!(plan.contains("work_leased"), "{plan}");
+        assert!(!plan.contains("SCAN work"), "{plan}");
+        let mut claimed: Vec<String> = claim(&mut conn, Kind::Embed, 3, 60)
+            .await?
+            .into_iter()
+            .map(|work| work.target)
+            .collect();
+        claimed.sort();
+        assert_eq!(claimed, ["message:1", "message:2", "message:expired"]);
+        assert!(due(&mut conn, Kind::Embed).await?);
+        assert!(!due(&mut conn, Kind::Notify).await?);
         Ok(())
     }
 

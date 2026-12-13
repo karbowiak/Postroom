@@ -21,7 +21,7 @@ This page describes what Postroom does and what it does not do yet, and links to
 
 ### Mail
 
-Postroom connects to mail servers over IMAP and SMTP. It keeps a copy of each account's mail in its own database, so lists and search do not wait for the mail server. New mail arrives through IMAP IDLE, within seconds.
+Postroom connects to mail servers over IMAP and SMTP. It keeps a copy of each account's mail in its own database, so lists and search do not wait for the mail server. New mail arrives through IMAP IDLE, within seconds. IDLE watches each account's Inbox and Junk, and the folder open in the app. Postroom checks the other folders every 15 minutes, and reads each folder in full once a day.
 
 - One **Inbox** shows the Inbox of every account. Each account also shows its own folders.
 - The Inbox groups a day's mail into bundles, such as **Orders** or **Studio**, by their tags.

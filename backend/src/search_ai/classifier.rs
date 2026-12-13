@@ -592,6 +592,24 @@ impl Worker<ClassifyJob> for ClassifierWorker {
     }
 }
 
+/// The message a classification reads, while it is eligible and not classified at `generation`.
+async fn mail_sample(
+    conn: &mut sqlx::SqliteConnection,
+    message: i64,
+    generation: i64,
+) -> sqlx::Result<Option<MailSample>> {
+    let mut query = sqlx::QueryBuilder::new(
+        "SELECT m.from_address AS sender,m.subject,m.text FROM messages m WHERE ",
+    );
+    query
+        .push(queue::ELIGIBLE)
+        .push(" AND m.id=")
+        .push_bind(message)
+        .push(" AND m.classified_generation IS NOT ")
+        .push_bind(generation);
+    query.build_query_as().fetch_optional(conn).await
+}
+
 impl ClassifierWorker {
     async fn run(&self, user: i64) -> Result<WorkOutcome> {
         if !crate::imap::active_user(&self.0, user).await? {
@@ -628,34 +646,44 @@ impl ClassifierWorker {
     }
 
     async fn classify(&self, db: &sqlx::SqlitePool, user: i64, claim: &queue::Claim) -> Result<()> {
-        let mut read = begin_sqlite_write(db).await?;
+        // Read the message, the tags and the sender's history in one snapshot without the write
+        // lock: the history can span much of the mailbox, and other writers would wait for it.
+        let mut read = db.begin().await?;
         let message_id = claim.message().unwrap_or_default();
         let settings = read_settings(&mut read).await?;
         let generation = configuration::generation(&mut read, ClassifierSettings::PREFIX).await?;
         let tags = tags::definitions(&mut read).await?;
-        let mut query = sqlx::QueryBuilder::new(
-            "SELECT m.from_address AS sender,m.subject,m.text FROM messages m WHERE ",
-        );
-        query
-            .push(queue::ELIGIBLE)
-            .push(" AND m.id=")
-            .push_bind(message_id)
-            .push(" AND m.classified_generation IS NOT ")
-            .push_bind(generation);
-        let sample: Option<MailSample> = query.build_query_as().fetch_optional(&mut *read).await?;
-        let Some(sample) = sample.filter(|_| settings.enabled && !tags.is_empty()) else {
-            claim.finish(&mut read).await?;
+        let found = mail_sample(&mut read, message_id, generation).await?;
+        let Some(sample) = found.filter(|_| settings.enabled && !tags.is_empty()) else {
+            read.commit().await?;
+            let mut tx = begin_sqlite_write(db).await?;
+            // The message may have become eligible since the read, as by a move back to the
+            // Inbox, whose queued work this running claim stands for: it goes round again.
+            let current = read_settings(&mut tx).await?.enabled
+                && !tags::definitions(&mut tx).await?.is_empty()
+                && configuration::generation(&mut tx, ClassifierSettings::PREFIX).await?
+                    == generation;
+            if current
+                && mail_sample(&mut tx, message_id, generation)
+                    .await?
+                    .is_some()
+            {
+                claim.reschedule(&mut tx, generation).await?;
+                tx.commit().await?;
+                return Ok(());
+            }
+            claim.finish(&mut tx).await?;
             // A skipped classification can also release a new arrival from the Inbox hold.
             let arrival: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM work WHERE kind='notify' AND target=?)",
             )
             .bind(&claim.item.target)
-            .fetch_one(&mut *read)
+            .fetch_one(&mut *tx)
             .await?;
             if arrival {
-                crate::live::publish(&mut *read, crate::live::Topic::Mail).await?;
+                crate::live::publish(&mut *tx, crate::live::Topic::Mail).await?;
             }
-            read.commit().await?;
+            tx.commit().await?;
             return Ok(());
         };
         let connection = configuration::read::<ProviderSettings>(&mut read)

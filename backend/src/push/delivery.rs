@@ -25,13 +25,24 @@ const LEASE_MS: i64 = 120_000;
 pub(super) const OUTCOME_WINDOW_MS: i64 = 86_400_000;
 
 async fn fan_out(store: &Store, user: i64, db: &SqlitePool, at: i64) -> anyhow::Result<()> {
-    // Keep ownership of the work until all server writes commit. Replaying a committed
-    // delivery is safe because its device and notice key, or its outcome, already exists.
-    let mut mailbox = db.begin_with("BEGIN IMMEDIATE").await?;
-    let batch = work::claim(&mut mailbox, Kind::Notify, 80, 120).await?;
+    // Most passes, every 3 seconds, find nothing to send: they take no write lock.
+    if !work::due(&mut *db.acquire().await?, Kind::Notify).await? {
+        return Ok(());
+    }
+    // The lease keeps the work this pass's until it finishes or fails it below, after the server
+    // writes commit. No mailbox write lock is held while this waits for the server's. Replaying
+    // a committed delivery, as after a crash, is safe because its device and notice key, or its
+    // outcome, already exists.
+    let batch = {
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        let batch = work::claim(&mut tx, Kind::Notify, 80, 120).await?;
+        tx.commit().await?;
+        batch
+    };
     if batch.is_empty() {
         return Ok(());
     }
+    let mut mailbox = db.acquire().await?;
     let classifying: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM work WHERE kind='classify' AND state IN ('queued','running'))",
     )
@@ -49,7 +60,10 @@ async fn fan_out(store: &Store, user: i64, db: &SqlitePool, at: i64) -> anyhow::
     } else {
         Vec::new()
     };
-    let mut tx = store.server.begin_with("BEGIN IMMEDIATE").await?;
+    // Each item's end: done (None), or failed with a reason and maybe a time to try again.
+    type Failure = (&'static str, Option<i64>);
+    let mut ends: Vec<(i64, Option<Failure>)> = Vec::with_capacity(batch.len());
+    let mut arrivals = Vec::new();
     for item in batch {
         let Some(message) = item
             .target
@@ -57,17 +71,14 @@ async fn fan_out(store: &Store, user: i64, db: &SqlitePool, at: i64) -> anyhow::
             .and_then(|id| id.parse::<i64>().ok())
             .filter(|id| *id > 0)
         else {
-            work::fail(&mut mailbox, item.id, "Invalid notification target", None).await?;
+            ends.push((item.id, Some(("Invalid notification target", None))));
             continue;
         };
         if held.contains(&message) {
-            work::fail(
-                &mut mailbox,
+            ends.push((
                 item.id,
-                "Waiting for classification",
-                Some(at / 1000 + 1),
-            )
-            .await?;
+                Some(("Waiting for classification", Some(at / 1000 + 1))),
+            ));
             continue;
         }
         let arrival: Option<(String, i64)> =
@@ -78,22 +89,34 @@ async fn fan_out(store: &Store, user: i64, db: &SqlitePool, at: i64) -> anyhow::
         if let Some((identity, arrived_at)) = arrival
             && arrived_at + DELIVERY_LIFETIME_MS > at
         {
-            let notice = data_encoding::HEXLOWER.encode(&token_digest(&identity));
-            sqlx::query(
-                "INSERT INTO push_deliveries(device_id,user_id,notice_id,message_id,available_at,expires_at)
-                 SELECT d.id,d.user_id,?,?,?,? FROM push_devices d
-                 JOIN sessions s ON (s.id,s.user_id)=(d.session_id,d.user_id)
-                 JOIN users u ON u.id=d.user_id
-                 WHERE d.user_id=? AND d.created_at/1000<=?/1000 AND s.expires_at>? AND u.disabled_at IS NULL
-                   AND NOT EXISTS(SELECT 1 FROM push_outcomes o
-                       WHERE (o.user_id,o.device_id,o.notice_id)=(d.user_id,d.id,?))
-                 ON CONFLICT(device_id,notice_id) DO NOTHING"
-            ).bind(&notice).bind(message).bind(arrived_at + ARRIVAL_GRACE).bind(arrived_at + DELIVERY_LIFETIME_MS)
-                .bind(user).bind(arrived_at).bind(at).bind(&notice).execute(&mut *tx).await?;
+            arrivals.push((message, identity, arrived_at));
         }
-        work::finish(&mut mailbox, item.id).await?;
+        ends.push((item.id, None));
+    }
+    drop(mailbox);
+    let mut tx = store.server.begin_with("BEGIN IMMEDIATE").await?;
+    for (message, identity, arrived_at) in arrivals {
+        let notice = data_encoding::HEXLOWER.encode(&token_digest(&identity));
+        sqlx::query(
+            "INSERT INTO push_deliveries(device_id,user_id,notice_id,message_id,available_at,expires_at)
+             SELECT d.id,d.user_id,?,?,?,? FROM push_devices d
+             JOIN sessions s ON (s.id,s.user_id)=(d.session_id,d.user_id)
+             JOIN users u ON u.id=d.user_id
+             WHERE d.user_id=? AND d.created_at/1000<=?/1000 AND s.expires_at>? AND u.disabled_at IS NULL
+               AND NOT EXISTS(SELECT 1 FROM push_outcomes o
+                   WHERE (o.user_id,o.device_id,o.notice_id)=(d.user_id,d.id,?))
+             ON CONFLICT(device_id,notice_id) DO NOTHING"
+        ).bind(&notice).bind(message).bind(arrived_at + ARRIVAL_GRACE).bind(arrived_at + DELIVERY_LIFETIME_MS)
+            .bind(user).bind(arrived_at).bind(at).bind(&notice).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    let mut mailbox = db.begin_with("BEGIN IMMEDIATE").await?;
+    for (id, failure) in ends {
+        match failure {
+            None => work::finish(&mut mailbox, id).await?,
+            Some((reason, retry_at)) => work::fail(&mut mailbox, id, reason, retry_at).await?,
+        }
+    }
     mailbox.commit().await?;
     Ok(())
 }

@@ -8,8 +8,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex}
 use crate::{secrets, storage::Store, sync};
 
 use super::{
-    Connection, RawSource, Service, Settings, SyncStats, create, parse_server, raw_source,
-    reconcile, service, watch,
+    Connection, RawSource, Service, Settings, SyncScope, SyncStats, create, parse_server,
+    raw_source, reconcile, service, watch,
 };
 
 const CAPABILITY: &str = "* CAPABILITY IMAP4rev1 SPECIAL-USE\r\n{tag} OK capability\r\n";
@@ -17,6 +17,20 @@ const INBOX_ONLY: &str = "* LIST () \"/\" \"INBOX\"\r\n{tag} OK listed\r\n";
 const VALID_7: &str = "* OK [UIDVALIDITY 7] generation\r\n{tag} OK [READ-ONLY] opened\r\n";
 const VALID_8: &str = "* OK [UIDVALIDITY 8] generation\r\n{tag} OK [READ-ONLY] opened\r\n";
 const LIST: &str = "LIST \"\" \"*\" RETURN (SPECIAL-USE)";
+
+/// A STATUS reply with UIDVALIDITY 7, as a server without CONDSTORE sends it.
+fn plain_status(folder: &str, messages: u32, next: u32) -> String {
+    format!(
+        "* STATUS \"{folder}\" (UIDVALIDITY 7 UIDNEXT {next} MESSAGES {messages})\r\n{{tag}} OK status\r\n"
+    )
+}
+
+/// A STATUS reply with UIDVALIDITY 7 and a HIGHESTMODSEQ.
+fn condstore_status(folder: &str, modseq: u32, messages: u32, next: u32) -> String {
+    format!(
+        "* STATUS \"{folder}\" (UIDVALIDITY 7 UIDNEXT {next} MESSAGES {messages} HIGHESTMODSEQ {modseq})\r\n{{tag}} OK status\r\n"
+    )
+}
 
 #[test]
 fn setup_normalizes_legacy_addresses_and_rejects_embedded_credentials() {
@@ -157,8 +171,17 @@ async fn run_script(
     service: &Service,
     steps: Vec<(&'static str, String)>,
 ) -> Result<SyncStats> {
+    run_scoped(db, service, SyncScope::Account, steps).await
+}
+
+async fn run_scoped(
+    db: &sqlx::SqlitePool,
+    service: &Service,
+    scope: SyncScope,
+    steps: Vec<(&'static str, String)>,
+) -> Result<SyncStats> {
     let (mut client, fixture) = scripted(steps).await;
-    let result = reconcile::run(db, service, &mut client, None).await;
+    let result = reconcile::run(db, service, &mut client, None, scope).await;
     drop(client);
     fixture.await?;
     result
@@ -168,28 +191,24 @@ async fn run_script(
 async fn condstore_skips_unchanged_folders_and_fetches_only_changes() -> Result<()> {
     const CONDSTORE: &str =
         "* CAPABILITY IMAP4rev1 SPECIAL-USE CONDSTORE\r\n{tag} OK capability\r\n";
-    let status = |modseq: u32| {
-        format!(
-            "* STATUS \"INBOX\" (UIDVALIDITY 7 HIGHESTMODSEQ {modseq})\r\n{{tag}} OK status\r\n"
-        )
-    };
     let test = TestStore::new().await?;
     let service = test.create("mail.example.test").await?;
     let db = &test.store.mailbox(test.user).await?.db;
     let (two, nine, eleven) = (raw("two"), raw("nine"), raw("eleven"));
-    let opening = |modseq| {
+    // The folder's HIGHESTMODSEQ, message count and UIDNEXT.
+    let opening = |modseq, messages, next| {
         vec![
             ("CAPABILITY", CONDSTORE.into()),
             (LIST, INBOX_ONLY.into()),
             (
-                "STATUS \"INBOX\" (UIDVALIDITY HIGHESTMODSEQ)",
-                status(modseq),
+                "STATUS \"INBOX\" (UIDVALIDITY UIDNEXT MESSAGES HIGHESTMODSEQ)",
+                condstore_status("INBOX", modseq, messages, next),
             ),
         ]
     };
 
     // The first sync reads every message.
-    let mut first = opening(10);
+    let mut first = opening(10, 2, 10);
     first.extend([
         ("EXAMINE \"INBOX\"", VALID_7.into()),
         (
@@ -226,7 +245,7 @@ async fn condstore_skips_unchanged_folders_and_fetches_only_changes() -> Result<
     assert!(after_import > 0);
 
     // An unchanged HIGHESTMODSEQ ends the folder at STATUS, and tells clients nothing.
-    let stats = run_script(db, &service, opening(10)).await?;
+    let stats = run_script(db, &service, opening(10, 2, 10)).await?;
     assert_eq!(mail_events().await?, after_import);
     assert_eq!(
         (
@@ -238,7 +257,7 @@ async fn condstore_skips_unchanged_folders_and_fetches_only_changes() -> Result<
     );
 
     // A changed folder reads the new UID and the UID whose flags changed, not the rest.
-    let mut changed = opening(14);
+    let mut changed = opening(14, 3, 12);
     changed.extend([
         ("EXAMINE \"INBOX\"", VALID_7.into()),
         (
@@ -573,6 +592,341 @@ async fn provider_queue_deduplicates_per_service() -> Result<()> {
 }
 
 #[tokio::test]
+async fn sync_jobs_read_one_folder_every_folder_or_the_check() -> Result<()> {
+    use sync::ImapSyncTrigger::{Idle, WatchStart};
+    let test = TestStore::new().await?;
+    let account = test.create("scoped.example.test").await?;
+    let db = &test.store.mailbox(test.user).await?.db;
+    let mut folders = Vec::new();
+    for (path, role) in [("INBOX", "inbox"), ("Spam", "junk")] {
+        folders.push(
+            sqlx::query_scalar::<_, i64>(
+                "INSERT INTO folders(account_id,path,name,role) VALUES (?,?,?,?) RETURNING id",
+            )
+            .bind(account.id)
+            .bind(path)
+            .bind(path)
+            .bind(role)
+            .fetch_one(db)
+            .await?,
+        );
+    }
+    let [inbox, junk] = folders[..] else {
+        unreachable!()
+    };
+    let server = &test.store.server;
+    let queue = sync::queue(test.store.clone())?;
+    let scope = async |id: i64| -> Result<(Option<i64>, bool)> {
+        Ok(sqlx::query_as(
+            "SELECT json_extract(args,'$.folder_id'),coalesce(json_extract(args,'$.check'),0)
+             FROM river_job WHERE id=?",
+        )
+        .bind(id)
+        .fetch_one(server)
+        .await?)
+    };
+    let jobs = async || -> Result<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM river_job WHERE kind='sync_imap'")
+                .fetch_one(server)
+                .await?,
+        )
+    };
+    let watched = |path: &'static str, trigger| {
+        sync::enqueue_watched_folder(&test.store, &queue, test.user, account.id, path, trigger)
+    };
+
+    // An IDLE notification queues a sync of its folder alone, once while it waits.
+    let inbox_job = watched("INBOX", WatchStart).await?;
+    assert_eq!(watched("INBOX", Idle).await?, inbox_job);
+    assert_eq!(scope(inbox_job).await?, (Some(inbox), false));
+    let junk_job = watched("Spam", Idle).await?;
+    assert_eq!(scope(junk_job).await?, (Some(junk), false));
+    // A folder the mailbox does not know yet gets a sync of every folder.
+    let unknown = watched("Elsewhere", Idle).await?;
+    assert_eq!(scope(unknown).await?, (None, false));
+
+    // The scheduled check is due: a pending sync of every folder stands in for it.
+    assert_eq!(sync::enqueue_due(&test.store, &queue).await?, 0);
+    sqlx::query("UPDATE river_job SET state='completed',finalized_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(unknown)
+        .execute(server)
+        .await?;
+    // A folder's sync does not: the check is its own job.
+    assert_eq!(sync::enqueue_due(&test.store, &queue).await?, 1);
+    let check: i64 = sqlx::query_scalar("SELECT max(id) FROM river_job")
+        .fetch_one(server)
+        .await?;
+    assert_eq!(scope(check).await?, (None, true));
+    assert_eq!(sync::enqueue_due(&test.store, &queue).await?, 0);
+
+    // A running folder sync may have read the folder before a new notification, and a check can
+    // skip the folder's flag changes: neither stands in for the next notification.
+    sqlx::query("UPDATE river_job SET state='running' WHERE id=?")
+        .bind(inbox_job)
+        .execute(server)
+        .await?;
+    let follow = watched("INBOX", Idle).await?;
+    assert!(![inbox_job, junk_job, check].contains(&follow));
+    assert_eq!(scope(follow).await?, (Some(inbox), false));
+
+    // A requested sync of every folder is its own job, and stands in for every folder's.
+    let all = sync::enqueue_service(&test.store, &queue, test.user, account.id).await?;
+    assert_eq!(scope(all).await?, (None, false));
+    let before = jobs().await?;
+    watched("Spam", Idle).await?;
+    watched("INBOX", Idle).await?;
+    assert_eq!(sync::enqueue_due(&test.store, &queue).await?, 0);
+    assert_eq!(jobs().await?, before);
+    Ok(())
+}
+
+/// The scripted replies for a folder whose messages are `(uid, flags, source)`: a full pass reads
+/// every message's flags, and the bodies of `new` ones.
+fn full_pass(
+    folder: &'static str,
+    messages: &[(u32, &str, &str)],
+    new: &[u32],
+) -> Vec<(&'static str, String)> {
+    let examine = match folder {
+        "INBOX" => "EXAMINE \"INBOX\"",
+        "Archive" => "EXAMINE \"Archive\"",
+        "Old" => "EXAMINE \"Old\"",
+        _ => unreachable!(),
+    };
+    let uids: String = messages.iter().map(|(uid, ..)| format!(" {uid}")).collect();
+    let mut steps = vec![
+        (examine, VALID_7.into()),
+        (
+            "UID SEARCH ALL",
+            format!("* SEARCH{uids}\r\n{{tag}} OK searched\r\n"),
+        ),
+    ];
+    if !messages.is_empty() {
+        let flags: String = messages
+            .iter()
+            .map(|(uid, flags, source)| metadata(*uid, flags, source))
+            .collect();
+        steps.push(("UID FETCH ", format!("{flags}{{tag}} OK flagged\r\n")));
+    }
+    let bodies: Vec<(u32, &str)> = messages
+        .iter()
+        .rev()
+        .filter(|(uid, ..)| new.contains(uid))
+        .map(|&(uid, _, source)| (uid, source))
+        .collect();
+    if !bodies.is_empty() {
+        steps.push(("UID FETCH ", bodies_reply(&bodies)));
+    }
+    steps
+}
+
+#[tokio::test]
+async fn the_scheduled_check_reads_changed_folders_and_each_folder_fully_once_a_day() -> Result<()>
+{
+    let test = TestStore::new().await?;
+    let service = test.create("checked.example.test").await?;
+    let db = &test.store.mailbox(test.user).await?.db;
+    let folders =
+        "* LIST () \"/\" \"INBOX\"\r\n* LIST (\\Archive) \"/\" \"Archive\"\r\n{tag} OK listed\r\n";
+    let opening = || vec![("CAPABILITY", CAPABILITY.into()), (LIST, folders.into())];
+    let (one, filed, later) = (raw("one"), raw("filed"), raw("later"));
+    let inbox = [(1, "", one.as_str())];
+    let archive = [(1, "", filed.as_str())];
+
+    // A requested sync reads every folder in full, without STATUS.
+    let mut requested = opening();
+    requested.extend(full_pass("INBOX", &inbox, &[1]));
+    requested.extend(full_pass("Archive", &archive, &[1]));
+    run_script(db, &service, requested).await?;
+
+    // The first check has no STATUS to compare yet, so it reads each folder once more.
+    let inbox_status = (
+        "STATUS \"INBOX\" (UIDVALIDITY UIDNEXT MESSAGES)",
+        plain_status("INBOX", 1, 2),
+    );
+    let archive_status = |messages, next| {
+        (
+            "STATUS \"Archive\" (UIDVALIDITY UIDNEXT MESSAGES)",
+            plain_status("Archive", messages, next),
+        )
+    };
+    let mut first = opening();
+    first.push(inbox_status.clone());
+    first.extend(full_pass("INBOX", &inbox, &[]));
+    first.push(archive_status(1, 2));
+    first.extend(full_pass("Archive", &archive, &[]));
+    run_scoped(db, &service, SyncScope::Check, first).await?;
+
+    // Unchanged folders end at STATUS, also when their full pass is older than the six hours it
+    // used to be.
+    sqlx::query("UPDATE folders SET full_synced_at=unixepoch()-7*3600")
+        .execute(db)
+        .await?;
+    let mut quiet = opening();
+    quiet.extend([inbox_status.clone(), archive_status(1, 2)]);
+    let stats = run_scoped(db, &service, SyncScope::Check, quiet).await?;
+    assert_eq!(
+        (
+            stats.folders_synced,
+            stats.messages_imported,
+            stats.every_folder
+        ),
+        (2, 0, true)
+    );
+
+    // A new message raises the Archive's UIDNEXT: the check reads that folder.
+    let archive = [(1, "", filed.as_str()), (2, "", later.as_str())];
+    let mut arrival = opening();
+    arrival.push(inbox_status.clone());
+    arrival.push(archive_status(2, 3));
+    arrival.extend(full_pass("Archive", &archive, &[2]));
+    let stats = run_scoped(db, &service, SyncScope::Check, arrival).await?;
+    assert_eq!(stats.messages_imported, 1);
+
+    // A flag changed in the Archive shows in no STATUS. The folder's daily full pass reads it.
+    let archive = [(1, "\\Seen", filed.as_str()), (2, "", later.as_str())];
+    let mut unseen = opening();
+    unseen.extend([inbox_status.clone(), archive_status(2, 3)]);
+    run_scoped(db, &service, SyncScope::Check, unseen).await?;
+    let seen = || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT p.seen FROM placements p JOIN folders f ON f.id=p.folder_id
+             WHERE f.path='Archive' AND p.uid=1",
+        )
+        .fetch_one(db)
+        .await
+    };
+    assert!(!seen().await?);
+    sqlx::query("UPDATE folders SET full_synced_at=unixepoch()-86401 WHERE path='Archive'")
+        .execute(db)
+        .await?;
+    let mut daily = opening();
+    daily.extend([inbox_status, archive_status(2, 3)]);
+    daily.extend(full_pass("Archive", &archive, &[]));
+    run_scoped(db, &service, SyncScope::Check, daily).await?;
+    assert!(seen().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_folder_sync_reads_that_folder_and_relists_a_folder_the_server_lost() -> Result<()> {
+    let test = TestStore::new().await?;
+    let service = test.create("watched.example.test").await?;
+    let db = &test.store.mailbox(test.user).await?.db;
+    let (one, two) = (raw("one"), raw("two"));
+    let mut requested = vec![
+        ("CAPABILITY", CAPABILITY.into()),
+        (
+            LIST,
+            "* LIST () \"/\" \"INBOX\"\r\n* LIST () \"/\" \"Archive\"\r\n{tag} OK listed\r\n"
+                .into(),
+        ),
+    ];
+    requested.extend(full_pass("INBOX", &[(1, "", &one)], &[1]));
+    requested.extend(full_pass("Archive", &[], &[]));
+    run_script(db, &service, requested).await?;
+    let folder = async |path: &str| -> Result<i64> {
+        Ok(sqlx::query_scalar("SELECT id FROM folders WHERE path=?")
+            .bind(path)
+            .fetch_one(db)
+            .await?)
+    };
+
+    // New mail in the Inbox: its watcher's sync reads the Inbox alone, and notifies.
+    let mut idle = vec![("CAPABILITY", CAPABILITY.into())];
+    idle.extend(full_pass("INBOX", &[(1, "", &one), (2, "", &two)], &[2]));
+    let stats = run_scoped(
+        db,
+        &service,
+        SyncScope::Folder(folder("INBOX").await?),
+        idle,
+    )
+    .await?;
+    assert_eq!(
+        (
+            stats.folders_discovered,
+            stats.folders_synced,
+            stats.messages_imported,
+            stats.every_folder
+        ),
+        (0, 1, 1, false)
+    );
+    let notified: Vec<u32> = sqlx::query_scalar(
+        "SELECT p.uid FROM work w JOIN placements p ON w.target='message:'||p.message_id
+         WHERE w.kind='notify'",
+    )
+    .fetch_all(db)
+    .await?;
+    assert_eq!(notified, [2]);
+
+    // Another client renamed the watched Archive: the folder's sync lists the folders again and
+    // checks each one.
+    let mut renamed = vec![
+        ("CAPABILITY", CAPABILITY.into()),
+        ("EXAMINE \"Archive\"", "{tag} NO no such mailbox\r\n".into()),
+        (
+            LIST,
+            "* LIST () \"/\" \"INBOX\"\r\n* LIST () \"/\" \"Old\"\r\n{tag} OK listed\r\n".into(),
+        ),
+        (
+            "STATUS \"INBOX\" (UIDVALIDITY UIDNEXT MESSAGES)",
+            plain_status("INBOX", 2, 3),
+        ),
+    ];
+    renamed.extend(full_pass("INBOX", &[(1, "", &one), (2, "", &two)], &[]));
+    renamed.push((
+        "STATUS \"Old\" (UIDVALIDITY UIDNEXT MESSAGES)",
+        plain_status("Old", 0, 1),
+    ));
+    renamed.extend(full_pass("Old", &[], &[]));
+    let archive = folder("Archive").await?;
+    let stats = run_scoped(db, &service, SyncScope::Folder(archive), renamed).await?;
+    assert_eq!((stats.folders_discovered, stats.every_folder), (2, true));
+    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM folders ORDER BY path")
+        .fetch_all(db)
+        .await?;
+    assert_eq!(paths, ["INBOX", "Old"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn copies_left_from_an_earlier_uid_validity_are_replaced_not_reused() -> Result<()> {
+    let test = TestStore::new().await?;
+    let service = test.create("rebuilt.example.test").await?;
+    let db = &test.store.mailbox(test.user).await?.db;
+    let body = raw("kept");
+    let script = |validity: &str| {
+        vec![
+            ("CAPABILITY", CAPABILITY.into()),
+            (LIST, INBOX_ONLY.into()),
+            ("EXAMINE \"INBOX\"", validity.to_owned()),
+            (
+                "UID SEARCH ALL",
+                "* SEARCH 1\r\n{tag} OK searched\r\n".into(),
+            ),
+            (
+                "UID FETCH 1 (UID FLAGS",
+                format!("{}{{tag}} OK flagged\r\n", metadata(1, "", &body)),
+            ),
+            ("UID FETCH 1 (UID BODY.PEEK[]", body_reply(1, &body)),
+        ]
+    };
+    run_script(db, &service, script(VALID_7)).await?;
+    // A rebuild for UIDVALIDITY 8 that stopped after the folder took the new value, before it
+    // deleted the old copies: they are not the folder's copies, even with the same UIDs.
+    sqlx::query("UPDATE folders SET uid_validity=8")
+        .execute(db)
+        .await?;
+    run_script(db, &service, script(VALID_8)).await?;
+    let copies: Vec<(u32, u32)> = sqlx::query_as("SELECT uid_validity,uid FROM placements")
+        .fetch_all(db)
+        .await?;
+    assert_eq!(copies, [(8, 1)]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn arrivals_deduplicate_an_identity_across_a_users_services() -> Result<()> {
     let test = TestStore::new().await?;
     let first = test.create("first.example.test").await?;
@@ -799,6 +1153,15 @@ async fn view_interests_share_targets_and_enforce_the_tenant_limit() -> Result<(
     let other = test.store.mailbox(bob).await?;
     assert!(!set_view_interest(&other.db, "c", "Archive", Some(first.id)).await?);
     assert!(targets(&other.db).await?.is_empty());
+
+    // Junk is always watched too, as the Inbox is: new mail lands there.
+    sqlx::query("INSERT INTO folders(account_id,path,name,role) VALUES (?,'Spam','Spam','junk')")
+        .bind(second.id)
+        .execute(db)
+        .await?;
+    let watched = targets(db).await?;
+    assert_eq!(watched.len(), 4);
+    assert!(watched.contains(&(second.id, second.generation, Some("Spam".into()))));
     Ok(())
 }
 
@@ -807,6 +1170,12 @@ async fn idle_wakes_provider_queue_and_observes_disconnect() -> Result<()> {
     let test = TestStore::new().await?;
     let service = test.create("mail.example.test").await?;
     let db = &test.store.mailbox(test.user).await?.db;
+    let inbox: i64 = sqlx::query_scalar(
+        "INSERT INTO folders(account_id,path,name,role) VALUES (?,'INBOX','INBOX','inbox') RETURNING id",
+    )
+    .bind(service.id)
+    .fetch_one(db)
+    .await?;
     let queue = sync::queue(test.store.clone())?;
     let (client, server) = duplex(4096);
     let (close, disconnect) = tokio::sync::oneshot::channel();
@@ -840,6 +1209,13 @@ async fn idle_wakes_provider_queue_and_observes_disconnect() -> Result<()> {
                     .await?;
             if jobs > 0 {
                 assert_eq!(jobs, 1);
+                // The notifications name the Inbox: its sync reads that folder alone.
+                let folder: Option<i64> = sqlx::query_scalar(
+                    "SELECT json_extract(args,'$.folder_id') FROM river_job WHERE kind='sync_imap'",
+                )
+                .fetch_one(&test.store.server)
+                .await?;
+                assert_eq!(folder, Some(inbox));
                 let state: String =
                     sqlx::query_scalar("SELECT idle_state FROM accounts WHERE id=?")
                         .bind(service.id)
@@ -854,7 +1230,15 @@ async fn idle_wakes_provider_queue_and_observes_disconnect() -> Result<()> {
     };
     let (watch, verified) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
         tokio::join!(
-            watch::idle_session(&test.store, &queue, db, test.user, &service, session, true),
+            watch::idle_session(
+                &test.store,
+                &queue,
+                db,
+                test.user,
+                &service,
+                session,
+                "INBOX"
+            ),
             verify_queue
         )
     })

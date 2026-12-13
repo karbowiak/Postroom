@@ -20,9 +20,15 @@ use super::{
 };
 
 const FLAGS_BATCH: usize = 200;
-/// A CONDSTORE folder still gets a full pass this often (seconds), in case a server's
-/// mod-sequences missed a change.
-const FULL_SYNC_EVERY: i64 = 6 * 60 * 60;
+/// Every folder gets a full pass this often (seconds): every message's flags read again, in case a
+/// server's mod-sequences missed a change, and on a server without CONDSTORE the flag changes the
+/// scheduled check cannot see. Between full passes a folder is read only when it changed.
+const FULL_SYNC_EVERY: i64 = 24 * 60 * 60;
+/// Placements removed in one write transaction, so a folder that lost many messages does not
+/// hold the mailbox's write lock while it deletes them all.
+const DELETE_BATCH: usize = 500;
+/// The message bytes saved in one write transaction (a larger message is saved alone).
+const SAVE_BATCH_BYTES: usize = 1024 * 1024;
 const BODY_LIMIT: usize = 10 * 1024 * 1024;
 const HEADER_LIMIT: usize = 128 * 1024;
 
@@ -35,16 +41,56 @@ pub(crate) struct Folder {
     pub(crate) role: Option<&'static str>,
 }
 
+/// How a pass reads a folder.
+#[derive(Clone, Copy)]
+struct Mode {
+    /// The server has CONDSTORE: STATUS reports the folder's HIGHESTMODSEQ, and a pass reads only
+    /// the messages that changed since the last one.
+    condstore: bool,
+    /// The scheduled check: STATUS decides whether the folder is read, also without CONDSTORE.
+    check: bool,
+}
+
 pub(super) async fn run(
     db: &SqlitePool,
     service: &Service,
     session: &mut Session<impl Wire>,
     mut lock: Option<&mut super::SyncLock>,
+    scope: super::SyncScope,
 ) -> Result<SyncStats> {
     // The sync lock keeps a second sync out for the whole run, so two snapshots cannot prune
     // each other's state. Between folders the account lock may pass to a waiting action.
     let capabilities = capabilities(session).await?;
     let condstore = capabilities.contains("CONDSTORE");
+    if let super::SyncScope::Folder(id) = scope
+        && let Some(wire) = selectable_path(db, service.id, id).await?
+    {
+        if let Some(lock) = lock.as_deref_mut() {
+            lock.yield_to_waiters().await?;
+        }
+        let mode = Mode {
+            condstore,
+            check: false,
+        };
+        match sync_folder(db, service, session, id, &wire, mode, lock.as_deref_mut()).await {
+            Ok((remote, imported)) => {
+                return Ok(SyncStats {
+                    folders_synced: 1,
+                    messages_remote: remote,
+                    messages_imported: imported,
+                    ..SyncStats::default()
+                });
+            }
+            // The server has no folder by that name now, such as after a rename in another
+            // client: list the folders again and check every one.
+            Err(error) if error.downcast_ref::<CommandRejected>().is_some() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let mode = Mode {
+        condstore,
+        check: scope != super::SyncScope::Account,
+    };
     let mut folders = list(session, capabilities.contains("SPECIAL-USE")).await?;
     let overrides = serde_json::from_str(&service.folder_overrides)?;
     assign_roles(&mut folders, &overrides);
@@ -52,6 +98,7 @@ pub(super) async fn run(
     let folders = save_folders(db, service, folders).await?;
     let mut stats = SyncStats {
         folders_discovered: folders.len(),
+        every_folder: true,
         ..SyncStats::default()
     };
     let mut rejected = false;
@@ -65,7 +112,7 @@ pub(super) async fn run(
             session,
             id,
             &folder.wire,
-            condstore,
+            mode,
             lock.as_deref_mut(),
         )
         .await
@@ -298,6 +345,17 @@ pub(crate) async fn set_overrides(
     Ok(())
 }
 
+/// The IMAP path of the account's folder `id`, while it is selectable.
+async fn selectable_path(db: &SqlitePool, account: i64, id: i64) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT path FROM folders WHERE id=? AND account_id=? AND selectable")
+            .bind(id)
+            .bind(account)
+            .fetch_optional(db)
+            .await?,
+    )
+}
+
 async fn fenced<'a>(db: &'a SqlitePool, service: &Service) -> Result<Transaction<'a, Sqlite>> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let current = accounts::get(&mut tx, service.id)
@@ -375,6 +433,9 @@ async fn save_folders(
 struct Snapshot {
     uid_validity: Option<u32>,
     highest_modseq: Option<i64>,
+    /// The UIDNEXT and message count of the STATUS a finished pass started from.
+    uid_next: Option<u32>,
+    status_messages: Option<u32>,
     message_count: i64,
     /// The last sync of the folder finished, and a full pass happened within FULL_SYNC_EVERY.
     recent: bool,
@@ -388,22 +449,42 @@ fn since(snapshot: &Snapshot, status: &FolderStatus) -> Option<u64> {
         .then_some(modseq)
 }
 
+/// Whether the folder is as its last pass left it, so this pass can end at STATUS. The same
+/// UIDVALIDITY, UIDNEXT and message count mean no message arrived or left (a new message raises
+/// UIDNEXT, and a removed one lowers the count for good). An unchanged HIGHESTMODSEQ means no flag
+/// changed either. A folder without mod-sequences cannot show flag changes, so only the scheduled
+/// check ends there, and the folder's daily full pass reads them.
+fn unchanged(snapshot: &Snapshot, status: &FolderStatus, check: bool) -> bool {
+    let messages = snapshot.recent
+        && snapshot.uid_validity == Some(status.validity)
+        && snapshot.uid_next == status.uid_next
+        && status.messages.is_some()
+        && snapshot.status_messages == status.messages;
+    let flags = match status.modseq {
+        Some(modseq) => snapshot.highest_modseq == i64::try_from(modseq).ok(),
+        None => check,
+    };
+    messages && flags
+}
+
 async fn sync_folder(
     db: &SqlitePool,
     service: &Service,
     session: &mut Session<impl Wire>,
     folder: i64,
     wire: &str,
-    condstore: bool,
+    mode: Mode,
     mut lock: Option<&mut super::SyncLock>,
 ) -> Result<(i64, usize)> {
-    let status = if condstore {
-        Some(folder_status(session, wire).await?)
+    // STATUS first where it can end the pass: on a CONDSTORE server, and in the scheduled check.
+    // Without CONDSTORE a requested pass reads the whole folder, as STATUS cannot show flags.
+    let status = if mode.condstore || mode.check {
+        Some(folder_status(session, wire, mode.condstore).await?)
     } else {
         None
     };
     let snapshot: Snapshot = sqlx::query_as(
-        "SELECT uid_validity,highest_modseq,message_count,
+        "SELECT uid_validity,highest_modseq,uid_next,status_messages,message_count,
            synced_at IS NOT NULL AND coalesce(full_synced_at,0)>unixepoch()-? AS recent
          FROM folders WHERE id=?",
     )
@@ -412,8 +493,9 @@ async fn sync_folder(
     .fetch_one(db)
     .await?;
     let since = status.as_ref().and_then(|status| since(&snapshot, status));
-    if let Some(since) = since
-        && status.as_ref().and_then(|status| status.modseq) == Some(since)
+    if status
+        .as_ref()
+        .is_some_and(|status| unchanged(&snapshot, status, mode.check))
     {
         // Nothing in the folder changed since its last sync.
         let mut tx = fenced(db, service).await?;
@@ -460,10 +542,15 @@ async fn sync_folder(
         let metadata = fetch_metadata(session, uids).await?;
         let mut changed_flags = Vec::new();
         let mut new = Vec::new();
+        let vanished: Vec<u32> = uids
+            .iter()
+            .copied()
+            .filter(|uid| !metadata.contains_key(uid))
+            .collect();
+        present -= vanished.len() as i64;
+        let forgotten = forget(db, service, folder, validity, &vanished).await?;
         for uid in uids {
             let Some(info) = metadata.get(uid) else {
-                present -= 1;
-                forget(db, service, folder, *uid).await?;
                 continue;
             };
             if let Some(cached) = cached.get(uid) {
@@ -475,7 +562,7 @@ async fn sync_folder(
             }
         }
         // Flags first: after a handover below, an action may have changed them since this fetch.
-        if !changed_flags.is_empty() {
+        if !changed_flags.is_empty() || forgotten != 0 {
             let mut tx = fenced(db, service).await?;
             for (uid, info) in changed_flags {
                 let flags = &info.flags;
@@ -528,20 +615,29 @@ async fn sync_folder(
             }
         }
     }
+    let status = status.filter(|status| status.validity == validity);
     let modseq = status
-        .filter(|status| status.validity == validity)
+        .as_ref()
         .and_then(|status| status.modseq)
         .and_then(|modseq| i64::try_from(modseq).ok());
+    // The STATUS this pass started from is what the next check compares. A pass without STATUS
+    // keeps the last one: it still describes mail that a finished pass has read.
     let mut tx = fenced(db, service).await?;
     sqlx::query(
         "UPDATE folders SET synced_at=unixepoch(),message_count=?,
            arrival_high_uid=MAX(arrival_high_uid,?),highest_modseq=?,
+           uid_next=CASE WHEN ? THEN ? ELSE uid_next END,
+           status_messages=CASE WHEN ? THEN ? ELSE status_messages END,
            full_synced_at=CASE WHEN ? THEN full_synced_at ELSE unixepoch() END
          WHERE id=? AND uid_validity=?",
     )
     .bind(present)
     .bind(high_uid)
     .bind(modseq)
+    .bind(status.is_some())
+    .bind(status.as_ref().and_then(|status| status.uid_next))
+    .bind(status.is_some())
+    .bind(status.as_ref().and_then(|status| status.messages))
     .bind(changed.is_some())
     .bind(folder)
     .bind(validity)
@@ -589,10 +685,21 @@ async fn prepare_folder(
     // archive of 74,000) they take about a second to read, and every other writer of the mailbox
     // would wait that long. A message cached or removed meanwhile is settled by the next pass.
     let local: Vec<CachedMessage> = sqlx::query_as(
-        "SELECT uid,seen,flagged,answered,draft,deleted,junk,keywords FROM placements WHERE folder_id=?",
+        "SELECT uid,seen,flagged,answered,draft,deleted,junk,keywords FROM placements
+         WHERE folder_id=? AND uid_validity=?",
     )
     .bind(folder)
+    .bind(validity)
     .fetch_all(db)
+    .await?;
+    // Copies from an earlier UIDVALIDITY, which a new UIDVALIDITY leaves, or an interrupted pass
+    // left, behind.
+    let outdated: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM placements WHERE folder_id=? AND uid_validity<>?)",
+    )
+    .bind(folder)
+    .bind(validity)
+    .fetch_one(db)
     .await?;
     let (mut cached, gone): (HashMap<u32, CachedMessage>, Vec<u32>) =
         local
@@ -611,23 +718,8 @@ async fn prepare_folder(
             .bind(folder)
             .fetch_one(&mut *tx)
             .await?;
-    let mut removed = 0;
     if old != Some(validity) {
         cached.clear();
-        removed += sqlx::query("DELETE FROM placements WHERE folder_id=?")
-            .bind(folder)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-    } else {
-        for uid in gone {
-            removed += sqlx::query("DELETE FROM placements WHERE folder_id=? AND uid=?")
-                .bind(folder)
-                .bind(uid)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
-        }
     }
     // Arrivals count only above a complete UID snapshot. Empty Inbox and a new UIDVALIDITY are
     // both valid silent baselines.
@@ -638,36 +730,79 @@ async fn prepare_folder(
     } else {
         high_uid
     };
+    // A new UIDVALIDITY also drops the STATUS the next check would compare.
     sqlx::query(
-        "UPDATE folders SET uid_validity=?,arrival_high_uid=?,message_count=?,synced_at=NULL
+        "UPDATE folders SET uid_validity=?,arrival_high_uid=?,message_count=?,synced_at=NULL,
+           uid_next=CASE WHEN uid_validity IS ? THEN uid_next END,
+           status_messages=CASE WHEN uid_validity IS ? THEN status_messages END
          WHERE id=?",
     )
     .bind(validity)
     .bind(baseline)
     .bind(remote.len() as i64)
+    .bind(validity)
+    .bind(validity)
     .bind(folder)
     .execute(&mut *tx)
     .await?;
-    if removed != 0 {
-        crate::live::publish(&mut *tx, crate::live::Topic::Mail).await?;
-    }
     tx.commit().await?;
+    // The folder now names its new UIDVALIDITY, so its old copies no longer show. Delete them, and
+    // the copies that left the folder, a batch at a time.
+    let mut removed = 0;
+    if outdated || old != Some(validity) {
+        loop {
+            let mut tx = fenced(db, service).await?;
+            let deleted = sqlx::query(
+                "DELETE FROM placements WHERE id IN
+                   (SELECT id FROM placements WHERE folder_id=? AND uid_validity<>? LIMIT ?)",
+            )
+            .bind(folder)
+            .bind(validity)
+            .bind(DELETE_BATCH as i64)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            tx.commit().await?;
+            removed += deleted;
+            if deleted < DELETE_BATCH as u64 {
+                break;
+            }
+        }
+    }
+    removed += forget(db, service, folder, validity, &gone).await?;
+    if removed != 0 {
+        let mut tx = fenced(db, service).await?;
+        crate::live::publish(&mut *tx, crate::live::Topic::Mail).await?;
+        tx.commit().await?;
+    }
     Ok((cached, baseline))
 }
 
-async fn forget(db: &SqlitePool, service: &Service, folder: i64, uid: u32) -> Result<()> {
-    let mut tx = fenced(db, service).await?;
-    let removed = sqlx::query("DELETE FROM placements WHERE folder_id=? AND uid=?")
+/// Deletes the folder's copies of `uids`, DELETE_BATCH in each write transaction, and returns how
+/// many it deleted. The caller tells connected clients.
+async fn forget(
+    db: &SqlitePool,
+    service: &Service,
+    folder: i64,
+    validity: u32,
+    uids: &[u32],
+) -> Result<u64> {
+    let mut removed = 0;
+    for batch in uids.chunks(DELETE_BATCH) {
+        let mut tx = fenced(db, service).await?;
+        removed += sqlx::query(
+            "DELETE FROM placements WHERE folder_id=? AND uid_validity=?
+               AND uid IN (SELECT value FROM json_each(?))",
+        )
         .bind(folder)
-        .bind(uid)
+        .bind(validity)
+        .bind(serde_json::to_string(batch)?)
         .execute(&mut *tx)
         .await?
         .rows_affected();
-    if removed != 0 {
-        crate::live::publish(&mut *tx, crate::live::Topic::Mail).await?;
+        tx.commit().await?;
     }
-    tx.commit().await?;
-    Ok(())
+    Ok(removed)
 }
 
 #[derive(Default, FromRow, PartialEq)]
@@ -1114,10 +1249,12 @@ struct Location {
     uid: u32,
 }
 
-/// Saves a batch of fetched messages in one transaction, a savepoint each: a copy another import
-/// placed first rolls back alone, with the logical row and work it created. The local copy itself
-/// is the durable checkpoint: missing UIDs are found by set difference, even when a previous run
-/// imported higher UIDs first. Connected clients hear of the batch once.
+/// Saves a batch of fetched messages, SAVE_BATCH_BYTES of them in each write transaction, so a
+/// batch of large messages does not hold the mailbox's write lock while it writes them all. Each
+/// message has a savepoint: a copy another import placed first rolls back alone, with the logical
+/// row and work it created. The local copy itself is the durable checkpoint: missing UIDs are
+/// found by set difference, even when a previous run imported higher UIDs first. Connected clients
+/// hear of the batch once.
 async fn save_messages(
     db: &SqlitePool,
     service: &Service,
@@ -1126,43 +1263,47 @@ async fn save_messages(
     location: impl Fn(u32) -> Location,
     messages: Vec<(u32, &Metadata, Message)>,
 ) -> Result<usize> {
-    if messages.is_empty() {
-        return Ok(0);
-    }
-    let mut tx = fenced(db, service).await?;
-    // Every message is embedded for search. Tagging and highlights follow the Inbox copies
-    // (search_ai::queue::queue_inbox), so an imported archive costs no model requests.
-    let work = [(
-        work::Kind::Embed,
-        configuration::generation(&mut tx, "ai.embeddings").await?,
-    )];
-    let now = jiff::Timestamp::now().as_second();
     let mut saved = 0;
-    for (uid, metadata, message) in messages {
-        let mut copy = sqlx::Acquire::begin(&mut tx).await?;
-        let candidate = inbox && uid > baseline;
-        if save_message(
-            &mut copy,
-            service,
-            location(uid),
-            metadata,
-            &message,
-            candidate,
-            &work,
-            now,
-        )
-        .await?
-        {
-            copy.commit().await?;
-            saved += 1;
-        } else {
-            copy.rollback().await?;
+    let mut rest = messages.into_iter().peekable();
+    while rest.peek().is_some() {
+        let mut tx = fenced(db, service).await?;
+        // Every message is embedded for search. Tagging and highlights follow the Inbox copies
+        // (search_ai::queue::queue_inbox), so an imported archive costs no model requests.
+        let work = [(
+            work::Kind::Embed,
+            configuration::generation(&mut tx, "ai.embeddings").await?,
+        )];
+        let now = jiff::Timestamp::now().as_second();
+        let mut bytes = 0;
+        while let Some((uid, metadata, message)) = rest.next_if(|(_, metadata, _)| {
+            bytes == 0 || bytes + fetched_size(metadata) <= SAVE_BATCH_BYTES
+        }) {
+            bytes += fetched_size(metadata).max(1);
+            let mut copy = sqlx::Acquire::begin(&mut tx).await?;
+            let candidate = inbox && uid > baseline;
+            if save_message(
+                &mut copy,
+                service,
+                location(uid),
+                metadata,
+                &message,
+                candidate,
+                &work,
+                now,
+            )
+            .await?
+            {
+                copy.commit().await?;
+                saved += 1;
+            } else {
+                copy.rollback().await?;
+            }
         }
+        if rest.peek().is_none() && saved > 0 {
+            crate::live::publish(&mut *tx, crate::live::Topic::Mail).await?;
+        }
+        tx.commit().await?;
     }
-    if saved > 0 {
-        crate::live::publish(&mut *tx, crate::live::Topic::Mail).await?;
-    }
-    tx.commit().await?;
     Ok(saved)
 }
 

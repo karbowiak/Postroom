@@ -187,10 +187,14 @@ async fn listen(
     if !has_capability(&mut session, "IDLE").await? {
         return Ok(());
     }
-    examine(&mut session, wire.unwrap_or("INBOX")).await?;
-    idle_session(store, queue, db, user, service, session, wire.is_none()).await
+    let folder = wire.unwrap_or("INBOX");
+    examine(&mut session, folder).await?;
+    idle_session(store, queue, db, user, service, session, folder).await
 }
 
+/// Waits in IDLE on the selected `folder`, and queues a sync of that folder alone when the watch
+/// starts and when the server reports a change in it. The Inbox's watcher also reports the
+/// account's IDLE health.
 pub(super) async fn idle_session(
     store: &Store,
     queue: &Client,
@@ -198,8 +202,9 @@ pub(super) async fn idle_session(
     user: i64,
     service: &Service,
     mut session: Session<impl Wire>,
-    inbox: bool,
+    folder: &str,
 ) -> Result<()> {
+    let inbox = folder == "INBOX";
     let mut next_wake = Some(Instant::now() + COALESCE);
     let mut wake_trigger = ImapSyncTrigger::WatchStart;
     let mut permitted_wake = Instant::now();
@@ -217,7 +222,7 @@ pub(super) async fn idle_session(
                 _ = sleep_until(renewal) => break,
                 _ = health_timer.tick(), if inbox => health(db, service, "idle").await?,
                 _ = sleep_until(next_wake.unwrap_or(renewal)), if next_wake.is_some() => {
-                    sync::enqueue_watched_service(store, queue, user, service.id, wake_trigger).await?;
+                    sync::enqueue_watched_folder(store, queue, user, service.id, folder, wake_trigger).await?;
                     next_wake = None;
                     permitted_wake = Instant::now() + WAKE_INTERVAL;
                 }

@@ -414,13 +414,12 @@ async fn sync_collection(
 
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     current(&mut tx, service_id, generation).await?;
-    for id in unchanged {
-        sqlx::query("UPDATE items SET generation=? WHERE id=?")
-            .bind(generation)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-    }
+    // One statement for every unchanged item, not one for each, while the write lock is held.
+    sqlx::query("UPDATE items SET generation=? WHERE id IN (SELECT value FROM json_each(?))")
+        .bind(generation)
+        .bind(sqlx::types::Json(&unchanged))
+        .execute(&mut *tx)
+        .await?;
     for object in updates {
         sqlx::query(
             "INSERT INTO items(collection_id,url,etag,raw,summary,search_text,generation) VALUES (?,?,?,?,?,?,?)

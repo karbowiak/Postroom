@@ -80,7 +80,9 @@ pub(crate) async fn enqueue_for_user(store: &Store, client: &Client, user_id: i6
     .bind(user_id)
     .fetch_one(&mut *tx)
     .await?;
-    if active || !pending(&mailbox.db).await? {
+    // No mailbox read here: one would wait for a mailbox connection while this holds the
+    // server's write lock. A job that finds the work already done ends at once.
+    if active {
         return Ok(false);
     }
     let inserted = client
@@ -227,14 +229,25 @@ async fn queue_unread_inbox(db: &SqlitePool) -> Result<()> {
 /// Drops queued work for mail outside the Inbox in one statement. `local` would finish each
 /// without reading it, a batch at a time, while new Inbox mail waited behind them.
 async fn drop_outside_inbox(db: &SqlitePool) -> Result<()> {
-    let mut sql = sqlx::QueryBuilder::new("DELETE FROM work WHERE kind=");
-    sql.push_bind(Kind::Highlight)
-        .push(
-            " AND state='queued' AND NOT EXISTS(SELECT 1 FROM messages s
-            WHERE s.id=CAST(substr(work.target,9) AS INTEGER) AND ",
-        )
-        .push(INBOX)
-        .push(")");
+    let outside = |sql: &mut sqlx::QueryBuilder<sqlx::Sqlite>| {
+        sql.push(" FROM work WHERE kind=")
+            .push_bind(Kind::Highlight)
+            .push(
+                " AND state='queued' AND NOT EXISTS(SELECT 1 FROM messages s
+                WHERE s.id=CAST(substr(work.target,9) AS INTEGER) AND ",
+            )
+            .push(INBOX)
+            .push(")");
+    };
+    // Read first, as every pass runs this: the write lock is taken only when there is work to drop.
+    let mut probe = sqlx::QueryBuilder::new("SELECT EXISTS(SELECT 1");
+    outside(&mut probe);
+    probe.push(")");
+    if !probe.build_query_scalar::<bool>().fetch_one(db).await? {
+        return Ok(());
+    }
+    let mut sql = sqlx::QueryBuilder::new("DELETE");
+    outside(&mut sql);
     let mut tx = begin_sqlite_write(db).await?;
     sql.build().execute(&mut *tx).await?;
     tx.commit().await?;
@@ -264,9 +277,20 @@ async fn read_source(conn: &mut SqliteConnection, id: i64) -> sqlx::Result<Optio
 }
 
 async fn local(db: &SqlitePool, claim: &queue::Claim) -> Result<Option<Source>> {
-    let mut tx = begin_sqlite_write(db).await?;
-    let Some(source) = read_source(&mut tx, claim.message().unwrap_or_default()).await? else {
-        claim.finish(&mut tx).await?;
+    // Read the message and its attachments in one snapshot without the write lock, which other
+    // writers of the mailbox would wait for.
+    let mut tx = db.begin().await?;
+    let message = claim.message().unwrap_or_default();
+    let Some(source) = read_source(&mut tx, message).await? else {
+        tx.commit().await?;
+        let mut tx = begin_sqlite_write(db).await?;
+        // Mail that reached the Inbox since the read goes round again: its queued work is this
+        // running claim.
+        if read_source(&mut tx, message).await?.is_some() {
+            claim.reschedule(&mut tx, claim.item.generation).await?;
+        } else {
+            claim.finish(&mut tx).await?;
+        }
         tx.commit().await?;
         return Ok(None);
     };

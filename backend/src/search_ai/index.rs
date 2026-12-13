@@ -177,10 +177,17 @@ struct Passage {
 async fn prepare(db: &SqlitePool, snapshot: &Snapshot) -> Result<Vec<Passage>> {
     let limit = usize::from(snapshot.settings.batch_size);
     let claims = queue::claim(db, Kind::Embed, limit as i64).await?;
-    let mut tx = begin_sqlite_write(db).await?;
-    let current = snapshot.current(&mut tx).await?;
+    if claims.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Read the batch's texts without the write lock: up to a batch of whole messages, which other
+    // writers of the mailbox would wait for. The lease keeps the messages' work to this pass, and
+    // `finish` checks the settings and each message again before it saves.
+    let mut conn = db.acquire().await?;
+    let current = snapshot.current(&mut conn).await?;
     let mut remaining = limit;
     let mut passages = Vec::new();
+    let (mut later, mut done) = (Vec::new(), Vec::new());
     let sql = concat!(
         "SELECT ",
         source!(),
@@ -189,17 +196,17 @@ async fn prepare(db: &SqlitePool, snapshot: &Snapshot) -> Result<Vec<Passage>> {
     );
     for claim in claims {
         if !current || remaining == 0 {
-            claim.reschedule(&mut tx, snapshot.revision).await?;
+            later.push(claim);
             continue;
         }
         let id = claim.message().unwrap_or_default();
         let text: Option<String> = sqlx::query_scalar(sql)
             .bind(id)
             .bind(snapshot.revision)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *conn)
             .await?;
         let Some(text) = text else {
-            claim.finish(&mut tx).await?;
+            done.push(claim);
             continue;
         };
         let offset: i64 = sqlx::query_scalar(
@@ -207,7 +214,7 @@ async fn prepare(db: &SqlitePool, snapshot: &Snapshot) -> Result<Vec<Passage>> {
         )
         .bind(id)
         .bind(snapshot.revision)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await?;
         let start = text
             .char_indices()
@@ -227,7 +234,18 @@ async fn prepare(db: &SqlitePool, snapshot: &Snapshot) -> Result<Vec<Passage>> {
             last: end == text.len(),
         });
     }
-    tx.commit().await?;
+    drop(conn);
+    if !later.is_empty() || !done.is_empty() {
+        let mut tx = begin_sqlite_write(db).await?;
+        for claim in later {
+            claim.reschedule(&mut tx, snapshot.revision).await?;
+        }
+        // No longer eligible, or embedded at this generation already.
+        for claim in done {
+            claim.finish(&mut tx).await?;
+        }
+        tx.commit().await?;
+    }
     Ok(passages)
 }
 
