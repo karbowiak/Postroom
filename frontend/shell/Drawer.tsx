@@ -9,6 +9,7 @@ import type { ViewRef } from 'nsh/types'
 import { primaryViews, secondaryViews, viewLabels } from '../data/types'
 import { MailboxTree } from '../features/mail/MailboxSidebar'
 import type { DrawerState } from '../state/drawer'
+import { checkForUpdates, updatable } from '../state/updates'
 import { useWorkspace } from '../state/workspace'
 import { Button, ColorModeButton, openModals, recentTrigger, restoreFocus } from '../ui/controls'
 import { icon, viewIcon } from '../ui/icons'
@@ -74,6 +75,8 @@ export function Drawer(props: { drawer: DrawerState }) {
         <Button icon={viewIcon.settings} variant={view() === 'settings' ? 'soft' : 'ghost'} tone={view() === 'settings' ? 'primary' : 'neutral'}
           accessibilityLabel="Settings" testID="drawer-settings" press={() => go('settings')} />
         <ColorModeButton testID="drawer-color-mode" press={next => settings.appearance.setMode(next)} />
+        {updatable() ? <Button icon={icon.refresh} variant="ghost" tone="neutral" accessibilityLabel="Check for updates"
+          testID="drawer-updates" press={() => void checkForUpdates()} /> : null}
         <Button icon={icon.logOut} variant="ghost" tone="neutral" accessibilityLabel="Sign out"
           press={() => void workspace.signOut()} />
       </View>

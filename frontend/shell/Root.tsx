@@ -4,6 +4,7 @@ import { syncAddress } from '../platform/address'
 import { browserSocket, startSessionLive } from '../platform/live'
 import type { CoreOptions } from '../state/core'
 import { createSession } from '../state/session'
+import { watchForUpdates } from '../state/updates'
 import type { Session } from '../state/session'
 import { createWorkspace, WorkspaceContext } from '../state/workspace'
 import { ApiError } from '../api/client'
@@ -58,6 +59,8 @@ function SignedIn(props: { options: RootProps; session: Session }) {
 export function Root(props: RootProps) {
   const askServer = props.askServer ?? needsServerUrl(props.mode ?? 'fixtures')
   const session = createSession({ api: props.api })
+  // A released app looks for its next release, signed in or not.
+  if (props.mode === 'api') watchForUpdates()
   // A native host in API mode needs its saved server first; without one, Sign in asks for it.
   if (askServer) void loadServerUrl().then(url => url ? session.check() : session.state.set('signedOut'))
   else void session.check()

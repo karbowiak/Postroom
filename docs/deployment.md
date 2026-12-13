@@ -48,7 +48,7 @@ The workflow builds the image and every app, and publishes a GitHub release with
 
 The build number is `major × 1000000 + minor × 10000 + patch × 100 + N`, where `N` is the release candidate number, or 99 for a release. Android uses it as the `versionCode`, which must grow with every release.
 
-The Android job needs the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
+The Android job needs the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. A release also needs `NSH_UPDATE_KEY`, the update key that signs `latest.json`.
 
 ## Updates
 
@@ -56,4 +56,6 @@ Pull the new image and start a new container on the same volume. The server appl
 
 The web app updates with the server. An open tab loads the new version when it reloads.
 
-Install a new app release over the old one. The apps do not update themselves yet. Signed builds and Native Shell's updater can add that later. [Native Shell app updates](https://nsh.dev/docs/app-updates/)
+The apps look for a new release when they start and every six hours, and from **Check for updates…** in the account menu. They ask before they update, with the release's notes. The desktop apps download and install the update themselves, then restart or install when you quit. The Android app opens the new APK's download. [Native Shell app updates](https://nsh.dev/docs/app-updates/)
+
+A release's `latest.json` tells the apps about it. The release workflow signs it with the update key in the repository secret `NSH_UPDATE_KEY`, and the apps accept only a manifest signed with it: its public half is `updater.publicKey` in `frontend/nsh.json`. Pre-releases have no manifest, so the apps do not offer them. Keep a copy of the secret key outside GitHub, such as in a password manager. Without it, a new key needs a new public key in the apps, and installed apps cannot update to that release.

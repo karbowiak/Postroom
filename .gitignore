@@ -1,4 +1,7 @@
 .DS_Store
+# Local secrets: the update signing key (NSH_UPDATE_KEY) and the like.
+.env
+.env.*
 # Local agent and editor settings.
 .claude/
 .idea/

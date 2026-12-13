@@ -3,6 +3,10 @@
   "id": "io.github.karbowiak.postroom",
   "version": "0.2.0",
   "build": 20099,
+  "updater": {
+    "github": "karbowiak/Postroom",
+    "publicKey": "pmJ8J7u6WWxubxyr89DnW+tPKsqvyDuTeqkO4CSE3rU="
+  },
   "icon": {
     "macos": "assets/icon/macos.png",
     "windows": "assets/icon/full.png",

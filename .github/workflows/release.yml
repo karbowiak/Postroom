@@ -294,8 +294,12 @@ jobs:
         run: |
           mkdir -p release
           app=$(find "$RUNNER_TEMP/out" -maxdepth 2 -name '*.app' -type d | head -n 1)
-          ditto -c -k --keepParent "${app:?no app}" "release/postroom-$VERSION-macos-universal.zip"
-          hdiutil create -volname Postroom -srcfolder "$app" -ov -format UDZO "release/postroom-$VERSION-macos-universal.dmg"
+          hdiutil create -volname Postroom -srcfolder "${app:?no app}" -ov -format UDZO "release/postroom-$VERSION-macos-universal.dmg"
+          # The updater's archive. One universal build runs on both processors, and the update
+          # manifest names an archive per processor, so it goes out under both names.
+          update=$(find "$RUNNER_TEMP/out" -maxdepth 1 -name 'Postroom-*-macos-*.tar.gz' | head -n 1)
+          cp "${update:?no update archive}" "release/Postroom-$VERSION-macos-aarch64.tar.gz"
+          cp "$update" "release/Postroom-$VERSION-macos-x86_64.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos
@@ -332,9 +336,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
           $out = Join-Path $env:RUNNER_TEMP 'out'
-          $zip = Get-ChildItem -Path $out -Filter *.zip -Recurse -Depth 1 | Select-Object -First 1
+          # nsh's archive keeps its name (Postroom-<version>-windows-x86_64.zip): the update manifest names it.
+          $zip = Get-ChildItem -Path $out -Filter 'Postroom-*-windows-*.zip' -Recurse -Depth 1 | Select-Object -First 1
           if (-not $zip) { throw 'no zip' }
-          Copy-Item $zip.FullName "release/postroom-$env:VERSION-windows-x64.zip"
+          Copy-Item $zip.FullName release/
           $setup = Get-ChildItem -Path $out -Filter *-setup.exe -Recurse -Depth 1 | Select-Object -First 1
           if ($setup) { Copy-Item $setup.FullName "release/postroom-$env:VERSION-windows-x64-setup.exe" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -388,7 +393,8 @@ jobs:
         run: |
           mkdir -p release
           one() { find "$RUNNER_TEMP/out" -maxdepth 2 -name "$1" | head -n 1; }
-          cp "$(one '*.tar.gz')" "release/postroom-$VERSION-linux-$ARCH.tar.gz"
+          # nsh's archive keeps its name (Postroom-<version>-linux-<arch>.tar.gz): the update manifest names it.
+          cp "$(one 'Postroom-*-linux-*.tar.gz')" release/
           cp "$(one '*.AppImage')" "release/postroom-$VERSION-linux-$ARCH.AppImage"
           cp "$(one '*.deb')" release/
           cp "$(one '*.rpm')" release/
@@ -445,9 +451,57 @@ jobs:
           path: release/
           if-no-files-found: error
 
+  # The desktop apps update from latest.json, signed with the update key (NSH_UPDATE_KEY, whose
+  # public half is updater.publicKey in frontend/nsh.json). Android users get the APK's link.
+  # Pre-releases are never offered, so they have no manifest.
+  updates:
+    name: Update manifest
+    needs: [version, android, macos, windows, linux]
+    if: needs.version.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+          path: notes
+      - name: Write and sign latest.json
+        env:
+          UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
+        run: |
+          umask 077
+          printf '%s' "${UPDATE_KEY:?the NSH_UPDATE_KEY secret is not set}" > "$RUNNER_TEMP/update.secret"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          mkdir -p updates
+          nsh update-manifest release/Postroom-"$VERSION"-*.tar.gz release/Postroom-"$VERSION"-*.zip --entry frontend \
+            --notes notes/changes.md --key "$RUNNER_TEMP/update.secret" --base-url "$base" \
+            --link "android=$base/postroom-$VERSION-android.apk" -o updates
+          rm -f "$RUNNER_TEMP/update.secret"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-updates
+          path: updates/
+          if-no-files-found: error
+
   release:
     name: GitHub release
-    needs: [version, web, image, android, macos, windows, linux, flatpak]
+    needs: [version, web, image, android, macos, windows, linux, flatpak, updates]
+    # Pre-releases skip the update manifest.
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -488,8 +542,10 @@ jobs:
           | --- | --- |
           | Android | \`postroom-$VERSION-android.apk\` |
           | macOS (Apple silicon and Intel) | \`postroom-$VERSION-macos-universal.dmg\` |
-          | Windows | \`postroom-$VERSION-windows-x64-setup.exe\` or \`.zip\` |
+          | Windows | \`postroom-$VERSION-windows-x64-setup.exe\` or \`Postroom-$VERSION-windows-x86_64.zip\` |
           | Linux | \`.deb\`, \`.rpm\`, \`.AppImage\`, \`.flatpak\` or \`.tar.gz\` (x86_64 and aarch64) |
+
+          The desktop apps offer each new release themselves; the \`Postroom-$VERSION-macos-*.tar.gz\` archives and \`latest.json\` are what they update from.
 
           The macOS and Windows apps are not signed yet: open the macOS app with Control-click → Open, and choose More info → Run anyway on Windows.
           EOF

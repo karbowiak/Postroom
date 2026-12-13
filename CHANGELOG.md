@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Open Postroom at login, in Settings → Notifications.
 - Calendar alerts. An event has any number of alerts: Apple Calendar's choices (at the time of the event, 5 minutes to 2 days before, or at 09:00 for all-day events) or a custom time. Alerts set in other calendar apps count too. Each alert reaches your devices as a notification that opens the event.
 - Default alerts for new events and new all-day events, in Settings → Calendar.
+- Automatic updates. The desktop and Android apps look for a new release and ask before they update, with its notes. The desktop apps install it themselves; Android opens the new APK. **Check for updates…** is in the account menu.
 - App icons drawn for each platform: inset with a shadow on macOS, and an adaptive icon with a themed layer on Android.
 
 ### Changed

@@ -6,6 +6,7 @@ import type { ViewRef } from 'nsh/types'
 import { viewLabels } from '../data/types'
 import type { WorkspaceView } from '../data/routes'
 import { ContactAvatar, tint } from '../features/contacts/look'
+import { checkForUpdates, updatable } from '../state/updates'
 import { useWorkspace } from '../state/workspace'
 import type { Action } from '../ui/actions'
 import { PopupItems, popupClass, popupStartingClass } from '../ui/actions'
@@ -60,12 +61,14 @@ export function AccountMenu() {
     [
       { id: 'color-mode', label: dark() ? 'Light mode' : 'Dark mode', icon: dark() ? icon.sun : icon.moon, tone: dark() ? 'c-yellow' : 'c-purple' },
       ...(me.card() ? [{ id: 'card', label: 'My contact card', icon: contactIcon, tone: 'c-pink' }] : []),
+      ...(updatable() ? [{ id: 'updates', label: 'Check for updates…', icon: icon.refresh, tone: 'c-green' }] : []),
     ],
     [{ id: 'sign-out', label: 'Sign out', icon: icon.logOut, tone: 'c-red' }],
   ]
   const select = (id: string) => {
     if (id === 'card') navigate({ view: 'contacts', entityId: String(me.card()!.id) })
     else if (id === 'color-mode') settings.appearance.setMode(dark() ? 'light' : 'dark')
+    else if (id === 'updates') void checkForUpdates()
     else if (id === 'sign-out') void signOut()
     else go(id as WorkspaceView)
   }
