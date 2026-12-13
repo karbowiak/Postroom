@@ -3537,7 +3537,7 @@ dependencies = [
 
 [[package]]
 name = "postroom-server"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aes-gcm 0.11.1",
  "aide",
