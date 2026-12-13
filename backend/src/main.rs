@@ -7,6 +7,7 @@ mod connected_accounts;
 mod cron;
 mod dav;
 mod db;
+mod encryption;
 mod imap;
 mod live;
 mod mail_actions;
@@ -135,6 +136,18 @@ async fn poll_worker_task(
     }
 }
 
+/// Opens the store for a process that serves or works: first the databases are encrypted or
+/// decrypted as `POSTROOM_ENCRYPT_DATABASES` asks, and after the schema migrations come the data
+/// migrations. Each reports its progress.
+async fn open_store(root: &Path, console: Console) -> Result<Store> {
+    if let Some(encrypt) = encryption::wanted()? {
+        encryption::convert(root, encrypt, console).await?;
+    }
+    let store = Store::open(root.to_path_buf()).await?;
+    upgrade::run(&store, console).await?;
+    Ok(store)
+}
+
 async fn serve(root: &Path, args: ServeArgs, console: Console) -> Result<()> {
     std::sync::LazyLock::force(&api::STARTED_AT);
     let run_queue = args.all || args.queue;
@@ -155,8 +168,7 @@ async fn serve(root: &Path, args: ServeArgs, console: Console) -> Result<()> {
         .context("bind HTTP listener")?;
     let address = socket.local_addr()?;
     auth::validate_config(address)?;
-    let store = Store::open(root.to_path_buf()).await?;
-    upgrade::run(&store, console).await?;
+    let store = open_store(root, console).await?;
     let shutdown = shutdown_signal()?;
     let queue = if run_queue {
         sync::queue_with_concurrency(
@@ -257,8 +269,7 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
         Some(Command::Serve(args)) => serve(&root, args, console).await?,
         Some(Command::Work(args)) => {
             let _lock = storage::lock_role(&root, "queue").await?;
-            let store = Store::open(root).await?;
-            upgrade::run(&store, console).await?;
+            let store = open_store(&root, console).await?;
             let shutdown = shutdown_signal()?;
             let queue = sync::queue_with_concurrency(
                 store.clone(),
@@ -294,9 +305,8 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
             }
         }
         Some(Command::Migrate) => {
-            let store = Store::open(root).await?;
+            let store = open_store(&root, console).await?;
             let count = store.migrate_user_databases().await?;
-            upgrade::run(&store, console).await?;
             console.success(
                 "database",
                 format_args!("Server and {count} user databases up to date"),
@@ -306,8 +316,8 @@ async fn run(cli: Cli, console: Console) -> Result<()> {
             let users = backup::create(&root, &destination).await?;
             console.success("backup", format_args!("Saved · {users} user databases"));
         }
-        Some(Command::Restore { backup }) => {
-            let users = backup::restore(&backup, &root).await?;
+        Some(Command::Restore { backup, master_key }) => {
+            let users = backup::restore(&backup, &root, master_key.as_deref()).await?;
             console.success("restore", format_args!("Complete · {users} user databases"));
         }
         Some(Command::CreateAdmin {

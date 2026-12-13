@@ -97,6 +97,10 @@ pub enum Command {
     Restore {
         /// Directory created by database:backup.
         backup: PathBuf,
+        /// The master key the backup needs, which backups leave out. Without it, the key at
+        /// POSTROOM_MASTER_KEY_FILE.
+        #[arg(long, value_name = "FILE")]
+        master_key: Option<PathBuf>,
     },
 
     /// Show the version, data directory and database engine.

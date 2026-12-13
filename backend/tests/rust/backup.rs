@@ -33,6 +33,20 @@ async fn cli(app: &App, data: &Path, command: &str, path: Option<&Path>, ok: boo
     if let Some(path) = path {
         child.arg(path);
     }
+    run(child, command, ok).await
+}
+
+/// Restores `backup` into `data`, given master key file `key`: backups leave the key out.
+async fn restore(app: &App, data: &Path, backup: &Path, key: Option<&Path>, ok: bool) -> String {
+    let mut child = app.command_at(data, ["database:restore"]);
+    child.arg(backup);
+    if let Some(key) = key {
+        child.arg("--master-key").arg(key);
+    }
+    run(child, "database:restore", ok).await
+}
+
+async fn run(mut child: tokio::process::Command, command: &str, ok: bool) -> String {
     let reply = timeout(LIMIT, child.output())
         .await
         .expect("backup CLI deadline")
@@ -87,13 +101,16 @@ fn copy(source: &Path, target: &Path) {
     }
 }
 
-async fn invalid_snapshots(app: &App, backup: &Path, scratch: &Path) {
+async fn invalid_snapshots(app: &App, backup: &Path, key: &Path, scratch: &Path) {
+    let other_key = scratch.join("other.key");
+    fs::write(&other_key, [9_u8; 32]).unwrap();
     for case in [
         "incomplete",
         "tampered",
         "traversal",
         "symlink",
         "missing-key",
+        "wrong-key",
         "sqlite",
     ] {
         let broken = scratch.join(case);
@@ -123,14 +140,7 @@ async fn invalid_snapshots(app: &App, backup: &Path, scratch: &Path) {
                 #[cfg(not(unix))]
                 continue;
             }
-            "missing-key" => {
-                fs::remove_file(broken.join("master.key")).unwrap();
-                manifest["files"]
-                    .as_array_mut()
-                    .unwrap()
-                    .retain(|file| file["path"] != "master.key");
-                fs::write(&manifest_path, manifest.to_string()).unwrap();
-            }
+            "missing-key" | "wrong-key" => {}
             "sqlite" => {
                 let bytes = b"synthetic corrupt database";
                 fs::write(&database, bytes).unwrap();
@@ -146,7 +156,12 @@ async fn invalid_snapshots(app: &App, backup: &Path, scratch: &Path) {
             }
             _ => unreachable!(),
         }
-        cli(app, &target, "database:restore", Some(&broken), false).await;
+        let key = match case {
+            "missing-key" => None,
+            "wrong-key" => Some(other_key.as_path()),
+            _ => Some(key),
+        };
+        restore(app, &target, &broken, key, false).await;
         assert!(!target.exists(), "{case}");
         assert!(fs::read_dir(scratch).unwrap().all(|item| {
             !item
@@ -373,18 +388,18 @@ async fn backup_restore_keeps_wal_state_and_provider_credentials() {
     private_tree(&backup);
     let manifest: Value =
         serde_json::from_slice(&fs::read(backup.join("manifest.json")).unwrap()).unwrap();
-    assert_eq!(manifest["version"], 1);
+    assert_eq!(manifest["version"], 2);
     assert_eq!(
         elements(&manifest["files"])
             .iter()
             .map(|file| string(&file["path"]))
             .collect::<BTreeSet<_>>(),
-        DBS.into_iter().chain(["master.key"]).collect()
+        DBS.into_iter().collect()
     );
-    assert_eq!(
-        digest(&backup.join("master.key")),
-        digest(&source.path().join("master.key"))
-    );
+    // The key stays out of the backup, which names it.
+    assert!(!backup.join("master.key").exists());
+    assert_eq!(string(&manifest["key"]).len(), 16);
+    let key = source.path().join("master.key");
     cli(
         &source,
         source.path(),
@@ -434,24 +449,14 @@ async fn backup_restore_keeps_wal_state_and_provider_credentials() {
         cli(&source, &dangling, "database:restore", Some(&backup), false).await;
         assert!(dangling.is_symlink());
     }
-    invalid_snapshots(&source, &backup, scratch).await;
+    invalid_snapshots(&source, &backup, &key, scratch).await;
     let mut target = App::empty_destination();
     target.env("POSTROOM_PRIVATE_SERVERS", HOST);
-    cli(
-        &target,
-        target.path(),
-        "database:restore",
-        Some(&backup),
-        true,
-    )
-    .await;
+    restore(&target, target.path(), &backup, Some(&key), true).await;
     assert!(!target.path().join("manifest.json").exists());
     #[cfg(unix)]
     private_tree(target.path());
-    assert_eq!(
-        digest(&target.path().join("master.key")),
-        digest(&backup.join("master.key"))
-    );
+    assert_eq!(digest(&target.path().join("master.key")), digest(&key));
     assert!(!target.path().join("users/3").exists());
     let db = target.db(None).await;
     let users: Vec<i64> = sqlx::query_scalar("SELECT id FROM users ORDER BY id")

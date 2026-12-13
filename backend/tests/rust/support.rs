@@ -25,6 +25,8 @@ use tokio_tungstenite::{
     tungstenite::{Message, client::IntoClientRequest},
 };
 
+// The fixtures seal credentials as the server does; the server's key handling goes unused here.
+#[allow(dead_code)]
 #[path = "../../src/secrets.rs"]
 pub(crate) mod fixture_secrets;
 

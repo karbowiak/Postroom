@@ -10,10 +10,15 @@ use anyhow::{Context, Result};
 use riverqueue::migrate::SqliteMigrator;
 use sha2::{Digest, Sha256};
 use sqlx::{
-    ConnectOptions, SqlitePool,
+    ConnectOptions, Connection, SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 use tokio::sync::Mutex;
+
+use crate::{
+    encryption::{self, DatabaseKey},
+    secrets,
+};
 
 pub struct Mailbox {
     pub db: SqlitePool,
@@ -76,6 +81,8 @@ pub struct Store {
     mailboxes: Arc<Mutex<HashMap<i64, Weak<Mailbox>>>>,
     // The server pool as `close_all` finds it, for as long as a clone of this store lives.
     _open: Arc<SqlitePool>,
+    // Whether the server database is encrypted, and so each new mailbox.
+    encrypted: bool,
 }
 
 pub(crate) fn private_dir(path: &Path) -> Result<()> {
@@ -121,6 +128,16 @@ fn lock_file(root: &Path, role: &str) -> Result<std::fs::File> {
     Ok(lock)
 }
 
+/// The data directory to this process alone, for converting its databases: every process that
+/// opens the store holds the storage lock shared.
+pub(crate) fn lock_exclusive(root: &Path) -> Result<File> {
+    let lock = lock_file(root, "storage")?;
+    lock.try_lock().context(
+        "Another Postroom process has the data directory open. Stop it to convert the databases.",
+    )?;
+    Ok(lock)
+}
+
 pub(crate) fn lock_offline(root: &Path) -> Result<Vec<File>> {
     let mut locks = Vec::new();
     for role in ["storage", "server", "queue", "cron", "migration"] {
@@ -154,15 +171,42 @@ pub(crate) async fn optimize(db: &SqlitePool) -> Result<()> {
     Ok(())
 }
 
-fn connect_options(path: &Path) -> SqliteConnectOptions {
+fn connect_options(path: &Path, key: Option<&DatabaseKey>) -> SqliteConnectOptions {
     register_extensions();
-    SqliteConnectOptions::new()
+    let options = SqliteConnectOptions::new()
         .filename(path)
         .foreign_keys(true)
-        .journal_mode(SqliteJournalMode::Wal)
         .busy_timeout(Duration::from_secs(5))
         .log_statements(log::LevelFilter::Off)
-        .log_slow_statements(log::LevelFilter::Warn, slow_query())
+        .log_slow_statements(log::LevelFilter::Warn, slow_query());
+    // An encrypted database is read only once a connection has its key (`after_connect`).
+    match key {
+        Some(_) => options,
+        None => options.journal_mode(SqliteJournalMode::Wal),
+    }
+}
+
+/// Opens an encrypted database once with its key before a pool does: a wrong master key fails here
+/// with its reason, where a pool would retry until it timed out.
+async fn check_key(options: &SqliteConnectOptions, key: Option<&DatabaseKey>) -> Result<()> {
+    if key.is_some() {
+        encryption::connect(options, key).await?.close().await?;
+    }
+    Ok(())
+}
+
+/// Unlocks a new connection of an encrypted database's pool and puts it in WAL mode, which plain
+/// databases get from their options. Its page cache holds up to 64 MB: each page read past the
+/// cache is decrypted again, and a search reads the 27 MB vector index of a 57,000-passage
+/// mailbox (240 ms a search with this cache, 330 ms with SQLite's 8 MB).
+async fn after_connect(conn: &mut SqliteConnection, key: Option<&DatabaseKey>) -> sqlx::Result<()> {
+    if let Some(key) = key {
+        encryption::unlock(conn, key).await?;
+        sqlx::raw_sql("PRAGMA journal_mode = WAL; PRAGMA cache_size = -65536;")
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
 }
 
 impl Store {
@@ -179,13 +223,26 @@ impl Store {
         })
         .await??;
         let server_access = access.clone();
+        let path = root.join("server.sqlite");
+        // New mailboxes follow the server database: encrypted when it is.
+        let encrypted = encryption::state(&path)? == encryption::State::Encrypted;
+        let key = encrypted
+            .then(|| -> Result<_> {
+                Ok(Arc::new(DatabaseKey::server(
+                    &secrets::existing_master_key(&root)?,
+                )?))
+            })
+            .transpose()?;
+        let options = connect_options(&path, key.as_deref()).create_if_missing(true);
+        check_key(&options, key.as_deref()).await?;
         let server = SqlitePoolOptions::new()
             .max_connections(6)
-            .after_connect(move |_, _| {
+            .after_connect(move |conn, _| {
                 let _ = &server_access;
-                Box::pin(async { Ok(()) })
+                let key = key.clone();
+                Box::pin(async move { after_connect(conn, key.as_deref()).await })
             })
-            .connect_with(connect_options(&root.join("server.sqlite")).create_if_missing(true))
+            .connect_with(options)
             .await?;
         SqliteMigrator::new(server.clone()).migrate_up().await?;
         sqlx::migrate!("./migrations/server").run(&server).await?;
@@ -200,6 +257,7 @@ impl Store {
             root,
             access,
             _open: open,
+            encrypted,
             mailboxes: Default::default(),
         })
     }
@@ -304,15 +362,30 @@ impl Store {
                 .append(true)
                 .open(&database)?;
         }
+        let encrypted = match encryption::state(&database)? {
+            encryption::State::New => self.encrypted,
+            state => state == encryption::State::Encrypted,
+        };
+        let key = encrypted
+            .then(|| -> Result<_> {
+                Ok(Arc::new(DatabaseKey::mailbox(
+                    &secrets::existing_master_key(&self.root)?,
+                    user,
+                )?))
+            })
+            .transpose()?;
+        let options = connect_options(&database, key.as_deref());
+        check_key(&options, key.as_deref()).await?;
         let access = self.access.clone();
         let db = SqlitePoolOptions::new()
             .max_connections(3)
-            .after_connect(move |_, _| {
+            .after_connect(move |conn, _| {
                 // Keep both leases until every pool reference is released.
                 let _ = (&access, &lease);
-                Box::pin(async { Ok(()) })
+                let key = key.clone();
+                Box::pin(async move { after_connect(conn, key.as_deref()).await })
             })
-            .connect_with(connect_options(&database))
+            .connect_with(options)
             .await?;
         sqlx::migrate!("./migrations/user").run(&db).await?;
         optimize(&db).await?;

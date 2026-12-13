@@ -11,6 +11,7 @@ This page describes what Postroom does and what it does not do yet, and links to
 | [Run a Postroom server](installation.md) | Start the server in a container and connect your accounts. |
 | [Install and set up the apps](apps.md) | Install an app, sign in and turn on notifications. |
 | [Back up and restore a server](backup.md) | Copy the data, and restore it. |
+| [Encrypt the databases](encryption.md) | Encrypt the data at rest, and keep the key apart. |
 | [Upgrade a server](upgrade.md) | Move to a new release. |
 | [Server configuration](configuration.md) | Look up a setting, the data directory or a process. |
 | [Publish a release](releases.md) | Tag a version and publish the image, the apps and the update feed. |
@@ -100,8 +101,9 @@ Postroom has 12 color schemes, such as Catppuccin, Nord and Solarized, each with
 - Settings → Security lists the signed-in browsers, and signs them out.
 - The administrator manages users and invites, reads the audit log, and watches the server in Settings → System.
 - **Activity**, in the account menu, lists the server's syncs and other jobs.
+- Stored passwords and keys are encrypted with the server's master key. The databases can be encrypted whole with SQLCipher, and backups leave the master key out.
 
-[Server data directory](configuration.md#data-directory) · [Back up and restore a server](backup.md)
+[Server data directory](configuration.md#data-directory) · [Back up and restore a server](backup.md) · [Encrypt the databases](encryption.md)
 
 ![The account menu](images/account-menu.webp)
 

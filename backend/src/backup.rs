@@ -13,18 +13,26 @@ use sha2::{Digest, Sha256};
 use sqlx::{ConnectOptions, Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use tempfile::{Builder, TempDir};
 
-use crate::{secrets::KEY_FILE, storage};
+use crate::{
+    encryption::{self, DatabaseKey, State},
+    secrets::{self, KEY_FILE},
+    storage,
+};
 
 const SERVER: &str = "server.sqlite";
 const MAILBOX: &str = "postroom.sqlite";
 const MANIFEST: &str = "manifest.json";
-const FORMAT: u32 = 1;
+/// Format 2 leaves the master key out and names it (`key`); format 1 held it as one of its files.
+const FORMAT: u32 = 2;
 const KEY_SIZE: u64 = 32;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
     version: u32,
+    /// Which master key the backup's data needs (`secrets::key_id`): a restore is given it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
     files: Vec<Entry>,
 }
 
@@ -52,14 +60,15 @@ pub(crate) async fn create(source: &Path, destination: &Path) -> Result<usize> {
     let staged = stage.path();
     let mut files = Vec::new();
 
-    let has_key = metadata(&source.join(KEY_FILE))?.is_some();
-    if has_key {
-        copy_file(&source.join(KEY_FILE), &staged.join(KEY_FILE))?;
-        files.push(key_entry(staged)?);
-    }
+    // The key stays out of the backup, which only names it: whoever holds the backup also needs
+    // the key, kept apart, to read its encrypted databases and stored credentials.
+    let master = metadata(&secrets::key_path(&source))?
+        .map(|_| secrets::existing_master_key(&source))
+        .transpose()?;
+    let master = master.as_ref();
 
-    snapshot(&source, staged, SERVER).await?;
-    let users = inspect_server(staged, has_key).await?;
+    snapshot(&source, staged, SERVER, master).await?;
+    let users = inspect_server(staged, master).await?;
     files.push(entry(staged, SERVER)?);
     let mut count = 0;
     if optional_directory(&source.join("users"))? {
@@ -67,8 +76,8 @@ pub(crate) async fn create(source: &Path, destination: &Path) -> Result<usize> {
             let directory = source.join("users").join(id.to_string());
             if optional_directory(&directory)? && metadata(&directory.join(MAILBOX))?.is_some() {
                 let path = mailbox_path(id);
-                snapshot(&source, staged, &path).await?;
-                inspect_mailbox(staged, &path, has_key).await?;
+                snapshot(&source, staged, &path, master).await?;
+                inspect_mailbox(staged, &path, master).await?;
                 files.push(entry(staged, &path)?);
                 count += 1;
             }
@@ -77,6 +86,7 @@ pub(crate) async fn create(source: &Path, destination: &Path) -> Result<usize> {
 
     let manifest = Manifest {
         version: FORMAT,
+        key: master.map(secrets::key_id),
         files,
     };
     let mut file = private_file(&staged.join(MANIFEST))?;
@@ -88,7 +98,15 @@ pub(crate) async fn create(source: &Path, destination: &Path) -> Result<usize> {
     Ok(count)
 }
 
-pub(crate) async fn restore(source: &Path, destination: &Path) -> Result<usize> {
+/// Restores backup `source` into a new data directory `destination`. A backup that names a master
+/// key needs it: `key_file`, else `POSTROOM_MASTER_KEY_FILE`. A key given as `key_file` goes into
+/// the new data directory, unless `POSTROOM_MASTER_KEY_FILE` keeps it elsewhere: then that file
+/// must hold the same key.
+pub(crate) async fn restore(
+    source: &Path,
+    destination: &Path,
+    key_file: Option<&Path>,
+) -> Result<usize> {
     let source = source_directory(source)?;
     let destination = new_destination(&source, destination)?;
     let manifest: Manifest =
@@ -107,11 +125,17 @@ pub(crate) async fn restore(source: &Path, destination: &Path) -> Result<usize> 
             "A backup file did not match its manifest checksum."
         );
     }
-    let has_key = manifest.files.iter().any(|file| file.path == KEY_FILE);
-    if has_key {
-        key_entry(stage.path())?;
-    }
-    let users = inspect_server(stage.path(), has_key).await?;
+    let master = match &manifest.key {
+        // Format 1 held the key.
+        None if manifest.files.iter().any(|file| file.path == KEY_FILE) => {
+            key_entry(stage.path())?;
+            Some(secrets::master_key_from(&stage.path().join(KEY_FILE))?)
+        }
+        None => None,
+        Some(id) => Some(given_key(stage.path(), id, key_file)?),
+    };
+    let master = master.as_ref();
+    let users = inspect_server(stage.path(), master).await?;
     let mut count = 0;
     for file in &manifest.files {
         if let Some(id) = mailbox_id(&file.path) {
@@ -119,12 +143,40 @@ pub(crate) async fn restore(source: &Path, destination: &Path) -> Result<usize> 
                 users.binary_search(&id).is_ok(),
                 "The backup contains an unknown user database."
             );
-            inspect_mailbox(stage.path(), &file.path, has_key).await?;
+            inspect_mailbox(stage.path(), &file.path, master).await?;
             count += 1;
         }
     }
     publish(stage, &destination)?;
     Ok(count)
+}
+
+/// The master key a restore was given, which must be backup key `id`, put where the restored
+/// server reads it (`restore`).
+fn given_key(stage: &Path, id: &str, key_file: Option<&Path>) -> Result<[u8; 32]> {
+    let configured = std::env::var_os("POSTROOM_MASTER_KEY_FILE")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    let path = key_file.or(configured.as_deref()).with_context(|| {
+        format!("The backup needs its master key ({id}). Give it with --master-key.")
+    })?;
+    let master = secrets::master_key_from(path)?;
+    ensure!(
+        secrets::key_id(&master) == id,
+        "This master key is not the backup's ({id})."
+    );
+    match (key_file, &configured) {
+        (Some(file), None) => {
+            copy_file(file, &stage.join(KEY_FILE))?;
+            key_entry(stage)?;
+        }
+        (Some(_), Some(configured)) => ensure!(
+            secrets::master_key_from(configured)? == master,
+            "POSTROOM_MASTER_KEY_FILE holds another key than --master-key."
+        ),
+        (None, _) => {}
+    }
+    Ok(master)
 }
 
 fn source_directory(path: &Path) -> Result<PathBuf> {
@@ -235,7 +287,12 @@ fn copy_file(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn snapshot(source: &Path, destination: &Path, name: &str) -> Result<()> {
+async fn snapshot(
+    source: &Path,
+    destination: &Path,
+    name: &str,
+    master: Option<&[u8; 32]>,
+) -> Result<()> {
     copy_file(&source.join(name), &destination.join(name))?;
     for suffix in ["-wal", "-journal"] {
         let companion = format!("{name}{suffix}");
@@ -245,8 +302,8 @@ async fn snapshot(source: &Path, destination: &Path, name: &str) -> Result<()> {
     }
 
     // Recover the copied journal in staging. The source database stays untouched.
-    let mut db = options(&destination.join(name))
-        .connect()
+    let key = database_key(destination, name, master)?;
+    let mut db = encryption::connect(&options(&destination.join(name)), key.as_ref())
         .await
         .map_err(|_| anyhow::anyhow!("Could not open a staged SQLite database."))?;
     let journal: String = sqlx::query_scalar("PRAGMA journal_mode=DELETE")
@@ -259,6 +316,18 @@ async fn snapshot(source: &Path, destination: &Path, name: &str) -> Result<()> {
     );
     db.close().await?;
     Ok(())
+}
+
+/// The key of database `name` under `root` when it is encrypted, from master key `master`.
+fn database_key(root: &Path, name: &str, master: Option<&[u8; 32]>) -> Result<Option<DatabaseKey>> {
+    if encryption::state(&root.join(name))? != State::Encrypted {
+        return Ok(None);
+    }
+    let master = master.context("An encrypted database needs the Postroom master key.")?;
+    Ok(Some(match mailbox_id(name) {
+        Some(user) => DatabaseKey::mailbox(master, user)?,
+        None => DatabaseKey::server(master)?,
+    }))
 }
 
 fn mailbox_path(id: i64) -> String {
@@ -305,7 +374,10 @@ fn key_entry(root: &Path) -> Result<Entry> {
 
 impl Manifest {
     fn validate_tree(&self, root: &Path) -> Result<()> {
-        ensure!(self.version == FORMAT, "Unsupported backup format.");
+        ensure!(
+            self.version == FORMAT || (self.version == 1 && self.key.is_none()),
+            "Unsupported backup format."
+        );
         let mut expected = HashMap::from([(PathBuf::from(MANIFEST), false)]);
         for file in &self.files {
             if let Some(id) = mailbox_id(&file.path) {
@@ -313,7 +385,7 @@ impl Manifest {
                 expected.insert(Path::new("users").join(id.to_string()), true);
             } else {
                 ensure!(
-                    matches!(file.path.as_str(), SERVER | KEY_FILE),
+                    file.path == SERVER || (file.path == KEY_FILE && self.version == 1),
                     "Invalid path in backup manifest."
                 );
             }
@@ -363,22 +435,38 @@ fn options(path: &Path) -> SqliteConnectOptions {
         .disable_statement_logging()
 }
 
-async fn checked_db(root: &Path, name: &str, required: &[&str]) -> Result<SqliteConnection> {
+async fn checked_db(
+    root: &Path,
+    name: &str,
+    required: &[&str],
+    master: Option<&[u8; 32]>,
+) -> Result<SqliteConnection> {
     let path = root.join(name);
     let mut header = [0; 20];
     open_regular(&path)?
         .read_exact(&mut header)
         .context("Read the SQLite database header")?;
+    // An encrypted database's header is encrypted too: its journal mode is read once it opens.
+    let key = database_key(root, name, master)?;
     ensure!(
-        &header[..16] == b"SQLite format 3\0" && header[18..] == [1, 1],
+        key.is_some() || (&header[..16] == b"SQLite format 3\0" && header[18..] == [1, 1]),
         "Invalid or uncheckpointed SQLite database in the backup."
     );
-    let mut db = options(&path)
-        .read_only(true)
-        .immutable(true)
-        .connect()
-        .await
-        .map_err(|_| anyhow::anyhow!("Could not validate a backup database."))?;
+    let mut db = encryption::connect(
+        &options(&path).read_only(true).immutable(true),
+        key.as_ref(),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Could not validate a backup database."))?;
+    if key.is_some() {
+        let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&mut db)
+            .await?;
+        ensure!(
+            journal == "delete",
+            "Invalid or uncheckpointed SQLite database in the backup."
+        );
+    }
     let check: String = sqlx::query_scalar("PRAGMA quick_check(1)")
         .fetch_one(&mut db)
         .await
@@ -407,10 +495,10 @@ async fn has_table(db: &mut SqliteConnection, table: &str) -> Result<bool> {
 
 async fn check_key_needed(
     db: &mut SqliteConnection,
-    has_key: bool,
+    master: Option<&[u8; 32]>,
     query: &'static str,
 ) -> Result<()> {
-    if !has_key {
+    if master.is_none() {
         let encrypted: bool = sqlx::query_scalar(query).fetch_one(db).await?;
         ensure!(
             !encrypted,
@@ -420,7 +508,7 @@ async fn check_key_needed(
     Ok(())
 }
 
-async fn inspect_server(root: &Path, has_key: bool) -> Result<Vec<i64>> {
+async fn inspect_server(root: &Path, master: Option<&[u8; 32]>) -> Result<Vec<i64>> {
     let mut db = checked_db(
         root,
         SERVER,
@@ -431,11 +519,12 @@ async fn inspect_server(root: &Path, has_key: bool) -> Result<Vec<i64>> {
             "river_job",
             "_sqlx_migrations",
         ],
+        master,
     )
     .await?;
     check_key_needed(
         &mut db,
-        has_key,
+        master,
         "SELECT EXISTS(SELECT 1 FROM users WHERE totp_secret IS NOT NULL)
              OR EXISTS(SELECT 1 FROM server_settings WHERE vapid_private_key IS NOT NULL)
              OR EXISTS(SELECT 1 FROM push_devices)",
@@ -452,16 +541,17 @@ async fn inspect_server(root: &Path, has_key: bool) -> Result<Vec<i64>> {
     Ok(users)
 }
 
-async fn inspect_mailbox(root: &Path, path: &str, has_key: bool) -> Result<()> {
+async fn inspect_mailbox(root: &Path, path: &str, master: Option<&[u8; 32]>) -> Result<()> {
     let mut db = checked_db(
         root,
         path,
         &["accounts", "configuration", "_sqlx_migrations"],
+        master,
     )
     .await?;
     check_key_needed(
         &mut db,
-        has_key,
+        master,
         "SELECT EXISTS(SELECT 1 FROM accounts WHERE secret IS NOT NULL OR smtp_secret IS NOT NULL)
              OR EXISTS(SELECT 1 FROM configuration WHERE key='ai.provider.key' AND json_type(value)='text')",
     )
@@ -555,6 +645,55 @@ mod tests {
         assert!(publish(stage, &destination).is_err());
         assert_eq!(fs::read_dir(&destination)?.count(), 0);
         assert_eq!(fs::read_dir(parent.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn encrypted_backups_leave_the_key_out_and_restore_with_it() -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let source = scratch.path().join("data");
+        let store = storage::Store::open(source.clone()).await?;
+        let alice = store.provision("alice").await?;
+        store.mailbox(alice).await?.db.close().await;
+        store.server.close().await;
+        drop(store);
+        let console = crate::cli::Console::new(crate::cli::Colors::Never);
+        encryption::convert(&source, true, console).await?;
+
+        let backup = scratch.path().join("backup");
+        assert_eq!(create(&source, &backup).await?, 1);
+        assert!(!backup.join(KEY_FILE).exists());
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(backup.join(MANIFEST))?)?;
+        assert_eq!(manifest["version"], 2);
+        let id = secrets::key_id(&secrets::existing_master_key(&source)?);
+        assert_eq!(manifest["key"], id.as_str());
+        assert_eq!(encryption::state(&backup.join(SERVER))?, State::Encrypted);
+
+        // Without the key, or with another, nothing is restored.
+        let none = scratch.path().join("none");
+        let refused = restore(&backup, &none, None)
+            .await
+            .err()
+            .map(|e| e.to_string());
+        assert!(refused.is_some_and(|e| e.contains(&id)));
+        let other = scratch.path().join("other.key");
+        fs::write(&other, [9_u8; 32])?;
+        let wrong = scratch.path().join("wrong");
+        assert!(restore(&backup, &wrong, Some(&other)).await.is_err());
+        assert!(!none.exists() && !wrong.exists());
+
+        let restored = scratch.path().join("restored");
+        let key = source.join(KEY_FILE);
+        assert_eq!(restore(&backup, &restored, Some(&key)).await?, 1);
+        assert_eq!(fs::read(restored.join(KEY_FILE))?, fs::read(&key)?);
+        let store = storage::Store::open(restored.clone()).await?;
+        assert_eq!(encryption::state(&restored.join(SERVER))?, State::Encrypted);
+        let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+            .fetch_one(&store.server)
+            .await?;
+        assert_eq!(users, 1);
+        store.mailbox(alice).await?;
         Ok(())
     }
 

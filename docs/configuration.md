@@ -10,9 +10,9 @@ This reference lists the Postroom server's settings, its data directory and its 
 
 Axum serves HTTP. River runs durable jobs in SQLite. The scheduler queues the syncs that are due, and fires calendar alerts when they are due.
 
-SQLite is SQLCipher's build, with the sqlite-vec extension for the search index. Databases are ordinary SQLite files until encryption is turned on.
+SQLite is SQLCipher's build, with the sqlite-vec extension for the search index. Databases are ordinary SQLite files until `POSTROOM_ENCRYPT_DATABASES` encrypts them. [Encrypt the databases](encryption.md)
 
-Before `serve` or `queue:work` starts, the process runs the data migrations that a new release needs, such as filling a new index from stored data. The log shows each one with `upgrade`, how far it is and about how long is left. The server answers only after they finish, so a first start after an upgrade can take a few minutes on a large mailbox.
+Before `serve` or `queue:work` starts, the process encrypts or decrypts the databases as `POSTROOM_ENCRYPT_DATABASES` asks. Then it runs the data migrations that a new release needs, such as filling a new index from stored data. The log shows each one with `upgrade`, how far it is and about how long is left. The server answers only after they finish, so a first start after an upgrade can take a few minutes on a large mailbox.
 
 ### Web app
 
@@ -24,7 +24,7 @@ With `POSTROOM_WEB_DIR` set, the server serves the web app at its origin, behind
 | --- | --- |
 | `server.sqlite` | Users, sign-in and session state, notification devices, Activity and the shared job queue. |
 | `users/<user-id>/postroom.sqlite` | One user's accounts, mail and search index, sync state, calendars, contacts and alarm schedule. |
-| `master.key` | The key that encrypts stored credentials. A backup needs it. |
+| `master.key` | The key that encrypts stored credentials and, when they are encrypted, the databases. A restore needs it, and backups leave it out. `POSTROOM_MASTER_KEY_FILE` keeps it elsewhere. |
 
 The server applies its migrations when it opens a database. [Back up and restore a server](backup.md)
 
@@ -39,6 +39,8 @@ The server applies its migrations when it opens a database. [Back up and restore
 | `POSTROOM_TRUSTED_PROXIES` | Not set. A comma-separated list of the addresses or networks of proxies on other hosts, such as `10.0.0.0/8` for a cluster's ingress. Their forwarded client address counts, read from the right past each trusted proxy. Without it, every client behind such a proxy shares the proxy's address and its sign-in rate limit. |
 | `POSTROOM_SETUP_CODE` | Not set: the server makes a code when it starts without users and prints it in its log. The code the first registration needs, at least 12 letters or digits. Letter case, spaces and hyphens do not count. |
 | `POSTROOM_WEB_DIR` | Not set: no web app. The output directory of `nsh package --target web ApiApp.tsx`, served at the origin behind the API. The container sets it. |
+| `POSTROOM_ENCRYPT_DATABASES` | Not set: each database stays as it is. `true` encrypts the databases with SQLCipher before the server starts, and `false` decrypts them. New mailboxes follow the server database. [Encrypt the databases](encryption.md) |
+| `POSTROOM_MASTER_KEY_FILE` | `master.key` in the data directory. The master key's file, such as a mounted secret, to keep the key off the data volume. |
 | `POSTROOM_QUEUE_CONCURRENCY` | 4 jobs at a time per worker. |
 | `POSTROOM_PRIVATE_SERVERS` | Not set. A comma-separated list of provider hosts or IP addresses that may use private addresses. |
 | `POSTROOM_PROVIDER_CA_FILE` | Not set. A PEM bundle of more trusted roots for providers. Give the CLI and the worker the same one. |
@@ -61,6 +63,8 @@ Each user sets their own preferences in the app, such as default calendars, defa
 | A process cannot lock the data directory | Stop the other server, worker or scheduler that uses it. |
 | The IMAP login check fails | Check the host, the TLS mode and the password. For a private provider, check `POSTROOM_PRIVATE_SERVERS` and the trusted roots. |
 | Sign-in from an app fails at the origin check | Set `POSTROOM_PUBLIC_URL` to the address the app uses. |
+| The server stops with "The master key does not open this database" | Put back the master key that encrypted the databases, or set `POSTROOM_MASTER_KEY_FILE` to it. |
+| The server stops with "Another Postroom process has the data directory open" | Stop the other server, worker or command, so the databases can be converted. |
 | In Kubernetes, the pod restarts during the first start after an upgrade | Give the server time for its data migrations with a startup probe on `/health`, such as `periodSeconds: 2` and `failureThreshold: 150`. The log shows them with `upgrade`. |
 | In Kubernetes, the server stops with "invalid value 'tcp://…' for '--port <PORT>'" | A Service named `postroom` sets `POSTROOM_PORT` in its namespace's pods. Set `enableServiceLinks: false` in the pod spec. |
 

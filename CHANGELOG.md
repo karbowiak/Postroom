@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Encryption at rest. `POSTROOM_ENCRYPT_DATABASES=true` encrypts every database with SQLCipher before the server starts, and the log shows its progress and the time left. `false` decrypts them again; without the setting, each database stays as it is. Each database has a key of its own, derived from the master key. [Encrypt the databases](docs/encryption.md)
+- `POSTROOM_MASTER_KEY_FILE` keeps the master key outside the data directory, such as in a mounted secret.
 - The desktop apps have an application menu. On macOS: the Postroom menu (About, Check for Updates…, Settings…), File, Edit, View, Message, Window and Help. On Windows and Linux the same menus start the top bar. The Message commands work only while a message is open or selected.
 - Command shortcuts in the desktop and mobile apps, which the menu shows: New Message ⌘N, Reply ⌘R, Reply All ⇧⌘R, Forward ⇧⌘F, Archive ⌃⌘A, Move to Junk ⇧⌘J, Mark as Read or Unread ⇧⌘U, Flag ⇧⌘L, Mail, Calendar and Contacts ⌘1 to ⌘3, Settings ⌘,, Show or Hide Sidebar ⌃⌘S and Keyboard Shortcuts ⌘/. On Windows and Linux they use Ctrl, with Archive on Ctrl+Shift+A and the sidebar on F9.
 
@@ -15,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Shortcuts show as each platform writes them: ⌥←, ⇧⌘J and ⌫ on a Mac, Alt+←, Ctrl+Shift+J and Backspace on Windows and Linux. The tooltips of the message toolbar, the calendar arrows and the top bar show their shortcut.
 - `!` and Move to Junk mark a message in a Junk folder as not junk.
+
+### Security
+
+- Backups leave the master key out. Before, whoever had a backup had the key to its stored credentials as well. A backup's `manifest.json` names the key it needs, and `database:restore` takes it with `--master-key`. Backups from 0.2.2 and earlier still restore without it.
 
 ### Fixed
 

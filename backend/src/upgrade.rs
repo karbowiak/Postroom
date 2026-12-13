@@ -36,10 +36,12 @@ const STEPS: &[Step] = &[Step {
     run: |db, progress| Box::pin(crate::search_ai::backfill_vector_index(db, progress)),
 }];
 
-/// How far a step is: units of work done out of a total, printed with the rate so far.
+/// How far a step is: units of work done out of a total, printed with the rate so far. Database
+/// conversions (`crate::encryption`) report with it too.
 pub struct Progress {
     console: Console,
     label: String,
+    unit: &'static str,
     total: u64,
     done: u64,
     started: Instant,
@@ -47,16 +49,23 @@ pub struct Progress {
 }
 
 impl Progress {
-    fn new(console: Console, label: String) -> Self {
+    pub(crate) fn new(console: Console, label: String) -> Self {
         let now = Instant::now();
         Self {
             console,
             label,
+            unit: "",
             total: 0,
             done: 0,
             started: now,
             reported: now,
         }
+    }
+
+    /// Names what is counted, such as ` MB`, after the total.
+    pub(crate) fn unit(mut self, unit: &'static str) -> Self {
+        self.unit = unit;
+        self
     }
 
     /// Sets how much work the step has in all.
@@ -66,7 +75,12 @@ impl Progress {
 
     /// Records `units` more done, and prints the progress when it is time.
     pub fn advance(&mut self, units: u64) {
-        self.done += units;
+        self.set(self.done + units);
+    }
+
+    /// Records how much is done in all, and prints the progress when it is time.
+    pub(crate) fn set(&mut self, done: u64) {
+        self.done = done;
         if self.reported.elapsed() >= REPORT_EVERY {
             self.reported = Instant::now();
             self.console.info("upgrade", self.line());
@@ -80,14 +94,15 @@ impl Progress {
             .map(|left| format!(" · about {} left", duration(left)))
             .unwrap_or_default();
         format!(
-            "{} · {} of {} ({percent}%){left}",
+            "{} · {} of {}{} ({percent}%){left}",
             self.label,
             thousands(self.done),
-            thousands(total)
+            thousands(total),
+            self.unit
         )
     }
 
-    fn finish(&self) {
+    pub(crate) fn finish(&self) {
         self.console.success(
             "upgrade",
             format_args!(
@@ -104,12 +119,13 @@ fn remaining(elapsed: Duration, done: u64, total: u64) -> Option<Duration> {
     (done > 0 && done < total).then(|| elapsed.mul_f64((total - done) as f64 / done as f64))
 }
 
-/// `45 s`, `3 min`, `1 h 20 min`.
+/// `45 s`, `1 min 9 s`, `12 min`, `1 h 20 min`.
 fn duration(time: Duration) -> String {
     let seconds = time.as_secs();
     match seconds {
         0..60 => format!("{} s", seconds.max(1)),
-        60..3600 => format!("{} min", seconds.div_ceil(60)),
+        60..600 => format!("{} min {} s", seconds / 60, seconds % 60),
+        600..3600 => format!("{} min", seconds.div_ceil(60)),
         _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
     }
 }
@@ -175,7 +191,8 @@ mod tests {
         assert_eq!(thousands(1_234_567), "1,234,567");
         assert_eq!(duration(Duration::from_millis(300)), "1 s");
         assert_eq!(duration(Duration::from_secs(45)), "45 s");
-        assert_eq!(duration(Duration::from_secs(61)), "2 min");
+        assert_eq!(duration(Duration::from_secs(69)), "1 min 9 s");
+        assert_eq!(duration(Duration::from_secs(601)), "11 min");
         assert_eq!(duration(Duration::from_secs(4_800)), "1 h 20 min");
         // A quarter done in ten seconds leaves thirty.
         assert_eq!(
