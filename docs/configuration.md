@@ -33,6 +33,7 @@ The server applies its migrations when it opens a database. [Back up and restore
 | `POSTROOM_PUBLIC_URL` | The loopback HTTP origin. Set it to the address browsers and apps use: HTTPS, or HTTP on a loopback address. Use `http://localhost:3210` for local passkey tests. |
 | `POSTROOM_TRUST_PROXY` | `false`. Set it to `true` when a proxy on the same host (a loopback address) sets the forwarded client address. |
 | `POSTROOM_TRUSTED_PROXIES` | Not set. A comma-separated list of the addresses or networks of proxies on other hosts, such as `10.0.0.0/8` for a cluster's ingress. Their forwarded client address counts, read from the right past each trusted proxy. Without it, every client behind such a proxy shares the proxy's address and its sign-in rate limit. |
+| `POSTROOM_SETUP_CODE` | Not set: the server makes a code when it starts without users and prints it in its log. The code the first registration needs, at least 12 letters or digits. Letter case, spaces and hyphens do not count. |
 | `POSTROOM_WEB_DIR` | Not set: no web app. The output directory of `nsh package --target web ApiApp.tsx`, served at the origin behind the API. The container sets it. |
 | `POSTROOM_QUEUE_CONCURRENCY` | 4 jobs at a time per worker. |
 | `POSTROOM_PRIVATE_SERVERS` | Not set. A comma-separated list of provider hosts or IP addresses that may use private addresses. |

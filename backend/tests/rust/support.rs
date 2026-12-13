@@ -29,6 +29,8 @@ use tokio_tungstenite::{
 pub(crate) mod fixture_secrets;
 
 pub const PASSWORD: &str = "synthetic initial passphrase";
+/// The setup code every test server takes its first administrator with (`POSTROOM_SETUP_CODE`).
+pub const SETUP_CODE: &str = "FIXTURE-SETUP-CODE";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -169,6 +171,7 @@ impl App {
             .env("NO_COLOR", "1")
             .env("RUST_LOG", "warn")
             .env("TOKIO_WORKER_THREADS", "2")
+            .env("POSTROOM_SETUP_CODE", SETUP_CODE)
             .envs(self.env.iter().map(|(key, value)| (key, value)))
             .arg("--data-dir")
             .arg(data)
@@ -310,7 +313,7 @@ impl App {
         let email = format!("{name}@example.test");
         let registered = response(
             self.mutation(Method::POST, "/api/auth/register", None)
-                .json(&json!({"email": email, "password": PASSWORD})),
+                .json(&json!({"email": email, "password": PASSWORD, "setupCode": SETUP_CODE})),
             200,
         )
         .await;

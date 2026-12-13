@@ -18,7 +18,7 @@ docker run -d --name postroom -p 3210:3210 -v postroom-data:/data \
   -e POSTROOM_PUBLIC_URL=http://localhost:3210 ghcr.io/karbowiak/postroom:latest
 ```
 
-Open `http://localhost:3210` and register. The first account becomes the administrator. Then add your accounts in Settings → Accounts. [Run a Postroom server](docs/installation.md)
+Open `http://localhost:3210` and register with the setup code from `docker logs postroom`. The first account becomes the administrator. Then add your accounts in Settings → Accounts. [Run a Postroom server](docs/installation.md)
 
 ## Install the apps
 

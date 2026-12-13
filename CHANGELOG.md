@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Security
 
 - `POSTROOM_TRUSTED_PROXIES` lists proxies on other hosts, such as a cluster's ingress, whose forwarded client address counts. Before, only a proxy on loopback was trusted, so behind any other proxy every client shared the proxy's address and its sign-in rate limit: someone guessing passwords could lock everyone out.
+- The first registration needs the server's setup code, which the server prints in its log when it starts without users (or takes from `POSTROOM_SETUP_CODE`). Before, whoever reached a new server first became its administrator.
 
 ### Fixed
 

@@ -184,6 +184,25 @@ async fn serve(root: &Path, args: ServeArgs, console: Console) -> Result<()> {
         );
     }
     console.info("docs", format_args!("http://{address}/docs/"));
+    // A server without users takes its first administrator only with the setup code.
+    let code = auth::setup_code()?;
+    let unclaimed: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM users)")
+        .fetch_one(&store.server)
+        .await?;
+    if unclaimed && code.configured {
+        console.info(
+            "setup",
+            "No administrator yet: register the first one with POSTROOM_SETUP_CODE",
+        );
+    } else if unclaimed {
+        console.info(
+            "setup",
+            format_args!(
+                "No administrator yet: register the first one with setup code {}",
+                code.display()
+            ),
+        );
+    }
 
     let http = async {
         let result = axum::serve(

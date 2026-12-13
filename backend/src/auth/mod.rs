@@ -55,6 +55,75 @@ const DUMMY_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$cG9zdHJvb20tZHVtbXktc2F
 static CONFIG: OnceLock<Result<Config, String>> = OnceLock::new();
 static PASSWORD_JOBS: Semaphore = Semaphore::const_new(4);
 static PRUNE_AFTER: AtomicI64 = AtomicI64::new(0);
+static SETUP_CODE: OnceLock<SetupCode> = OnceLock::new();
+
+/// The code the first registration needs, so a server reachable before anyone registered
+/// cannot be claimed by a stranger. `POSTROOM_SETUP_CODE` sets it; otherwise the server makes
+/// one when it starts and prints it while it has no users.
+pub struct SetupCode {
+    /// Its letters and digits, as compared.
+    normalized: String,
+    /// Whether the operator set it (and knows it), so the server does not print it.
+    pub configured: bool,
+}
+
+impl SetupCode {
+    /// The code, in groups of four for reading out: `7KQM-2XWR-9TPD`.
+    pub fn display(&self) -> String {
+        self.normalized
+            .as_bytes()
+            .chunks(4)
+            .map(|group| String::from_utf8_lossy(group))
+            .collect::<Vec<_>>()
+            .join("-")
+    }
+
+    fn matches(&self, input: &str) -> bool {
+        let input = normalize_setup_code(input);
+        !input.is_empty() && token_digest(&input) == token_digest(&self.normalized)
+    }
+}
+
+/// Letters and digits only, in capitals: `7kqm 2xwr-9tpd` is `7KQM2XWR9TPD`.
+fn normalize_setup_code(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// The server's setup code: `POSTROOM_SETUP_CODE`, or 12 random characters without look-alikes.
+pub fn setup_code() -> anyhow::Result<&'static SetupCode> {
+    if let Some(code) = SETUP_CODE.get() {
+        return Ok(code);
+    }
+    let code = match env::var("POSTROOM_SETUP_CODE") {
+        Ok(raw) => {
+            let normalized = normalize_setup_code(&raw);
+            anyhow::ensure!(
+                normalized.len() >= 12,
+                "POSTROOM_SETUP_CODE needs at least 12 letters or digits."
+            );
+            SetupCode {
+                normalized,
+                configured: true,
+            }
+        }
+        Err(env::VarError::NotPresent) => {
+            const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+            let normalized = random_bytes::<12>()?
+                .iter()
+                .map(|byte| char::from(ALPHABET[usize::from(byte & 31)]))
+                .collect();
+            SetupCode {
+                normalized,
+                configured: false,
+            }
+        }
+        Err(error) => return Err(error.into()),
+    };
+    Ok(SETUP_CODE.get_or_init(|| code))
+}
 
 struct Config {
     origin: String,

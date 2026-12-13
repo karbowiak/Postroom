@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     mcp::bearer,
     openapi::{elements, names},
-    support::{App, PASSWORD, User, eventually, response, string},
+    support::{App, PASSWORD, SETUP_CODE, User, eventually, response, string},
 };
 
 const ACCOUNT: &str = "/api/account";
@@ -145,7 +145,19 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
         app.get("/api/auth/options", None, 200).await,
         json!({"setup":true,"signup":false})
     );
-    let registration = json!({"email":"owner@example.test","password":PASSWORD,"name":"  Owner  "});
+    // The first administrator needs the server's setup code; its case and separators do not matter.
+    for code in [None, Some("WRONG-SETUP-CODE")] {
+        let mut attempt = json!({"email":"owner@example.test","password":PASSWORD});
+        if let Some(code) = code {
+            attempt["setupCode"] = json!(code);
+        }
+        let refused = app.write(Method::POST, REGISTER, None, attempt, 403).await;
+        assert!(string(&refused["message"]).contains("setup code"));
+    }
+    let registration = json!({
+        "email":"owner@example.test","password":PASSWORD,"name":"  Owner  ",
+        "setupCode": SETUP_CODE.to_lowercase().replace('-', " "),
+    });
     for origin in [
         None,
         Some("null".into()),
@@ -170,7 +182,7 @@ async fn auth_signup_invites_passwords_sessions_and_admin_lifecycle() {
             .json(&registration)
             .send(),
         app.mutation(Method::POST, REGISTER, None)
-            .json(&json!({"email":"other@example.test","password":PASSWORD,"name":"  Owner  "}))
+            .json(&json!({"email":"other@example.test","password":PASSWORD,"name":"  Owner  ","setupCode":SETUP_CODE}))
             .send()
     );
     let mut candidates = [a.unwrap(), b.unwrap()];

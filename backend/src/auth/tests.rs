@@ -1,5 +1,20 @@
 use super::*;
 
+#[test]
+fn a_setup_code_matches_whatever_its_case_and_separators() {
+    let code = SetupCode {
+        normalized: normalize_setup_code("7kqm 2xwr-9tpd"),
+        configured: false,
+    };
+    assert_eq!(code.display(), "7KQM-2XWR-9TPD");
+    for input in ["7KQM-2XWR-9TPD", "7kqm2xwr9tpd", " 7KQM 2XWR 9TPD "] {
+        assert!(code.matches(input), "{input}");
+    }
+    for input in ["", "---", "7KQM-2XWR-9TPE", "7KQM-2XWR"] {
+        assert!(!code.matches(input), "{input}");
+    }
+}
+
 fn ip(raw: &str) -> IpAddr {
     raw.parse().unwrap()
 }

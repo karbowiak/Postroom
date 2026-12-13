@@ -22,12 +22,15 @@ This procedure starts a Postroom server in a container and connects your first a
 
    If a proxy on the host sets the forwarded client address, add `-e POSTROOM_TRUST_PROXY=true`. For a proxy in another container or a cluster, add `-e POSTROOM_TRUSTED_PROXIES=` with its network instead, such as `172.17.0.0/16`.
 
-4. Open `POSTROOM_PUBLIC_URL` in a browser.
-5. Register. The first account becomes the administrator.
-6. Open Settings → Accounts.
-7. Add your mail account. Presets fill in iCloud, Fastmail, Gmail and Yahoo.
-8. If you use calendars and contacts, add their account. Nextcloud has a preset.
-9. Invite other users, or open sign-up, in Settings → Users.
+4. Read the setup code in the server's log: `docker logs postroom`. The line starts with `setup`.
+5. Open `POSTROOM_PUBLIC_URL` in a browser.
+6. Register with the setup code. The first account becomes the administrator.
+7. Open Settings → Accounts.
+8. Add your mail account. Presets fill in iCloud, Fastmail, Gmail and Yahoo.
+9. If you use calendars and contacts, add their account. Nextcloud has a preset.
+10. Invite other users, or open sign-up, in Settings → Users.
+
+Until someone registers, only a visitor with the setup code can become the administrator, so a server that is reachable before you register stays yours. To choose the code yourself, set `POSTROOM_SETUP_CODE`. To create the administrator without the web app, run `docker exec -it postroom postroom-server user:create-admin you@example.com`.
 
 The image serves the API, the Model Context Protocol (MCP) endpoint and the web app on port 3210. The volume holds the databases, `master.key` and stored credentials. [Server configuration](configuration.md) lists every setting.
 

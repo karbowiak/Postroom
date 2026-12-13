@@ -38,10 +38,12 @@ pub(super) fn routes() -> ApiRouter<Server> {
             aide::axum::routing::post_with(register, |op| {
                 op.summary("Register a user and sign in.").description(
                     "Creates a Postroom user and sets the session cookie. \
-                     The first user becomes the administrator. Later users need open sign-up \
+                     The first user becomes the administrator, and needs the server's setup code \
+                     (`setupCode`), which the server prints in its log when it starts without users \
+                     or takes from `POSTROOM_SETUP_CODE`. Later users need open sign-up \
                      or a valid invitation, which sets their role. \
                      Returns 400 for an invalid email address, password or name, \
-                     403 when sign-up is closed or the invitation is invalid, \
+                     403 when the setup code is wrong, sign-up is closed or the invitation is invalid, \
                      409 when the email address is in use, and 429 after too many attempts.",
                 )
             }),
@@ -419,6 +421,12 @@ struct Registration {
     name: String,
     /// Single-use invitation token.
     invite: Option<String>,
+    /// The server's setup code, which the first registration (the administrator) needs. The
+    /// server prints it in its log when it starts without users, unless `POSTROOM_SETUP_CODE`
+    /// set it. Spaces, hyphens and letter case do not matter.
+    #[serde(default, rename = "setupCode")]
+    #[schemars(extend("writeOnly" = true))]
+    setup_code: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -464,6 +472,12 @@ async fn register(
     .await
     .map_err(ApiError::internal)?;
     let role = if setup {
+        let code = super::setup_code().map_err(ApiError::internal)?;
+        if !code.matches(input.setup_code.as_deref().unwrap_or_default()) {
+            return Err(forbidden(
+                "Enter the setup code from the server's log. The server prints it when it starts without users.",
+            ));
+        }
         Role::Admin
     } else if let Some(token) = invite {
         let invitation = find_invite(&mut tx, token, at)
